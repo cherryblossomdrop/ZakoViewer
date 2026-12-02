@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Release Tag (e.g. v1.2.32)'
+        description: 'Release Tag (e.g. v2.0.9)'
         required: false
         default: ''
 
@@ -65,7 +65,7 @@ jobs:
               "git", "log", *range_spec,
               "--grep=^docs:", "--grep=^ci:", "--grep=^chore:", "--invert-grep",
               "--pretty=format:%H%x00%s%x00%b%x1e",
-              "--", "app/src/", "app/build.gradle.kts"
+              "--", "lib/", "android/", "windows/", "pubspec.yaml"
           ]
           output = subprocess.check_output(cmd, text=True, errors="replace")
 
@@ -82,7 +82,7 @@ jobs:
                   for line in body.splitlines():
                       line_clean = line.strip()
                       if line_clean.startswith(("-", "*", "•")):
-                          if not re.search(r'(README|versionCode|AGENTS|GEMINI|规范|代码规模)', line_clean, re.I):
+                          if not re.search(r'(README|versionCode|AGENTS|GEMINI|CODEBASE_INDEX|规范|代码规模)', line_clean, re.I):
                               body_bullets.append(line_clean)
 
                   if body_bullets:

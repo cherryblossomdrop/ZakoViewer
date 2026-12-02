@@ -1,0 +1,433 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:drift/drift.dart';
+
+import '../../core/duration/video_duration_manager.dart';
+import '../local/zako_database.dart';
+import '../local/zako_db_models.dart';
+import '../models/library_models.dart';
+import 'library_repositories.dart';
+
+/// Reactive Drift-backed favorites repository mapping Room v4 integer IDs to
+/// domain `'root'` / string folder IDs without synchronous cold-start I/O.
+class DriftFavoritesRepository implements FavoritesRepository {
+  DriftFavoritesRepository(this._db);
+
+  final ZakoDatabase _db;
+  final Map<String, int> _domainToDbFolderId = {};
+  final Map<int, String> _dbToDomainFolderId = {};
+  int? _rootDbId;
+  Future<void> _writeChain = Future<void>.value();
+
+  @override
+  List<FavoriteFolder> loadFolders() => const [
+    FavoriteFolder(id: 'root', parentId: null, name: '根目录', createdAt: ''),
+  ];
+
+  @override
+  List<FavoriteVideo> loadItems() => const [];
+
+  @override
+  Stream<List<FavoriteFolder>> watchFolders() => _db.watchFolders().map(_mapFolderEntities);
+
+  @override
+  Stream<List<FavoriteVideo>> watchItems() => _db.watchItems().map(_mapItemEntities);
+
+  @override
+  Future<void> saveFolders(List<FavoriteFolder> folders) =>
+      _writeChain = _writeChain.then((_) => _syncFolders(folders));
+
+  @override
+  Future<void> saveItems(List<FavoriteVideo> items) =>
+      _writeChain = _writeChain.then((_) => _syncItems(items));
+
+  List<FavoriteFolder> _mapFolderEntities(List<FavoriteFolderEntity> rows) {
+    final root = rows.where((f) => f.parentId == null).firstOrNull;
+    if (root != null) {
+      _rootDbId = root.id;
+      _domainToDbFolderId['root'] = root.id;
+    }
+    return [
+      for (final r in rows)
+        FavoriteFolder(
+          id: (r.parentId == null || r.id == _rootDbId) ? 'root' : (_dbToDomainFolderId[r.id] ?? '${r.id}'),
+          parentId: r.parentId == null ? null : _toDomainParentId(r.parentId!),
+          name: r.name,
+          createdAt: _formatDate(r.createdAt),
+        ),
+    ];
+  }
+
+  List<FavoriteVideo> _mapItemEntities(List<FavoriteItemEntity> rows) => [
+    for (final r in rows)
+      FavoriteVideo(
+        id: '${r.id}',
+        folderId: _toDomainParentId(r.folderId),
+        videoId: r.videoId,
+        customTitle: r.title,
+        addedAt: _formatDate(r.addedAt),
+        coverUrl: r.coverUrl,
+        duration: r.duration,
+        isVip: r.isVip,
+      ),
+  ];
+
+  String _toDomainParentId(int dbId) {
+    if (_rootDbId != null && dbId == _rootDbId) return 'root';
+    return _dbToDomainFolderId[dbId] ?? '$dbId';
+  }
+
+  int? _resolveDbFolderId(String domainId) =>
+      domainId == 'root' ? _rootDbId : (_domainToDbFolderId[domainId] ?? int.tryParse(domainId));
+
+  Future<void> _syncFolders(List<FavoriteFolder> folders) async {
+    final root = await _db.favoriteDao.ensureRootFolder();
+    _rootDbId = root.id;
+    _domainToDbFolderId['root'] = root.id;
+
+    await _db.transaction(() async {
+      final existing = await _db.favoriteDao.getAllFolders();
+      final existingById = {for (final f in existing) f.id: f};
+      final remaining = folders.where((f) => f.id != 'root').toList();
+      final keepDbIds = <int>{root.id};
+      var progressed = true;
+
+      while (remaining.isNotEmpty && progressed) {
+        progressed = false;
+        for (var i = 0; i < remaining.length;) {
+          final folder = remaining[i];
+          final parentDbId = _resolveDbFolderId(folder.parentId ?? 'root');
+          if (parentDbId == null) {
+            i++;
+            continue;
+          }
+          final existingDbId = _resolveDbFolderId(folder.id);
+          final now = DateTime.now().millisecondsSinceEpoch;
+          if (existingDbId != null && existingById.containsKey(existingDbId)) {
+            await _db.customUpdate(
+              'UPDATE favorite_folders SET parentId = ?, name = ?, updatedAt = ? WHERE id = ?',
+              variables: [Variable.withInt(parentDbId), Variable.withString(folder.name), Variable.withInt(now), Variable.withInt(existingDbId)],
+            );
+            keepDbIds.add(existingDbId);
+          } else {
+            final insertedId = await _db.customInsert(
+              'INSERT INTO favorite_folders (parentId, name, createdAt, updatedAt) VALUES (?, ?, ?, ?)',
+              variables: [Variable.withInt(parentDbId), Variable.withString(folder.name), Variable.withInt(now), Variable.withInt(now)],
+            );
+            _domainToDbFolderId[folder.id] = insertedId;
+            _dbToDomainFolderId[insertedId] = folder.id;
+            keepDbIds.add(insertedId);
+          }
+          remaining.removeAt(i);
+          progressed = true;
+        }
+      }
+
+      final removedIds = [for (final r in existing) if (r.parentId != null && !keepDbIds.contains(r.id)) r.id];
+      if (removedIds.isNotEmpty) {
+        final placeholders = List.filled(removedIds.length, '?').join(', ');
+        await _db.customUpdate(
+          'DELETE FROM favorite_folders WHERE id IN ($placeholders)',
+          variables: [for (final id in removedIds) Variable.withInt(id)],
+        );
+      }
+    });
+    _db.markTablesUpdated({_db.favoriteFoldersTable, _db.favoriteItemsTable});
+  }
+
+  Future<void> _syncItems(List<FavoriteVideo> items) async {
+    final root = await _db.favoriteDao.ensureRootFolder();
+    _rootDbId = root.id;
+    _domainToDbFolderId['root'] = root.id;
+
+    await _db.transaction(() async {
+      final existing = await _db.favoriteDao.getAllItems();
+      final desiredKeys = <String>{};
+      final now = DateTime.now().millisecondsSinceEpoch;
+
+      for (final item in items) {
+        final folderDbId = _resolveDbFolderId(item.folderId) ?? root.id;
+        desiredKeys.add('${folderDbId}_${item.videoId}');
+        final match = existing.where((e) => e.folderId == folderDbId && e.videoId == item.videoId).firstOrNull;
+        if (match != null) {
+          if (match.title != item.customTitle || match.coverUrl != item.coverUrl || match.duration != item.duration) {
+            await _db.customUpdate(
+              'UPDATE favorite_items SET title = ?, coverUrl = ?, duration = ?, isVip = ? WHERE id = ?',
+              variables: [
+                Variable.withString(item.customTitle),
+                Variable.withString(item.coverUrl),
+                Variable.withString(item.duration),
+                Variable.withInt(item.isVip ? 1 : 0),
+                Variable.withInt(match.id),
+              ],
+            );
+          }
+        } else {
+          await _db.customInsert(
+            'INSERT OR REPLACE INTO favorite_items (folderId, videoId, title, coverUrl, duration, isVip, addedAt) VALUES (?, ?, ?, ?, ?, ?, ?)',
+            variables: [
+              Variable.withInt(folderDbId),
+              Variable.withString(item.videoId),
+              Variable.withString(item.customTitle),
+              Variable.withString(item.coverUrl),
+              Variable.withString(item.duration),
+              Variable.withInt(item.isVip ? 1 : 0),
+              Variable.withInt(now),
+            ],
+          );
+        }
+      }
+
+      for (final row in existing) {
+        if (!desiredKeys.contains('${row.folderId}_${row.videoId}')) {
+          await _db.customUpdate('DELETE FROM favorite_items WHERE id = ?', variables: [Variable.withInt(row.id)]);
+        }
+      }
+    });
+    _db.markTablesUpdated({_db.favoriteItemsTable});
+  }
+}
+
+/// Reactive Drift-backed downloads repository.
+class DriftDownloadsRepository implements DownloadsRepository {
+  DriftDownloadsRepository(this._db);
+
+  final ZakoDatabase _db;
+  Future<void> _writeChain = Future<void>.value();
+
+  @override
+  List<DownloadTask> loadTasks() => const [];
+
+  @override
+  Stream<List<DownloadTask>> watchTasks() =>
+      _db.watchDownloads().map((rows) => rows.map(_mapDownloadEntity).toList());
+
+  @override
+  Future<void> saveTasks(List<DownloadTask> tasks) =>
+      _writeChain = _writeChain.then((_) => _syncTasks(tasks));
+
+  DownloadTask _mapDownloadEntity(DownloadEntity e) {
+    final completed = e.status == DownloadEntity.statusCompleted;
+    final paused = e.status == DownloadEntity.statusPaused;
+    final totalMb = e.totalBytes > 0 ? '${(e.totalBytes / (1024 * 1024)).toStringAsFixed(0)} MB' : '--';
+    final doneMb = e.downloadedBytes > 0 ? '${(e.downloadedBytes / (1024 * 1024)).toStringAsFixed(0)} MB' : '0 MB';
+    final speed = completed
+        ? '已完成'
+        : (paused ? '已暂停' : (e.speedBps > 0 ? '${(e.speedBps / (1024 * 1024)).toStringAsFixed(1)} MB/s' : '等待中'));
+    return DownloadTask(
+      videoId: e.videoId,
+      title: e.title,
+      duration: e.duration,
+      sizeLabel: completed ? totalMb : '$doneMb / $totalMb',
+      savePath: e.savePath,
+      resolution: '1080P',
+      progress: completed ? 1.0 : e.progress,
+      speedLabel: speed,
+      isCompleted: completed,
+      isPaused: paused,
+      posterSeed: e.videoId.hashCode.abs() % 5,
+      coverUrl: e.coverUrl,
+      totalBytes: e.totalBytes,
+      downloadedBytes: e.downloadedBytes,
+      status: e.status,
+      cdnUrls: _decodeCdnUrls(e.cdnUrlsJson),
+    );
+  }
+
+  Future<void> _syncTasks(List<DownloadTask> tasks) async {
+    await _db.transaction(() async {
+      final existing = await _db.downloadDao.getAll();
+      final existingById = {for (final d in existing) d.videoId: d};
+      final desiredIds = {for (final t in tasks) t.videoId};
+      final now = DateTime.now().millisecondsSinceEpoch;
+
+      for (final task in tasks) {
+        final prev = existingById[task.videoId];
+        final status = task.isCompleted
+            ? DownloadEntity.statusCompleted
+            : (task.isPaused
+                  ? DownloadEntity.statusPaused
+                  : (task.status == 'PENDING' && task.progress > 0 ? DownloadEntity.statusDownloading : task.status));
+        final totalBytes = task.totalBytes > 0 ? task.totalBytes : (prev?.totalBytes ?? 0);
+        final downloadedBytes = task.downloadedBytes > 0
+            ? task.downloadedBytes
+            : (totalBytes > 0 ? (totalBytes * task.progress).round() : (prev?.downloadedBytes ?? 0));
+        await _db.downloadDao.insertOrUpdate(
+          DownloadEntity(
+            videoId: task.videoId,
+            title: task.title,
+            coverUrl: task.coverUrl.isNotEmpty ? task.coverUrl : (prev?.coverUrl ?? ''),
+            savePath: task.savePath,
+            totalBytes: totalBytes,
+            downloadedBytes: downloadedBytes,
+            status: status,
+            errorMessage: prev?.errorMessage,
+            speedBps: prev?.speedBps ?? 0,
+            activeNodesCount: prev?.activeNodesCount ?? 0,
+            createdAt: prev?.createdAt ?? now,
+            completedAt: task.isCompleted ? (prev?.completedAt ?? now) : null,
+            cdnUrlsJson: task.cdnUrls.isNotEmpty ? jsonEncode(task.cdnUrls) : (prev?.cdnUrlsJson ?? ''),
+            duration: task.duration.isNotEmpty ? task.duration : (prev?.duration ?? ''),
+          ),
+        );
+      }
+
+      final deletedIds = [for (final p in existing) if (!desiredIds.contains(p.videoId)) p.videoId];
+      if (deletedIds.isNotEmpty) await _db.downloadDao.deleteByVideoIds(deletedIds);
+    });
+  }
+
+  static List<String> _decodeCdnUrls(String raw) {
+    if (raw.trim().isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is List) return decoded.whereType<String>().toList();
+    } on FormatException {
+      // Ignore malformed legacy strings.
+    }
+    return const [];
+  }
+}
+
+/// Reactive Drift-backed history, watch-later, and search-history repository.
+class DriftHistoryRepository implements HistoryRepository {
+  DriftHistoryRepository(this._db);
+
+  final ZakoDatabase _db;
+  Future<void> _writeChain = Future<void>.value();
+
+  @override
+  List<WatchHistoryEntry> loadEntries() => const [];
+
+  @override
+  Stream<List<WatchHistoryEntry>> watchEntries() =>
+      _db.watchWatchHistory().map((rows) => rows.map(_mapHistoryEntity).toList());
+
+  @override
+  Future<void> saveEntries(List<WatchHistoryEntry> entries) =>
+      _writeChain = _writeChain.then((_) => _syncEntries(entries));
+
+  @override
+  List<String> loadWatchLaterIds() => const [];
+
+  @override
+  Stream<List<String>> watchWatchLaterIds() =>
+      _db.watchWatchLater().map((rows) => [for (final r in rows) r.videoId]);
+
+  @override
+  Stream<List<WatchLaterEntity>> watchWatchLaterEntities() => _db.watchWatchLater();
+
+  @override
+  Future<void> saveWatchLaterIds(List<String> videoIds) =>
+      _writeChain = _writeChain.then((_) => _syncWatchLater(videoIds));
+
+  @override
+  List<String> loadSearchHistory() => const [];
+
+  @override
+  Stream<List<String>> watchSearchHistory() =>
+      _db.watchSearchHistory(limit: 50).map((rows) => [for (final r in rows) r.query]);
+
+  @override
+  Future<void> saveSearchHistory(List<String> queries) =>
+      _writeChain = _writeChain.then((_) => _syncSearchHistory(queries));
+
+  WatchHistoryEntry _mapHistoryEntity(WatchHistoryEntity e) {
+    final posLabel = DurationFormatter.formatMs(e.playbackPositionMs);
+    return WatchHistoryEntry(
+      videoId: e.videoId,
+      title: e.title,
+      duration: e.duration,
+      progressLabel: posLabel.isNotEmpty ? posLabel : '00:00',
+      dayBucket: _resolveDayBucket(e.watchedAt),
+      watchedAt: _formatTimestamp(e.watchedAt),
+      posterSeed: e.videoId.hashCode.abs() % 5,
+      coverUrl: e.coverUrl,
+      isVip: e.isVip,
+      playbackPositionMs: e.playbackPositionMs,
+      totalDurationMs: e.totalDurationMs,
+    );
+  }
+
+  Future<void> _syncEntries(List<WatchHistoryEntry> entries) async {
+    await _db.transaction(() async {
+      final existing = await _db.watchHistoryDao.getAll();
+      final existingById = {for (final h in existing) h.videoId: h};
+      final desiredIds = {for (final e in entries) e.videoId};
+      final baseTime = DateTime.now().millisecondsSinceEpoch;
+
+      for (var i = 0; i < entries.length; i++) {
+        final e = entries[i];
+        final prev = existingById[e.videoId];
+        await _db.watchHistoryDao.insertOrUpdate(
+          WatchHistoryEntity(
+            videoId: e.videoId,
+            title: e.title,
+            coverUrl: e.coverUrl.isNotEmpty ? e.coverUrl : (prev?.coverUrl ?? ''),
+            duration: e.duration.isNotEmpty ? e.duration : (prev?.duration ?? ''),
+            isVip: e.isVip || (prev?.isVip ?? false),
+            watchedAt: prev?.watchedAt ?? (baseTime - i * 1000),
+            playbackPositionMs: e.playbackPositionMs < 0 ? (prev?.playbackPositionMs ?? 0) : e.playbackPositionMs,
+            totalDurationMs: e.totalDurationMs > 0 ? e.totalDurationMs : (prev?.totalDurationMs ?? 0),
+          ),
+        );
+      }
+
+      final deletedIds = [for (final p in existing) if (!desiredIds.contains(p.videoId)) p.videoId];
+      if (deletedIds.isNotEmpty) await _db.watchHistoryDao.deleteByVideoIds(deletedIds);
+    });
+  }
+
+  Future<void> _syncWatchLater(List<String> videoIds) async {
+    await _db.transaction(() async {
+      final existing = await _db.watchLaterDao.getAll();
+      final existingById = {for (final w in existing) w.videoId: w};
+      final desiredIds = videoIds.toSet();
+      final baseTime = DateTime.now().millisecondsSinceEpoch;
+
+      for (var i = 0; i < videoIds.length; i++) {
+        final id = videoIds[i];
+        if (!existingById.containsKey(id)) {
+          await _db.watchLaterDao.insert(WatchLaterEntity(videoId: id, title: id, addedAt: baseTime - i * 1000));
+        }
+      }
+
+      final deletedIds = [for (final p in existing) if (!desiredIds.contains(p.videoId)) p.videoId];
+      if (deletedIds.isNotEmpty) await _db.watchLaterDao.deleteByVideoIds(deletedIds);
+    });
+  }
+
+  Future<void> _syncSearchHistory(List<String> queries) async {
+    await _db.transaction(() async {
+      await _db.searchHistoryDao.clearAll();
+      final baseTime = DateTime.now().millisecondsSinceEpoch;
+      for (var i = 0; i < queries.length && i < 50; i++) {
+        await _db.searchHistoryDao.insertOrUpdate(queries[i], searchedAt: baseTime - i * 1000);
+      }
+    });
+  }
+}
+
+String _formatDate(int epochMs) {
+  final dt = DateTime.fromMillisecondsSinceEpoch(epochMs);
+  return '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
+}
+
+String _formatTimestamp(int epochMs) {
+  final dt = DateTime.fromMillisecondsSinceEpoch(epochMs);
+  final hhmm = '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+  final bucket = _resolveDayBucket(epochMs);
+  if (bucket == '今天' || bucket == '昨天') return '$bucket $hhmm';
+  return '${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')} $hhmm';
+}
+
+String _resolveDayBucket(int epochMs) {
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  final targetDt = DateTime.fromMillisecondsSinceEpoch(epochMs);
+  final diffDays = today.difference(DateTime(targetDt.year, targetDt.month, targetDt.day)).inDays;
+  if (diffDays <= 0) return '今天';
+  if (diffDays == 1) return '昨天';
+  return '更早';
+}

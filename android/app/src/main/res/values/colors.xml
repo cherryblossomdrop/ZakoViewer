@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_default_bg">#FFFFFFFF</color>
+    <color name="ic_default_bg">#FFEEF1FF</color>
+    <color name="ic_default_fg">#FF343B5C</color>
+
+    <color name="ic_monet_bg">#FFE8ECFF</color>
+    <color name="ic_monet_fg">#FF343B5C</color>
+
+    <color name="ic_pink_bg">#FFFCE4EE</color>
+    <color name="ic_pink_fg">#FF5E3347</color>
+
+    <color name="ic_blue_bg">#FFE3F0FF</color>
+    <color name="ic_blue_fg">#FF2B4663</color>
+
+    <color name="ic_green_bg">#FFDFF4EA</color>
+    <color name="ic_green_fg">#FF264E3D</color>
+
+    <color name="ic_yellow_bg">#FFFFF1D6</color>
+    <color name="ic_yellow_fg">#FF59431D</color>
+
+    <color name="ic_purple_bg">#FFEEE6FF</color>
+    <color name="ic_purple_fg">#FF463561</color>
+
+    <color name="ic_red_bg">#FFFEE6E3</color>
+    <color name="ic_red_fg">#FF61332E</color>
+
+    <color name="ic_teal_bg">#FFDDF3F6</color>
+    <color name="ic_teal_fg">#FF244C52</color>
+</resources>

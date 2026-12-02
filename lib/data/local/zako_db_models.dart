@@ -1,0 +1,459 @@
+import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart';
+
+import '../models/video_models.dart';
+
+/// Room v4 compatible entity for `favorite_folders`.
+@immutable
+class FavoriteFolderEntity {
+  const FavoriteFolderEntity({
+    required this.id,
+    this.parentId,
+    required this.name,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+
+  factory FavoriteFolderEntity.fromRow(QueryRow row) => FavoriteFolderEntity(
+    id: row.read<int>('id'),
+    parentId: row.readNullable<int>('parentId'),
+    name: row.read<String>('name'),
+    createdAt: row.read<int>('createdAt'),
+    updatedAt: row.read<int>('updatedAt'),
+  );
+
+  factory FavoriteFolderEntity.fromJson(Map<String, dynamic> json) {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    return FavoriteFolderEntity(
+      id: _asInt(json['id']),
+      parentId: json['parentId'] == null ? null : _asInt(json['parentId']),
+      name: (json['name'] as String?) ?? '',
+      createdAt: _asInt(json['createdAt'], fallback: now),
+      updatedAt: _asInt(json['updatedAt'], fallback: now),
+    );
+  }
+
+  final int id;
+  final int? parentId;
+  final String name;
+  final int createdAt;
+  final int updatedAt;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'parentId': parentId,
+    'name': name,
+    'createdAt': createdAt,
+    'updatedAt': updatedAt,
+  };
+
+  FavoriteFolderEntity copyWith({
+    int? id,
+    int? parentId,
+    bool clearParentId = false,
+    String? name,
+    int? createdAt,
+    int? updatedAt,
+  }) => FavoriteFolderEntity(
+    id: id ?? this.id,
+    parentId: clearParentId ? null : (parentId ?? this.parentId),
+    name: name ?? this.name,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+}
+
+/// Room v4 compatible entity for `favorite_items`.
+@immutable
+class FavoriteItemEntity {
+  const FavoriteItemEntity({
+    required this.id,
+    required this.folderId,
+    required this.videoId,
+    required this.title,
+    this.coverUrl = '',
+    this.duration = '',
+    this.isVip = false,
+    required this.addedAt,
+  });
+
+  factory FavoriteItemEntity.fromRow(QueryRow row) => FavoriteItemEntity(
+    id: row.read<int>('id'),
+    folderId: row.read<int>('folderId'),
+    videoId: row.read<String>('videoId'),
+    title: row.read<String>('title'),
+    coverUrl: row.read<String>('coverUrl'),
+    duration: row.read<String>('duration'),
+    isVip: row.read<int>('isVip') != 0,
+    addedAt: row.read<int>('addedAt'),
+  );
+
+  factory FavoriteItemEntity.fromJson(Map<String, dynamic> json) =>
+      FavoriteItemEntity(
+        id: _asInt(json['id']),
+        folderId: _asInt(json['folderId']),
+        videoId: (json['videoId'] as String?) ?? '',
+        title: (json['title'] as String?) ?? '',
+        coverUrl: (json['coverUrl'] as String?) ?? '',
+        duration: (json['duration'] as String?) ?? '',
+        isVip: _asBool(json['isVip']),
+        addedAt: _asInt(
+          json['addedAt'],
+          fallback: DateTime.now().millisecondsSinceEpoch,
+        ),
+      );
+
+  final int id;
+  final int folderId;
+  final String videoId;
+  final String title;
+  final String coverUrl;
+  final String duration;
+  final bool isVip;
+  final int addedAt;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'folderId': folderId,
+    'videoId': videoId,
+    'title': title,
+    'coverUrl': coverUrl,
+    'duration': duration,
+    'isVip': isVip,
+    'addedAt': addedAt,
+  };
+
+  FavoriteItemEntity copyWith({int? id, int? folderId, String? coverUrl, String? duration}) =>
+      FavoriteItemEntity(
+        id: id ?? this.id,
+        folderId: folderId ?? this.folderId,
+        videoId: videoId,
+        title: title,
+        coverUrl: coverUrl ?? this.coverUrl,
+        duration: duration ?? this.duration,
+        isVip: isVip,
+        addedAt: addedAt,
+      );
+}
+
+/// Room v4 compatible entity for `watch_history`.
+@immutable
+class WatchHistoryEntity {
+  const WatchHistoryEntity({
+    required this.videoId,
+    required this.title,
+    this.coverUrl = '',
+    this.duration = '',
+    this.isVip = false,
+    required this.watchedAt,
+    this.playbackPositionMs = 0,
+    this.totalDurationMs = 0,
+  });
+
+  factory WatchHistoryEntity.fromRow(QueryRow row) => WatchHistoryEntity(
+    videoId: row.read<String>('videoId'),
+    title: row.read<String>('title'),
+    coverUrl: row.read<String>('coverUrl'),
+    duration: row.read<String>('duration'),
+    isVip: row.read<int>('isVip') != 0,
+    watchedAt: row.read<int>('watchedAt'),
+    playbackPositionMs: row.read<int>('playbackPositionMs'),
+    totalDurationMs: row.read<int>('totalDurationMs'),
+  );
+
+  factory WatchHistoryEntity.fromJson(Map<String, dynamic> json) =>
+      WatchHistoryEntity(
+        videoId: (json['videoId'] as String?) ?? '',
+        title: (json['title'] as String?) ?? '',
+        coverUrl: (json['coverUrl'] as String?) ?? '',
+        duration: (json['duration'] as String?) ?? '',
+        isVip: _asBool(json['isVip']),
+        watchedAt: _asInt(
+          json['watchedAt'],
+          fallback: DateTime.now().millisecondsSinceEpoch,
+        ),
+        playbackPositionMs: _asInt(json['playbackPositionMs']),
+        totalDurationMs: _asInt(json['totalDurationMs']),
+      );
+
+  final String videoId;
+  final String title;
+  final String coverUrl;
+  final String duration;
+  final bool isVip;
+  final int watchedAt;
+  final int playbackPositionMs;
+  final int totalDurationMs;
+
+  Map<String, dynamic> toJson() => {
+    'videoId': videoId,
+    'title': title,
+    'coverUrl': coverUrl,
+    'duration': duration,
+    'isVip': isVip,
+    'watchedAt': watchedAt,
+    'playbackPositionMs': playbackPositionMs,
+    'totalDurationMs': totalDurationMs,
+  };
+
+  WatchHistoryEntity copyWith({String? coverUrl, String? duration}) =>
+      WatchHistoryEntity(
+        videoId: videoId,
+        title: title,
+        coverUrl: coverUrl ?? this.coverUrl,
+        duration: duration ?? this.duration,
+        isVip: isVip,
+        watchedAt: watchedAt,
+        playbackPositionMs: playbackPositionMs,
+        totalDurationMs: totalDurationMs,
+      );
+}
+
+/// Room v4 compatible entity for `watch_later`.
+@immutable
+class WatchLaterEntity {
+  const WatchLaterEntity({
+    required this.videoId,
+    required this.title,
+    this.coverUrl = '',
+    this.duration = '',
+    this.isVip = false,
+    required this.addedAt,
+  });
+
+  factory WatchLaterEntity.fromRow(QueryRow row) => WatchLaterEntity(
+    videoId: row.read<String>('videoId'),
+    title: row.read<String>('title'),
+    coverUrl: row.read<String>('coverUrl'),
+    duration: row.read<String>('duration'),
+    isVip: row.read<int>('isVip') != 0,
+    addedAt: row.read<int>('addedAt'),
+  );
+
+  factory WatchLaterEntity.fromJson(Map<String, dynamic> json) =>
+      WatchLaterEntity(
+        videoId: (json['videoId'] as String?) ?? '',
+        title: (json['title'] as String?) ?? '',
+        coverUrl: (json['coverUrl'] as String?) ?? '',
+        duration: (json['duration'] as String?) ?? '',
+        isVip: _asBool(json['isVip']),
+        addedAt: _asInt(
+          json['addedAt'],
+          fallback: DateTime.now().millisecondsSinceEpoch,
+        ),
+      );
+
+  final String videoId;
+  final String title;
+  final String coverUrl;
+  final String duration;
+  final bool isVip;
+  final int addedAt;
+
+  Map<String, dynamic> toJson() => {
+    'videoId': videoId,
+    'title': title,
+    'coverUrl': coverUrl,
+    'duration': duration,
+    'isVip': isVip,
+    'addedAt': addedAt,
+  };
+
+  VideoItem toVideoItem() => VideoItem(
+    id: videoId,
+    title: title,
+    barcode: videoId,
+    author: '',
+    viewsCount: 0,
+    viewsLabel: '',
+    publishDate: '',
+    timestampDaysAgo: 0,
+    duration: duration,
+    sizeLabel: '',
+    resolution: '1080P',
+    category: '',
+    tags: const [],
+    company: '',
+    series: '',
+    isVip: isVip,
+    posterSeed: videoId.hashCode.abs() % 5,
+    coverUrl: coverUrl,
+  );
+
+  WatchLaterEntity copyWith({String? coverUrl, String? duration}) =>
+      WatchLaterEntity(
+        videoId: videoId,
+        title: title,
+        coverUrl: coverUrl ?? this.coverUrl,
+        duration: duration ?? this.duration,
+        isVip: isVip,
+        addedAt: addedAt,
+      );
+}
+
+/// Room v4 compatible entity for `downloads`.
+@immutable
+class DownloadEntity {
+  const DownloadEntity({
+    required this.videoId,
+    required this.title,
+    this.coverUrl = '',
+    required this.savePath,
+    this.totalBytes = 0,
+    this.downloadedBytes = 0,
+    this.status = statusPending,
+    this.errorMessage,
+    this.speedBps = 0,
+    this.activeNodesCount = 0,
+    required this.createdAt,
+    this.completedAt,
+    this.cdnUrlsJson = '',
+    this.duration = '',
+  });
+
+  static const String statusPending = 'PENDING';
+  static const String statusDownloading = 'DOWNLOADING';
+  static const String statusPaused = 'PAUSED';
+  static const String statusCompleted = 'COMPLETED';
+  static const String statusFailed = 'FAILED';
+
+  factory DownloadEntity.fromRow(QueryRow row) => DownloadEntity(
+    videoId: row.read<String>('videoId'),
+    title: row.read<String>('title'),
+    coverUrl: row.read<String>('coverUrl'),
+    savePath: row.read<String>('savePath'),
+    totalBytes: row.read<int>('totalBytes'),
+    downloadedBytes: row.read<int>('downloadedBytes'),
+    status: row.read<String>('status'),
+    errorMessage: row.readNullable<String>('errorMessage'),
+    speedBps: row.read<int>('speedBps'),
+    activeNodesCount: row.read<int>('activeNodesCount'),
+    createdAt: row.read<int>('createdAt'),
+    completedAt: row.readNullable<int>('completedAt'),
+    cdnUrlsJson: row.read<String>('cdnUrlsJson'),
+    duration: row.read<String>('duration'),
+  );
+
+  factory DownloadEntity.fromJson(Map<String, dynamic> json) => DownloadEntity(
+    videoId: (json['videoId'] as String?) ?? '',
+    title: (json['title'] as String?) ?? '',
+    coverUrl: (json['coverUrl'] as String?) ?? '',
+    savePath: (json['savePath'] as String?) ?? '',
+    totalBytes: _asInt(json['totalBytes']),
+    downloadedBytes: _asInt(json['downloadedBytes']),
+    status: (json['status'] as String?) ?? statusPending,
+    errorMessage: json['errorMessage'] as String?,
+    speedBps: _asInt(json['speedBps']),
+    activeNodesCount: _asInt(json['activeNodesCount']),
+    createdAt: _asInt(
+      json['createdAt'],
+      fallback: DateTime.now().millisecondsSinceEpoch,
+    ),
+    completedAt:
+        json['completedAt'] == null ? null : _asInt(json['completedAt']),
+    cdnUrlsJson: (json['cdnUrlsJson'] as String?) ?? '',
+    duration: (json['duration'] as String?) ?? '',
+  );
+
+  final String videoId;
+  final String title;
+  final String coverUrl;
+  final String savePath;
+  final int totalBytes;
+  final int downloadedBytes;
+  final String status;
+  final String? errorMessage;
+  final int speedBps;
+  final int activeNodesCount;
+  final int createdAt;
+  final int? completedAt;
+  final String cdnUrlsJson;
+  final String duration;
+
+  double get progress =>
+      totalBytes > 0 ? (downloadedBytes / totalBytes).clamp(0.0, 1.0) : 0.0;
+
+  Map<String, dynamic> toJson() => {
+    'videoId': videoId,
+    'title': title,
+    'coverUrl': coverUrl,
+    'savePath': savePath,
+    'totalBytes': totalBytes,
+    'downloadedBytes': downloadedBytes,
+    'status': status,
+    'errorMessage': errorMessage,
+    'speedBps': speedBps,
+    'activeNodesCount': activeNodesCount,
+    'createdAt': createdAt,
+    'completedAt': completedAt,
+    'cdnUrlsJson': cdnUrlsJson,
+    'duration': duration,
+  };
+
+  DownloadEntity copyWith({
+    String? coverUrl,
+    String? savePath,
+    int? totalBytes,
+    int? downloadedBytes,
+    String? status,
+    int? completedAt,
+    String? duration,
+  }) => DownloadEntity(
+    videoId: videoId,
+    title: title,
+    coverUrl: coverUrl ?? this.coverUrl,
+    savePath: savePath ?? this.savePath,
+    totalBytes: totalBytes ?? this.totalBytes,
+    downloadedBytes: downloadedBytes ?? this.downloadedBytes,
+    status: status ?? this.status,
+    errorMessage: errorMessage,
+    speedBps: speedBps,
+    activeNodesCount: activeNodesCount,
+    createdAt: createdAt,
+    completedAt: completedAt ?? this.completedAt,
+    cdnUrlsJson: cdnUrlsJson,
+    duration: duration ?? this.duration,
+  );
+}
+
+/// Room v4 compatible entity for `search_history`.
+@immutable
+class SearchHistoryEntity {
+  const SearchHistoryEntity({required this.query, required this.searchedAt});
+
+  factory SearchHistoryEntity.fromRow(QueryRow row) => SearchHistoryEntity(
+    query: row.read<String>('query'),
+    searchedAt: row.read<int>('searchedAt'),
+  );
+
+  factory SearchHistoryEntity.fromJson(Map<String, dynamic> json) =>
+      SearchHistoryEntity(
+        query: (json['query'] as String?) ?? '',
+        searchedAt: _asInt(
+          json['searchedAt'],
+          fallback: DateTime.now().millisecondsSinceEpoch,
+        ),
+      );
+
+  final String query;
+  final int searchedAt;
+
+  Map<String, dynamic> toJson() => {'query': query, 'searchedAt': searchedAt};
+}
+
+int _asInt(Object? raw, {int fallback = 0}) {
+  if (raw is int) return raw;
+  if (raw is num) return raw.toInt();
+  if (raw is String) return int.tryParse(raw) ?? fallback;
+  return fallback;
+}
+
+bool _asBool(Object? raw) {
+  if (raw is bool) return raw;
+  if (raw is num) return raw != 0;
+  if (raw is String) {
+    final normalized = raw.trim().toLowerCase();
+    return normalized == 'true' || normalized == '1';
+  }
+  return false;
+}

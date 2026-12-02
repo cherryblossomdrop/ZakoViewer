@@ -1,0 +1,256 @@
+import 'dart:math';
+
+import 'package:dio/dio.dart';
+
+import '../../../core/logger/zako_logger.dart';
+import '../../../core/network/network_client_provider.dart';
+import 'cos_crypto.dart';
+import 'cos_models.dart';
+
+/// Callback type for diagnostic logging inside [CosApiClient].
+typedef CosApiDiagnosticLogger =
+    void Function(ZakoLogLevel level, String tag, String message);
+
+/// Encrypted CosAV REST API client backed by Dio and background-isolate crypto.
+class CosApiClient {
+  CosApiClient({
+    required this.dio,
+    this.baseUrlOverride,
+    String? cloudConfigUrl,
+    this.onLog,
+  }) : _cloudConfigUrl = cloudConfigUrl ?? defaultCloudServerUrl,
+       _deviceId = _generateDeviceId();
+
+  static const String _tag = 'CosApiClient';
+  static const String defaultCloudServerUrl =
+      'https://di4n3-c01.tos-cn-hongkong.bytepluses.com/cossvr2025.txt';
+  static const String defaultApiBaseUrl = 'https://api.cos-dkop.net/api/app/v1';
+
+  final Dio dio;
+  final String? baseUrlOverride;
+  final String _cloudConfigUrl;
+  final CosApiDiagnosticLogger? onLog;
+  final String _deviceId;
+  String? _resolvedBaseUrl;
+
+  static String _generateDeviceId() {
+    final rng = Random.secure();
+    const hexChars = '0123456789abcdef';
+    return List.generate(32, (_) => hexChars[rng.nextInt(16)]).join();
+  }
+
+  String _generateTokenParam() {
+    final unixSeconds = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    return 'CosAppMakeBigMoney,$unixSeconds';
+  }
+
+  void _log(ZakoLogLevel level, String message) {
+    onLog?.call(level, _tag, message);
+  }
+
+  /// Resolves the API base URL from cloud config, falling back to [defaultApiBaseUrl].
+  Future<String> getBaseUrl({CancelToken? cancelToken}) async {
+    final override = baseUrlOverride?.trim();
+    if (override != null && override.isNotEmpty) {
+      return override.endsWith('/')
+          ? override.substring(0, override.length - 1)
+          : override;
+    }
+    if (_resolvedBaseUrl != null) return _resolvedBaseUrl!;
+
+    try {
+      _log(
+        ZakoLogLevel.debug,
+        'Resolving CosAV base URL from $_cloudConfigUrl',
+      );
+      final resp = await dio.get<String>(
+        _cloudConfigUrl,
+        cancelToken: cancelToken,
+        options: Options(
+          responseType: ResponseType.plain,
+          receiveTimeout: const Duration(seconds: 3),
+          sendTimeout: const Duration(seconds: 3),
+          headers: const {'User-Agent': kDefaultNetworkUserAgent},
+        ),
+      );
+      final statusCode = resp.statusCode ?? 0;
+      if (statusCode >= 200 && statusCode < 300) {
+        final encrypted = (resp.data ?? '').trim();
+        if (encrypted.isNotEmpty) {
+          final decrypted = (await CosCrypto.decryptInIsolate(encrypted)).trim();
+          if (isHttpUrl(decrypted)) {
+            final normalized = decrypted.endsWith('/')
+                ? decrypted.substring(0, decrypted.length - 1)
+                : decrypted;
+            _resolvedBaseUrl = normalized;
+            _log(ZakoLogLevel.info, 'Resolved cloud API URL: $normalized');
+            return normalized;
+          }
+        }
+      }
+    } on DioException catch (e) {
+      if (CancelToken.isCancel(e)) rethrow;
+      _log(
+        ZakoLogLevel.warn,
+        'Cloud bootstrap failed, falling back to default API URL: ${e.message}',
+      );
+    } catch (e) {
+      _log(
+        ZakoLogLevel.warn,
+        'Cloud bootstrap error, falling back to default API URL: $e',
+      );
+    }
+
+    _resolvedBaseUrl = defaultApiBaseUrl;
+    return defaultApiBaseUrl;
+  }
+
+  Future<dynamic> _executeGet(
+    String pathAndQuery, {
+    CancelToken? cancelToken,
+  }) async {
+    final baseUrl = await getBaseUrl(cancelToken: cancelToken);
+    final url = '$baseUrl$pathAndQuery';
+
+    final response = await dio.get<String>(
+      url,
+      cancelToken: cancelToken,
+      options: Options(
+        responseType: ResponseType.plain,
+        headers: {
+          'Content-Type': 'application/json',
+          'Tokenparam': _generateTokenParam(),
+          'userParams': '',
+          'X-Device-Id': _deviceId,
+          'User-Agent': kDefaultNetworkUserAgent,
+        },
+      ),
+    );
+
+    final statusCode = response.statusCode ?? 0;
+    if (statusCode == 429) {
+      throw const CosApiException(429, '搜索请求过于频繁，请稍候再试');
+    }
+    if (statusCode < 200 || statusCode >= 300) {
+      throw CosApiException(statusCode, 'API error: HTTP $statusCode');
+    }
+
+    final rawBody = response.data ?? '';
+    if (rawBody.trim().isEmpty) {
+      throw const CosApiException(-1, '服务端返回空响应');
+    }
+
+    final envelopeResult =
+        await CosCrypto.parseAndDecryptEnvelopeInIsolate(rawBody);
+    if (envelopeResult.hasError) {
+      final code = envelopeResult.errorCode ?? -1;
+      final msg = envelopeResult.errorMessage ?? '服务业务异常 (code=$code)';
+      _log(ZakoLogLevel.warn, 'API error on $pathAndQuery: [$code] $msg');
+      throw CosApiException(code, msg);
+    }
+    return envelopeResult.payload;
+  }
+
+  /// Fetches recommended videos (`/video/recommend`).
+  Future<List<CosVideoItem>> getVideoRecommend({
+    CancelToken? cancelToken,
+  }) async {
+    final payload = await _executeGet(
+      '/video/recommend',
+      cancelToken: cancelToken,
+    );
+    if (payload is List) {
+      return [
+        for (final item in payload)
+          if (item is Map<String, dynamic>)
+            CosVideoItem.fromJson(item)
+          else if (item is Map)
+            CosVideoItem.fromJson(Map<String, dynamic>.from(item)),
+      ];
+    }
+    if (payload is Map<String, dynamic>) {
+      return CosVideoListResponse.fromJson(payload).items;
+    }
+    if (payload is Map) {
+      return CosVideoListResponse.fromJson(
+        Map<String, dynamic>.from(payload),
+      ).items;
+    }
+    return const [];
+  }
+
+  /// Fetches paginated video lists (`/video/lists`) using strictly 1-based [page].
+  Future<CosVideoListResponse> getVideoLists({
+    int page = 1,
+    String order = '',
+    String keyword = '',
+    String tags = '',
+    int limit = 20,
+    CancelToken? cancelToken,
+  }) async {
+    final safePage = page < 1 ? 1 : page;
+    final params = <String>[];
+    if (keyword.isNotEmpty) {
+      params.add('kw=${Uri.encodeQueryComponent(keyword)}');
+    }
+    if (tags.isNotEmpty) {
+      params.add('tags=${Uri.encodeQueryComponent(tags)}');
+    }
+    if (order.isNotEmpty) {
+      params.add('order=${Uri.encodeQueryComponent(order)}');
+    }
+    params.add('page=$safePage');
+    params.add('limit=$limit');
+
+    final pathAndQuery = '/video/lists?${params.join('&')}';
+    final payload = await _executeGet(pathAndQuery, cancelToken: cancelToken);
+    final parsed = switch (payload) {
+      Map<String, dynamic>() => CosVideoListResponse.fromJson(payload),
+      Map() => CosVideoListResponse.fromJson(Map<String, dynamic>.from(payload)),
+      _ => const CosVideoListResponse(),
+    };
+
+    if (parsed.code != null && parsed.code != 0 && parsed.code != 200) {
+      final errMsg = parsed.msg ??
+          parsed.message ??
+          (parsed.code == 429
+              ? '搜索请求过于频繁，请稍候再试'
+              : '服务端返回异常 (code=${parsed.code})');
+      throw CosApiException(parsed.code!, errMsg);
+    }
+    return parsed;
+  }
+
+  /// Fetches full video metadata, lines, comments, and `cnxh` related items.
+  Future<CosVideoItem?> getVideoDetail(
+    String id, {
+    CancelToken? cancelToken,
+  }) async {
+    final encodedId = Uri.encodeQueryComponent(id);
+    final payload = await _executeGet(
+      '/video/videoinfo?id=$encodedId',
+      cancelToken: cancelToken,
+    );
+    if (payload is Map<String, dynamic>) {
+      return CosVideoItem.fromJson(payload);
+    }
+    if (payload is Map) {
+      return CosVideoItem.fromJson(Map<String, dynamic>.from(payload));
+    }
+    return null;
+  }
+
+  /// Searches videos by [keyword] ordered by views (`order=mv`) at 1-based [page].
+  Future<CosVideoListResponse> searchVideos(
+    String keyword, {
+    int page = 1,
+    CancelToken? cancelToken,
+  }) {
+    return getVideoLists(
+      page: page,
+      order: 'mv',
+      keyword: keyword,
+      cancelToken: cancelToken,
+    );
+  }
+}

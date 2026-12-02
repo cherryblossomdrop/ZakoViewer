@@ -1,0 +1,139 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/platform/platform_providers.dart';
+import '../models/video_models.dart';
+import 'seed_videos_data.dart';
+
+/// Contract for loading the video catalog from memory, network, or local cache.
+abstract interface class CatalogRepository {
+  bool get requiresActivation;
+
+  List<VideoItem> loadCatalog();
+}
+
+/// Default test-safe in-memory catalog repository backed by [kSeedVideos].
+class InMemoryCatalogRepository implements CatalogRepository {
+  InMemoryCatalogRepository({
+    List<VideoItem>? seed,
+    this.requiresActivation = false,
+  }) : _seed = List<VideoItem>.unmodifiable(seed ?? kSeedVideos);
+
+  final List<VideoItem> _seed;
+
+  @override
+  final bool requiresActivation;
+
+  @override
+  List<VideoItem> loadCatalog() => _seed;
+}
+
+final catalogRepositoryProvider = Provider<CatalogRepository>(
+  (ref) => InMemoryCatalogRepository(),
+);
+
+/// Full catalog of videos supplied by [catalogRepositoryProvider].
+final catalogVideosProvider = Provider<List<VideoItem>>(
+  (ref) => ref.watch(catalogRepositoryProvider).loadCatalog(),
+);
+
+/// In-memory cache of live remote videos fetched via [VideoDataSource].
+class RemoteVideosCacheNotifier extends Notifier<Map<String, VideoItem>> {
+  @override
+  Map<String, VideoItem> build() => const {};
+
+  void put(VideoItem video) {
+    if (video.id.isEmpty) return;
+    state = Map.unmodifiable({...state, video.id: video});
+  }
+
+  void putAll(Iterable<VideoItem> videos) {
+    final next = Map<String, VideoItem>.from(state);
+    var changed = false;
+    for (final video in videos) {
+      if (video.id.isEmpty) continue;
+      final existing = next[video.id];
+      if (existing != null &&
+          video.videoLines.isEmpty &&
+          video.mp4Lines.isEmpty &&
+          video.namedLines.isEmpty &&
+          video.comments.isEmpty &&
+          video.relatedVideos.isEmpty) {
+        next[video.id] = video.copyWith(
+          videoLines: existing.videoLines,
+          mp4Lines: existing.mp4Lines,
+          namedLines: video.namedLines.isNotEmpty
+              ? video.namedLines
+              : existing.namedLines,
+          comments: existing.comments,
+          relatedVideos: existing.relatedVideos,
+          trendingVideos: video.trendingVideos.isNotEmpty
+              ? video.trendingVideos
+              : existing.trendingVideos,
+          viewsCount: video.viewsCount > 0
+              ? video.viewsCount
+              : existing.viewsCount,
+          viewsLabel: video.viewsLabel.isNotEmpty
+              ? video.viewsLabel
+              : existing.viewsLabel,
+          author: video.author.isNotEmpty ? video.author : existing.author,
+          duration: video.duration.isNotEmpty
+              ? video.duration
+              : existing.duration,
+        );
+      } else {
+        next[video.id] = video;
+      }
+      changed = true;
+    }
+    if (changed) {
+      state = Map.unmodifiable(next);
+    }
+  }
+}
+
+final remoteVideosCacheProvider =
+    NotifierProvider<RemoteVideosCacheNotifier, Map<String, VideoItem>>(
+      RemoteVideosCacheNotifier.new,
+    );
+
+/// Lazily built unmodifiable lookup map (`videoId -> VideoItem`) for O(1) access,
+/// merging local seed catalog and cached remote items.
+final videosByIdProvider = Provider<Map<String, VideoItem>>((ref) {
+  final catalog = ref.watch(catalogVideosProvider);
+  final remote = ref.watch(remoteVideosCacheProvider);
+  return Map.unmodifiable({
+    for (final video in catalog) video.id: video,
+    ...remote,
+  });
+});
+
+/// Lazily computed and cached related videos for a given `videoId`.
+final relatedVideosProvider =
+    Provider.family<List<VideoItem>, String>((ref, videoId) {
+  final liveMode = ref.watch(liveNetworkModeProvider);
+  final catalog = ref.watch(catalogVideosProvider);
+  final current = ref.watch(videosByIdProvider)[videoId];
+  if (current == null) return const [];
+  if (current.relatedVideos.isNotEmpty) {
+    return List.unmodifiable(current.relatedVideos.take(12));
+  }
+  if (liveMode || !catalog.any((v) => v.id == current.id)) {
+    return const <VideoItem>[];
+  }
+  final others = catalog.where((v) => v.id != current.id).toList();
+  others.sort((a, b) {
+    final aMatch = a.category == current.category ? 0 : 1;
+    final bMatch = b.category == current.category ? 0 : 1;
+    if (aMatch != bMatch) return aMatch.compareTo(bMatch);
+    return b.viewsCount.compareTo(a.viewsCount);
+  });
+  return List.unmodifiable(others.take(6));
+});
+
+/// Lazily exposed trending videos attached to a cached [VideoItem].
+final trendingVideosProvider =
+    Provider.family<List<VideoItem>, String>((ref, videoId) {
+  final current = ref.watch(videosByIdProvider)[videoId];
+  if (current == null || current.trendingVideos.isEmpty) return const [];
+  return List.unmodifiable(current.trendingVideos);
+});

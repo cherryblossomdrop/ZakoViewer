@@ -1,0 +1,205 @@
+import 'package:dio/dio.dart';
+
+import '../../../core/logger/zako_logger.dart';
+import '../../../core/network/network_client_provider.dart';
+import '../../../core/webview/web_challenge_models.dart';
+import '../../models/video_models.dart';
+import '../video_data_source.dart';
+import 'jav_guru_parser.dart';
+
+/// Reads the persisted Cookie & User-Agent clearance pair for a source.
+typedef SourceClearanceReader = ({String cookie, String userAgent}) Function();
+
+/// Diagnostic logger callback shared by data sources.
+typedef SourceDiagnosticLogger =
+    void Function(ZakoLogLevel level, String tag, String message);
+
+/// [VideoDataSource] plugin scraping `jav.guru` HTML pages and propagating
+/// [CloudflareChallengeException] when manual human verification is required.
+class JavGuruDataSource implements VideoDataSource {
+  JavGuruDataSource({
+    required this.dio,
+    required this.clearanceReader,
+    this.baseUrl = defaultBaseUrl,
+    this.onLog,
+  });
+
+  static const String _tag = 'JavGuruDataSource';
+  static const String defaultBaseUrl = 'https://jav.guru';
+
+  final Dio dio;
+  final SourceClearanceReader clearanceReader;
+  final String baseUrl;
+  final SourceDiagnosticLogger? onLog;
+
+  @override
+  String get id => JavGuruParser.sourceId;
+
+  @override
+  String get displayName => 'JavGuru';
+
+  String get _cleanBaseUrl => baseUrl.endsWith('/')
+      ? baseUrl.substring(0, baseUrl.length - 1)
+      : baseUrl;
+
+  void _log(ZakoLogLevel level, String message) {
+    onLog?.call(level, _tag, message);
+  }
+
+  @override
+  Future<List<VideoItem>> getRecommend({CancelToken? cancelToken}) async {
+    final result = await getVideoLists(page: 1, cancelToken: cancelToken);
+    return result.items;
+  }
+
+  @override
+  Future<VideoPageResult> getVideoLists({
+    int page = 1,
+    String order = '',
+    String keyword = '',
+    String tags = '',
+    int limit = 20,
+    CancelToken? cancelToken,
+  }) async {
+    final safePage = page < 1 ? 1 : page;
+    final requestUrl = _buildListUrl(
+      page: safePage,
+      order: order,
+      keyword: keyword,
+      tags: tags,
+    );
+
+    final html = await _fetchHtml(requestUrl, cancelToken: cancelToken);
+    final parsed = await JavGuruParser.parseListWithPaginationAsync(html);
+    final items = parsed.items;
+    final totalCount = items.isEmpty
+        ? 0
+        : (parsed.hasNextPage || items.length >= limit)
+        ? safePage * items.length + items.length
+        : (safePage - 1) * limit + items.length;
+
+    return VideoPageResult(
+      items: items,
+      totalCount: totalCount,
+      page: safePage,
+    );
+  }
+
+  @override
+  Future<VideoItem?> getVideoDetail(
+    String id, {
+    CancelToken? cancelToken,
+  }) async {
+    final detailUrl = JavGuruParser.buildDetailUrl(id, baseUrl: _cleanBaseUrl);
+    final html = await _fetchHtml(detailUrl, cancelToken: cancelToken);
+    return JavGuruParser.parseDetailAsync(id, html);
+  }
+
+  @override
+  Future<VideoPageResult> searchVideos(
+    String keyword, {
+    int page = 1,
+    CancelToken? cancelToken,
+  }) {
+    return getVideoLists(
+      page: page,
+      keyword: keyword,
+      cancelToken: cancelToken,
+    );
+  }
+
+  String _buildListUrl({
+    required int page,
+    required String order,
+    required String keyword,
+    required String tags,
+  }) {
+    final trimmedKeyword = keyword.trim();
+    final trimmedTags = tags.trim();
+    final normalizedOrder = order.trim().toLowerCase();
+
+    String url;
+    if (trimmedKeyword.isNotEmpty) {
+      final encoded = Uri.encodeQueryComponent(trimmedKeyword);
+      url = page == 1
+          ? '$_cleanBaseUrl/?s=$encoded'
+          : '$_cleanBaseUrl/page/$page/?s=$encoded';
+    } else if (trimmedTags.isNotEmpty) {
+      final slug = Uri.encodeComponent(
+        trimmedTags.toLowerCase().replaceAll(RegExp(r'\s+'), '-'),
+      );
+      url = page == 1
+          ? '$_cleanBaseUrl/tag/$slug/'
+          : '$_cleanBaseUrl/tag/$slug/page/$page/';
+    } else {
+      url = page == 1 ? '$_cleanBaseUrl/' : '$_cleanBaseUrl/page/$page/';
+    }
+
+    if (normalizedOrder == 'mv') {
+      final uri = Uri.parse(url);
+      final nextParams = Map<String, String>.from(uri.queryParameters)
+        ..['orderby'] = 'views';
+      return uri.replace(queryParameters: nextParams).toString();
+    }
+    return url;
+  }
+
+  Future<String> _fetchHtml(
+    String requestUrl, {
+    CancelToken? cancelToken,
+  }) async {
+    final clearance = clearanceReader();
+    final ua = clearance.userAgent.trim().isNotEmpty
+        ? clearance.userAgent.trim()
+        : kDefaultNetworkUserAgent;
+    final cookie = clearance.cookie.trim();
+
+    final headers = <String, dynamic>{
+      'User-Agent': ua,
+      'Referer': '$_cleanBaseUrl/',
+      'Accept':
+          'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      if (cookie.isNotEmpty) 'Cookie': cookie,
+    };
+
+    _log(ZakoLogLevel.debug, 'GET $requestUrl');
+    final response = await dio.get<String>(
+      requestUrl,
+      cancelToken: cancelToken,
+      options: Options(
+        responseType: ResponseType.plain,
+        headers: headers,
+        validateStatus: (code) => code != null && code < 600,
+      ),
+    );
+
+    final statusCode = response.statusCode;
+    final body = response.data ?? '';
+
+    if (JavGuruParser.isCloudflareChallenge(
+      statusCode: statusCode,
+      body: body,
+      headers: response.headers.map,
+    )) {
+      _log(
+        ZakoLogLevel.warn,
+        'Cloudflare challenge encountered ($statusCode) at $requestUrl',
+      );
+      throw CloudflareChallengeException(
+        sourceId: id,
+        targetUrl: requestUrl,
+      );
+    }
+
+    if (statusCode == null || statusCode < 200 || statusCode >= 400) {
+      _log(ZakoLogLevel.warn, 'HTTP $statusCode from $requestUrl');
+      throw DioException.badResponse(
+        statusCode: statusCode ?? 0,
+        requestOptions: response.requestOptions,
+        response: response,
+      );
+    }
+
+    return body;
+  }
+}

@@ -1,0 +1,180 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../local/zako_db_models.dart';
+import '../models/library_models.dart';
+import 'seed_library_data.dart';
+
+/// Persistence contract for hierarchical favorite folders and video references.
+abstract interface class FavoritesRepository {
+  List<FavoriteFolder> loadFolders();
+
+  List<FavoriteVideo> loadItems();
+
+  Stream<List<FavoriteFolder>>? watchFolders() => null;
+
+  Stream<List<FavoriteVideo>>? watchItems() => null;
+
+  Future<void> saveFolders(List<FavoriteFolder> folders);
+
+  Future<void> saveItems(List<FavoriteVideo> items);
+}
+
+/// Ephemeral in-memory favorites repository backed by seed folders & items.
+class InMemoryFavoritesRepository implements FavoritesRepository {
+  InMemoryFavoritesRepository({
+    List<FavoriteFolder>? seedFolders,
+    List<FavoriteVideo>? seedItems,
+  }) : _folders = List<FavoriteFolder>.unmodifiable(
+         seedFolders ?? kSeedFavoriteFolders,
+       ),
+       _items = List<FavoriteVideo>.unmodifiable(
+         seedItems ?? kSeedFavoriteItems,
+       );
+
+  List<FavoriteFolder> _folders;
+  List<FavoriteVideo> _items;
+
+  @override
+  List<FavoriteFolder> loadFolders() => _folders;
+
+  @override
+  List<FavoriteVideo> loadItems() => _items;
+
+  @override
+  Stream<List<FavoriteFolder>>? watchFolders() => null;
+
+  @override
+  Stream<List<FavoriteVideo>>? watchItems() => null;
+
+  @override
+  Future<void> saveFolders(List<FavoriteFolder> folders) async {
+    _folders = List<FavoriteFolder>.unmodifiable(folders);
+  }
+
+  @override
+  Future<void> saveItems(List<FavoriteVideo> items) async {
+    _items = List<FavoriteVideo>.unmodifiable(items);
+  }
+}
+
+final favoritesRepositoryProvider = Provider<FavoritesRepository>(
+  (ref) => InMemoryFavoritesRepository(),
+);
+
+/// Persistence contract for offline download queue tasks.
+abstract interface class DownloadsRepository {
+  List<DownloadTask> loadTasks();
+
+  Stream<List<DownloadTask>>? watchTasks() => null;
+
+  Future<void> saveTasks(List<DownloadTask> tasks);
+}
+
+/// Ephemeral in-memory downloads repository backed by [kSeedDownloadTasks].
+class InMemoryDownloadsRepository implements DownloadsRepository {
+  InMemoryDownloadsRepository({List<DownloadTask>? seedTasks})
+    : _tasks = List<DownloadTask>.unmodifiable(
+        seedTasks ?? kSeedDownloadTasks,
+      );
+
+  List<DownloadTask> _tasks;
+
+  @override
+  List<DownloadTask> loadTasks() => _tasks;
+
+  @override
+  Stream<List<DownloadTask>>? watchTasks() => null;
+
+  @override
+  Future<void> saveTasks(List<DownloadTask> tasks) async {
+    _tasks = List<DownloadTask>.unmodifiable(tasks);
+  }
+}
+
+final downloadsRepositoryProvider = Provider<DownloadsRepository>(
+  (ref) => InMemoryDownloadsRepository(),
+);
+
+/// Persistence contract for watch history, watch-later queue, and search history.
+abstract interface class HistoryRepository {
+  List<WatchHistoryEntry> loadEntries();
+
+  Stream<List<WatchHistoryEntry>>? watchEntries() => null;
+
+  Future<void> saveEntries(List<WatchHistoryEntry> entries);
+
+  List<String> loadWatchLaterIds();
+
+  Stream<List<String>>? watchWatchLaterIds() => null;
+
+  Stream<List<WatchLaterEntity>>? watchWatchLaterEntities() => null;
+
+  Future<void> saveWatchLaterIds(List<String> videoIds);
+
+  List<String> loadSearchHistory();
+
+  Stream<List<String>>? watchSearchHistory() => null;
+
+  Future<void> saveSearchHistory(List<String> queries);
+}
+
+/// Ephemeral in-memory history repository backed by seed collections.
+class InMemoryHistoryRepository implements HistoryRepository {
+  InMemoryHistoryRepository({
+    List<WatchHistoryEntry>? seedEntries,
+    List<String>? seedWatchLaterIds,
+    List<String>? seedSearchHistory,
+  }) : _entries = List<WatchHistoryEntry>.unmodifiable(
+         seedEntries ?? kSeedHistoryEntries,
+       ),
+       _watchLaterIds = List<String>.unmodifiable(
+         seedWatchLaterIds ?? const ['v02', 'v06', 'v10'],
+       ),
+       _searchHistory = List<String>.unmodifiable(
+         seedSearchHistory ?? const ['WinUI 3', 'Zygote', '莫奈取色', 'libmpv'],
+       );
+
+  List<WatchHistoryEntry> _entries;
+  List<String> _watchLaterIds;
+  List<String> _searchHistory;
+
+  @override
+  List<WatchHistoryEntry> loadEntries() => _entries;
+
+  @override
+  Stream<List<WatchHistoryEntry>>? watchEntries() => null;
+
+  @override
+  Future<void> saveEntries(List<WatchHistoryEntry> entries) async {
+    _entries = List<WatchHistoryEntry>.unmodifiable(entries);
+  }
+
+  @override
+  List<String> loadWatchLaterIds() => _watchLaterIds;
+
+  @override
+  Stream<List<String>>? watchWatchLaterIds() => null;
+
+  @override
+  Stream<List<WatchLaterEntity>>? watchWatchLaterEntities() => null;
+
+  @override
+  Future<void> saveWatchLaterIds(List<String> videoIds) async {
+    _watchLaterIds = List<String>.unmodifiable(videoIds);
+  }
+
+  @override
+  List<String> loadSearchHistory() => _searchHistory;
+
+  @override
+  Stream<List<String>>? watchSearchHistory() => null;
+
+  @override
+  Future<void> saveSearchHistory(List<String> queries) async {
+    _searchHistory = List<String>.unmodifiable(queries);
+  }
+}
+
+final historyRepositoryProvider = Provider<HistoryRepository>(
+  (ref) => InMemoryHistoryRepository(),
+);

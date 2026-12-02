@@ -1,0 +1,185 @@
+import 'package:flutter/foundation.dart';
+
+/// Time window filter options shared across Home feed queries and dialogs.
+enum HomeTimeRange {
+  all('全部'),
+  sevenDays('近7天'),
+  thirtyDays('近30天');
+
+  const HomeTimeRange(this.label);
+  final String label;
+}
+
+/// Sort dimension options shared across Home feed queries and dialogs.
+enum HomeSortDimension {
+  views('按观看量'),
+  publishDate('按发布日'),
+  duration('按总时长');
+
+  const HomeSortDimension(this.label);
+  final String label;
+}
+
+/// Sort direction options shared across Home feed queries and dialogs.
+enum HomeSortDirection {
+  desc('降序排列'),
+  asc('升序排列');
+
+  const HomeSortDirection(this.label);
+  final String label;
+}
+
+/// Comment attached to a [VideoItem].
+@immutable
+class CommentItem {
+  const CommentItem({
+    required this.author,
+    required this.date,
+    required this.content,
+  });
+
+  final String author;
+  final String date;
+  final String content;
+}
+
+/// Named stream endpoint (direct media URL or embed/redirect page) for a [VideoItem].
+@immutable
+class VideoStreamLine {
+  const VideoStreamLine({
+    required this.name,
+    required this.url,
+    this.headers = const {},
+    this.isEmbed = false,
+  });
+
+  final String name;
+  final String url;
+  final Map<String, String> headers;
+  final bool isEmbed;
+}
+
+/// Canonical domain video item used across catalog, detail, player, and lists.
+@immutable
+class VideoItem {
+  const VideoItem({
+    required this.id,
+    required this.title,
+    required this.barcode,
+    required this.author,
+    required this.viewsCount,
+    required this.viewsLabel,
+    required this.publishDate,
+    required this.timestampDaysAgo,
+    required this.duration,
+    required this.sizeLabel,
+    required this.resolution,
+    required this.category,
+    required this.tags,
+    required this.company,
+    required this.series,
+    required this.isVip,
+    required this.posterSeed,
+    this.comments = const [],
+    this.coverUrl = '',
+    this.videoLines = const [],
+    this.mp4Lines = const [],
+    this.namedLines = const [],
+    this.relatedVideos = const [],
+    this.trendingVideos = const [],
+    this.sourceId = 'cosav',
+  });
+
+  final String id;
+  final String title;
+  final String barcode;
+  final String author;
+  final int viewsCount;
+  final String viewsLabel;
+  final String publishDate;
+  final int timestampDaysAgo;
+  final String duration;
+  final String sizeLabel;
+  final String resolution;
+  final String category;
+  final List<String> tags;
+  final String company;
+  final String series;
+  final bool isVip;
+  final int posterSeed;
+  final List<CommentItem> comments;
+  final String coverUrl;
+  final List<String> videoLines;
+  final List<String> mp4Lines;
+  final List<VideoStreamLine> namedLines;
+  final List<VideoItem> relatedVideos;
+  final List<VideoItem> trendingVideos;
+  final String sourceId;
+
+  VideoItem copyWith({
+    String? id,
+    String? title,
+    String? barcode,
+    String? author,
+    int? viewsCount,
+    String? viewsLabel,
+    String? publishDate,
+    int? timestampDaysAgo,
+    String? duration,
+    String? sizeLabel,
+    String? resolution,
+    String? category,
+    List<String>? tags,
+    String? company,
+    String? series,
+    bool? isVip,
+    int? posterSeed,
+    List<CommentItem>? comments,
+    String? coverUrl,
+    List<String>? videoLines,
+    List<String>? mp4Lines,
+    List<VideoStreamLine>? namedLines,
+    List<VideoItem>? relatedVideos,
+    List<VideoItem>? trendingVideos,
+    String? sourceId,
+  }) {
+    return VideoItem(
+      id: id ?? this.id,
+      title: title ?? this.title,
+      barcode: barcode ?? this.barcode,
+      author: author ?? this.author,
+      viewsCount: viewsCount ?? this.viewsCount,
+      viewsLabel: viewsLabel ?? this.viewsLabel,
+      publishDate: publishDate ?? this.publishDate,
+      timestampDaysAgo: timestampDaysAgo ?? this.timestampDaysAgo,
+      duration: duration ?? this.duration,
+      sizeLabel: sizeLabel ?? this.sizeLabel,
+      resolution: resolution ?? this.resolution,
+      category: category ?? this.category,
+      tags: tags ?? this.tags,
+      company: company ?? this.company,
+      series: series ?? this.series,
+      isVip: isVip ?? this.isVip,
+      posterSeed: posterSeed ?? this.posterSeed,
+      comments: comments ?? this.comments,
+      coverUrl: coverUrl ?? this.coverUrl,
+      videoLines: videoLines ?? this.videoLines,
+      mp4Lines: mp4Lines ?? this.mp4Lines,
+      namedLines: namedLines ?? this.namedLines,
+      relatedVideos: relatedVideos ?? this.relatedVideos,
+      trendingVideos: trendingVideos ?? this.trendingVideos,
+      sourceId: sourceId ?? this.sourceId,
+    );
+  }
+
+  /// Ordered searchable text fields inspected by search query matching.
+  List<String> get searchableFields => [
+    title,
+    author,
+    barcode,
+    company,
+    series,
+    category,
+    ...tags,
+  ];
+}

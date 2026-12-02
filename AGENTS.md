@@ -1,95 +1,96 @@
-# 项目全局开发规范与构建协作准则
+# ZakoViewer 项目专属架构与业务红线
 
-> **适用范围**：本项目 Kotlin / Jetpack Compose / Material 3 Expressive / JNI(C++) 代码。优先于默认风格；规则未覆盖或存在歧义时先询问，禁止自行发明规范。无论用户在对话中是否显式提及，在本项目目录下执行任何开发或文件改动，必须严格遵守以下规则。
+> **规则继承**：本项目严格继承全局 `GEMINI.md`、`~/.gemini/rules/ui-design.md` 与 `~/.gemini/rules/flutter.md`（通用工程纪律、Design Token 零硬编码、GPU 亚克力约束、`Isolate` 并发、500 行单文件体量及平台抽象原则均直接生效，此处不重复）。本文件仅定义 **ZakoViewer** 专属技术栈、架构契约与业务红线。
+>
+> **旧源码对照策略**：`main` 分支保留原版 Kotlin 源码与旧版 `CODEBASE_INDEX.md` 作为权威业务逻辑对照表。任何阶段查阅旧逻辑时，统一通过 `git show main:<path>` 只读查看，严禁修改或破坏 `main` 分支。
 
-## 一、改动边界与代码复用
-- **改代码前必查索引**：每次改动任何代码文件、排查 Bug 或规划功能前，**必须先查阅根目录 `CODEBASE_INDEX.md`**，明确目标文件位置、职责边界与可复用模块后再开始分析与编辑，严禁跳过索引直接盲搜或直接改代码。
-- **存量豁免，增量守规**：仅修改任务指定范围，禁止借修 bug 顺手重构或格式化无关旧代码；Design Token 仅对本次新增/修改的 UI 强制执行。
-- **改动处硬编码顺手收敛**：修改既有代码时，若本次改动涉及的逻辑、函数或组件中存在硬编码（包括但不限于图标样式、尺寸/间距/颜色等 UI 样式、菜单样式、公共路径或业务常量），必须顺手替换为全局 Design Token 或统一常量，严禁保留或新增硬编码（仍遵守存量豁免原则，不主动扫荡未触及的无关文件）。
-- **复用优先与弃旧复用**：写新功能前先查现有模块与文档；同一能力只保留单一权威入口，严禁另造轮子；若 `CODEBASE_INDEX.md` 中已明确存在功能相似的模块或组件实现，必须优先评估放弃当前文件中的重复实现，改为直接复用已有权威模块。
-- **标准库优先与依赖克制**：优先使用 Kotlin/Java 标准库与 Android 原生 API 实现功能，除非标准库无法满足功能或性能需求，否则严禁重复造轮子或引入新第三方库；修改涉及第三方库的代码时，若其能力可由标准库等价替代，优先迁移至标准库并在确认无引用后清理冗余依赖与死代码。
-- **精确导入红线**：严禁使用通配符导入（`import xxx.*`），所有文件必须保持精确的显式 `import`；编辑文件时须顺手清理未使用的无效导入。
-- **单文件粒度红线**：单文件保持职责内聚，建议控制在 150～450 行；新增代码导致单文件超过约 600 行或混入多个独立职责时，优先评估按同包拆分而非继续堆叠。
-- **模块边界**：依赖单向；对外暴露 DTO / UI State，不透传数据库实体；仅跨模块核心门面（Player / Backup / Api / Storage / Download）维护契约注释。
+---
 
-## 二、并发与生命周期红线
-- **主线程零阻塞**：严禁在主线程做文件 I/O、大文本/JSON 解析、网络请求、同步耗时 IPC 或争抢后台长锁。
-- **协程取消纪律**：所有 `try/catch` 必须显式放行 `CancellationException`（严禁吞掉或打 `error`）；异步任务需支持取消，回调执行前校验当前页面与业务上下文仍有效。
-- **Compose 闭包与外部状态刷新**：`pointerInput` 等长生命周期手势或副作用块引用外部可变状态或回调时，必须使用 `rememberUpdatedState`（或纳入 key）防止捕获过期闭包；依赖系统外部状态（如存储权限）的界面须监听 `ON_RESUME` 自动重检刷新。
-- **清理幂等与防副作用**：销毁/清理方法必须幂等，严禁在清理路径中触发惰性单例（`object` / `by lazy`）的首次初始化。
-- **原生与视图安全**：JNI 原生句柄读写销毁须受同一互斥锁保护并判空；高开销原生 `AndroidView` 保持组合树稳定，状态遮罩用 `Box` 叠加而非 `if/else` 重建（跨渲染引擎切换除外）。
+## 1. 锁定技术栈（优先成熟库，严禁造轮子，按阶段增量引入）
 
-## 三、存储、I/O 与数据兼容
-- **大文件流式处理**：视频、ZIP、备份等大文件严禁 `readBytes()` / `readText()`，必须流式读写；临时文件须在 `try/finally` 中清理。
-- **分区存储与数据安全**：公共目录读写遵循 Android 11+ 分区存储规范（SAF / `MediaStore`）并保留私有目录兜底；面向用户的清空/删除须同步清理内存态与磁盘数据。
-- **升级零损**：Room / 偏好设置 / 备份格式变更必须向后兼容旧版数据；严禁以易失的应用私有绝对路径覆盖数据库或备份中的稳定业务标识或远端源地址。
+| 能力域 | 锁定依赖 | 引入阶段与业务约定 |
+| :--- | :--- | :--- |
+| **状态与路由** | `flutter_riverpod`、`go_router` | **阶段一**；单向数据流 + 状态机，业务逻辑 100% 沉淀在 Notifier/Provider，UI 层仅做薄壳展示 |
+| **双风格 UI 与桌面特效** | Material 3、`fluent_ui`、`dynamic_color`、`flutter_acrylic`、`window_manager` | **阶段一**；Android 12+ 启用莫奈取色，非 12+ 与桌面端提供 fallback 种子色；Win11 启用原生 Mica/Acrylic 与无边框自定义标题栏 |
+| **数据与网络** | `drift`、`dio`、`dart:io` (`HttpServer`) | **阶段二**；Drift (SQLite) 响应式 Stream 完整映射原 4 张表结构与 `duration` 字段；原生 `HttpServer` 承接本地 Range 流代理与并发分片下载 |
+| **视频播放器** | `media_kit`、`media_kit_video`、`media_kit_libs_video` | **阶段三**；底层原生 `libmpv`，双端硬件解码，Windows 端保持 **0% JVM 依赖** |
+| **权限与系统能力** | `permission_handler`、`screen_brightness`、`volume_controller`、`flutter_foreground_task` | **按需引入**；Android 专属能力（动态桌面图标、外部播放器选择、`MediaStore` 公共目录导出）通过 `MethodChannel` 复用原 Kotlin 代码 |
 
-## 四、UI、状态与日志
-- **跨页面共用交互必须采用「全局基座 + 按需做减法（Zygote 模式）」**：
-  - **触发条件**：凡是新增或修改跨 2 个及以上页面复用的上下文菜单、底部操作栏、多选操作条等组件。
-  - **硬红线**：必须在 `ui/components/` 维护全局唯一基座与固定顺序枚举，默认全量继承，并将底层裸列表入口设为 `private` 封口。各业务页仅允许通过 `excluded` 做减法、通过 `extraActions` / `destructiveAction` 做局部扩展；**严禁在 `ui/screens/` 下手动拼装通用操作项列表**。
-- **全局 Design Token 绝对约束（零硬编码红线）**：
-  - **硬红线**：在 `ui/theme/` 目录之外的所有业务与组件代码（`ui/screens/`、`ui/components/`）中，**绝对禁止**：
-    - 裸写颜色值：`Color(0x...)`、`Color.Red` / `Color.White` 等（必须消费 `MaterialTheme.colorScheme` 或 `ui/theme/Color.kt` 定义的语义 Token）。
-    - 裸写尺寸/间距/圆角/字号：`16.dp`、`12.sp` 等字面量（必须消费 `Dimens.kt`、`MenuTokens.kt`、`SearchBarTokens.kt`、`FilterBarTokens.kt`、`Typography.kt`；若现有 Token 缺失，必须先在 `ui/theme/` 补充语义化 Token 再引用）。
-    - 裸写动效时长与曲线（必须消费 `MotionTokens.kt`）。
-    - 直接引用图标源：`Icons.Default.*`、`Icons.Filled.*`、`Icons.Rounded.*`、`Icons.Outlined.*`、`ZakoIcons.*`（必须统一通过 `ui/theme/AppIcons.kt` 引用）。
-  - **强制完工自检门禁**：每次修改任何 UI 文件后、提交或汇报完成前，**必须**对本次改动涉及的 `ui/screens/` 与 `ui/components/` 文件执行静态扫描（如 `rg` / `grep` 检索 `Color\(0x|\b\d+\.(dp|sp)\b|Icons\.(Default|Filled|Rounded|Outlined)|ZakoIcons\.`），确认**零违规命中**后方可交付。
-- **MD3E 区块层级与双层间距 Token 规范**：
-  1. **区块独立与标题明确**：分属不同功能区块的子项必须归属在各自区块下，并配备清晰的区块标题（参考「我的」页的「内容与偏好」「数据与应用」样式），严禁将不同区块的子项无标题混排导致层级混乱。
-  2. **双层间距严格走 Token**：在 `Dimens.kt` 中全局明确区分**区块间间距 Token（较宽）**与**同区块内同级子项间间距 Token（较窄，遵循 MD3E 分组卡片与分段圆角规范）**，两者尺寸明确区分，全仓严禁硬编码 `dp` 间距。
-- **同级文案字数对齐规范**：
-  - 同一分组列表、同一菜单（下拉菜单 / 长按抽屉）或同一弹窗底部操作栏中的**同级选项与文字按钮**，应尽可能保持字数一致（如统一为 4 字或统一为 2 字），避免出现长短参差（如在一组 4 字项中混入 2 字项「关于」或「分享」），确保视觉整齐美观。
-- **同区块左侧图标基线对齐规范**：
-  - 同一 MD3E 区块内的同级卡片或条目，若部分项带有左侧图标，其余同级项也应配置同尺寸、同占位宽度的左侧矢量图标，确保同区块内所有标题的左边缘严格处于同一垂直对齐基线上。
-- **全局删除操作二次确认规范**：
-  - 应用全局任何一处删除、移除或清空类按钮（包括但不限于单条删除、批量删除、清空列表/日志/搜索历史、删除本地文件/下载任务等），用户点击后**严禁直接执行删除**，必须先弹出 `AlertDialog` 二次确认对话框询问用户，待用户明确点击确认后方可执行；弹窗底部同级按钮须严格遵守同级字数对齐规范（如「取消」与「删除」，或「取消操作」与「确认删除」）。
-- **明确状态机**：加载须有动画反馈；空状态仅在非加载且无错误时显示；错误提示明确说明功能、原因与可操作项。
-- **日志纪律**：统一走项目日志入口（级别固定 `debug/info/warn/error`，崩溃 `fatal`）；严禁空 `catch`、静默引擎降级或跨引擎误导性日志。
+---
 
-## 五、构建、文档与发版流程
-### 1. 版本号递增规则（代码改动强制更新）
-- **触发条件与强制性**：**每次改动应用源代码**（`app/src/` 下的代码、C++、JNI、资源、清单，或影响二进制产物的 Gradle 构建依赖配置），**必须更新版本号**；纯文档（如 `README.md`）、开发规范文件（如 `AGENTS.md`）或非源码调整**严禁修改版本号**。
-- **递增方式**：读取 `app/build.gradle.kts` 中的 `defaultConfig`，`versionCode` 始终自动加 `1`；`versionName` 严格遵循语义化版本（`Major.Minor.Patch`）分级递增：
-  - **常规改动（递增 Patch，如 `1.2.59 -> 1.2.60`）**：常规 Bug 修复（`fix`）、局部 UI/交互微调或小幅代码优化。
-  - **大幅改动（递增 Minor 且 Patch 归零，如 `1.2.59 -> 1.3.0`）**：大幅功能新增、核心架构重构或改变核心代码逻辑时，必须递增次版本号。
-  - **跨代大改（递增 Major，如 `1.x.x -> 2.0.0`）**：仅限破坏性底层架构重写，且须经用户明确确认后执行。
+## 2. 目录分层与平台抽象落位
 
-### 2. APK 产物命名与架构标识红线
-- **APK 产物命名红线**：严禁输出或引用默认的 `app-release.apk` / `app-debug.apk` 文件名。由于项目原生库仅包含 `arm64-v8a` 架构，所有构建产物必须严格遵循 `ZakoViewer-${versionName}-arm64-v8a-${buildType}.apk` 格式，且 `versionName` 必须从 Gradle 配置动态读取，绝对禁止在构建脚本或 CI 配置中硬编码版本号。
+- `lib/core/`：主题 Token 与双主题基础设施（`theme/`）、网络、下载、流代理、加解密、日志，以及平台抽象层（`platform/`：文件读写、存储权限、外部唤起、动态图标、窗口材质的纯 Dart 抽象接口及 Android / Windows 注入实现）。
+- `lib/data/`：Drift 数据库、仓储、数据源插件、ZIP 备份还原。
+- `lib/features/`：固定按业务分包为 `home`、`detail`、`player`、`favorites`、`downloads`、`history`、`watchlater`、`settings`。
+- `lib/shared/widgets/`：跨模块公共组件与全局 Zygote 菜单/弹窗基座。
 
-### 3. 双版本编译与止损验收
-- **双版本编译与 Gradle Daemon 规范**：
-  - **本地构建严禁 `--no-daemon`**：在本地 Windows 环境执行编译验证时，**严禁附加 `--no-daemon`**，统一改为使用常驻 Gradle Daemon 执行（例如：`.\gradlew.bat assemble --console=plain`），以复用 JVM 热缓存与 JIT 加速，缩短编译耗时（**严禁**添加 `--stacktrace` 参数）。
-  - **环境隔离与异常清理**：`--no-daemon` 仅允许在 GitHub Actions 等 CI/CD 云端流水线（`.github/workflows/`）中使用，本地构建默认保持 Daemon 开启；仅当本地遇到罕见的 Windows 文件占用锁死或内存异常时，再手动执行 `.\gradlew.bat --stop` 清理后台常驻进程。
-  - **双版本验收门禁**：当且仅当改动源码且递增版本号后，必须执行上述命令验证 Debug 与 Release 双版本编译通过，确认 `:app:assembleDebug` 与 `:app:assembleRelease` 均 `BUILD SUCCESSFUL`。
-- **编译止损机制**：双版本编译失败自修复不超过 3 轮；若 3 轮仍未通过，必须立即停止修改并向用户汇报具体的编译阻塞点与日志。
-- **R8 与混淆规则**：新增 JSON 模型、Room Entity 或 JNI 桥接时，须同步检查并维护 `proguard-rules.pro`，并运行相关核心单元测试验证。
+---
 
-### 4. Git 提交与推送规范
-- **自动提交推送**：每次改动项目文件（即使未改动源码，如更新 `README.md`、开发规范等），在确认无误后必须自动执行 Git 提交（`git add`、`git commit`）并推送到 GitHub 远程仓库（`git push origin main`）。
-- **敏感凭证防泄漏**：若改动涉及敏感凭证或私有配置（如 `keystore.properties`、私钥证书 `.jks`/`.keystore`、本地 SDK 路径 `local.properties` 等），严禁提交与推送到远程仓库。
-- **单次交付提交边界**：单次提交只做一类改动；单次功能开发或缺陷修复提交允许将本次同步更新的版本号、`CODEBASE_INDEX.md` 与 `README.md` 打入同一次交付提交中，确保 Git 历史原子、连续与清晰。Commit 提交类型严格区分（严禁混用、自创或错写）：
-  - `feat`: 仅限新功能开发或功能增强；
-  - `fix`: 仅限 Bug 修复与缺陷排障；
-  - `docs`: 仅限文档补充或说明调整（如 `README.md`）；
-  - `ci`: 仅限 CI/CD 自动化流水线配置与脚本调整（如 `.github/workflows/`）；
-  - `refactor`: 仅限代码结构重构（既不新增功能也不修复 Bug）；
-  - `style`: 仅限不影响业务逻辑的格式化或视觉微调；
-  - `chore`: 仅限项目规范文件（如 `AGENTS.md`）、构建辅助配置或杂项变动。
+## 3. 核心 UI 解耦架构与三态视觉材质落地
 
-### 5. 先证后改与索引实测同步
-- **先证后改**：排查与修复 Bug 前，必须先基于日志与代码查验定位明确具体文件与行号的根因证据，严禁盲猜修改。
-- **索引实测同步**：每次新增、删除、重命名或修改代码文件后，必须同步更新 `CODEBASE_INDEX.md` 中受影响条目的文件路径、精确行数及逻辑说明。**行数必须通过终端命令实测获取，严禁主观估算**，并同步刷新文档顶部的版本号、文件总数与总行数汇总。
+- **页面 = 抽象原子组件 + 风格映射表 $f(x)$ + 宽高排布 $g(w, h)$ + 有界动态密度 $d(w, h)$（多维正交解耦）**：
+  1. **原子组件封装**：业务页面（`lib/features/`）只由抽象好的 `ZakoCard`、`ZakoButton`、`ZakoIconButton`、`ZakoSwitch`、`ZakoCheckbox`、`ZakoSlider`、`ZakoChip`、`ZakoProgressBar`、`ZakoDropdown` 与 `ZakoDialogShell` 等基础组件组装，组件内部统一吞掉双端交互与视觉风格差异（如 WinUI 3 `ToggleSwitch`/`ComboBox`/`ContentDialog` vs MD3 控件），业务层严禁裸写 `MouseRegion`、`onSecondaryTapDown`、`InkWell`、`PopupMenuButton` 或原生 `Switch`/`Checkbox`/`Slider`/`Chip`/`AlertDialog`/按钮。
+  2. **视觉风格即查表 $f(x)$ 与 Fluent 纯正中性灰阶**：以 `AppVisualStyle`（`MD3 / Mica / Acrylic`）为自变量 $x$，`AppTokens`（`ThemeExtension<AppTokens>`）作为唯一映射表，集中定义不同 $x$ 对应的圆角、着色逻辑、透明度、描边、阴影与字重；半透明卡片严禁叠加内透型 `BlurStyle.normal` 阴影，严禁对可能为 `0x00000000` 的 `surfaceColor` 调用 `.withValues(alpha: >0)`；组件直接查表渲染，严禁在业务页散落 `if (style == ...)` / `if (tokens.isFluent)` 分支或局部魔法数。**Fluent UI (`fluentMica` / `fluentAcrylic`) 红线**：双端亮/暗模式下所有主色、表面、卡片、悬浮菜单与图标均强制锁定 WinUI 3 纯正中性灰阶（`R == G == B`，零彩色偏色、零 Material `surfaceTintColor` 粉红泛色），且在 Fluent 模式下隐藏并禁用莫奈动态取色与自定义种子色。
+  3. **宽高比排布与矮宽保护 $g(w, h)$**：不同平台和窗口尺寸仅通过 `AppLayoutSpec` 改变导航形态与卡片的堆叠/网格排列方式，与视觉风格 $x$ 完全正交；当窗口高度较小且 $w/h$ 偏大（分屏或压扁窗口）时，优先收紧纵向间距并切换为侧栏而非底栏，同时严格锁定卡片封面自身宽高比不被拉伸；热切换 $x$ 时只替换 `AppTokens` 参数表重绘，严禁重建页面节点结构。
+  4. **有界动态密度 $d(w, h)$ 与防溢出守卫**：按钮尺寸、控件高度、字号阶梯、常规功能图标与空状态矢量图标尺寸随 `MediaQuery.sizeOf(context)` 经 `AppDensitySpec` 按风格基准（MD3 vs Fluent）做分档或 `clamp` 有界插值微调（**严禁无上限纯线性等比缩放**）；图标严格锁定 `1:1` 比例，触控端小窗视觉可收紧但点击热区强制保留 `>= 40dp`，桌面键鼠端允许更紧凑密度，并对系统 `TextScaler` 设置上限防撑爆布局；Windows 端在 `PlatformWindowBridge` 的 `window_manager` 初始化中锁定最小窗口尺寸（`360×540`），确保任意实时拖拽缩放零 `RenderFlex overflow`。
+  5. **全宽对齐与 Win11 统一单行下拉控件**：所有设置分组（`SettingsGroupColumn` + `CrossAxisAlignment.stretch` + `SettingsSegmentedCard` 有界 `double.infinity`）及详情页「画质与体积」卡片必须保持 100% 全宽对齐，严禁窄内容塌缩；所有多选项设置项（深浅外观、播放内核、硬件解码、外部播放器、并发下载分片、当前激活数据源、默认优先节点、桌面图标样式）统一收口为 Win11 单行右侧弹窗下拉框（`ZakoDropdown`），行内辅助操作按钮（如「手动验证」「清除凭证」「浏览目录」）与标题同一水平行右对齐放置；下载目录卡片仅展示当前生效路径，各源站实测最佳并发建议直接整合进「并发下载分片」副标题与下拉选项说明中，禁止堆砌额外子目录说明卡或独立建议卡。
+- **明暗模式（`ThemeMode`）与三态材质 `2 × 3` 正交联动**：全局提供枚举 `AppVisualStyle { material3, fluentMica, fluentAcrylic }` 与 `ThemeMode { system, light, dark }` 正交热切换（单根 `MaterialApp.router` 内嵌 `FluentTheme`，切换不丢失路由栈、当前 Tab、输入框焦点与滚动位置），壳层顶栏保留明暗快捷切换入口以便联测 `2 × 3` 组合：
+  - **Windows 11**：通过 `flutter_acrylic` 对应切换 `solid` / `mica` / `acrylic` 并同步传入真实 `dark` 状态（系统不支持 Mica 时自动优雅降级至 Acrylic 或 Solid），无边框自定义标题栏文字与窗控按钮颜色随明暗自动反转；透明材质模式下必须确保原生窗口、顶层路由与根 `Scaffold` 背景透明，严禁被不透明纯色遮挡；全局 `TextTheme` 与 Fluent `Typography` 显式配置 `Segoe UI` + `Microsoft YaHei UI` 中文字体回退链，杜绝中文回退至宋体或中西文基线错位；**Windows 端禁止主题配色与动态图标定制**（隐藏「应用图标」与「主题与配色」分组，阻断 `DynamicColorBuilder` 注入系统强调色，且相关设置变更器静默忽略），并锁定原版彩色 `app_icon.ico`。
+  - **Android**：同步更新系统状态栏与导航手势条图标深浅色，根骨架统一由 `SafeArea` 兜底避让刘海与手势条；`fluentMica` 与 `fluentAcrylic` 模式统一采用 WinUI 3 纯正中性灰阶（`R == G == B`）+ 1px 细描边质感，且 `fluentAcrylic` 仅对固定导航栏、弹窗与控制层启用应用内毛玻璃；**桌面图标锁定原版彩色默认**：原版彩色图标（源自 `main:app/src/main/res/`）设为 `.MainActivityAliasDefault` 默认入口，Android 外观页仅在「桌面图标样式」下拉选择「莫奈线条」时才显示「图标颜色跟随应用主题色」开关。
+- **自适应浮层、网格等高与桌面键鼠手感**：
+  - 统一浮层收口：窄屏优先底部抽屉，宽屏优先居中弹窗或鼠标锚点菜单；所有弹窗与抽屉必须通过 Token 强制施加 `maxWidth` 上限防宽屏拉通；网格卡片标题由 Token 锁死 `maxLines` 与 `TextOverflow.ellipsis` 保证多列同行等高。
+  - 桌面键鼠体验：根部配置适配桌面端的紧凑可拖拽 `ScrollBehavior`；可交互组件统一配备悬停手型光标，全局支持按 `Esc` 逐层关闭浮层/弹窗或退出多选模式。
+- **全层级无感懒加载与视口预取守卫**：懒加载原则贯穿启动层、业务逻辑/状态层、数据仓储层与 UI 视图层——冷启动仅初始化首屏最小配置，重型服务（数据库、流代理、播放器内核、下载引擎）推迟至首次业务调用按需初始化；Riverpod Provider / Notifier 采用惰性求值、派生索引/过滤结果缓存（Memoization）与 `.select(...)` 细粒度局部监听防无关重算；推荐流、收藏夹目录/视频列表、观看历史分段流、离线下载列表、稍后再看、运行日志、详情页关联推荐与目录树选择器统一采用 Sliver / Builder 按需懒加载构建，并通过 `AppTokens.scrollCacheExtent` 提供充足的视口预渲染缓冲区；未访问的导航分支按需挂载、已访问分支状态保活，确保在绝不耽误应用正常使用的前提下最小化设备运行负载。
 
-### 6. 项目文档同步规则
-- **主动评估与同步**：改动影响功能、交互、路径或配置时，必须主动评估并同步更新根目录 `README.md`。
-- **内容风格与严谨性**：更新 `README.md` 时重点介绍核心与特色能力，行文精炼高级，并及时更新代码规模等动态数据，确保文档真实、准确地反映项目最新状态。
+---
 
-### 7. GitHub Release 同步发布规范（推送后必须发布）
-- **强绑定与自动发版**：**每次改动代码并在推送主分支（`git push origin main`）后，必须立即同步发布 GitHub Release**，严禁只推代码分支而遗漏发布 Release。
-- **发版执行步骤**：
-  1. 确认 `versionCode` / `versionName` 已按本次代码改动更新，并同步更新 `CODEBASE_INDEX.md` 与 `README.md`。
-  2. 确认工作区不包含 `.apk` 或敏感配置文件后，提交改动并推送当前分支到 GitHub：`git push origin main`。
-  3. **推送成功后立即基于最新提交创建并推送对应的语义化版本 Tag**（如 `git tag vX.Y.Z && git push origin vX.Y.Z`）。
-  4. 触发 GitHub Actions 自动化流水线自动创建对应版本的 Release 并生成更新日志（GitHub 官方将自动附带纯净源码包，严禁额外编译或手动上传 APK）。
+## 4. Windows 绿色便携零残留红线
+
+- Windows 端所有运行时数据统一收口在 `Platform.resolvedExecutable` 同级的 `./data/` 目录下：
+  - `data/db/`（Drift SQLite 数据库）
+  - `data/cache/`（封面与临时缓存）
+  - `data/logs/`（运行诊断日志）
+  - `data/config/`（应用配置持久化）
+- **绝对禁止**向 `%AppData%`、`%LocalAppData%` 或 Windows 注册表写入任何数据；**禁止**在 Windows 端使用 `shared_preferences` 或第三方缓存库的默认系统路径，确保删除软件目录即 100% 物理卸载零残留。
+
+---
+
+## 5. Zygote 全局基座菜单、卡片交互与文案红线
+
+- **统一菜单基座**：长按菜单（Android 底部抽屉 / Windows 右键上下文菜单）与多选顶栏 `⋮` 菜单必须复用同一套 `BaseVideoMenuAction` 枚举与三段式构建结构：
+  1. **通用基座区**（顺序锁死）：`batchSelect`（批量多选）→ `addToFavorite`（加入收藏）→ `watchLater`（稍后再看）→ `videoDetail`（视频详情）→ `fileInfo`（文件信息，含副标题「查看路径、大小与本地状态」）；
+  2. **页面专属插槽**（`extraActions`）；
+  3. **沉底危险区**（`destructiveAction`，高亮危险色，点击必须触发二次确认）。
+  - 业务页仅允许通过 `excluded` 做减法、通过 `extraActions` / `destructiveAction` 做扩展；底层裸列表渲染函数必须设为私有（`_` 封口），严禁业务页自行拼装通用菜单。
+- **收藏夹多选三态**：严格区分「仅视频 / 仅目录 / 混合选中」三种选中态并动态裁剪可用操作。
+- **列表卡片极简交互**：视频列表卡片右侧严禁保留独立删除按钮或 `⋮` 更多按钮（仅「下载中」卡片允许保留暂停/继续控制按钮）。
+- **文案与搜索框规范**：
+  - 界面文案与错误提示必须**简洁直白、无机器味**。
+  - 同级弹窗按钮与菜单项严格遵循 **4 字对齐规范**（如「视频详情」「加入收藏」「稍后再看」「备份还原」「清理缓存」「删除文件」「取消操作」「确认删除」）；「清理缓存」入口隐藏尾部缓存大小数字，点击即触发清理与反馈。
+  - 播放器「更多选项」菜单统一收口于 `PlayerMoreMenuButton` 中性悬浮层（内嵌播放器 7 项：`加入收藏 / 稍后再看 / 外部播放 / 节点测速 / 节点选择 / 播放内核 / 硬件解码`；全屏播放器 8 项增补 `视频详情`），严格对齐 `main` 能力集合。
+  - 全局搜索框必须集成滚动失焦、点击外部失焦与提交自动失焦。
+
+---
+
+## 6. 核心协议与老版本数据兼容红线
+
+- 严格沿用现有版本号 Base64 解锁数据源暗号机制；**首次通过 Base64 暗号解锁（`cosAvUnlocked: false -> true`）时双端自动默认开启 `coverBlurEnabled = true`**，后续再次解锁或从 MSN 模式切回时保留用户手动开关偏好，严禁覆盖。
+- 严格沿用 SFW 汉字隐写分享编解码协议。
+- 全链路严格遵守 1-based 分页契约。
+- **真实动态流媒体路由**：严禁在生产或测试代码中使用任何写死的地区假节点（`HK / JP / SG / US` 等），`CdnProbeNotifier` 与 `CdnSmartRouter` 必须基于当前视频实际解析到的流媒体 URL 动态生成「线路 1..N」并执行真实并发 Range 测速；同时 `AppPreferencesSnapshot.fromJson` 须向后迁移老版本节点、播放器内核与软解枚举值。
+- 备份导入/导出必须向后兼容老版本 Room v4 的 ZIP 备份数据结构（含 `duration` 等字段）。
+
+---
+
+## 7. 版本号、代码索引与双端构建产物规范
+
+- **应用标识与版本基线**：
+  - Android `applicationId` 固定为 `moe.zako.viewer`，应用显示名固定为 `ZakoViewer`（严禁使用 `com.example`）。
+  - 跨平台重写版从 `2.0.0+80`（顺延原版 `versionCode = 79`）起步；**在应用达到实际可用状态前，所有迭代均停留在 `2.0.x` 系列**（仅递增补丁位与构建号），不提前升级至 `2.1.0`。
+- **索引实测同步**：每次增删改源码文件后同步维护新版 `CODEBASE_INDEX.md`（文件行数必须通过命令行实测获取）。
+- **单架构精准裁剪与包体控制**：拒绝塞入多套 CPU 架构库的肥胖通用包；除非后续用户明确指令针对特定架构独立分包，默认严格按目标平台单架构最小化打包，且**双端最终交付产物统一收口输出至项目根目录 `dist/` 下**（严禁将产物保留在 `build/app/outputs/flutter-apk/` 等中间编译目录）：
+  - **Android 构建产物**：严格锁定 `arm64-v8a` 单一 ABI（通过 `--target-platform android-arm64` 与 Gradle `jniLibs.excludes` 双重剔除 `armeabi-v7a`、`armeabi`、`x86`、`x86_64`、`riscv64`），统一移动输出至 `dist/ZakoViewer-<versionName>-arm64-v8a-<buildType>.apk`，并清空 `build/app/outputs/flutter-apk/` 与 `build/app/outputs/apk/` 下的中间 `.apk` / `.sha1` 文件；本地 Gradle 子构建严禁附加 `--no-daemon`。
+  - **Windows 构建产物**：严格锁定 64 位 `x86_64` 单一架构（64 位原生进程无需且无法加载 32 位 `x86` DLL，严禁打入 `arm64`、`x86` 32 位库及 `.pdb`/`.lib`/`.exp` 调试符号冗余），采用绿色便携 ZIP 分发，通过 `scripts/` 下打包脚本动态读取 `pubspec.yaml` 版本号并统一输出至 `dist/ZakoViewer-<versionName>-windows-x86_64-<buildType>-portable.zip`，且显式排除开发调试期生成的 `./data/{db,cache,logs,config}` 运行时目录。
+- **双端编译与产物目录汇报**：每次完成代码修改与编译后，必须同步编译 **Windows** 与 **Android** 双平台产物并统一收口至 `dist/` 目录，在最终回复中明确告知产物目录及完整文件路径。
+- **本地验收与发布守卫**：未完成本阶段验收并获得用户明确确认前，严禁自动执行 `git push` 或创建发版 Tag；严禁提交任何敏感凭证（`keystore.properties`、`*.jks`、`*.keystore`、`local.properties`）。

@@ -1,0 +1,216 @@
+import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/config/app_settings_state.dart';
+import '../../core/logger/zako_logger.dart';
+import '../../core/network/network_client_provider.dart';
+import '../../core/platform/platform_providers.dart';
+import '../models/video_models.dart';
+import 'cosav/cos_api_client.dart';
+import 'javguru/jav_guru_data_source.dart';
+
+/// Paginated domain video list returned by a [VideoDataSource].
+@immutable
+class VideoPageResult {
+  const VideoPageResult({
+    required this.items,
+    required this.totalCount,
+    required this.page,
+  });
+
+  final List<VideoItem> items;
+  final int totalCount;
+  final int page;
+}
+
+/// Abstract plugin interface for remote video catalog & detail sources.
+abstract interface class VideoDataSource {
+  String get id;
+
+  String get displayName;
+
+  Future<List<VideoItem>> getRecommend({CancelToken? cancelToken});
+
+  Future<VideoPageResult> getVideoLists({
+    int page = 1,
+    String order = '',
+    String keyword = '',
+    String tags = '',
+    int limit = 20,
+    CancelToken? cancelToken,
+  });
+
+  Future<VideoItem?> getVideoDetail(String id, {CancelToken? cancelToken});
+
+  Future<VideoPageResult> searchVideos(
+    String keyword, {
+    int page = 1,
+    CancelToken? cancelToken,
+  });
+}
+
+/// Built-in CosAV data source backed by [CosApiClient].
+class CosAvDataSource implements VideoDataSource {
+  CosAvDataSource(this._apiClient);
+
+  final CosApiClient _apiClient;
+
+  @override
+  String get id => 'cosav';
+
+  @override
+  String get displayName => 'CosAV';
+
+  @override
+  Future<List<VideoItem>> getRecommend({CancelToken? cancelToken}) async {
+    final list = await _apiClient.getVideoRecommend(cancelToken: cancelToken);
+    return [for (final item in list) item.toVideoItem()];
+  }
+
+  @override
+  Future<VideoPageResult> getVideoLists({
+    int page = 1,
+    String order = '',
+    String keyword = '',
+    String tags = '',
+    int limit = 20,
+    CancelToken? cancelToken,
+  }) async {
+    final resp = await _apiClient.getVideoLists(
+      page: page,
+      order: order,
+      keyword: keyword,
+      tags: tags,
+      limit: limit,
+      cancelToken: cancelToken,
+    );
+    return VideoPageResult(
+      items: [for (final item in resp.items) item.toVideoItem()],
+      totalCount: resp.totalCount,
+      page: resp.page,
+    );
+  }
+
+  @override
+  Future<VideoItem?> getVideoDetail(
+    String id, {
+    CancelToken? cancelToken,
+  }) async {
+    final item = await _apiClient.getVideoDetail(id, cancelToken: cancelToken);
+    return item?.toVideoItem();
+  }
+
+  @override
+  Future<VideoPageResult> searchVideos(
+    String keyword, {
+    int page = 1,
+    CancelToken? cancelToken,
+  }) {
+    return getVideoLists(
+      page: page,
+      order: 'mv',
+      keyword: keyword,
+      cancelToken: cancelToken,
+    );
+  }
+}
+
+/// Registry managing available [VideoDataSource] plugins.
+class DataSourceRegistry {
+  DataSourceRegistry([Iterable<VideoDataSource> initialSources = const []]) {
+    for (final source in initialSources) {
+      register(source);
+    }
+  }
+
+  final Map<String, VideoDataSource> _sources = {};
+
+  void register(VideoDataSource source) {
+    _sources[source.id] = source;
+  }
+
+  VideoDataSource? findById(String id) => _sources[id];
+
+  List<VideoDataSource> get allSources => List.unmodifiable(_sources.values);
+}
+
+void Function(ZakoLogLevel level, String tag, String message) _logForwarder(
+  Ref ref,
+) {
+  final logs = ref.read(logsProvider.notifier);
+  return (level, tag, message) {
+    switch (level) {
+      case ZakoLogLevel.debug:
+        logs.debug(tag, message);
+      case ZakoLogLevel.info:
+        logs.info(tag, message);
+      case ZakoLogLevel.warn:
+        logs.warn(tag, message);
+      case ZakoLogLevel.error:
+      case ZakoLogLevel.fatal:
+        logs.error(tag, message);
+    }
+  };
+}
+
+/// Provides the shared [CosApiClient] instance.
+final cosApiClientProvider = Provider<CosApiClient>((ref) {
+  final clients = ref.watch(networkClientsProvider);
+  return CosApiClient(
+    dio: clients.apiDio,
+    onLog: _logForwarder(ref),
+  );
+});
+
+/// Provides the built-in [JavGuruDataSource] plugin instance.
+final javGuruDataSourceProvider = Provider<JavGuruDataSource>((ref) {
+  final clients = ref.watch(networkClientsProvider);
+  return JavGuruDataSource(
+    dio: clients.apiDio,
+    clearanceReader: () {
+      final s = ref.read(settingsProvider);
+      return (
+        cookie: s.sourceCookies['javguru'] ?? '',
+        userAgent: s.sourceUserAgents['javguru'] ?? '',
+      );
+    },
+    onLog: _logForwarder(ref),
+  );
+});
+
+/// Registry of available data sources.
+final dataSourceRegistryProvider = Provider<DataSourceRegistry>((ref) {
+  final cosClient = ref.watch(cosApiClientProvider);
+  final javGuru = ref.watch(javGuruDataSourceProvider);
+  return DataSourceRegistry([
+    CosAvDataSource(cosClient),
+    javGuru,
+  ]);
+});
+
+/// Active [VideoDataSource] resolved from [liveNetworkModeProvider] and user
+/// source preferences (`cosAvUnlocked`, `activeSourceId`, per-source toggles).
+final activeDataSourceProvider = Provider<VideoDataSource?>((ref) {
+  final liveMode = ref.watch(liveNetworkModeProvider);
+  final selection = ref.watch(
+    settingsProvider.select(
+      (s) => (
+        cosAvUnlocked: s.cosAvUnlocked,
+        activeSourceId: s.activeSourceId,
+        cosAvEnabled: s.cosAvEnabled,
+        javGuruEnabled: s.javGuruEnabled,
+      ),
+    ),
+  );
+  if (!liveMode || !selection.cosAvUnlocked) return null;
+  final registry = ref.watch(dataSourceRegistryProvider);
+  if (selection.activeSourceId == 'javguru') {
+    return selection.javGuruEnabled
+        ? registry.findById('javguru')
+        : (selection.cosAvEnabled ? registry.findById('cosav') : null);
+  }
+  return selection.cosAvEnabled
+      ? registry.findById('cosav')
+      : (selection.javGuruEnabled ? registry.findById('javguru') : null);
+});

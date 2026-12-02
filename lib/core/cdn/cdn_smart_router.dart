@@ -1,0 +1,428 @@
+import 'dart:async';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../network/network_client_provider.dart';
+
+/// Probed CDN endpoint metadata and throughput metrics.
+@immutable
+class CdnNode {
+  const CdnNode({
+    required this.index,
+    required this.name,
+    required this.url,
+    this.headers = const {},
+    this.latencyMs = -1,
+    this.speedBps = -1,
+    this.isTesting = false,
+    this.testSuccess = false,
+  });
+
+  final int index;
+  final String name;
+  final String url;
+  final Map<String, String> headers;
+  final int latencyMs;
+  final int speedBps;
+  final bool isTesting;
+  final bool testSuccess;
+
+  String get displayLatency => latencyMs >= 0 ? '${latencyMs}ms' : '--';
+
+  String get displaySpeed {
+    if (speedBps < 0) return '--';
+    if (speedBps >= 1024 * 1024) {
+      return '${(speedBps / (1024 * 1024)).toStringAsFixed(1)} MB/s';
+    }
+    if (speedBps >= 1024) {
+      return '${(speedBps / 1024).round()} KB/s';
+    }
+    return '$speedBps B/s';
+  }
+
+  String get displayMetric {
+    if (testSuccess) return '$displayLatency | $displaySpeed';
+    if (isTesting) return '测速中...';
+    return '未测速';
+  }
+
+  CdnNode copyWith({
+    int? index,
+    String? name,
+    String? url,
+    Map<String, String>? headers,
+    int? latencyMs,
+    int? speedBps,
+    bool? isTesting,
+    bool? testSuccess,
+  }) {
+    return CdnNode(
+      index: index ?? this.index,
+      name: name ?? this.name,
+      url: url ?? this.url,
+      headers: headers ?? this.headers,
+      latencyMs: latencyMs ?? this.latencyMs,
+      speedBps: speedBps ?? this.speedBps,
+      isTesting: isTesting ?? this.isTesting,
+      testSuccess: testSuccess ?? this.testSuccess,
+    );
+  }
+}
+
+/// Concurrent Range probe engine for CDN lines.
+class CdnSpeedTester {
+  CdnSpeedTester({required this.dio});
+
+  static const int testChunkBytes = 512 * 1024;
+  static const int fastStartupChunkBytes = 32 * 1024;
+  static const int maxProbeWindowMs = 1500;
+
+  final Dio dio;
+
+  static String _resolveNodeName(int index, List<String>? names) {
+    if (names != null && index < names.length && names[index].trim().isNotEmpty) {
+      return names[index].trim();
+    }
+    return '线路 ${index + 1}';
+  }
+
+  static Map<String, String> _resolveHeaders(int index, List<Map<String, String>>? lineHeaders) {
+    if (lineHeaders != null && index < lineHeaders.length) {
+      return lineHeaders[index];
+    }
+    return const {};
+  }
+
+  /// Probes all [urls] concurrently and returns nodes sorted by success,
+  /// descending throughput (`speedBps`), and ascending latency (`latencyMs`).
+  Future<List<CdnNode>> testAllNodes(
+    List<String> urls, {
+    List<String>? names,
+    List<Map<String, String>>? lineHeaders,
+    void Function(CdnNode node)? onNodeTested,
+    CancelToken? cancelToken,
+  }) async {
+    if (urls.isEmpty) return const [];
+    final futures = <Future<CdnNode>>[
+      for (var i = 0; i < urls.length; i++)
+        testSingleNode(
+          i,
+          urls[i],
+          name: _resolveNodeName(i, names),
+          headers: _resolveHeaders(i, lineHeaders),
+          cancelToken: cancelToken,
+        ).then((node) {
+          onNodeTested?.call(node);
+          return node;
+        }),
+    ];
+    final results = await Future.wait(futures);
+    final sorted = List<CdnNode>.from(results);
+    sorted.sort((a, b) {
+      if (a.testSuccess != b.testSuccess) return a.testSuccess ? -1 : 1;
+      final speedCmp = b.speedBps.compareTo(a.speedBps);
+      if (speedCmp != 0) return speedCmp;
+      if (a.latencyMs < 0 && b.latencyMs < 0) return a.index.compareTo(b.index);
+      if (a.latencyMs < 0) return 1;
+      if (b.latencyMs < 0) return -1;
+      return a.latencyMs.compareTo(b.latencyMs);
+    });
+    return sorted;
+  }
+
+  /// Measures TTFB latency and burst throughput for a single CDN URL.
+  Future<CdnNode> testSingleNode(
+    int index,
+    String url, {
+    String? name,
+    Map<String, String> headers = const {},
+    int chunkBytes = testChunkBytes,
+    Duration? connectTimeout,
+    Duration? receiveTimeout,
+    CancelToken? cancelToken,
+  }) async {
+    final nodeName = (name != null && name.trim().isNotEmpty) ? name.trim() : '线路 ${index + 1}';
+    if (!isHttpUrl(url)) {
+      return CdnNode(index: index, name: nodeName, url: url, headers: headers, testSuccess: false);
+    }
+
+    final connectWatch = Stopwatch()..start();
+    try {
+      final response = await dio.get<ResponseBody>(
+        url,
+        cancelToken: cancelToken,
+        options: Options(
+          responseType: ResponseType.stream,
+          connectTimeout: connectTimeout,
+          receiveTimeout: receiveTimeout,
+          headers: {
+            'User-Agent': kDefaultNetworkUserAgent,
+            ...headers,
+            'Range': 'bytes=0-${chunkBytes - 1}',
+          },
+        ),
+      );
+      final latencyMs = connectWatch.elapsedMilliseconds;
+      final statusCode = response.statusCode ?? 0;
+      if (statusCode < 200 || statusCode >= 300 || response.data == null) {
+        return CdnNode(
+          index: index,
+          name: nodeName,
+          url: url,
+          headers: headers,
+          latencyMs: latencyMs,
+          testSuccess: false,
+        );
+      }
+
+      var totalRead = 0;
+      final readWatch = Stopwatch()..start();
+      await for (final chunk in response.data!.stream) {
+        if (cancelToken?.isCancelled ?? false) break;
+        totalRead += chunk.length;
+        if (totalRead >= chunkBytes || readWatch.elapsedMilliseconds >= maxProbeWindowMs) {
+          break;
+        }
+      }
+      readWatch.stop();
+
+      final elapsedMs = readWatch.elapsedMilliseconds < 1 ? 1 : readWatch.elapsedMilliseconds;
+      final speedBps = (totalRead * 1000) ~/ elapsedMs;
+      return CdnNode(
+        index: index,
+        name: nodeName,
+        url: url,
+        headers: headers,
+        latencyMs: latencyMs,
+        speedBps: speedBps,
+        isTesting: false,
+        testSuccess: totalRead > 0,
+      );
+    } on DioException catch (e) {
+      if (CancelToken.isCancel(e)) rethrow;
+      return CdnNode(index: index, name: nodeName, url: url, headers: headers, testSuccess: false);
+    } catch (_) {
+      return CdnNode(index: index, name: nodeName, url: url, headers: headers, testSuccess: false);
+    }
+  }
+}
+
+/// Smart CDN line router that coordinates probing and active node selection.
+class CdnSmartRouter {
+  CdnSmartRouter({required this.speedTester});
+
+  static const Duration _hostCacheTtl = Duration(minutes: 10);
+
+  final CdnSpeedTester speedTester;
+  List<String> _sourceUrls = const [];
+  List<CdnNode> _nodes = const [];
+  CdnNode? _selectedNode;
+  bool _isTesting = false;
+  CancelToken? _activeCancelToken;
+  String? _lastFastestHost;
+  DateTime? _lastFastestAt;
+
+  List<String> get sourceUrls => _sourceUrls;
+  List<CdnNode> get nodes => _nodes;
+  CdnNode? get selectedNode => _selectedNode;
+  bool get isTesting => _isTesting;
+
+  void initializeNodes(
+    List<String> urls, {
+    List<String>? names,
+    List<Map<String, String>>? lineHeaders,
+  }) {
+    _sourceUrls = List<String>.unmodifiable(urls);
+    _nodes = [
+      for (var i = 0; i < urls.length; i++)
+        CdnNode(
+          index: i,
+          name: CdnSpeedTester._resolveNodeName(i, names),
+          url: urls[i],
+          headers: CdnSpeedTester._resolveHeaders(i, lineHeaders),
+        ),
+    ];
+    if (_nodes.isEmpty) {
+      _selectedNode = null;
+    } else if (_selectedNode == null || !urls.contains(_selectedNode!.url)) {
+      _selectedNode = _nodes.first;
+    }
+  }
+
+  /// Fast startup selection using winning-host cache and a Happy-Eyeballs race.
+  Future<CdnNode> selectFastestForStartup(
+    List<String> urls, {
+    List<String>? names,
+    List<Map<String, String>>? lineHeaders,
+  }) async {
+    initializeNodes(urls, names: names, lineHeaders: lineHeaders);
+    if (_nodes.isEmpty) return const CdnNode(index: 0, name: '线路 1', url: '');
+    if (urls.length == 1) {
+      _selectedNode = _nodes.first;
+      return _nodes.first;
+    }
+
+    if (_lastFastestHost != null &&
+        _lastFastestAt != null &&
+        DateTime.now().difference(_lastFastestAt!) < _hostCacheTtl) {
+      for (final node in _nodes) {
+        if (Uri.tryParse(node.url)?.host == _lastFastestHost) {
+          _selectedNode = node;
+          return node;
+        }
+      }
+    }
+
+    final raceToken = CancelToken();
+    final completer = Completer<CdnNode>();
+    final winners = <CdnNode>[];
+    var finishedCount = 0;
+    Timer? graceTimer;
+    Timer? hardTimer;
+
+    CdnNode pickBestWinner() {
+      winners.sort((a, b) {
+        final speedCmp = b.speedBps.compareTo(a.speedBps);
+        if (speedCmp != 0) return speedCmp;
+        return a.latencyMs.compareTo(b.latencyMs);
+      });
+      return winners.first;
+    }
+
+    void finishRace(CdnNode winner) {
+      if (completer.isCompleted) return;
+      graceTimer?.cancel();
+      hardTimer?.cancel();
+      if (!raceToken.isCancelled) raceToken.cancel('Startup race completed');
+      _selectedNode = winner;
+      final host = Uri.tryParse(winner.url)?.host;
+      if (winner.testSuccess && host != null && host.isNotEmpty) {
+        _lastFastestHost = host;
+        _lastFastestAt = DateTime.now();
+      }
+      _nodes = [
+        for (final n in _nodes)
+          if (n.index == winner.index) winner else n,
+      ];
+      completer.complete(winner);
+    }
+
+    hardTimer = Timer(const Duration(milliseconds: 900), () {
+      finishRace(winners.isNotEmpty ? pickBestWinner() : _nodes.first);
+    });
+
+    for (var i = 0; i < _nodes.length; i++) {
+      final candidate = _nodes[i];
+      unawaited(
+        speedTester
+            .testSingleNode(
+              i,
+              candidate.url,
+              name: candidate.name,
+              headers: candidate.headers,
+              chunkBytes: CdnSpeedTester.fastStartupChunkBytes,
+              connectTimeout: const Duration(milliseconds: 1200),
+              receiveTimeout: const Duration(milliseconds: 1200),
+              cancelToken: raceToken,
+            )
+            .then(
+              (node) {
+                finishedCount++;
+                if (node.testSuccess) {
+                  winners.add(node);
+                  if (winners.length == 1 && !completer.isCompleted) {
+                    graceTimer = Timer(
+                      const Duration(milliseconds: 80),
+                      () => finishRace(pickBestWinner()),
+                    );
+                  }
+                }
+                if (finishedCount >= _nodes.length && !completer.isCompleted) {
+                  finishRace(winners.isNotEmpty ? pickBestWinner() : _nodes.first);
+                }
+              },
+              onError: (_) {
+                finishedCount++;
+                if (finishedCount >= _nodes.length && !completer.isCompleted) {
+                  finishRace(winners.isNotEmpty ? pickBestWinner() : _nodes.first);
+                }
+              },
+            ),
+      );
+    }
+
+    return completer.future;
+  }
+
+  /// Concurrently benchmarks [urls] and selects the highest-throughput node.
+  Future<CdnNode> autoSelectFastestNode(
+    List<String> urls, {
+    List<String>? names,
+    List<Map<String, String>>? lineHeaders,
+    void Function(List<CdnNode> nodes)? onUpdate,
+  }) async {
+    cancelTesting();
+    initializeNodes(urls, names: names, lineHeaders: lineHeaders);
+    _nodes = [for (final n in _nodes) n.copyWith(isTesting: true)];
+    _isTesting = true;
+    onUpdate?.call(_nodes);
+
+    final token = CancelToken();
+    _activeCancelToken = token;
+
+    try {
+      final tested = await speedTester.testAllNodes(
+        urls,
+        names: names,
+        lineHeaders: lineHeaders,
+        cancelToken: token,
+        onNodeTested: (testedNode) {
+          _nodes = [
+            for (final existing in _nodes)
+              if (existing.index == testedNode.index) testedNode else existing,
+          ];
+          onUpdate?.call(_nodes);
+        },
+      );
+      _nodes = tested;
+      _isTesting = false;
+      onUpdate?.call(_nodes);
+
+      final best = tested.where((n) => n.testSuccess).firstOrNull ??
+          tested.firstOrNull ??
+          CdnNode(index: 0, name: '线路 1', url: urls.firstOrNull ?? '');
+      _selectedNode = best;
+      final host = Uri.tryParse(best.url)?.host;
+      if (best.testSuccess && host != null && host.isNotEmpty) {
+        _lastFastestHost = host;
+        _lastFastestAt = DateTime.now();
+      }
+      return best;
+    } finally {
+      _isTesting = false;
+      if (identical(_activeCancelToken, token)) _activeCancelToken = null;
+    }
+  }
+
+  void selectNode(CdnNode node) {
+    _selectedNode = node;
+  }
+
+  void cancelTesting() {
+    _isTesting = false;
+    _activeCancelToken?.cancel('Cancelled CDN probing');
+    _activeCancelToken = null;
+  }
+}
+
+/// Provides a lazily constructed [CdnSmartRouter] wired to `speedTestDio`.
+final cdnSmartRouterProvider = Provider<CdnSmartRouter>((ref) {
+  final clients = ref.watch(networkClientsProvider);
+  final router = CdnSmartRouter(
+    speedTester: CdnSpeedTester(dio: clients.speedTestDio),
+  );
+  ref.onDispose(router.cancelTesting);
+  return router;
+});

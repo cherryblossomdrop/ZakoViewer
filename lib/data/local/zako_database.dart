@@ -1,0 +1,293 @@
+import 'dart:io';
+
+import 'package:drift/drift.dart';
+import 'package:drift/native.dart';
+import 'package:path/path.dart' as path;
+
+import 'favorite_dao.dart';
+import 'library_daos.dart';
+import 'sqlite_loader.dart';
+import 'zako_db_models.dart';
+
+/// Lightweight [TableInfo] handle used by [ZakoDatabase] for Drift stream tracking.
+class ZakoTableRef extends Table with TableInfo<ZakoTableRef, QueryRow> {
+  ZakoTableRef(this.actualTableName, this.attachedDatabase, [String? alias])
+    : _alias = alias;
+
+  @override
+  final String actualTableName;
+
+  @override
+  final GeneratedDatabase attachedDatabase;
+
+  final String? _alias;
+
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+
+  @override
+  List<GeneratedColumn> get $columns => const [];
+
+  @override
+  ZakoTableRef createAlias(String alias) =>
+      ZakoTableRef(actualTableName, attachedDatabase, alias);
+
+  @override
+  Future<QueryRow> map(Map<String, Object?> data, {String? tablePrefix}) async =>
+      QueryRow(data, attachedDatabase);
+}
+
+/// Room v4 schema-compatible Drift SQLite database (`zakoviewer.db`).
+class ZakoDatabase extends GeneratedDatabase {
+  ZakoDatabase._(super.executor) {
+    driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+  }
+
+  /// Lazily opens `<dbDir>/zakoviewer.db` in a background isolate.
+  ///
+  /// Constructing this instance performs zero synchronous disk I/O; file
+  /// creation, legacy `neoviewer.db` migration, and schema setup occur on first
+  /// query or stream subscription.
+  factory ZakoDatabase.lazyFile(String dbDir) {
+    return ZakoDatabase._(
+      LazyDatabase(() async {
+        ensureSqliteInitialized();
+        final dir = Directory(dbDir);
+        if (!await dir.exists()) {
+          await dir.create(recursive: true);
+        }
+        await _migrateLegacyDatabaseFile(dbDir);
+        final dbFile = File(path.join(dbDir, 'zakoviewer.db'));
+        return NativeDatabase.createInBackground(
+          dbFile,
+          setup: (rawDb) {
+            rawDb.execute('PRAGMA foreign_keys = ON;');
+          },
+        );
+      }),
+    );
+  }
+
+  /// Opens an isolated in-memory SQLite database for unit tests.
+  factory ZakoDatabase.inMemory() {
+    ensureSqliteInitialized();
+    return ZakoDatabase._(
+      NativeDatabase.memory(
+        setup: (rawDb) {
+          rawDb.execute('PRAGMA foreign_keys = ON;');
+        },
+      ),
+    );
+  }
+
+  /// Wraps a custom [QueryExecutor] (useful for schema upgrade tests).
+  factory ZakoDatabase.fromExecutor(QueryExecutor executor) {
+    ensureSqliteInitialized();
+    return ZakoDatabase._(executor);
+  }
+
+  late final ZakoTableRef favoriteFoldersTable = ZakoTableRef(
+    'favorite_folders',
+    this,
+  );
+  late final ZakoTableRef favoriteItemsTable = ZakoTableRef(
+    'favorite_items',
+    this,
+  );
+  late final ZakoTableRef watchHistoryTable = ZakoTableRef(
+    'watch_history',
+    this,
+  );
+  late final ZakoTableRef watchLaterTable = ZakoTableRef('watch_later', this);
+  late final ZakoTableRef downloadsTable = ZakoTableRef('downloads', this);
+  late final ZakoTableRef searchHistoryTable = ZakoTableRef(
+    'search_history',
+    this,
+  );
+
+  late final FavoriteDao favoriteDao = FavoriteDao(this);
+  late final WatchHistoryDao watchHistoryDao = WatchHistoryDao(this);
+  late final WatchLaterDao watchLaterDao = WatchLaterDao(this);
+  late final DownloadDao downloadDao = DownloadDao(this);
+  late final SearchHistoryDao searchHistoryDao = SearchHistoryDao(this);
+
+  @override
+  int get schemaVersion => 4;
+
+  @override
+  Iterable<TableInfo<Table, dynamic>> get allTables => [
+    favoriteFoldersTable,
+    favoriteItemsTable,
+    watchHistoryTable,
+    watchLaterTable,
+    downloadsTable,
+    searchHistoryTable,
+  ];
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+    onCreate: (m) async {
+      await _createAllTables();
+      await _ensureDefaultRootFolder();
+    },
+    onUpgrade: (m, from, to) async {
+      if (from < 2) {
+        await customStatement(
+          "ALTER TABLE downloads ADD COLUMN cdnUrlsJson TEXT NOT NULL DEFAULT ''",
+        );
+      }
+      if (from < 3) {
+        await customStatement(
+          'CREATE TABLE IF NOT EXISTS search_history ('
+          'query TEXT PRIMARY KEY NOT NULL, '
+          'searchedAt INTEGER NOT NULL)',
+        );
+      }
+      if (from < 4) {
+        await customStatement(
+          "ALTER TABLE downloads ADD COLUMN duration TEXT NOT NULL DEFAULT ''",
+        );
+      }
+    },
+    beforeOpen: (details) async {
+      await customStatement('PRAGMA foreign_keys = ON');
+      await _ensureDefaultRootFolder();
+    },
+  );
+
+  Stream<List<FavoriteFolderEntity>> watchFolders() =>
+      favoriteDao.watchFolders();
+
+  Stream<List<FavoriteItemEntity>> watchItems() => favoriteDao.watchItems();
+
+  Stream<List<WatchHistoryEntity>> watchWatchHistory() =>
+      watchHistoryDao.watchAll();
+
+  Stream<List<WatchLaterEntity>> watchWatchLater() => watchLaterDao.watchAll();
+
+  Stream<List<DownloadEntity>> watchDownloads() => downloadDao.watchAll();
+
+  Stream<List<SearchHistoryEntity>> watchSearchHistory({int limit = 50}) =>
+      searchHistoryDao.watchAll(limit: limit);
+
+  Future<void> _createAllTables() async {
+    await customStatement(
+      'CREATE TABLE IF NOT EXISTS favorite_folders ('
+      'id INTEGER PRIMARY KEY AUTOINCREMENT, '
+      'parentId INTEGER, '
+      'name TEXT NOT NULL, '
+      'createdAt INTEGER NOT NULL, '
+      'updatedAt INTEGER NOT NULL)',
+    );
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS index_favorite_folders_parentId '
+      'ON favorite_folders(parentId)',
+    );
+
+    await customStatement(
+      'CREATE TABLE IF NOT EXISTS favorite_items ('
+      'id INTEGER PRIMARY KEY AUTOINCREMENT, '
+      'folderId INTEGER NOT NULL REFERENCES favorite_folders(id) ON DELETE CASCADE, '
+      'videoId TEXT NOT NULL, '
+      'title TEXT NOT NULL, '
+      "coverUrl TEXT NOT NULL DEFAULT '', "
+      "duration TEXT NOT NULL DEFAULT '', "
+      'isVip INTEGER NOT NULL DEFAULT 0, '
+      'addedAt INTEGER NOT NULL)',
+    );
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS index_favorite_items_folderId '
+      'ON favorite_items(folderId)',
+    );
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS index_favorite_items_videoId '
+      'ON favorite_items(videoId)',
+    );
+    await customStatement(
+      'CREATE UNIQUE INDEX IF NOT EXISTS index_favorite_items_folderId_videoId '
+      'ON favorite_items(folderId, videoId)',
+    );
+
+    await customStatement(
+      'CREATE TABLE IF NOT EXISTS watch_history ('
+      'videoId TEXT PRIMARY KEY NOT NULL, '
+      'title TEXT NOT NULL, '
+      "coverUrl TEXT NOT NULL DEFAULT '', "
+      "duration TEXT NOT NULL DEFAULT '', "
+      'isVip INTEGER NOT NULL DEFAULT 0, '
+      'watchedAt INTEGER NOT NULL, '
+      'playbackPositionMs INTEGER NOT NULL DEFAULT 0, '
+      'totalDurationMs INTEGER NOT NULL DEFAULT 0)',
+    );
+
+    await customStatement(
+      'CREATE TABLE IF NOT EXISTS watch_later ('
+      'videoId TEXT PRIMARY KEY NOT NULL, '
+      'title TEXT NOT NULL, '
+      "coverUrl TEXT NOT NULL DEFAULT '', "
+      "duration TEXT NOT NULL DEFAULT '', "
+      'isVip INTEGER NOT NULL DEFAULT 0, '
+      'addedAt INTEGER NOT NULL)',
+    );
+
+    await customStatement(
+      'CREATE TABLE IF NOT EXISTS downloads ('
+      'videoId TEXT PRIMARY KEY NOT NULL, '
+      'title TEXT NOT NULL, '
+      "coverUrl TEXT NOT NULL DEFAULT '', "
+      'savePath TEXT NOT NULL, '
+      'totalBytes INTEGER NOT NULL DEFAULT 0, '
+      'downloadedBytes INTEGER NOT NULL DEFAULT 0, '
+      "status TEXT NOT NULL DEFAULT 'PENDING', "
+      'errorMessage TEXT, '
+      'speedBps INTEGER NOT NULL DEFAULT 0, '
+      'activeNodesCount INTEGER NOT NULL DEFAULT 0, '
+      'createdAt INTEGER NOT NULL, '
+      'completedAt INTEGER, '
+      "cdnUrlsJson TEXT NOT NULL DEFAULT '', "
+      "duration TEXT NOT NULL DEFAULT '')",
+    );
+
+    await customStatement(
+      'CREATE TABLE IF NOT EXISTS search_history ('
+      'query TEXT PRIMARY KEY NOT NULL, '
+      'searchedAt INTEGER NOT NULL)',
+    );
+  }
+
+  Future<void> _ensureDefaultRootFolder() async {
+    final row = await customSelect(
+      'SELECT COUNT(*) AS cnt FROM favorite_folders WHERE parentId IS NULL',
+    ).getSingle();
+    if (row.read<int>('cnt') == 0) {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      await customInsert(
+        'INSERT INTO favorite_folders (parentId, name, createdAt, updatedAt) '
+        'VALUES (NULL, ?, ?, ?)',
+        variables: [
+          Variable.withString('根目录'),
+          Variable.withInt(now),
+          Variable.withInt(now),
+        ],
+      );
+      markTablesUpdated({favoriteFoldersTable});
+    }
+  }
+
+  static Future<void> _migrateLegacyDatabaseFile(String dbDir) async {
+    final oldDb = File(path.join(dbDir, 'neoviewer.db'));
+    final newDb = File(path.join(dbDir, 'zakoviewer.db'));
+    if (!await oldDb.exists() || await newDb.exists()) return;
+    try {
+      await oldDb.rename(newDb.path);
+      for (final suffix in const ['-wal', '-shm']) {
+        final oldAux = File('${oldDb.path}$suffix');
+        if (await oldAux.exists()) {
+          await oldAux.rename('${newDb.path}$suffix');
+        }
+      }
+    } on FileSystemException {
+      // Leave legacy files untouched if rename is blocked; opener proceeds cleanly.
+    }
+  }
+}

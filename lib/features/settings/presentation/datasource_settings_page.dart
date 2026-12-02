@@ -1,0 +1,201 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../../core/config/app_settings_state.dart';
+import '../../../core/theme/app_icons.dart';
+import '../../../core/theme/app_tokens.dart';
+import '../../../core/webview/web_challenge_dialog.dart';
+import '../../../data/source/javguru/jav_guru_data_source.dart';
+import '../../../data/source/javguru/jav_guru_parser.dart';
+import '../../../shared/widgets/zako_button.dart';
+import '../../../shared/widgets/zako_confirm_dialog.dart';
+import '../../../shared/widgets/zako_page_topbar.dart';
+import '../../../shared/widgets/zako_shell_scaffold.dart';
+import '../../../shared/widgets/zako_toast.dart';
+import 'settings_tile_widgets.dart';
+
+/// Data source & CDN node routing settings subpage.
+class DataSourceSettingsPage extends ConsumerWidget {
+  const DataSourceSettingsPage({super.key});
+
+  Future<void> _openJavGuruVerification(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
+    final result = await showWebChallengeDialog(
+      context: context,
+      ref: ref,
+      sourceId: JavGuruParser.sourceId,
+      initialUrl: '${JavGuruDataSource.defaultBaseUrl}/',
+    );
+    if (!context.mounted) return;
+    if (result != null && result.hasClearance) {
+      ZakoToast.show(context, '验证凭证已保存');
+    }
+  }
+
+  Future<void> _confirmClearClearance(
+    BuildContext context,
+    AppSettingsNotifier notifier,
+  ) async {
+    final confirmed = await showZakoConfirmDialog(
+      context: context,
+      title: '清除会话凭证',
+      message: '清除已保存的 JavGuru Cookie 与 User-Agent 后，下次访问遇拦截时需重新完成人机验证。',
+      cancelLabel: '取消操作',
+      confirmLabel: '确认清除',
+    );
+    if (!confirmed || !context.mounted) return;
+    notifier.clearSourceClearance(JavGuruParser.sourceId);
+    ZakoToast.show(context, '已清除会话凭证');
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final tokens = AppTokens.of(context);
+    final icons = AppIcons.of(context);
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final settings = ref.watch(settingsProvider);
+    final lineOptions = ref.watch(dynamicCdnLineOptionsProvider);
+    final notifier = ref.read(settingsProvider.notifier);
+    final bottomInset = ZakoShellInsets.bottomOf(context);
+    final hasClearance =
+        (settings.sourceCookies[JavGuruParser.sourceId] ?? '').isNotEmpty;
+    final isNarrow = MediaQuery.sizeOf(context).width < tokens.sheetMaxWidth;
+
+    return Scaffold(
+      backgroundColor: tokens.surfaceColor,
+      appBar: const ZakoPageTopBar(title: '源站设置'),
+      body: ListView(
+        padding: EdgeInsets.fromLTRB(
+          tokens.lg,
+          tokens.md,
+          tokens.lg,
+          bottomInset + tokens.xl,
+        ),
+        children: [
+          SettingsGroupColumn(
+            title: '视频数据源',
+            children: [
+              SettingsOptionSelectorTile<String>(
+                title: '当前激活数据源',
+                subtitle: '切换首页推荐、搜索与详情页优先使用的数据源插件',
+                borderRadius: segmentedSettingsRadius(tokens, 0, 4),
+                selectedValue: settings.activeSourceId,
+                options: const [
+                  SettingsChoiceOption(value: 'cosav', label: 'CosAV'),
+                  SettingsChoiceOption(value: 'javguru', label: 'JavGuru'),
+                ],
+                onSelected: notifier.setActiveSourceId,
+              ),
+              SettingsSwitchTile(
+                title: 'CosAV 数据源',
+                subtitle: '提供在线推荐、搜索与视频详情解析',
+                value: settings.cosAvEnabled,
+                borderRadius: segmentedSettingsRadius(tokens, 1, 4),
+                onChanged: notifier.setCosAvEnabled,
+              ),
+              SettingsSwitchTile(
+                title: 'JavGuru 数据源',
+                subtitle: '解析 JavGuru 站点目录、详情元数据与播放线路',
+                value: settings.javGuruEnabled,
+                borderRadius: segmentedSettingsRadius(tokens, 2, 4),
+                onChanged: notifier.setJavGuruEnabled,
+              ),
+              SettingsSegmentedCard(
+                borderRadius: segmentedSettingsRadius(tokens, 3, 4),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'JavGuru 人机验证',
+                            style: theme.textTheme.bodyLarge?.copyWith(
+                              fontWeight: tokens.emphasisWeight,
+                            ),
+                          ),
+                          SizedBox(height: tokens.xxs),
+                          Text(
+                            hasClearance
+                                ? '已保存会话凭证'
+                                : '未验证（遇拦截时需手动验证）',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    SizedBox(width: tokens.sm),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (hasClearance) ...[
+                          ZakoButton(
+                            label: '清除凭证',
+                            variant: ZakoButtonVariant.outlined,
+                            compact: true,
+                            onPressed: () =>
+                                _confirmClearClearance(context, notifier),
+                          ),
+                          SizedBox(width: tokens.xs),
+                        ],
+                        ZakoButton(
+                          label: '手动验证',
+                          icon: (hasClearance && isNarrow)
+                              ? null
+                              : icons.verified,
+                          variant: ZakoButtonVariant.tonal,
+                          compact: true,
+                          onPressed: () =>
+                              _openJavGuruVerification(context, ref),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: tokens.sectionGap),
+          SettingsGroupColumn(
+            title: '流媒体线路',
+            children: [
+              SettingsSwitchTile(
+                title: '自动测速选优',
+                subtitle: settings.autoCdnRoute
+                    ? '起播时自动测速并选择延迟最低的流媒体节点'
+                    : '固定使用下方选定的默认优先节点',
+                value: settings.autoCdnRoute,
+                borderRadius: segmentedSettingsRadius(
+                  tokens,
+                  0,
+                  settings.autoCdnRoute ? 1 : 2,
+                ),
+                onChanged: notifier.setAutoCdnRoute,
+              ),
+              if (!settings.autoCdnRoute)
+                SettingsOptionSelectorTile<String>(
+                  title: '默认优先节点',
+                  subtitle: '关闭自动选优后优先使用的流媒体线路（按实际获取线路动态生成）',
+                  borderRadius: segmentedSettingsRadius(tokens, 1, 2),
+                  selectedValue: lineOptions.contains(settings.preferredCdnNode)
+                      ? settings.preferredCdnNode
+                      : lineOptions.first,
+                  options: [
+                    for (final line in lineOptions)
+                      SettingsChoiceOption(value: line, label: line),
+                  ],
+                  onSelected: notifier.setPreferredCdnNode,
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}

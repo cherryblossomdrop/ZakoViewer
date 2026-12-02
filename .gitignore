@@ -6,6 +6,29 @@ keystore.properties
 # Local environment & SDK
 local.properties
 
+# Portable build outputs
+/dist/
+
+# Portable Windows runtime data (CRITICAL - ZERO RESIDUAL / DO NOT COMMIT)
+/data/
+**/Release/data/
+**/Debug/data/
+
+# Flutter & Dart
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+coverage/
+doc/api/
+**/GeneratedPluginRegistrant.*
+android/app/debug
+android/app/profile
+android/app/release
+windows/flutter/ephemeral/
+
 # Gradle & Build caches
 .gradle/
 build/

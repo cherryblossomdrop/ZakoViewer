@@ -1,0 +1,278 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/config/app_settings_state.dart';
+import '../../core/cover/cover_cache_manager.dart';
+import '../../core/download/download_migration_helper.dart';
+import '../../core/download/multi_node_downloader.dart';
+import '../../core/network/network_client_provider.dart';
+import '../../core/platform/platform_providers.dart';
+import '../../core/player/playback_source_coordinator.dart';
+import '../models/library_models.dart';
+import '../models/video_models.dart';
+import '../source/javguru/jav_guru_stream_resolver.dart';
+import 'library_repositories.dart';
+
+/// Interactive download queue state.
+@immutable
+class DownloadsStoreState {
+  const DownloadsStoreState({required this.tasks});
+
+  final List<DownloadTask> tasks;
+
+  Set<String> get completedVideoIds => {
+    for (final task in tasks)
+      if (task.isCompleted) task.videoId,
+  };
+}
+
+/// Manages active, paused, and completed offline download tasks.
+class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
+  @override
+  DownloadsStoreState build() {
+    final repo = ref.watch(downloadsRepositoryProvider);
+    final sub = repo.watchTasks()?.listen(
+      (tasks) => state = DownloadsStoreState(tasks: tasks),
+    );
+    if (sub != null) ref.onDispose(sub.cancel);
+    return DownloadsStoreState(tasks: repo.loadTasks());
+  }
+
+  void _commit(List<DownloadTask> nextTasks) {
+    state = DownloadsStoreState(tasks: nextTasks);
+    unawaited(ref.read(downloadsRepositoryProvider).saveTasks(nextTasks));
+  }
+
+  void _updateTask(
+    String videoId,
+    DownloadTask Function(DownloadTask) transform, {
+    bool persist = true,
+  }) {
+    final next = [
+      for (final t in state.tasks)
+        if (t.videoId == videoId) transform(t) else t,
+    ];
+    if (persist) {
+      _commit(next);
+    } else {
+      state = DownloadsStoreState(tasks: next);
+    }
+  }
+
+  void _launchLiveDownload(DownloadTask task, File outputFile) {
+    unawaited(_launchLiveDownloadAsync(task, outputFile));
+  }
+
+  Future<void> _launchLiveDownloadAsync(DownloadTask task, File outputFile) async {
+    final downloader = ref.read(multiNodeDownloaderProvider);
+    final settings = ref.read(settingsProvider);
+    final headers = <String, String>{};
+    final cookie = settings.sourceCookies[task.sourceId] ?? '';
+    if (cookie.isNotEmpty) headers['Cookie'] = cookie;
+    final userAgent = settings.sourceUserAgents[task.sourceId] ?? '';
+    if (userAgent.isNotEmpty) headers['User-Agent'] = userAgent;
+
+    var effectiveUrls = task.cdnUrls;
+    if (task.sourceId == 'cosav') {
+      headers.putIfAbsent('Referer', () => 'https://api.cos-dkop.net/');
+    } else if (task.sourceId == 'javguru' &&
+        effectiveUrls.any((u) => !JavGuruStreamResolver.isDirectMediaUrl(u))) {
+      final resolver = ref.read(playbackSourceCoordinatorProvider).javGuruResolver;
+      if (resolver != null) {
+        final resolvedUrls = <String>[];
+        for (var i = 0; i < effectiveUrls.length; i++) {
+          final url = effectiveUrls[i];
+          if (JavGuruStreamResolver.isDirectMediaUrl(url)) {
+            resolvedUrls.add(url);
+            continue;
+          }
+          final res = await resolver.resolve(
+            VideoStreamLine(name: 'STREAM ${i + 1}', url: url, isEmbed: true),
+          );
+          if (res != null) {
+            resolvedUrls.add(res.url);
+            headers.addAll(res.headers);
+            break;
+          }
+        }
+        if (!ref.mounted) return;
+        if (resolvedUrls.isEmpty) {
+          _updateTask(
+            task.videoId,
+            (t) => t.copyWith(isPaused: true, speedLabel: '解析失败', status: 'ERROR'),
+          );
+          return;
+        }
+        effectiveUrls = resolvedUrls;
+      }
+    }
+
+    var lastPersistEpoch = 0;
+    await downloader.startDownload(
+      videoId: task.videoId,
+      title: task.title,
+      cdnUrls: effectiveUrls,
+      outputFile: outputFile,
+      threadCount: settings.downloadThreads.clamp(1, 32),
+      sourceId: task.sourceId,
+      headers: headers,
+      onOptimalThreadsDetected: (optimal) {
+        if (!ref.mounted) return;
+        ref
+            .read(settingsProvider.notifier)
+            .recordOptimalDownloadThreads(task.sourceId, optimal);
+      },
+      onProgress: (downloaded, total, speedBps, _) {
+        if (!ref.mounted) return;
+        final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+        final persistNow = nowSec > lastPersistEpoch;
+        if (persistNow) lastPersistEpoch = nowSec;
+        final progress = total > 0 ? (downloaded / total).clamp(0.0, 0.99) : 0.0;
+        final sizeLabel = total > 0
+            ? '${StorageByteFormatter.formatBytes(downloaded)} / ${StorageByteFormatter.formatBytes(total)}'
+            : StorageByteFormatter.formatBytes(downloaded);
+        _updateTask(
+          task.videoId,
+          (t) => t.copyWith(
+            progress: progress,
+            totalBytes: total,
+            downloadedBytes: downloaded,
+            sizeLabel: sizeLabel,
+            speedLabel: '${StorageByteFormatter.formatBytes(speedBps)}/s',
+            status: 'DOWNLOADING',
+          ),
+          persist: persistNow,
+        );
+      },
+      onComplete: (file) {
+        if (!ref.mounted) return;
+        final bytes = file.existsSync() ? file.lengthSync() : task.totalBytes;
+        _updateTask(
+          task.videoId,
+          (t) => t.copyWith(
+            progress: 1.0,
+            totalBytes: bytes,
+            downloadedBytes: bytes,
+            sizeLabel: StorageByteFormatter.formatBytes(bytes),
+            speedLabel: '已完成',
+            isCompleted: true,
+            isPaused: false,
+            status: 'COMPLETED',
+            savePath: file.path,
+          ),
+        );
+      },
+      onError: (_) {
+        if (!ref.mounted) return;
+        _updateTask(
+          task.videoId,
+          (t) => t.copyWith(isPaused: true, speedLabel: '下载失败', status: 'ERROR'),
+        );
+      },
+    );
+  }
+
+  void togglePause(String videoId) {
+    final target = state.tasks.where((t) => t.videoId == videoId).firstOrNull;
+    if (target == null || target.isCompleted) return;
+    final nextPaused = !target.isPaused;
+    final isLive = ref.read(liveNetworkModeProvider) && target.cdnUrls.any(isHttpUrl);
+    if (isLive) {
+      if (nextPaused) {
+        ref.read(multiNodeDownloaderProvider).pauseDownload(videoId);
+        _updateTask(videoId, (t) => t.copyWith(isPaused: true, speedLabel: '已暂停', status: 'PAUSED'));
+      } else {
+        final resumed = target.copyWith(isPaused: false, speedLabel: '恢复中...', status: 'DOWNLOADING');
+        _updateTask(videoId, (_) => resumed);
+        _launchLiveDownload(resumed, File(target.savePath.replaceFirst(RegExp(r'\.part$'), '')));
+      }
+      return;
+    }
+    _updateTask(
+      videoId,
+      (t) => t.copyWith(isPaused: nextPaused, speedLabel: nextPaused ? '已暂停' : '7.2 MB/s'),
+    );
+  }
+
+  void updateProgress(String videoId, double progress) =>
+      _updateTask(videoId, (t) => t.isCompleted ? t : t.copyWith(progress: progress.clamp(0.0, 0.99)));
+
+  void completeTask(String videoId) => _updateTask(
+    videoId,
+    (t) => t.isCompleted
+        ? t
+        : t.copyWith(
+            progress: 1.0,
+            speedLabel: '已完成',
+            isCompleted: true,
+            isPaused: false,
+            savePath: t.savePath.replaceFirst('.part', ''),
+          ),
+  );
+
+  Future<void> updateTaskSavePath(String videoId, String newSavePath) async =>
+      _updateTask(videoId, (t) => t.copyWith(savePath: newSavePath));
+
+  void deleteTasks(Set<String> videoIds) {
+    if (ref.read(liveNetworkModeProvider)) {
+      final downloader = ref.read(multiNodeDownloaderProvider);
+      for (final id in videoIds) {
+        downloader.pauseDownload(id);
+      }
+    }
+    _commit(state.tasks.where((task) => !videoIds.contains(task.videoId)).toList());
+  }
+
+  void addDownload(VideoItem video, {String resolution = '1080P'}) {
+    if (state.tasks.any((t) => t.videoId == video.id)) return;
+    final cdnUrls = video.mp4Lines.isNotEmpty
+        ? video.mp4Lines
+        : (video.videoLines.isNotEmpty
+            ? video.videoLines
+            : [for (final l in video.namedLines) l.url]);
+    final liveDownload = ref.read(liveNetworkModeProvider) && cdnUrls.any(isHttpUrl);
+    final targetPath = liveDownload
+        ? resolveDownloadTargetPath(
+            customDownloadDir: ref.read(settingsProvider).customDownloadDir,
+            cacheDir: ref.read(storagePathsProvider).cacheDir,
+            fileKey: video.barcode.isNotEmpty ? video.barcode : video.id,
+          )
+        : './data/cache/downloads/${video.barcode}.mp4';
+    final task = DownloadTask(
+      videoId: video.id,
+      title: video.title,
+      duration: video.duration,
+      sizeLabel: liveDownload ? '0 B' : '0 MB / ${video.sizeLabel}',
+      savePath: '$targetPath.part',
+      resolution: resolution,
+      progress: liveDownload ? 0.0 : 0.08,
+      speedLabel: liveDownload ? '准备中...' : '8.5 MB/s',
+      isCompleted: false,
+      isPaused: false,
+      posterSeed: video.posterSeed,
+      coverUrl: video.coverUrl,
+      status: liveDownload ? 'DOWNLOADING' : 'PENDING',
+      cdnUrls: cdnUrls,
+      sourceId: video.sourceId,
+    );
+    _commit([task, ...state.tasks]);
+    if (liveDownload) {
+      if (isHttpUrl(video.coverUrl)) {
+        unawaited(ref.read(coverCacheManagerProvider).ensureCoverPersisted(video.id, video.coverUrl));
+      }
+      _launchLiveDownload(task, File(targetPath));
+    }
+  }
+}
+
+final downloadsStoreProvider =
+    NotifierProvider<DownloadsStoreNotifier, DownloadsStoreState>(DownloadsStoreNotifier.new);
+
+/// Derived index of completed downloads with structural equality.
+final completedDownloadsProvider = Provider<CompletedDownloadsIndex>((ref) {
+  final tasks = ref.watch(downloadsStoreProvider.select((s) => s.tasks));
+  return CompletedDownloadsIndex({for (final task in tasks) if (task.isCompleted) task.videoId: task});
+});

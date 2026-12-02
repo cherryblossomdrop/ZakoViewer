@@ -1,0 +1,338 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as path;
+
+import '../logger/zako_logger.dart';
+import '../theme/app_visual_style.dart';
+import 'app_settings_state.dart';
+
+/// Immutable snapshot of user visual & application preferences persisted on disk.
+@immutable
+class AppPreferencesSnapshot {
+  const AppPreferencesSnapshot({
+    this.visualStyle,
+    this.themeMode = ThemeMode.system,
+    this.settings = const AppSettingsState(),
+  });
+
+  final AppVisualStyle? visualStyle;
+  final ThemeMode themeMode;
+  final AppSettingsState settings;
+
+  AppPreferencesSnapshot copyWith({
+    AppVisualStyle? visualStyle,
+    bool clearVisualStyle = false,
+    ThemeMode? themeMode,
+    AppSettingsState? settings,
+  }) {
+    return AppPreferencesSnapshot(
+      visualStyle: clearVisualStyle ? null : (visualStyle ?? this.visualStyle),
+      themeMode: themeMode ?? this.themeMode,
+      settings: settings ?? this.settings,
+    );
+  }
+
+  Map<String, Object?> toJson() => {
+    'visualStyle': visualStyle?.name,
+    'themeMode': themeMode.name,
+    'settings': {
+      'dynamicColor': settings.dynamicColor,
+      'customSeedColor': settings.customSeedColor,
+      'appIconStyle': settings.appIconStyle,
+      'appIconFollowTheme': settings.appIconFollowTheme,
+      'coverBlurEnabled': settings.coverBlurEnabled,
+      'incognitoMode': settings.incognitoMode,
+      'longPressShareUnlocked': settings.longPressShareUnlocked,
+      'sfwCipherShare': settings.sfwCipherShare,
+      'shareIncludeTitle': settings.shareIncludeTitle,
+      'defaultEngine': settings.defaultEngine,
+      'hwDecMode': settings.hwDecMode,
+      'longPressSpeed': settings.longPressSpeed,
+      'doubleTapPause': settings.doubleTapPause,
+      'swipeBrightnessVolume': settings.swipeBrightnessVolume,
+      'externalPlayerName': settings.externalPlayerName,
+      'cosAvUnlocked': settings.cosAvUnlocked,
+      'msnModeEnabled': settings.msnModeEnabled,
+      'cosAvEnabled': settings.cosAvEnabled,
+      'autoCdnRoute': settings.autoCdnRoute,
+      'preferredCdnNode': settings.preferredCdnNode,
+      'downloadThreads': settings.downloadThreads,
+      'customDownloadDir': settings.customDownloadDir,
+      'cacheSizeLabel': settings.cacheSizeLabel,
+      'activeSourceId': settings.activeSourceId,
+      'javGuruEnabled': settings.javGuruEnabled,
+      'sourceCookies': settings.sourceCookies,
+      'sourceUserAgents': settings.sourceUserAgents,
+      'optimalDownloadThreadsBySource': settings.optimalDownloadThreadsBySource,
+      'sfwBookmarkedArticleIds': settings.sfwBookmarkedArticleIds,
+      'sfwReadHistoryIds': settings.sfwReadHistoryIds,
+    },
+  };
+
+  factory AppPreferencesSnapshot.fromJson(Map<String, Object?> json) {
+    final styleName = json['visualStyle'] as String?;
+    final parsedStyle = styleName == null
+        ? null
+        : AppVisualStyle.values
+              .where((value) => value.name == styleName)
+              .firstOrNull;
+    final themeModeName = json['themeMode'] as String?;
+    final parsedThemeMode =
+        ThemeMode.values
+            .where((value) => value.name == themeModeName)
+            .firstOrNull ??
+        ThemeMode.system;
+
+    final rawSettings = json['settings'];
+    final settingsMap = rawSettings is Map
+        ? <String, Object?>{
+            for (final entry in rawSettings.entries)
+              if (entry.key is String) entry.key as String: entry.value,
+          }
+        : const <String, Object?>{};
+
+    const defaults = AppSettingsState();
+    bool boolOr(String key, bool fallback) =>
+        settingsMap[key] is bool ? settingsMap[key]! as bool : fallback;
+    String stringOr(String key, String fallback) =>
+        settingsMap[key] is String ? settingsMap[key]! as String : fallback;
+    double doubleOr(String key, double fallback) =>
+        settingsMap[key] is num
+            ? (settingsMap[key]! as num).toDouble()
+            : fallback;
+    int intOr(String key, int fallback) =>
+        settingsMap[key] is num ? (settingsMap[key]! as num).toInt() : fallback;
+    Map<String, String> stringMapOr(String key) {
+      final raw = settingsMap[key];
+      if (raw is! Map) return const {};
+      return Map<String, String>.unmodifiable({
+        for (final entry in raw.entries)
+          if (entry.key is String && entry.value is String)
+            entry.key as String: entry.value as String,
+      });
+    }
+
+    Map<String, int> intMapOr(String key) {
+      final raw = settingsMap[key];
+      if (raw is! Map) return const {};
+      return Map<String, int>.unmodifiable({
+        for (final entry in raw.entries)
+          if (entry.key is String && entry.value is num)
+            entry.key as String: (entry.value as num).toInt(),
+      });
+    }
+
+    List<String> stringListOr(String key) {
+      final raw = settingsMap[key];
+      if (raw is! List) return const [];
+      return List<String>.unmodifiable(raw.whereType<String>());
+    }
+
+    final rawSeed = settingsMap['customSeedColor'];
+    final rawIconStyle = stringOr('appIconStyle', defaults.appIconStyle);
+    final normalizedIconStyle =
+        rawIconStyle == 'monet_line' ? 'monet_line' : 'color';
+    final rawEngine = stringOr('defaultEngine', defaults.defaultEngine);
+    final normalizedEngine =
+        rawEngine == '系统播放器' ? '系统内核 (省电)' : rawEngine;
+    final rawHwDec = stringOr('hwDecMode', defaults.hwDecMode);
+    final normalizedHwDec =
+        (rawHwDec == 'software' || rawHwDec == 'no') ? 'no (软解)' : rawHwDec;
+    final rawCdnNode = stringOr('preferredCdnNode', defaults.preferredCdnNode).trim();
+    final upperCdnNode = rawCdnNode.toUpperCase();
+    final isLegacyCdnNode = rawCdnNode.isEmpty ||
+        const {'HK', 'JP', 'SG', 'US', 'AUTO'}.contains(upperCdnNode) ||
+        RegExp(r'\b(HK|JP|SG|US)-\d+').hasMatch(upperCdnNode) ||
+        rawCdnNode.contains('节点');
+    final normalizedCdnNode = isLegacyCdnNode ? '线路 1' : rawCdnNode;
+
+    return AppPreferencesSnapshot(
+      visualStyle: parsedStyle,
+      themeMode: parsedThemeMode,
+      settings: AppSettingsState(
+        dynamicColor: boolOr('dynamicColor', defaults.dynamicColor),
+        customSeedColor: rawSeed is num ? rawSeed.toInt() : null,
+        appIconStyle: normalizedIconStyle,
+        appIconFollowTheme: boolOr('appIconFollowTheme', defaults.appIconFollowTheme),
+        coverBlurEnabled: boolOr('coverBlurEnabled', defaults.coverBlurEnabled),
+        incognitoMode: boolOr('incognitoMode', defaults.incognitoMode),
+        longPressShareUnlocked: boolOr('longPressShareUnlocked', defaults.longPressShareUnlocked),
+        sfwCipherShare: boolOr('sfwCipherShare', defaults.sfwCipherShare),
+        shareIncludeTitle: boolOr('shareIncludeTitle', defaults.shareIncludeTitle),
+        defaultEngine: normalizedEngine,
+        hwDecMode: normalizedHwDec,
+        longPressSpeed: doubleOr('longPressSpeed', defaults.longPressSpeed),
+        doubleTapPause: boolOr('doubleTapPause', defaults.doubleTapPause),
+        swipeBrightnessVolume: boolOr('swipeBrightnessVolume', defaults.swipeBrightnessVolume),
+        externalPlayerName: stringOr('externalPlayerName', defaults.externalPlayerName),
+        cosAvUnlocked: boolOr('cosAvUnlocked', defaults.cosAvUnlocked),
+        msnModeEnabled: boolOr('msnModeEnabled', defaults.msnModeEnabled),
+        cosAvEnabled: boolOr('cosAvEnabled', defaults.cosAvEnabled),
+        autoCdnRoute: boolOr('autoCdnRoute', defaults.autoCdnRoute),
+        preferredCdnNode: normalizedCdnNode,
+        downloadThreads: intOr('downloadThreads', defaults.downloadThreads),
+        customDownloadDir: stringOr('customDownloadDir', defaults.customDownloadDir),
+        cacheSizeLabel: stringOr('cacheSizeLabel', defaults.cacheSizeLabel),
+        activeSourceId: stringOr('activeSourceId', defaults.activeSourceId),
+        javGuruEnabled: boolOr('javGuruEnabled', defaults.javGuruEnabled),
+        sourceCookies: stringMapOr('sourceCookies'),
+        sourceUserAgents: stringMapOr('sourceUserAgents'),
+        optimalDownloadThreadsBySource: intMapOr(
+          'optimalDownloadThreadsBySource',
+        ),
+        sfwBookmarkedArticleIds: stringListOr('sfwBookmarkedArticleIds'),
+        sfwReadHistoryIds: stringListOr('sfwReadHistoryIds'),
+      ),
+    );
+  }
+}
+
+/// Persistence contract for portable application preferences.
+abstract interface class AppPreferencesStore {
+  AppPreferencesSnapshot get current;
+
+  Future<AppPreferencesSnapshot> load();
+
+  Future<void> saveVisualStyle(AppVisualStyle style);
+
+  Future<void> saveThemeMode(ThemeMode mode);
+
+  Future<void> saveSettings(AppSettingsState settings);
+}
+
+/// Ephemeral in-memory store used as the default test-safe provider value.
+class InMemoryAppPreferencesStore implements AppPreferencesStore {
+  InMemoryAppPreferencesStore([
+    AppPreferencesSnapshot initial = const AppPreferencesSnapshot(),
+  ]) : _current = initial;
+
+  AppPreferencesSnapshot _current;
+
+  @override
+  AppPreferencesSnapshot get current => _current;
+
+  @override
+  Future<AppPreferencesSnapshot> load() async => _current;
+
+  @override
+  Future<void> saveVisualStyle(AppVisualStyle style) async {
+    _current = _current.copyWith(visualStyle: style);
+  }
+
+  @override
+  Future<void> saveThemeMode(ThemeMode mode) async {
+    _current = _current.copyWith(themeMode: mode);
+  }
+
+  @override
+  Future<void> saveSettings(AppSettingsState settings) async {
+    _current = _current.copyWith(settings: settings);
+  }
+}
+
+/// JSON file-backed store confined to [configDir]/[fileName] (portable `./data/config/`).
+class FileAppPreferencesStore implements AppPreferencesStore {
+  FileAppPreferencesStore({
+    required this.configDir,
+    this.fileName = 'preferences.json',
+    this.onDiagnostic,
+  });
+
+  final String configDir;
+  final String fileName;
+  final void Function(ZakoLogLevel level, String tag, String message)?
+      onDiagnostic;
+
+  AppPreferencesSnapshot _current = const AppPreferencesSnapshot();
+  Future<void> _writeChain = Future<void>.value();
+
+  String get filePath => path.join(configDir, fileName);
+
+  @override
+  AppPreferencesSnapshot get current => _current;
+
+  @override
+  Future<AppPreferencesSnapshot> load() async {
+    final file = File(filePath);
+    try {
+      if (!await file.exists()) return _current;
+      final raw = await file.readAsString();
+      if (raw.trim().isEmpty) return _current;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) {
+        onDiagnostic?.call(
+          ZakoLogLevel.warn,
+          'AppPreferencesStore',
+          'Ignoring non-map preferences JSON',
+        );
+        return _current;
+      }
+      final map = <String, Object?>{
+        for (final entry in decoded.entries)
+          if (entry.key is String) entry.key as String: entry.value,
+      };
+      _current = AppPreferencesSnapshot.fromJson(map);
+    } on IOException catch (e) {
+      onDiagnostic?.call(
+        ZakoLogLevel.error,
+        'AppPreferencesStore',
+        'Failed to load preferences: $e',
+      );
+    } on FormatException catch (e) {
+      onDiagnostic?.call(
+        ZakoLogLevel.error,
+        'AppPreferencesStore',
+        'Failed to load preferences: $e',
+      );
+    }
+    return _current;
+  }
+
+  @override
+  Future<void> saveVisualStyle(AppVisualStyle style) {
+    _current = _current.copyWith(visualStyle: style);
+    return _enqueueWrite(_current);
+  }
+
+  @override
+  Future<void> saveThemeMode(ThemeMode mode) {
+    _current = _current.copyWith(themeMode: mode);
+    return _enqueueWrite(_current);
+  }
+
+  @override
+  Future<void> saveSettings(AppSettingsState settings) {
+    _current = _current.copyWith(settings: settings);
+    return _enqueueWrite(_current);
+  }
+
+  Future<void> _enqueueWrite(AppPreferencesSnapshot snapshot) {
+    _writeChain = _writeChain.then((_) => _writeSnapshot(snapshot));
+    return _writeChain;
+  }
+
+  Future<void> _writeSnapshot(AppPreferencesSnapshot snapshot) async {
+    final dir = Directory(configDir);
+    final target = File(filePath);
+    final tmp = File('$filePath.tmp');
+    final encoded = const JsonEncoder.withIndent('  ').convert(snapshot.toJson());
+    try {
+      if (!await dir.exists()) await dir.create(recursive: true);
+      await tmp.writeAsString(encoded, flush: true);
+      try {
+        await tmp.rename(target.path);
+      } on FileSystemException {
+        await target.writeAsString(encoded, flush: true);
+        if (await tmp.exists()) await tmp.delete();
+      }
+    } on IOException catch (e) {
+      onDiagnostic?.call(
+        ZakoLogLevel.error,
+        'AppPreferencesStore',
+        'Failed to write preferences: $e',
+      );
+    }
+  }
+}

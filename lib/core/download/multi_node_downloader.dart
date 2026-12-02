@@ -1,0 +1,450 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../logger/zako_logger.dart';
+import '../network/network_client_provider.dart';
+import 'download_chunk_checkpoint.dart';
+import 'download_work_stealer.dart';
+
+export 'download_chunk_checkpoint.dart';
+export 'download_work_stealer.dart';
+
+class _ActiveDownloadControl {
+  _ActiveDownloadControl(this.cancelToken);
+
+  final CancelToken cancelToken;
+  final Set<CancelToken> workerTokens = {};
+  bool isPaused = false;
+
+  void cancelAllTokens(String reason) {
+    if (!cancelToken.isCancelled) {
+      cancelToken.cancel(reason);
+    }
+    for (final token in List<CancelToken>.of(workerTokens)) {
+      if (!token.isCancelled) {
+        token.cancel(reason);
+      }
+    }
+  }
+}
+
+/// Multi-node HTTP Range downloader with up to 32-thread concurrency, dynamic
+/// work-stealing, adaptive thread step-down, and `.meta` breakpoint resumption.
+class MultiNodeDownloader {
+  MultiNodeDownloader({
+    required Dio downloadDio,
+    this.onLog,
+  }) : _dio = downloadDio;
+
+  static const String _tag = 'MultiNodeDownloader';
+  static const int ioChunkSize = 64 * 1024;
+
+  final Dio _dio;
+  final DownloaderDiagnosticLogger? onLog;
+  final Map<String, _ActiveDownloadControl> _active = {};
+
+  void _log(ZakoLogLevel level, String message) {
+    onLog?.call(level, _tag, message);
+  }
+
+  bool isDownloading(String videoId) => _active.containsKey(videoId);
+
+  /// Pauses an active download, retaining `.part` and `.meta` for resumption.
+  void pauseDownload(String videoId) {
+    final control = _active[videoId];
+    if (control == null) return;
+    control.isPaused = true;
+    control.cancelAllTokens('Paused by user');
+  }
+
+  /// Cancels all active downloads on teardown.
+  void cancelAll() {
+    for (final control in _active.values) {
+      control.isPaused = true;
+      control.cancelAllTokens('Downloader disposed');
+    }
+    _active.clear();
+  }
+
+  /// Starts or resumes a multi-node concurrent Range download into [outputFile].
+  Future<void> startDownload({
+    required String videoId,
+    required String title,
+    required List<String> cdnUrls,
+    required File outputFile,
+    int threadCount = 16,
+    String sourceId = 'cosav',
+    Map<String, String> headers = const {},
+    int minSplitBytes = 256 * 1024,
+    void Function(int optimalThreads)? onOptimalThreadsDetected,
+    required DownloaderProgressCallback onProgress,
+    required DownloaderCompleteCallback onComplete,
+    required DownloaderErrorCallback onError,
+  }) async {
+    final validUrls = cdnUrls.where(isHttpUrl).toList();
+    if (validUrls.isEmpty) {
+      onError(ArgumentError('No valid CDN URLs available'));
+      return;
+    }
+
+    pauseDownload(videoId);
+    final control = _ActiveDownloadControl(CancelToken());
+    _active[videoId] = control;
+
+    final partFile = File('${outputFile.path}.part');
+    final metaFile = File('${outputFile.path}.meta');
+    RandomAccessFile? raf;
+
+    try {
+      await outputFile.parent.create(recursive: true);
+      final probe = await DownloadChunkCheckpoint.probeServer(
+        _dio,
+        validUrls.first,
+        control.cancelToken,
+        headers: headers,
+      );
+      if (control.isPaused) return;
+
+      if (!probe.supportsRange || probe.totalLength <= 0) {
+        await _downloadSingleStream(
+          url: validUrls.first,
+          outputFile: outputFile,
+          partFile: partFile,
+          expectedTotal: probe.totalLength,
+          headers: headers,
+          control: control,
+          onProgress: onProgress,
+        );
+        if (!control.isPaused) {
+          onOptimalThreadsDetected?.call(1);
+          onComplete(outputFile);
+        }
+        return;
+      }
+
+      final clampedThreads = threadCount.clamp(1, 32);
+      final totalLength = probe.totalLength;
+      final chunks = await DownloadChunkCheckpoint.loadOrCreateChunks(
+        metaFile: metaFile,
+        partFile: partFile,
+        totalLength: totalLength,
+        threadCount: clampedThreads,
+        cdnUrls: validUrls,
+        onInfoLog: (msg) => _log(ZakoLogLevel.info, msg),
+      );
+
+      if (!await partFile.exists()) {
+        await partFile.create(recursive: true);
+      }
+      final activeRaf = await partFile.open(mode: FileMode.append);
+      raf = activeRaf;
+      if (await activeRaf.length() != totalLength) {
+        await activeRaf.truncate(totalLength);
+      }
+
+      var writeLock = Future<void>.value();
+      Future<(int, bool)> flushChunkSlice(
+        DownloadChunk chunk,
+        Uint8List bytes,
+      ) {
+        final next = writeLock.then((_) async {
+          final remaining = chunk.totalBytes - chunk.downloadedBytes;
+          if (remaining <= 0) return (0, true);
+          final slice = bytes.length > remaining
+              ? Uint8List.sublistView(bytes, 0, remaining)
+              : bytes;
+          final offset = chunk.startByte + chunk.downloadedBytes;
+          await activeRaf.setPosition(offset);
+          await activeRaf.writeFrom(slice);
+          chunk.downloadedBytes += slice.length;
+          return (slice.length, chunk.isCompleted);
+        });
+        writeLock = next.then((_) {}, onError: (_) {});
+        return next;
+      }
+
+      final speedWatch = Stopwatch()..start();
+      var sessionBytes = 0;
+      var lastPersistMs = 0;
+      var lastReportMs = 0;
+      late final DownloadWaveCoordinator coordinator;
+
+      int currentDownloaded() =>
+          chunks.fold<int>(0, (sum, c) => sum + c.downloadedBytes);
+
+      void emitProgress({bool force = false}) {
+        final nowMs = speedWatch.elapsedMilliseconds;
+        if (!force && nowMs - lastReportMs < 150) return;
+        lastReportMs = nowMs;
+        final elapsedSec = math.max(1, nowMs) / 1000.0;
+        final speedBps = (sessionBytes / elapsedSec).round();
+        onProgress(
+          currentDownloaded().clamp(0, totalLength),
+          totalLength,
+          speedBps,
+          math.max(1, coordinator.activeWorkers),
+        );
+      }
+
+      coordinator = DownloadWaveCoordinator(
+        chunks: chunks,
+        metaFile: metaFile,
+        totalLength: totalLength,
+        initialThreads: clampedThreads,
+        minSplitBytes: minSplitBytes,
+        fallbackUrls: validUrls,
+        speedWatch: speedWatch,
+        waitForWriteLock: () => writeLock,
+        isCancelled: () => control.isPaused || control.cancelToken.isCancelled,
+        onLog: _log,
+        launchChunk: (chunk) => _downloadChunk(
+          chunk: chunk,
+          fallbackUrls: validUrls,
+          headers: headers,
+          control: control,
+          flushChunkSlice: flushChunkSlice,
+          onBytesFlushed: (count) async {
+            sessionBytes += count;
+            final nowMs = speedWatch.elapsedMilliseconds;
+            final speed =
+                DownloadWorkStealer.recordChunkBytes(chunk, count, nowMs);
+            coordinator.noteSpeed(speed);
+            if (nowMs - lastPersistMs >= 400) {
+              lastPersistMs = nowMs;
+              await DownloadChunkCheckpoint.saveMeta(
+                metaFile,
+                totalLength,
+                chunks,
+              );
+            }
+            emitProgress();
+          },
+        ),
+      );
+
+      emitProgress(force: true);
+      final finalThreads = await coordinator.run();
+
+      await writeLock;
+      await DownloadChunkCheckpoint.saveMeta(metaFile, totalLength, chunks);
+
+      if (control.isPaused || control.cancelToken.isCancelled) {
+        return;
+      }
+
+      final downloadedTotal = currentDownloaded();
+      if (downloadedTotal < totalLength) {
+        throw StateError(
+          'Incomplete download for $title ($sourceId): '
+          '$downloadedTotal / $totalLength',
+        );
+      }
+
+      await raf.flush();
+      await raf.close();
+      raf = null;
+
+      emitProgress(force: true);
+      if (await outputFile.exists()) {
+        await outputFile.delete();
+      }
+      await partFile.rename(outputFile.path);
+      if (await metaFile.exists()) {
+        await metaFile.delete();
+      }
+
+      onOptimalThreadsDetected?.call(finalThreads);
+      _log(ZakoLogLevel.info, 'Completed download: ${outputFile.path}');
+      onComplete(outputFile);
+    } on DioException catch (e) {
+      if (control.isPaused || CancelToken.isCancel(e)) {
+        _log(ZakoLogLevel.info, 'Paused download: $videoId');
+        return;
+      }
+      _log(ZakoLogLevel.error, 'Download failed ($videoId): ${e.message}');
+      onError(e);
+    } catch (e) {
+      if (control.isPaused) return;
+      _log(ZakoLogLevel.error, 'Download error ($videoId): $e');
+      onError(e);
+    } finally {
+      try {
+        await raf?.close();
+      } catch (_) {}
+      if (identical(_active[videoId], control)) {
+        _active.remove(videoId);
+      }
+    }
+  }
+
+  Future<void> _downloadChunk({
+    required DownloadChunk chunk,
+    required List<String> fallbackUrls,
+    required Map<String, String> headers,
+    required _ActiveDownloadControl control,
+    required Future<(int, bool)> Function(DownloadChunk chunk, Uint8List bytes)
+        flushChunkSlice,
+    required Future<void> Function(int count) onBytesFlushed,
+  }) async {
+    final url = isHttpUrl(chunk.assignedCdnUrl)
+        ? chunk.assignedCdnUrl
+        : fallbackUrls[chunk.chunkIndex % fallbackUrls.length];
+    final rangeStart = chunk.nextByte;
+    if (rangeStart > chunk.endByte) return;
+
+    final workerToken = CancelToken();
+    chunk.workerCancelToken = workerToken;
+    control.workerTokens.add(workerToken);
+
+    try {
+      if (control.isPaused || control.cancelToken.isCancelled) return;
+      final resp = await _dio.get<ResponseBody>(
+        url,
+        cancelToken: workerToken,
+        options: Options(
+          responseType: ResponseType.stream,
+          headers: {...headers, 'Range': 'bytes=$rangeStart-${chunk.endByte}'},
+        ),
+      );
+      final statusCode = resp.statusCode ?? 0;
+      if (statusCode != 206 && statusCode != 200) {
+        throw DioException(
+          requestOptions: resp.requestOptions,
+          response: Response(
+            requestOptions: resp.requestOptions,
+            statusCode: statusCode,
+            headers: resp.headers,
+          ),
+          type: DioExceptionType.badResponse,
+          message: 'Unexpected chunk HTTP $statusCode',
+        );
+      }
+
+      final body = resp.data;
+      if (body == null) return;
+
+      final buffer = BytesBuilder(copy: false);
+      final flushWatch = Stopwatch()..start();
+      var lastFlushMs = 0;
+
+      await for (final packet in body.stream) {
+        if (control.isPaused ||
+            control.cancelToken.isCancelled ||
+            workerToken.isCancelled) {
+          break;
+        }
+        buffer.add(packet);
+        final nowMs = flushWatch.elapsedMilliseconds;
+        if (buffer.length >= ioChunkSize ||
+            (buffer.isNotEmpty && nowMs - lastFlushMs >= 200)) {
+          lastFlushMs = nowMs;
+          final bytes = buffer.takeBytes();
+          final (written, completed) = await flushChunkSlice(chunk, bytes);
+          if (written > 0) {
+            await onBytesFlushed(written);
+          }
+          if (completed) {
+            if (!workerToken.isCancelled) {
+              workerToken.cancel('Chunk range completed');
+            }
+            break;
+          }
+        }
+      }
+
+      if (!control.isPaused &&
+          !control.cancelToken.isCancelled &&
+          !workerToken.isCancelled &&
+          buffer.isNotEmpty) {
+        final bytes = buffer.takeBytes();
+        final (written, _) = await flushChunkSlice(chunk, bytes);
+        if (written > 0) {
+          await onBytesFlushed(written);
+        }
+      }
+    } finally {
+      control.workerTokens.remove(workerToken);
+      if (identical(chunk.workerCancelToken, workerToken)) {
+        chunk.workerCancelToken = null;
+      }
+    }
+  }
+
+  Future<void> _downloadSingleStream({
+    required String url,
+    required File outputFile,
+    required File partFile,
+    required int expectedTotal,
+    required Map<String, String> headers,
+    required _ActiveDownloadControl control,
+    required DownloaderProgressCallback onProgress,
+  }) async {
+    final resp = await _dio.get<ResponseBody>(
+      url,
+      cancelToken: control.cancelToken,
+      options: Options(
+        responseType: ResponseType.stream,
+        headers: headers.isEmpty ? null : headers,
+      ),
+    );
+    final body = resp.data;
+    if (body == null) {
+      throw StateError('Empty stream response');
+    }
+
+    final sink = partFile.openWrite();
+    var downloaded = 0;
+    final total = expectedTotal > 0
+        ? expectedTotal
+        : (int.tryParse(resp.headers.value('content-length') ?? '') ?? 0);
+    final watch = Stopwatch()..start();
+
+    try {
+      await for (final packet in body.stream) {
+        if (control.isPaused || control.cancelToken.isCancelled) break;
+        sink.add(packet);
+        downloaded += packet.length;
+        final elapsedSec = math.max(1, watch.elapsedMilliseconds) / 1000.0;
+        onProgress(downloaded, total, (downloaded / elapsedSec).round(), 1);
+      }
+      await sink.flush();
+    } finally {
+      await sink.close();
+    }
+
+    if (control.isPaused || control.cancelToken.isCancelled) return;
+    if (await outputFile.exists()) {
+      await outputFile.delete();
+    }
+    await partFile.rename(outputFile.path);
+  }
+}
+
+/// Provides the shared [MultiNodeDownloader] wired to `downloadDio`.
+final multiNodeDownloaderProvider = Provider<MultiNodeDownloader>((ref) {
+  final clients = ref.watch(networkClientsProvider);
+  final logs = ref.read(logsProvider.notifier);
+  final downloader = MultiNodeDownloader(
+    downloadDio: clients.downloadDio,
+    onLog: (level, tag, message) {
+      switch (level) {
+        case ZakoLogLevel.debug:
+          logs.debug(tag, message);
+        case ZakoLogLevel.info:
+          logs.info(tag, message);
+        case ZakoLogLevel.warn:
+          logs.warn(tag, message);
+        case ZakoLogLevel.error:
+        case ZakoLogLevel.fatal:
+          logs.error(tag, message);
+      }
+    },
+  );
+  ref.onDispose(downloader.cancelAll);
+  return downloader;
+});

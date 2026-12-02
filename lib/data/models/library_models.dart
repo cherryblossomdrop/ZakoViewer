@@ -1,0 +1,269 @@
+import 'package:flutter/foundation.dart';
+
+/// Hierarchical favorite folder node.
+@immutable
+class FavoriteFolder {
+  const FavoriteFolder({
+    required this.id,
+    required this.parentId,
+    required this.name,
+    required this.createdAt,
+  });
+
+  final String id;
+  final String? parentId;
+  final String name;
+  final String createdAt;
+
+  FavoriteFolder copyWith({
+    String? id,
+    String? parentId,
+    String? name,
+    String? createdAt,
+  }) {
+    return FavoriteFolder(
+      id: id ?? this.id,
+      parentId: parentId ?? this.parentId,
+      name: name ?? this.name,
+      createdAt: createdAt ?? this.createdAt,
+    );
+  }
+}
+
+/// Favorite video reference inside a [FavoriteFolder].
+@immutable
+class FavoriteVideo {
+  const FavoriteVideo({
+    required this.id,
+    required this.folderId,
+    required this.videoId,
+    required this.customTitle,
+    required this.addedAt,
+    this.coverUrl = '',
+    this.duration = '',
+    this.isVip = false,
+  });
+
+  final String id;
+  final String folderId;
+  final String videoId;
+  final String customTitle;
+  final String addedAt;
+  final String coverUrl;
+  final String duration;
+  final bool isVip;
+
+  FavoriteVideo copyWith({
+    String? id,
+    String? folderId,
+    String? videoId,
+    String? customTitle,
+    String? addedAt,
+    String? coverUrl,
+    String? duration,
+    bool? isVip,
+  }) {
+    return FavoriteVideo(
+      id: id ?? this.id,
+      folderId: folderId ?? this.folderId,
+      videoId: videoId ?? this.videoId,
+      customTitle: customTitle ?? this.customTitle,
+      addedAt: addedAt ?? this.addedAt,
+      coverUrl: coverUrl ?? this.coverUrl,
+      duration: duration ?? this.duration,
+      isVip: isVip ?? this.isVip,
+    );
+  }
+}
+
+/// Download task entry for Downloads screen and local cache matching.
+@immutable
+class DownloadTask {
+  const DownloadTask({
+    required this.videoId,
+    required this.title,
+    required this.duration,
+    required this.sizeLabel,
+    required this.savePath,
+    required this.resolution,
+    required this.progress,
+    required this.speedLabel,
+    required this.isCompleted,
+    required this.isPaused,
+    required this.posterSeed,
+    this.coverUrl = '',
+    this.totalBytes = 0,
+    this.downloadedBytes = 0,
+    this.status = 'PENDING',
+    this.cdnUrls = const [],
+    this.sourceId = 'cosav',
+  });
+
+  final String videoId;
+  final String title;
+  final String duration;
+  final String sizeLabel;
+  final String savePath;
+  final String resolution;
+  final double progress;
+  final String speedLabel;
+  final bool isCompleted;
+  final bool isPaused;
+  final int posterSeed;
+  final String coverUrl;
+  final int totalBytes;
+  final int downloadedBytes;
+  final String status;
+  final List<String> cdnUrls;
+  final String sourceId;
+
+  DownloadTask copyWith({
+    String? videoId,
+    String? title,
+    String? duration,
+    String? sizeLabel,
+    String? savePath,
+    String? resolution,
+    double? progress,
+    String? speedLabel,
+    bool? isCompleted,
+    bool? isPaused,
+    int? posterSeed,
+    String? coverUrl,
+    int? totalBytes,
+    int? downloadedBytes,
+    String? status,
+    List<String>? cdnUrls,
+    String? sourceId,
+  }) {
+    return DownloadTask(
+      videoId: videoId ?? this.videoId,
+      title: title ?? this.title,
+      duration: duration ?? this.duration,
+      sizeLabel: sizeLabel ?? this.sizeLabel,
+      savePath: savePath ?? this.savePath,
+      resolution: resolution ?? this.resolution,
+      progress: progress ?? this.progress,
+      speedLabel: speedLabel ?? this.speedLabel,
+      isCompleted: isCompleted ?? this.isCompleted,
+      isPaused: isPaused ?? this.isPaused,
+      posterSeed: posterSeed ?? this.posterSeed,
+      coverUrl: coverUrl ?? this.coverUrl,
+      totalBytes: totalBytes ?? this.totalBytes,
+      downloadedBytes: downloadedBytes ?? this.downloadedBytes,
+      status: status ?? this.status,
+      cdnUrls: cdnUrls ?? this.cdnUrls,
+      sourceId: sourceId ?? this.sourceId,
+    );
+  }
+}
+
+/// Immutable structural index of completed downloads (`videoId -> task`).
+@immutable
+class CompletedDownloadsIndex {
+  CompletedDownloadsIndex(Map<String, DownloadTask> byVideoId)
+    : byVideoId = Map.unmodifiable(byVideoId);
+
+  final Map<String, DownloadTask> byVideoId;
+
+  bool contains(String videoId) => byVideoId.containsKey(videoId);
+
+  DownloadTask? operator [](String videoId) => byVideoId[videoId];
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    if (other is! CompletedDownloadsIndex) return false;
+    if (byVideoId.length != other.byVideoId.length) return false;
+    for (final entry in byVideoId.entries) {
+      final otherTask = other.byVideoId[entry.key];
+      if (otherTask == null) return false;
+      final t = entry.value;
+      if (t.videoId != otherTask.videoId ||
+          t.savePath != otherTask.savePath ||
+          t.sizeLabel != otherTask.sizeLabel ||
+          t.resolution != otherTask.resolution ||
+          t.duration != otherTask.duration ||
+          t.title != otherTask.title ||
+          t.isCompleted != otherTask.isCompleted) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    byVideoId.length,
+    Object.hashAllUnordered([
+      for (final t in byVideoId.values)
+        Object.hash(
+          t.videoId,
+          t.savePath,
+          t.sizeLabel,
+          t.resolution,
+          t.duration,
+          t.title,
+          t.isCompleted,
+        ),
+    ]),
+  );
+}
+
+/// Watch history entry grouped by `dayBucket` ('今天' | '昨天' | '更早').
+@immutable
+class WatchHistoryEntry {
+  const WatchHistoryEntry({
+    required this.videoId,
+    required this.title,
+    required this.duration,
+    required this.progressLabel,
+    required this.dayBucket,
+    required this.watchedAt,
+    required this.posterSeed,
+    this.coverUrl = '',
+    this.isVip = false,
+    this.playbackPositionMs = 0,
+    this.totalDurationMs = 0,
+  });
+
+  final String videoId;
+  final String title;
+  final String duration;
+  final String progressLabel;
+  final String dayBucket;
+  final String watchedAt;
+  final int posterSeed;
+  final String coverUrl;
+  final bool isVip;
+  final int playbackPositionMs;
+  final int totalDurationMs;
+
+  WatchHistoryEntry copyWith({
+    String? videoId,
+    String? title,
+    String? duration,
+    String? progressLabel,
+    String? dayBucket,
+    String? watchedAt,
+    int? posterSeed,
+    String? coverUrl,
+    bool? isVip,
+    int? playbackPositionMs,
+    int? totalDurationMs,
+  }) {
+    return WatchHistoryEntry(
+      videoId: videoId ?? this.videoId,
+      title: title ?? this.title,
+      duration: duration ?? this.duration,
+      progressLabel: progressLabel ?? this.progressLabel,
+      dayBucket: dayBucket ?? this.dayBucket,
+      watchedAt: watchedAt ?? this.watchedAt,
+      posterSeed: posterSeed ?? this.posterSeed,
+      coverUrl: coverUrl ?? this.coverUrl,
+      isVip: isVip ?? this.isVip,
+      playbackPositionMs: playbackPositionMs ?? this.playbackPositionMs,
+      totalDurationMs: totalDurationMs ?? this.totalDurationMs,
+    );
+  }
+}

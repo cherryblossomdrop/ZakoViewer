@@ -1,0 +1,352 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:archive/archive.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as path;
+import 'package:sqlite3/sqlite3.dart' as sq;
+import 'package:zako_viewer/core/duration/video_duration_manager.dart';
+import 'package:zako_viewer/core/platform/platform_providers.dart';
+import 'package:zako_viewer/core/platform/platform_storage_bridge.dart';
+import 'package:zako_viewer/data/backup/backup_models.dart';
+import 'package:zako_viewer/data/backup/backup_restore_manager.dart';
+import 'package:zako_viewer/data/local/zako_database.dart';
+import 'package:zako_viewer/data/local/zako_db_models.dart';
+import 'package:zako_viewer/data/repositories/drift_library_repositories.dart';
+import 'package:zako_viewer/data/repositories/library_notifiers.dart';
+import 'package:zako_viewer/data/repositories/library_repositories.dart';
+import 'package:zako_viewer/features/settings/application/backup_restore_notifier.dart';
+
+Future<Directory> _makeTempDir(String prefix) async {
+  final dir = await Directory.systemTemp.createTemp(prefix);
+  addTearDown(() async {
+    if (await dir.exists()) {
+      await dir.delete(recursive: true);
+    }
+  });
+  return dir;
+}
+
+void main() {
+  group('ZakoDatabase lifecycle & migrations', () {
+    test('lazyFile performs zero sync I/O on construction and migrates neoviewer.db', () async {
+      final dir = await _makeTempDir('zako_db_lazy_');
+      final dbDir = path.join(dir.path, 'db');
+      await Directory(dbDir).create(recursive: true);
+
+      // Seed legacy neoviewer.db + aux files at schema v1.
+      final oldPath = path.join(dbDir, 'neoviewer.db');
+      final raw = sq.sqlite3.open(oldPath);
+      raw.execute('PRAGMA user_version = 1;');
+      raw.execute('CREATE TABLE favorite_folders (id INTEGER PRIMARY KEY AUTOINCREMENT, parentId INTEGER, name TEXT NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL);');
+      raw.execute("INSERT INTO favorite_folders (parentId, name, createdAt, updatedAt) VALUES (NULL, '根目录', 1000, 1000);");
+      raw.execute('CREATE TABLE favorite_items (id INTEGER PRIMARY KEY AUTOINCREMENT, folderId INTEGER NOT NULL, videoId TEXT NOT NULL, title TEXT NOT NULL, coverUrl TEXT NOT NULL DEFAULT \'\', duration TEXT NOT NULL DEFAULT \'\', isVip INTEGER NOT NULL DEFAULT 0, addedAt INTEGER NOT NULL);');
+      raw.execute('CREATE TABLE watch_history (videoId TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL, coverUrl TEXT NOT NULL DEFAULT \'\', duration TEXT NOT NULL DEFAULT \'\', isVip INTEGER NOT NULL DEFAULT 0, watchedAt INTEGER NOT NULL, playbackPositionMs INTEGER NOT NULL DEFAULT 0, totalDurationMs INTEGER NOT NULL DEFAULT 0);');
+      raw.execute('CREATE TABLE watch_later (videoId TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL, coverUrl TEXT NOT NULL DEFAULT \'\', duration TEXT NOT NULL DEFAULT \'\', isVip INTEGER NOT NULL DEFAULT 0, addedAt INTEGER NOT NULL);');
+      raw.execute('CREATE TABLE downloads (videoId TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL, coverUrl TEXT NOT NULL DEFAULT \'\', savePath TEXT NOT NULL, totalBytes INTEGER NOT NULL DEFAULT 0, downloadedBytes INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT \'PENDING\', errorMessage TEXT, speedBps INTEGER NOT NULL DEFAULT 0, activeNodesCount INTEGER NOT NULL DEFAULT 0, createdAt INTEGER NOT NULL, completedAt INTEGER);');
+      raw.close();
+      await File('$oldPath-wal').writeAsString('wal');
+      await File('$oldPath-shm').writeAsString('shm');
+
+      final newPath = path.join(dbDir, 'zakoviewer.db');
+      final db = ZakoDatabase.lazyFile(dbDir);
+      addTearDown(db.close);
+
+      // Before first query: zero I/O has happened, so neoviewer.db is untouched.
+      expect(await File(oldPath).exists(), isTrue);
+      expect(await File(newPath).exists(), isFalse);
+
+      // First query triggers migration + schema upgrade v1 -> v4.
+      final folders = await db.favoriteDao.getAllFolders();
+      expect(folders.single.name, '根目录');
+      expect(await File(newPath).exists(), isTrue);
+      expect(await File(oldPath).exists(), isFalse);
+      expect(await File('$newPath-wal').exists(), isTrue);
+      expect(await File('$newPath-shm').exists(), isTrue);
+
+      await db.downloadDao.insertOrUpdate(
+        const DownloadEntity(
+          videoId: 'v_mig',
+          title: 'Migrated',
+          savePath: '/tmp/v_mig.mp4',
+          createdAt: 1000,
+          cdnUrlsJson: '["https://cdn.example/1.mp4"]',
+          duration: '04:20',
+        ),
+      );
+      await db.searchHistoryDao.insertOrUpdate('v4 upgraded');
+      expect((await db.downloadDao.getByVideoId('v_mig'))?.duration, '04:20');
+      expect((await db.searchHistoryDao.getAll()).single.query, 'v4 upgraded');
+    });
+  });
+
+  group('Reactive Drift DAOs & Repositories', () {
+    test('streams emit updates, cascade folder deletion, and cap search_history at 50', () async {
+      final db = ZakoDatabase.inMemory();
+      addTearDown(db.close);
+
+      final folderEvents = <List<FavoriteFolderEntity>>[];
+      final itemEvents = <List<FavoriteItemEntity>>[];
+      final histEvents = <List<WatchHistoryEntity>>[];
+      final laterEvents = <List<WatchLaterEntity>>[];
+      final dlEvents = <List<DownloadEntity>>[];
+      final searchEvents = <List<SearchHistoryEntity>>[];
+
+      final subs = [
+        db.watchFolders().listen(folderEvents.add),
+        db.watchItems().listen(itemEvents.add),
+        db.watchWatchHistory().listen(histEvents.add),
+        db.watchWatchLater().listen(laterEvents.add),
+        db.watchDownloads().listen(dlEvents.add),
+        db.watchSearchHistory().listen(searchEvents.add),
+      ];
+      addTearDown(() async {
+        for (final s in subs) {
+          await s.cancel();
+        }
+      });
+
+      final root = await db.favoriteDao.ensureRootFolder();
+      final subA = await db.favoriteDao.insertFolder(parentId: root.id, name: 'ParentA');
+      final subB = await db.favoriteDao.insertFolder(parentId: subA, name: 'ChildB');
+      await db.favoriteDao.insertItem(
+        const FavoriteItemEntity(id: 0, folderId: 1, videoId: 'v_root', title: 'RootVideo', addedAt: 10),
+      );
+      await db.favoriteDao.insertItem(
+        FavoriteItemEntity(id: 0, folderId: subB, videoId: 'v_child', title: 'ChildVideo', addedAt: 20),
+      );
+
+      await db.watchHistoryDao.insertOrUpdate(
+        const WatchHistoryEntity(videoId: 'h1', title: 'Hist1', watchedAt: 100, playbackPositionMs: 15000, totalDurationMs: 60000),
+      );
+      await db.watchLaterDao.insert(
+        const WatchLaterEntity(videoId: 'w1', title: 'Later1', addedAt: 200),
+      );
+      await db.downloadDao.insertOrUpdate(
+        const DownloadEntity(videoId: 'd1', title: 'DL1', savePath: '/tmp/d1.mp4', createdAt: 300),
+      );
+
+      for (var i = 0; i < 60; i++) {
+        await db.searchHistoryDao.insertOrUpdate('query_$i', searchedAt: 1000 + i);
+      }
+
+      await pumpEventQueue();
+      expect(folderEvents.last.length, 3);
+      expect(itemEvents.last.length, 2);
+      expect(histEvents.last.single.videoId, 'h1');
+      expect(laterEvents.last.single.videoId, 'w1');
+      expect(dlEvents.last.single.videoId, 'd1');
+      expect(searchEvents.last.length, 50);
+      expect(searchEvents.last.first.query, 'query_59');
+
+      // Cascade delete ParentA removes ChildB + v_child, preserving root + v_root.
+      await db.favoriteDao.deleteFolders([subA]);
+      await pumpEventQueue();
+      expect(folderEvents.last.map((f) => f.id).toList(), [root.id]);
+      expect(itemEvents.last.map((i) => i.videoId).toList(), ['v_root']);
+    });
+
+    test('Drift repositories integrate with Riverpod library notifiers', () async {
+      final db = ZakoDatabase.inMemory();
+      addTearDown(db.close);
+
+      final container = ProviderContainer(
+        overrides: [
+          zakoDatabaseProvider.overrideWithValue(db),
+          favoritesRepositoryProvider.overrideWithValue(DriftFavoritesRepository(db)),
+          downloadsRepositoryProvider.overrideWithValue(DriftDownloadsRepository(db)),
+          historyRepositoryProvider.overrideWithValue(DriftHistoryRepository(db)),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final favNotifier = container.read(favoritesStoreProvider.notifier);
+      final folderId = favNotifier.createFolder('动漫精选');
+      favNotifier.addVideoToFolder('v01', folderId, customTitle: '测试番剧');
+      container.read(searchHistoryProvider.notifier).add('Drift Reactive');
+
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      expect(container.read(favoritesStoreProvider).folders.any((f) => f.name == '动漫精选'), isTrue);
+      expect(container.read(favoritesStoreProvider).items.any((i) => i.videoId == 'v01'), isTrue);
+      expect(container.read(searchHistoryProvider), contains('Drift Reactive'));
+    });
+  });
+
+  group('VideoDurationManager', () {
+    test('heals missing durations across all 4 tables via cross-table, local probe, and throttled remote fetch', () async {
+      final db = ZakoDatabase.inMemory();
+      addTearDown(db.close);
+
+      final root = await db.favoriteDao.ensureRootFolder();
+      // v_cross: missing in favorite_items & watch_later, valid float sec in downloads, totalDurationMs in history.
+      await db.favoriteDao.insertItem(
+        FavoriteItemEntity(id: 0, folderId: root.id, videoId: 'v_cross', title: 'Cross', duration: '00:00', addedAt: 1),
+      );
+      await db.watchLaterDao.insert(
+        const WatchLaterEntity(videoId: 'v_cross', title: 'Cross', duration: '', addedAt: 1),
+      );
+      await db.watchHistoryDao.insertOrUpdate(
+        const WatchHistoryEntity(videoId: 'v_cross', title: 'Cross', duration: '', watchedAt: 1, totalDurationMs: 125000),
+      );
+      await db.downloadDao.insertOrUpdate(
+        const DownloadEntity(videoId: 'v_cross', title: 'Cross', savePath: '/tmp/cross.mp4', duration: '6515.63', createdAt: 1),
+      );
+
+      // v_local: missing in favorite_items & downloads, healed by local probe.
+      await db.favoriteDao.insertItem(
+        FavoriteItemEntity(id: 0, folderId: root.id, videoId: 'v_local', title: 'Local', duration: '--:--', addedAt: 2),
+      );
+      await db.downloadDao.insertOrUpdate(
+        const DownloadEntity(videoId: 'v_local', title: 'Local', savePath: '/tmp/local.mp4', status: DownloadEntity.statusCompleted, duration: '', createdAt: 2),
+      );
+
+      // v_remote_1..3: healed by throttled remote fetcher (max concurrency <= 2).
+      for (final id in ['v_remote_1', 'v_remote_2', 'v_remote_3']) {
+        await db.favoriteDao.insertItem(
+          FavoriteItemEntity(id: 0, folderId: root.id, videoId: id, title: id, duration: '', addedAt: 3),
+        );
+      }
+
+      var activeRemote = 0;
+      var peakConcurrentRemote = 0;
+      final logs = <String>[];
+      final manager = VideoDurationManager(
+        db,
+        onLog: (level, tag, msg) => logs.add('${level.label}:$tag:$msg'),
+      );
+
+      final healed = await manager.syncMissingDurations(
+        localMetadataProbe: (localPath) async =>
+            localPath == '/tmp/local.mp4' ? '330' : null,
+        remoteDurationFetcher: (videoId) async {
+          activeRemote++;
+          if (activeRemote > peakConcurrentRemote) peakConcurrentRemote = activeRemote;
+          await Future<void>.delayed(const Duration(milliseconds: 25));
+          activeRemote--;
+          return '95';
+        },
+      );
+
+      expect(healed, 5);
+      expect(peakConcurrentRemote, lessThanOrEqualTo(2));
+      expect(logs.any((l) => l.contains('VideoDurationManager')), isTrue);
+
+      final favs = await db.favoriteDao.getAllItems();
+      expect(favs.firstWhere((f) => f.videoId == 'v_cross').duration, '01:48:35');
+      expect(favs.firstWhere((f) => f.videoId == 'v_local').duration, '05:30');
+      expect(favs.firstWhere((f) => f.videoId == 'v_remote_1').duration, '01:35');
+      expect((await db.watchLaterDao.getAll()).single.duration, '01:48:35');
+      expect((await db.watchHistoryDao.getAll()).single.duration, '01:48:35');
+      expect((await db.downloadDao.getByVideoId('v_local'))?.duration, '05:30');
+    });
+  });
+
+  group('BackupRestoreManager Isolate ZIP & Room v4 compatibility', () {
+    test('exports ZIP with backup.json, covers/, and videos/, and imports Room v4 fixture in merge & overwrite modes', () async {
+      final tempDir = await _makeTempDir('zako_backup_test_');
+      final cacheDir = path.join(tempDir.path, 'cache');
+      await Directory(path.join(cacheDir, 'covers')).create(recursive: true);
+      await Directory(path.join(cacheDir, 'downloads')).create(recursive: true);
+
+      final db = ZakoDatabase.inMemory();
+      addTearDown(db.close);
+
+      final root = await db.favoriteDao.ensureRootFolder();
+      final subId = await db.favoriteDao.insertFolder(parentId: root.id, name: '本地目录');
+      await db.favoriteDao.insertItem(
+        FavoriteItemEntity(id: 0, folderId: subId, videoId: 'v_exp', title: 'Exported', coverUrl: 'https://img.example/v_exp.jpg', duration: '03:12', addedAt: 100),
+      );
+      await File(path.join(cacheDir, 'covers', 'v_exp.jpg')).writeAsBytes([1, 2, 3, 4]);
+      final videoFile = File(path.join(cacheDir, 'downloads', 'Exported-v_exp.mp4'));
+      await videoFile.writeAsBytes([9, 8, 7, 6, 5]);
+      await db.downloadDao.insertOrUpdate(
+        DownloadEntity(videoId: 'v_exp', title: 'Exported', savePath: videoFile.path, totalBytes: 5, downloadedBytes: 5, status: DownloadEntity.statusCompleted, createdAt: 100, completedAt: 100, duration: '03:12'),
+      );
+
+      final manager = BackupRestoreManager(database: db, cacheDir: cacheDir);
+      final exportResult = await manager.exportBackup(includeOfflineVideos: true);
+      expect(exportResult.success, isTrue);
+      expect(exportResult.coverCount, 1);
+      expect(exportResult.videoCount, 1);
+
+      final zipBytes = await File(exportResult.filePath!).readAsBytes();
+      final archive = ZipDecoder().decodeBytes(zipBytes);
+      final names = archive.files.map((f) => f.name).toSet();
+      expect(names, containsAll(['backup.json', 'covers/v_exp.jpg', 'videos/Exported-v_exp.mp4']));
+
+      // Build genuine Room v4 ZIP fixture with nested tree, dead Android coverUrl, and embedded mp4.
+      final roomV4Bundle = {
+        'version': 1,
+        'exportedAt': 1732600000000,
+        'folders': [
+          {'id': 1, 'parentId': null, 'name': '根目录', 'createdAt': 10, 'updatedAt': 10},
+          {'id': 10, 'parentId': 1, 'name': '本地目录', 'createdAt': 20, 'updatedAt': 20},
+          {'id': 20, 'parentId': 10, 'name': '深层子目录', 'createdAt': 30, 'updatedAt': 30},
+        ],
+        'favoriteItems': [
+          {'id': 1, 'folderId': 10, 'videoId': 'v_exp', 'title': 'DuplicateInSub', 'coverUrl': '', 'duration': '03:12', 'isVip': false, 'addedAt': 40},
+          {'id': 2, 'folderId': 20, 'videoId': 'v_room', 'title': 'RoomVideo', 'coverUrl': '/data/user/0/moe.zako.viewer/cache/covers/v_room.jpg', 'duration': '12:34', 'isVip': true, 'addedAt': 50},
+        ],
+        'watchHistory': [
+          {'videoId': 'v_room', 'title': 'RoomVideo', 'coverUrl': 'https://cdn.example/ok.jpg', 'duration': '12:34', 'isVip': true, 'watchedAt': 60, 'playbackPositionMs': 5000, 'totalDurationMs': 754000},
+        ],
+        'watchLater': [
+          {'videoId': 'v_room', 'title': 'RoomVideo', 'coverUrl': '/data/data/moe.zako.viewer/files/x.jpg', 'duration': '12:34', 'isVip': false, 'addedAt': 70},
+        ],
+        'downloads': <Map<String, dynamic>>[],
+      };
+
+      final fixtureArchive = Archive()
+        ..addFile(ArchiveFile.string('backup.json', jsonEncode(roomV4Bundle)))
+        ..addFile(ArchiveFile.bytes('covers/v_room.jpg', [5, 5, 5]))
+        ..addFile(ArchiveFile.bytes('videos/RoomVideo-v_room.mp4', [1, 2, 3, 4, 5, 6]));
+      final fixturePath = path.join(tempDir.path, 'room_v4_fixture.zip');
+      await File(fixturePath).writeAsBytes(ZipEncoder().encodeBytes(fixtureArchive));
+
+      // Merge mode: remaps id=10 onto existing '本地目录', creates '深层子目录', deduplicates v_exp.
+      final mergeRes = await manager.restoreBackup(filePath: fixturePath, strategy: RestoreStrategy.merge);
+      expect(mergeRes.success, isTrue);
+
+      final mergedFolders = await db.favoriteDao.getAllFolders();
+      expect(mergedFolders.length, 3);
+      final mergedSub = mergedFolders.firstWhere((f) => f.name == '本地目录');
+      final mergedDeep = mergedFolders.firstWhere((f) => f.name == '深层子目录');
+      expect(mergedDeep.parentId, mergedSub.id);
+
+      final mergedItems = await db.favoriteDao.getAllItems();
+      expect(mergedItems.length, 2);
+      final roomItem = mergedItems.firstWhere((i) => i.videoId == 'v_room');
+      expect(roomItem.folderId, mergedDeep.id);
+      expect(roomItem.coverUrl, ''); // Dead /data/user/0/... path cleansed
+      expect(roomItem.duration, '12:34');
+
+      expect((await db.watchHistoryDao.getAll()).single.coverUrl, 'https://cdn.example/ok.jpg');
+      expect((await db.watchLaterDao.getAll()).single.coverUrl, '');
+      final reconciledDl = await db.downloadDao.getByVideoId('v_room');
+      expect(reconciledDl?.status, DownloadEntity.statusCompleted);
+      expect(reconciledDl?.duration, '12:34');
+
+      // Overwrite mode: clears prior v_exp and keeps single root + fixture tree.
+      final overwriteRes = await manager.restoreBackup(filePath: fixturePath, strategy: RestoreStrategy.overwrite);
+      expect(overwriteRes.success, isTrue);
+      final overwrittenFolders = await db.favoriteDao.getAllFolders();
+      expect(overwrittenFolders.where((f) => f.parentId == null).length, 1);
+      expect((await db.favoriteDao.getAllItems()).any((i) => i.title == 'Exported'), isFalse);
+      expect((await db.favoriteDao.getAllItems()).any((i) => i.videoId == 'v_room'), isTrue);
+
+      // Verify BackupRestoreNotifier integrates cleanly with real BackupRestoreManager.
+      final container = ProviderContainer(
+        overrides: [
+          zakoDatabaseProvider.overrideWithValue(db),
+          storagePathsProvider.overrideWithValue(
+            AppStoragePaths(rootDir: tempDir.path, dbDir: tempDir.path, cacheDir: cacheDir, logsDir: tempDir.path, configDir: tempDir.path),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      expect(await container.read(backupRestoreProvider.notifier).exportBackup(), isTrue);
+      expect(container.read(backupRestoreProvider).availableBackups, isNotEmpty);
+    });
+  });
+}

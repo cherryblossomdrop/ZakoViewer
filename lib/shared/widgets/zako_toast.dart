@@ -97,7 +97,7 @@ class _ZakoToastOverlayState extends State<_ZakoToastOverlay>
 
     final radius = BorderRadius.circular(tokens.toastRadius);
 
-    Widget pill = DecoratedBox(
+    Widget surface = DecoratedBox(
       decoration: BoxDecoration(
         color: tokens.toastBgColor,
         borderRadius: radius,
@@ -105,7 +105,6 @@ class _ZakoToastOverlayState extends State<_ZakoToastOverlay>
           color: tokens.toastBorderColor,
           width: tokens.borderWidth,
         ),
-        boxShadow: tokens.floatingShadows,
       ),
       child: ConstrainedBox(
         constraints: BoxConstraints(
@@ -132,17 +131,25 @@ class _ZakoToastOverlayState extends State<_ZakoToastOverlay>
     );
 
     if (tokens.blurSigma > 0.15) {
-      pill = ClipRRect(
+      surface = ClipRRect(
         borderRadius: radius,
         child: BackdropFilter(
           filter: ImageFilter.blur(
             sigmaX: tokens.blurSigma,
             sigmaY: tokens.blurSigma,
           ),
-          child: pill,
+          child: surface,
         ),
       );
     }
+
+    final pill = DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        boxShadow: tokens.floatingShadows,
+      ),
+      child: surface,
+    );
 
     return Positioned(
       left: tokens.xl,

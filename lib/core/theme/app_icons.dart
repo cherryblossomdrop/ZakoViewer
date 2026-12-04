@@ -18,6 +18,7 @@ class AppIconSet {
     required this.close,
     required this.arrowBack,
     required this.arrowForward,
+    required this.arrowUpward,
     required this.chevronDown,
     required this.chevronRight,
     required this.moreVert,
@@ -100,6 +101,7 @@ class AppIconSet {
   final IconData close;
   final IconData arrowBack;
   final IconData arrowForward;
+  final IconData arrowUpward;
   final IconData chevronDown;
   final IconData chevronRight;
   final IconData moreVert;
@@ -202,6 +204,7 @@ abstract final class AppIcons {
     close: Icons.close_rounded,
     arrowBack: Icons.arrow_back_rounded,
     arrowForward: Icons.arrow_forward_rounded,
+    arrowUpward: Icons.arrow_upward_rounded,
     chevronDown: Icons.keyboard_arrow_down_rounded,
     chevronRight: Icons.chevron_right_rounded,
     moreVert: Icons.more_vert_rounded,
@@ -285,6 +288,7 @@ abstract final class AppIcons {
     close: fluent_ui.FluentIcons.chrome_close,
     arrowBack: fluent_ui.FluentIcons.chrome_back,
     arrowForward: fluent_ui.FluentIcons.forward,
+    arrowUpward: fluent_ui.FluentIcons.up,
     chevronDown: fluent_ui.FluentIcons.chevron_down,
     chevronRight: fluent_ui.FluentIcons.chevron_right,
     moreVert: fluent_ui.FluentIcons.more_vertical,

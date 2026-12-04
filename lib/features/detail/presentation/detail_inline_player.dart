@@ -95,6 +95,11 @@ class DetailInlinePlayerSection extends ConsumerWidget {
           );
         case 'cdn_speed_test':
           final lines = PlaybackSourceCoordinator.collectCandidateLines(video);
+          final sourceId = resolveVideoSourceId(
+            video,
+            videoId: video.id,
+            fallbackActiveSourceId: ref.read(settingsProvider).activeSourceId,
+          );
           if (lines.isEmpty) {
             ZakoToast.show(context, '当前视频暂无可测速在线线路');
           } else {
@@ -102,6 +107,7 @@ class DetailInlinePlayerSection extends ConsumerWidget {
             final best = await ref.read(cdnProbeProvider.notifier).runSpeedTest(
               isLocalPlayback: session.isLocalPlayback,
               candidateLines: lines,
+              sourceId: sourceId,
             );
             if (best != null && context.mounted) {
               notifier.selectCdnNode(best);
@@ -109,6 +115,11 @@ class DetailInlinePlayerSection extends ConsumerWidget {
             }
           }
         case 'cdn_select':
+          final sourceId = resolveVideoSourceId(
+            video,
+            videoId: video.id,
+            fallbackActiveSourceId: ref.read(settingsProvider).activeSourceId,
+          );
           final selected = await showCdnNodeSelectorDialog(
             context: context,
             ref: ref,
@@ -116,6 +127,7 @@ class DetailInlinePlayerSection extends ConsumerWidget {
             candidateLines: PlaybackSourceCoordinator.collectCandidateLines(video),
             currentSelectedNode:
                 session.selectedCdnNode ?? session.activeNodeLabel,
+            sourceId: sourceId,
           );
           if (selected != null && context.mounted) {
             notifier.selectCdnNode(selected);
@@ -138,12 +150,17 @@ class DetailInlinePlayerSection extends ConsumerWidget {
     final coverBlur = ref.watch(coverBlurEnabledProvider);
     final session = ref.watch(videoDetailSessionProvider(video.id));
     final notifier = ref.read(videoDetailSessionProvider(video.id).notifier);
+    final videoSourceId = resolveVideoSourceId(
+      video,
+      videoId: video.id,
+      fallbackActiveSourceId: ref.read(settingsProvider).activeSourceId,
+    );
     final (defaultEngine, preferredCdnNode, hwDecMode, swipeBrightnessVolume) =
         ref.watch(
           settingsProvider.select(
             (s) => (
               s.defaultEngine,
-              s.preferredCdnNode,
+              s.preferredNodeForSource(videoSourceId),
               s.hwDecMode,
               s.swipeBrightnessVolume,
             ),

@@ -123,24 +123,29 @@ class CoverCacheManager {
     final root = Directory(cacheDir);
     if (!await root.exists()) return 0;
 
+    final webviewPrefix = path.join(cacheDir, 'webview');
     var totalBytes = 0;
     await for (final entity in root.list(recursive: true, followLinks: false)) {
       if (entity is! File) continue;
       if (entity.path.toLowerCase().endsWith('.mp4')) continue;
+      if (path.isWithin(webviewPrefix, entity.path)) continue;
       totalBytes += await entity.length();
     }
     return totalBytes;
   }
 
-  /// Clears cached covers and transient files while preserving `.mp4` downloads.
+  /// Clears cached covers and transient files while preserving `.mp4` downloads
+  /// and WebView clearance data.
   Future<void> clearCacheDirectory() async {
     if (cacheDir.isEmpty) return;
     final root = Directory(cacheDir);
     if (!await root.exists()) return;
 
+    final webviewPrefix = path.join(cacheDir, 'webview');
     await for (final entity in root.list(recursive: true, followLinks: false)) {
       if (entity is! File) continue;
       if (entity.path.toLowerCase().endsWith('.mp4')) continue;
+      if (path.isWithin(webviewPrefix, entity.path)) continue;
       try {
         await entity.delete();
       } catch (_) {}

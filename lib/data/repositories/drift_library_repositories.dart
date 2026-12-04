@@ -68,7 +68,7 @@ class DriftFavoritesRepository implements FavoritesRepository {
         customTitle: r.title,
         addedAt: _formatDate(r.addedAt),
         coverUrl: r.coverUrl,
-        duration: r.duration,
+        duration: DurationFormatter.format(r.duration),
         isVip: r.isVip,
       ),
   ];
@@ -218,7 +218,7 @@ class DriftDownloadsRepository implements DownloadsRepository {
     return DownloadTask(
       videoId: e.videoId,
       title: e.title,
-      duration: e.duration,
+      duration: DurationFormatter.format(e.duration),
       sizeLabel: completed ? totalMb : '$doneMb / $totalMb',
       savePath: e.savePath,
       resolution: '1080P',
@@ -335,10 +335,14 @@ class DriftHistoryRepository implements HistoryRepository {
 
   WatchHistoryEntry _mapHistoryEntity(WatchHistoryEntity e) {
     final posLabel = DurationFormatter.formatMs(e.playbackPositionMs);
+    final formattedDuration = DurationFormatter.format(e.duration);
+    final resolvedDuration = formattedDuration.isNotEmpty
+        ? formattedDuration
+        : DurationFormatter.formatMs(e.totalDurationMs);
     return WatchHistoryEntry(
       videoId: e.videoId,
       title: e.title,
-      duration: e.duration,
+      duration: resolvedDuration,
       progressLabel: posLabel.isNotEmpty ? posLabel : '00:00',
       dayBucket: _resolveDayBucket(e.watchedAt),
       watchedAt: _formatTimestamp(e.watchedAt),

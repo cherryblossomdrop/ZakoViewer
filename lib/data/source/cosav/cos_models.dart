@@ -272,13 +272,7 @@ class CosVideoItem {
     return 0;
   }
 
-  String get formattedDuration {
-    final dur = duration?.trim() ?? '';
-    if (dur.isEmpty) return '';
-    if (dur.contains(':')) return dur;
-    final formatted = DurationFormatter.format(dur);
-    return formatted.isNotEmpty ? formatted : dur;
-  }
+  String get formattedDuration => DurationFormatter.format(duration);
 
   List<String> get allVideoLines {
     final primary = _collectUniqueUrls([videoUrls, videoUrlsVip]);
@@ -333,6 +327,7 @@ class CosVideoItem {
       videoLines: allVideoLines,
       mp4Lines: allMp4Lines,
       relatedVideos: [for (final rel in relatedVideos) rel.toVideoItem()],
+      sourceId: 'cosav',
     );
   }
 

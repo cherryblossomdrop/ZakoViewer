@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app.dart';
+import 'core/cdn/source_line_cache.dart';
 import 'core/config/app_preferences_store.dart';
 import 'core/config/app_version.dart';
 import 'core/logger/zako_logger.dart';
@@ -51,6 +52,12 @@ Future<void> main() async {
   );
   final initialPrefs = await preferencesStore.load();
 
+  final sourceLineCacheStore = FileSourceLineCacheStore(
+    cacheDir: storagePaths.cacheDir,
+    onDiagnostic: recordBootstrapDiagnostic,
+  );
+  await sourceLineCacheStore.load();
+
   // Lazy database initialization: zero synchronous SQLite I/O at startup.
   final database = ZakoDatabase.lazyFile(storagePaths.dbDir);
 
@@ -80,6 +87,7 @@ Future<void> main() async {
       overrides: [
         liveNetworkModeProvider.overrideWithValue(true),
         appPreferencesStoreProvider.overrideWithValue(preferencesStore),
+        sourceLineCacheStoreProvider.overrideWithValue(sourceLineCacheStore),
         storageBridgeProvider.overrideWithValue(storageBridge),
         storagePathsProvider.overrideWithValue(storagePaths),
         windowBridgeProvider.overrideWithValue(windowBridge),

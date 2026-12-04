@@ -17,6 +17,7 @@ import '../../../shared/widgets/zako_page_topbar.dart';
 import '../../../shared/widgets/zako_shell_scaffold.dart';
 import '../../../shared/widgets/zako_toast.dart';
 import '../application/downloads_view_notifier.dart';
+import 'download_dir_picker_helper.dart';
 import 'download_task_items.dart';
 
 /// Offline download manager screen with Completed and Active task tabs.
@@ -274,10 +275,14 @@ class DownloadsPage extends ConsumerWidget {
                         ),
                         SizedBox(width: tokens.sm),
                         ZakoButton(
-                          label: '目录设置',
+                          label: '修改目录',
                           variant: ZakoButtonVariant.ghost,
                           compact: true,
-                          onPressed: () => context.push('/settings/download'),
+                          onPressed: () => pickAndMigrateDownloadDirectory(
+                            context,
+                            ref,
+                            currentPath: displayPath,
+                          ),
                         ),
                       ],
                     ),

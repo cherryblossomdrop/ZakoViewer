@@ -1,22 +1,29 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:isolate';
 
 import 'package:path/path.dart' as path;
 
+import '../../core/duration/video_duration_manager.dart';
 import '../../core/logger/zako_logger.dart';
+import '../../core/platform/platform_capability_models.dart';
 import '../local/zako_database.dart';
 import '../local/zako_db_models.dart';
 import 'backup_models.dart';
+import 'backup_zip_isolate.dart';
+
+part 'backup_merge_helper.dart';
 
 typedef BackupDiagnosticLogger =
     void Function(ZakoLogLevel level, String tag, String message);
 
-/// Room v4 / Drift compatible Isolate ZIP backup exporter and importer.
+/// Room v4 / Drift compatible streaming Isolate ZIP backup exporter and importer.
 class BackupRestoreManager {
   BackupRestoreManager({
     required ZakoDatabase database,
     required this.cacheDir,
+    this.customDownloadsDir = '',
+    this.defaultDownloadsDir = '',
+    this.publicBackupsDir = '',
     this.onLog,
   }) : _db = database;
 
@@ -24,29 +31,48 @@ class BackupRestoreManager {
 
   final ZakoDatabase _db;
   final String cacheDir;
+  final String customDownloadsDir;
+  final String defaultDownloadsDir;
+  final String publicBackupsDir;
   final BackupDiagnosticLogger? onLog;
 
   String get backupsDir => path.join(cacheDir, 'backups');
   String get coversDir => path.join(cacheDir, 'covers');
-  String get downloadsDir => path.join(cacheDir, 'downloads');
+  String get fallbackDownloadsDir => defaultDownloadsDir.trim().isNotEmpty
+      ? defaultDownloadsDir.trim()
+      : path.join(cacheDir, 'downloads');
+  String get downloadsDir => customDownloadsDir.trim().isNotEmpty
+      ? customDownloadsDir.trim()
+      : fallbackDownloadsDir;
 
   void _log(ZakoLogLevel level, String message) {
     onLog?.call(level, _tag, message);
   }
 
-  /// Lists `.zip` and `.json` backup files inside `<cacheDir>/backups`, newest first.
+  /// Lists `.zip` and `.json` backup files across public and cache backup folders.
   Future<List<File>> listAvailableBackups() async {
-    final dir = Directory(backupsDir);
-    if (!await dir.exists()) return const [];
-    final entries = await dir.list().toList();
-    final files = [
-      for (final e in entries)
-        if (e is File &&
-            (e.path.toLowerCase().endsWith('.zip') ||
-                e.path.toLowerCase().endsWith('.json')))
-          e,
+    final seen = <String>{};
+    final files = <File>[];
+    final dirsToScan = <String>[
+      if (publicBackupsDir.trim().isNotEmpty) publicBackupsDir.trim(),
+      backupsDir,
     ];
-    files.sort((a, b) => b.path.compareTo(a.path));
+    for (final dirPath in dirsToScan) {
+      final dir = Directory(dirPath);
+      try {
+        if (!await dir.exists()) continue;
+        await for (final e in dir.list(followLinks: false)) {
+          if (e is! File) continue;
+          final lower = e.path.toLowerCase();
+          if (!lower.endsWith('.zip') && !lower.endsWith('.json')) continue;
+          final norm = path.normalize(e.absolute.path);
+          if (seen.add(norm)) files.add(e);
+        }
+      } catch (_) {
+        // Ignore directory without storage permission yet.
+      }
+    }
+    files.sort((a, b) => path.basename(b.path).compareTo(path.basename(a.path)));
     return files;
   }
 
@@ -63,20 +89,52 @@ class BackupRestoreManager {
     return trimmed;
   }
 
-  /// Exports a Room v4 compatible `.zip` archive in a background [Isolate].
+  static String _normalizeDuration(String raw, {int totalMs = 0}) {
+    final formatted = DurationFormatter.format(raw);
+    if (formatted.isNotEmpty) return formatted;
+    return totalMs > 0 ? DurationFormatter.formatMs(totalMs) : '';
+  }
+
+  /// Exports a Room v4 compatible `.zip` archive using streaming file I/O.
   Future<BackupExportResult> exportBackup({
     bool includeOfflineVideos = false,
     void Function(BackupProgress progress)? onProgress,
     Future<String?> Function(String sourcePath, String fileName)? publicExporter,
+    Future<PublicExportResult?> Function(String sourcePath, String fileName)?
+        publicDetailedExporter,
   }) async {
     try {
-      onProgress?.call(const BackupProgress(stage: '正在准备备份数据…', detail: '读取数据库索引与列表', percent: 0.10));
+      _log(
+        ZakoLogLevel.info,
+        'Starting backup export (includeOfflineVideos=$includeOfflineVideos)',
+      );
+      onProgress?.call(
+        const BackupProgress(
+          stage: '正在准备备份数据…',
+          detail: '读取数据库索引与列表',
+          percent: 0.08,
+        ),
+      );
 
       final folders = await _db.favoriteDao.getAllFolders();
-      final items = await _db.favoriteDao.getAllItems();
-      final history = await _db.watchHistoryDao.getAll();
-      final watchLater = await _db.watchLaterDao.getAll();
-      final downloads = await _db.downloadDao.getAll();
+      final items = [
+        for (final i in await _db.favoriteDao.getAllItems())
+          i.copyWith(duration: _normalizeDuration(i.duration)),
+      ];
+      final history = [
+        for (final h in await _db.watchHistoryDao.getAll())
+          h.copyWith(
+            duration: _normalizeDuration(h.duration, totalMs: h.totalDurationMs),
+          ),
+      ];
+      final watchLater = [
+        for (final w in await _db.watchLaterDao.getAll())
+          w.copyWith(duration: _normalizeDuration(w.duration)),
+      ];
+      final downloads = [
+        for (final d in await _db.downloadDao.getAll())
+          d.copyWith(duration: _normalizeDuration(d.duration)),
+      ];
       final searchHistory = await _db.searchHistoryDao.getAll(limit: 50);
 
       final bundle = BackupBundle(
@@ -91,10 +149,14 @@ class BackupRestoreManager {
       );
 
       final videoIds = <String>{
-        for (final i in items) if (i.videoId.trim().isNotEmpty) i.videoId,
-        for (final h in history) if (h.videoId.trim().isNotEmpty) h.videoId,
-        for (final w in watchLater) if (w.videoId.trim().isNotEmpty) w.videoId,
-        for (final d in downloads) if (d.videoId.trim().isNotEmpty) d.videoId,
+        for (final i in items)
+          if (i.videoId.trim().isNotEmpty) i.videoId,
+        for (final h in history)
+          if (h.videoId.trim().isNotEmpty) h.videoId,
+        for (final w in watchLater)
+          if (w.videoId.trim().isNotEmpty) w.videoId,
+        for (final d in downloads)
+          if (d.videoId.trim().isNotEmpty) d.videoId,
       };
 
       final coverSources = <(String, String)>[];
@@ -120,10 +182,16 @@ class BackupRestoreManager {
           }
         }
 
-        final dlDir = Directory(downloadsDir);
-        if (await dlDir.exists()) {
-          await for (final entity in dlDir.list()) {
-            if (entity is File) addVideoFile(entity);
+        for (final dirPath in {
+          downloadsDir,
+          fallbackDownloadsDir,
+          path.join(cacheDir, 'downloads'),
+        }) {
+          final dlDir = Directory(dirPath);
+          if (await dlDir.exists()) {
+            await for (final entity in dlDir.list()) {
+              if (entity is File) addVideoFile(entity);
+            }
           }
         }
         for (final dl in downloads) {
@@ -136,20 +204,54 @@ class BackupRestoreManager {
       final fileName = 'ZakoViewer_Backup_$stamp.zip';
       final outputPath = path.join(backupsDir, fileName);
 
-      onProgress?.call(const BackupProgress(stage: '正在写入 ZIP 归档…', detail: '后台 Isolate 打包元数据与资源', percent: 0.55));
+      onProgress?.call(
+        BackupProgress(
+          stage: '正在打包 ZIP 归档…',
+          detail: '封面 ${coverSources.length} 个 · 视频 ${videoSources.length} 个',
+          percent: 0.18,
+        ),
+      );
 
       final jsonString = jsonEncode(bundle.toJson());
-      await _runPackZip(outputPath, jsonString, coverSources, videoSources);
+      await runStreamingPackZipIsolate(
+        outputPath: outputPath,
+        jsonString: jsonString,
+        covers: coverSources,
+        videos: videoSources,
+        onProgress: onProgress,
+        onLog: _log,
+      );
 
       var finalPath = outputPath;
-      if (publicExporter != null) {
+      PublicExportResult? publicResult;
+      if (publicDetailedExporter != null) {
+        onProgress?.call(
+          BackupProgress(
+            stage: '正在导出至公共目录…',
+            detail: fileName,
+            percent: 0.92,
+          ),
+        );
+        publicResult = await publicDetailedExporter(outputPath, fileName);
+        if (publicResult != null && publicResult.displayPath.trim().isNotEmpty) {
+          finalPath = publicResult.displayPath.trim();
+          if (path.normalize(finalPath) != path.normalize(outputPath)) {
+            try {
+              final tempZip = File(outputPath);
+              if (await tempZip.exists()) await tempZip.delete();
+            } catch (_) {}
+          }
+        }
+      } else if (publicExporter != null) {
         final exported = await publicExporter(outputPath, fileName);
         if (exported != null && exported.trim().isNotEmpty) {
           finalPath = exported.trim();
         }
       }
 
-      onProgress?.call(const BackupProgress(stage: '备份完成', detail: '归档写入成功', percent: 1.0));
+      onProgress?.call(
+        const BackupProgress(stage: '备份完成', detail: '归档写入成功', percent: 1.0),
+      );
       _log(
         ZakoLogLevel.info,
         'Exported ZIP archive $finalPath (folders=${folders.length}, items=${items.length}, covers=${coverSources.length}, videos=${videoSources.length})',
@@ -158,6 +260,7 @@ class BackupRestoreManager {
       return BackupExportResult(
         success: true,
         filePath: finalPath,
+        publicExport: publicResult,
         folderCount: folders.length,
         favoriteItemCount: items.length,
         historyCount: history.length,
@@ -166,35 +269,65 @@ class BackupRestoreManager {
         coverCount: coverSources.length,
         videoCount: videoSources.length,
       );
-    } on Exception catch (e) {
-      _log(ZakoLogLevel.error, 'Export failed: $e');
+    } catch (e, st) {
+      _log(ZakoLogLevel.error, 'Export failed: $e\n$st');
       return BackupExportResult(success: false, errorMessage: '$e');
     }
   }
 
-  /// Restores a `.zip` (checked by magic bytes `0x504B0304` or extension) or
-  /// raw `.json` Room v4 / Drift backup file using [Isolate.run].
+  /// Restores a `.zip` or raw `.json` Room v4 / Drift backup via streaming Isolate.
   Future<BackupRestoreResult> restoreBackup({
     required String filePath,
     RestoreStrategy strategy = RestoreStrategy.merge,
     void Function(BackupProgress progress)? onProgress,
   }) async {
     try {
+      _log(
+        ZakoLogLevel.info,
+        'Starting backup restore: file=$filePath, strategy=${strategy.name}',
+      );
       final file = File(filePath);
       if (!await file.exists()) {
+        const prefix = '备份文件不存在';
+        _log(ZakoLogLevel.error, 'Restore aborted: $prefix ($filePath)');
         return BackupRestoreResult(
           success: false,
-          errorMessage: '备份文件不存在: $filePath',
+          errorMessage: '$prefix: $filePath',
         );
       }
 
-      onProgress?.call(const BackupProgress(stage: '正在解析备份文件…', detail: '后台 Isolate 解包并校验元数据', percent: 0.25));
-
+      final fileSize = await file.length();
       final isZip = await _isZipArchive(file);
-      final decoded = await _runUnpackArchive(filePath, isZip, coversDir, downloadsDir);
+      _log(
+        ZakoLogLevel.info,
+        'Inspecting backup file: size=$fileSize bytes, isZip=$isZip',
+      );
+      onProgress?.call(
+        BackupProgress(
+          stage: '正在解析备份文件…',
+          detail: path.basename(filePath),
+          percent: 0.12,
+        ),
+      );
+
+      final decoded = await runStreamingUnpackArchiveIsolate(
+        filePath: filePath,
+        isZip: isZip,
+        coversDir: coversDir,
+        primaryDownloadsDir: downloadsDir,
+        fallbackDownloadsDir: fallbackDownloadsDir,
+        onProgress: onProgress,
+        onLog: _log,
+      );
 
       final bundle = BackupBundle.fromJson(decoded.jsonMap);
-      onProgress?.call(const BackupProgress(stage: '正在写入数据库…', detail: '同步收藏夹目录树、历史记录与离线文件', percent: 0.72));
+      onProgress?.call(
+        BackupProgress(
+          stage: '正在写入数据库…',
+          detail: '同步 ${bundle.folders.length} 个目录 · ${bundle.favoriteItems.length} 条收藏',
+          percent: 0.84,
+        ),
+      );
 
       await _db.transaction(() async {
         if (strategy == RestoreStrategy.overwrite) {
@@ -208,21 +341,30 @@ class BackupRestoreManager {
           await _db.favoriteDao.ensureRootFolder();
         }
 
-        final folderMap = await _mergeFolderTree(bundle.folders);
-        await _mergeFavoriteItems(bundle.favoriteItems, folderMap);
+        final folderMap = await _mergeBackupFolderTree(_db, bundle.folders);
+        await _mergeBackupFavoriteItems(_db, bundle.favoriteItems, folderMap);
         for (final h in bundle.watchHistory) {
           await _db.watchHistoryDao.insertOrUpdate(
-            h.copyWith(coverUrl: cleanseCoverUrl(h.coverUrl)),
+            h.copyWith(
+              coverUrl: cleanseCoverUrl(h.coverUrl),
+              duration: _normalizeDuration(h.duration, totalMs: h.totalDurationMs),
+            ),
           );
         }
         for (final w in bundle.watchLater) {
           await _db.watchLaterDao.insert(
-            w.copyWith(coverUrl: cleanseCoverUrl(w.coverUrl)),
+            w.copyWith(
+              coverUrl: cleanseCoverUrl(w.coverUrl),
+              duration: _normalizeDuration(w.duration),
+            ),
           );
         }
         for (final d in bundle.downloads) {
           await _db.downloadDao.insertOrUpdate(
-            d.copyWith(coverUrl: cleanseCoverUrl(d.coverUrl)),
+            d.copyWith(
+              coverUrl: cleanseCoverUrl(d.coverUrl),
+              duration: _normalizeDuration(d.duration),
+            ),
           );
         }
         for (final s in bundle.searchHistory) {
@@ -231,7 +373,7 @@ class BackupRestoreManager {
             searchedAt: s.searchedAt,
           );
         }
-        await _reconcileRestoredVideos(bundle, decoded.restoredVideoPaths);
+        await _reconcileRestoredVideoFiles(_db, bundle, decoded.restoredVideoPaths);
       });
 
       _db.markTablesUpdated({
@@ -248,7 +390,7 @@ class BackupRestoreManager {
       );
       _log(
         ZakoLogLevel.info,
-        'Restored ${strategy.name}: folders=${bundle.folders.length}, items=${bundle.favoriteItems.length}, history=${bundle.watchHistory.length}, videos=${decoded.restoredVideoPaths.length}',
+        'Restored ${strategy.name}: folders=${bundle.folders.length}, items=${bundle.favoriteItems.length}, history=${bundle.watchHistory.length}, later=${bundle.watchLater.length}, covers=${decoded.restoredCoverCount}, videos=${decoded.restoredVideoPaths.length}',
       );
 
       return BackupRestoreResult(
@@ -261,166 +403,9 @@ class BackupRestoreManager {
         videoCount: decoded.restoredVideoPaths.length,
         coverCount: decoded.restoredCoverCount,
       );
-    } on Exception catch (e) {
-      _log(ZakoLogLevel.error, 'Restore failed: $e');
+    } catch (e, st) {
+      _log(ZakoLogLevel.error, 'Restore failed for $filePath: $e\n$st');
       return BackupRestoreResult(success: false, errorMessage: '$e');
-    }
-  }
-
-  Future<Map<int, int>> _mergeFolderTree(
-    List<FavoriteFolderEntity> incoming,
-  ) async {
-    final oldToNew = <int, int>{};
-    final existing = List<FavoriteFolderEntity>.of(
-      await _db.favoriteDao.getAllFolders(),
-    );
-    final root =
-        existing.where((f) => f.parentId == null).firstOrNull ??
-        await _db.favoriteDao.ensureRootFolder();
-    if (!existing.any((f) => f.id == root.id)) existing.add(root);
-
-    final remaining = List<FavoriteFolderEntity>.of(incoming);
-    var progressed = true;
-    while (remaining.isNotEmpty && progressed) {
-      progressed = false;
-      for (var i = 0; i < remaining.length;) {
-        final folder = remaining[i];
-        if (folder.parentId == null) {
-          oldToNew[folder.id] = root.id;
-          remaining.removeAt(i);
-          progressed = true;
-          continue;
-        }
-        final mappedParentId = oldToNew[folder.parentId!];
-        if (mappedParentId == null) {
-          i++;
-          continue;
-        }
-        final matched = existing
-            .where((f) => f.parentId == mappedParentId && f.name == folder.name)
-            .firstOrNull;
-        if (matched != null) {
-          oldToNew[folder.id] = matched.id;
-        } else {
-          final now = DateTime.now().millisecondsSinceEpoch;
-          final newId = await _db.favoriteDao.insertFolder(
-            parentId: mappedParentId,
-            name: folder.name,
-            createdAt: folder.createdAt,
-            updatedAt: now,
-          );
-          existing.add(
-            folder.copyWith(id: newId, parentId: mappedParentId, updatedAt: now),
-          );
-          oldToNew[folder.id] = newId;
-        }
-        remaining.removeAt(i);
-        progressed = true;
-      }
-    }
-    return oldToNew;
-  }
-
-  Future<void> _mergeFavoriteItems(
-    List<FavoriteItemEntity> incoming,
-    Map<int, int> folderMap,
-  ) async {
-    final existing = await _db.favoriteDao.getAllItems();
-    final existingKeys = {
-      for (final item in existing) '${item.videoId}_${item.folderId}',
-    };
-    final toInsert = <FavoriteItemEntity>[];
-    for (final item in incoming) {
-      final targetFolderId = folderMap[item.folderId];
-      if (targetFolderId == null) continue;
-      if (!existingKeys.add('${item.videoId}_$targetFolderId')) continue;
-      toInsert.add(
-        item.copyWith(
-          id: 0,
-          folderId: targetFolderId,
-          coverUrl: cleanseCoverUrl(item.coverUrl),
-        ),
-      );
-    }
-    if (toInsert.isNotEmpty) {
-      await _db.favoriteDao.insertItems(toInsert);
-    }
-  }
-
-  Future<void> _reconcileRestoredVideos(
-    BackupBundle bundle,
-    List<String> videoPaths,
-  ) async {
-    if (videoPaths.isEmpty) return;
-    final allFavorites = await _db.favoriteDao.getAllItems();
-    final allHistory = await _db.watchHistoryDao.getAll();
-    final allWatchLater = await _db.watchLaterDao.getAll();
-    final now = DateTime.now().millisecondsSinceEpoch;
-
-    for (final videoPath in videoPaths) {
-      final outFile = File(videoPath);
-      if (!await outFile.exists()) continue;
-      final fileName = path.basename(videoPath);
-      final base = fileName.replaceAll(RegExp(r'\.mp4$', caseSensitive: false), '');
-      final idCandidate = base.contains('-')
-          ? base.split('-').last.trim()
-          : base.trim();
-
-      final currentDownloads = await _db.downloadDao.getAll();
-      final matched = currentDownloads
-          .where(
-            (d) =>
-                path.basename(d.savePath) == fileName ||
-                (idCandidate.isNotEmpty && d.videoId == idCandidate),
-          )
-          .firstOrNull;
-      final fileLen = await outFile.length();
-
-      if (matched != null) {
-        await _db.downloadDao.insertOrUpdate(
-          matched.copyWith(
-            savePath: outFile.absolute.path,
-            status: DownloadEntity.statusCompleted,
-            totalBytes: fileLen,
-            downloadedBytes: fileLen,
-            completedAt: matched.completedAt ?? now,
-          ),
-        );
-        continue;
-      }
-
-      final bundleDl = bundle.downloads
-          .where((d) => d.videoId == idCandidate || path.basename(d.savePath) == fileName)
-          .firstOrNull;
-      final fav = allFavorites.where((f) => f.videoId == idCandidate).firstOrNull;
-      final hist = allHistory.where((h) => h.videoId == idCandidate).firstOrNull;
-      final later = allWatchLater.where((w) => w.videoId == idCandidate).firstOrNull;
-
-      final title =
-          bundleDl?.title ??
-          fav?.title ??
-          hist?.title ??
-          later?.title ??
-          (base.contains('-') ? base.substring(0, base.lastIndexOf('-')).trim() : base);
-      final cover =
-          bundleDl?.coverUrl ?? fav?.coverUrl ?? hist?.coverUrl ?? later?.coverUrl ?? '';
-      final duration =
-          bundleDl?.duration ?? fav?.duration ?? hist?.duration ?? later?.duration ?? '';
-
-      await _db.downloadDao.insertOrUpdate(
-        DownloadEntity(
-          videoId: idCandidate.isNotEmpty ? idCandidate : base,
-          title: title.isNotEmpty ? title : '视频 $idCandidate',
-          coverUrl: cleanseCoverUrl(cover),
-          savePath: outFile.absolute.path,
-          totalBytes: fileLen,
-          downloadedBytes: fileLen,
-          status: DownloadEntity.statusCompleted,
-          createdAt: now,
-          completedAt: now,
-          duration: duration,
-        ),
-      );
     }
   }
 
@@ -440,34 +425,6 @@ class BackupRestoreManager {
       await raf.close();
     }
   }
-
-  static Future<void> _runPackZip(
-    String outputPath,
-    String jsonString,
-    List<(String, String)> covers,
-    List<(String, String)> videos,
-  ) => Isolate.run(
-    () => packBackupZipIsolate(
-      outputPath: outputPath,
-      jsonString: jsonString,
-      covers: covers,
-      videos: videos,
-    ),
-  );
-
-  static Future<UnpackedBackupPayload> _runUnpackArchive(
-    String filePath,
-    bool isZip,
-    String coversDir,
-    String downloadsDir,
-  ) => Isolate.run(
-    () => unpackBackupArchiveIsolate(
-      filePath: filePath,
-      isZip: isZip,
-      coversDir: coversDir,
-      downloadsDir: downloadsDir,
-    ),
-  );
 
   static String _formatFileTimestamp(DateTime dt) {
     String p2(int v) => v.toString().padLeft(2, '0');

@@ -202,12 +202,17 @@ fetchAndCacheRemoteVideoDetail({
   }
   cacheNormalizedVideoWithCollections(ref, normalized);
   final lines = PlaybackSourceCoordinator.collectCandidateLines(normalized);
+  final resolvedSourceId = resolveVideoSourceId(
+    normalized,
+    videoId: videoId,
+    fallbackActiveSourceId: dataSource.id,
+  );
   if (lines.isNotEmpty) {
     ref
-        .read(observedCdnLineNamesProvider.notifier)
-        .updateNames([for (final l in lines) l.name]);
+        .read(sourceLineCacheProvider.notifier)
+        .recordLines(resolvedSourceId, [for (final l in lines) l.name]);
   }
-  final pref = ref.read(settingsProvider).preferredCdnNode.trim();
+  final pref = ref.read(settingsProvider).preferredNodeForSource(resolvedSourceId);
   final prefLine =
       lines.where((l) => l.name == pref || l.url == pref).firstOrNull ??
       lines.firstOrNull;
@@ -290,9 +295,12 @@ class VideoDetailSessionState {
 
   String get formattedCurrent => formatDetailTimestamp(displaySeconds);
   String get formattedTotal => formatDetailTimestamp(totalSeconds);
-  String formattedDurationLabel(String fallbackDuration) => totalSeconds > 0
-      ? formattedTotal
-      : (fallbackDuration.trim().isNotEmpty ? fallbackDuration.trim() : '--:--');
+  String formattedDurationLabel(String fallbackDuration) {
+    if (totalSeconds > 0) return formattedTotal;
+    final normalized = DurationFormatter.format(fallbackDuration);
+    if (normalized.isNotEmpty) return normalized;
+    return fallbackDuration.trim().isNotEmpty ? fallbackDuration.trim() : '--:--';
+  }
 
   VideoDetailSessionState copyWith({
     bool? isPlaying,

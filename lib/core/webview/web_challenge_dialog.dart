@@ -301,18 +301,21 @@ class _WebChallengeDialogState extends ConsumerState<_WebChallengeDialog> {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final size = MediaQuery.sizeOf(context);
-
-    final dialogWidth = math.min(
-      size.width - tokens.xl * 2,
-      math.max(tokens.sheetMaxWidth, size.width * 0.72),
+    final availableHeight = math.max(
+      260.0,
+      size.height - MediaQuery.viewInsetsOf(context).bottom,
     );
-    final viewportHeight = math.max(
-      tokens.heroCardHeight,
-      math.min(size.height * 0.48, size.height - tokens.navBarHeight * 3),
-    );
+    final isCompact = size.width < AppTokens.compactMaxWidth;
+    final dialogWidth = isCompact
+        ? math.max(240.0, size.width - tokens.lg * 2)
+        : math.min(520.0, math.max(tokens.sheetMaxWidth, size.width * 0.68));
+    final viewportHeight = isCompact
+        ? (availableHeight * 0.34).clamp(180.0, 270.0)
+        : (availableHeight * 0.46).clamp(240.0, 360.0);
+    final canRefresh =
+        !_submitting && (_useAndroidWebView || _useWindowsWebView);
 
     return ZakoDialogShell(
-      icon: icons.security,
       title: '人机验证 · ${widget.sourceId}',
       maxWidth: dialogWidth,
       content: SizedBox(
@@ -334,7 +337,16 @@ class _WebChallengeDialogState extends ConsumerState<_WebChallengeDialog> {
                       ),
                     ),
                   ),
-                  SizedBox(width: tokens.sm),
+                  SizedBox(width: tokens.xs),
+                  ZakoIconButton(
+                    icon: icons.refresh,
+                    tooltip: '刷新页面',
+                    tonal: true,
+                    buttonSize: tokens.compactControlHeight,
+                    iconSize: tokens.iconSm,
+                    onPressed: canRefresh ? _handleRefresh : null,
+                  ),
+                  SizedBox(width: tokens.xs),
                   ZakoButton(
                     label: _showManualInput ? '网页视图' : '粘贴凭证',
                     icon: _showManualInput ? icons.globe : icons.edit,
@@ -345,7 +357,7 @@ class _WebChallengeDialogState extends ConsumerState<_WebChallengeDialog> {
                   ),
                 ],
               ),
-              SizedBox(height: tokens.sm),
+              SizedBox(height: tokens.xs),
               if (_loading) ...[
                 const ZakoProgressBar(),
                 SizedBox(height: tokens.xs),
@@ -398,16 +410,6 @@ class _WebChallengeDialogState extends ConsumerState<_WebChallengeDialog> {
           variant: ZakoButtonVariant.ghost,
           compact: true,
           onPressed: _submitting ? null : () => Navigator.of(context).pop(null),
-        ),
-        ZakoButton(
-          label: '刷新页面',
-          icon: icons.refresh,
-          variant: ZakoButtonVariant.outlined,
-          compact: true,
-          onPressed:
-              (_submitting || (!_useAndroidWebView && !_useWindowsWebView))
-                  ? null
-                  : _handleRefresh,
         ),
         ZakoButton(
           label: '完成验证',

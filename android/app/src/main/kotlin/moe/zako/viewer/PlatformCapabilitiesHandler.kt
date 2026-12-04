@@ -1,6 +1,7 @@
 package moe.zako.viewer
 
 import android.Manifest
+import android.app.Activity
 import android.content.ComponentName
 import android.content.ContentValues
 import android.content.Context
@@ -13,6 +14,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import android.provider.Settings
+import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.WebSettings
 import androidx.core.content.ContextCompat
@@ -25,9 +27,10 @@ import java.io.FileOutputStream
 import java.util.concurrent.Executors
 
 class PlatformCapabilitiesHandler(
-    private val context: Context,
+    private val activity: Activity,
 ) : MethodChannel.MethodCallHandler {
 
+    private val context: Context = activity.applicationContext
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -36,6 +39,8 @@ class PlatformCapabilitiesHandler(
             METHOD_GET_VIDEO_PLAYERS -> result.success(queryVideoPlayers())
             METHOD_OPEN_EXTERNAL_PLAYER -> handleOpenExternalPlayer(call, result)
             METHOD_EXPORT_PUBLIC_FILE -> handleExportPublicFile(call, result)
+            METHOD_SHARE_EXPORTED_FILE -> handleShareExportedFile(call, result)
+            METHOD_SET_KEEP_SCREEN_ON -> handleSetKeepScreenOn(call, result)
             METHOD_APPLY_LAUNCHER_ICON -> handleApplyLauncherIcon(call, result)
             METHOD_HAS_STORAGE_PERMISSION -> result.success(hasStoragePermission())
             METHOD_OPEN_MANAGE_STORAGE -> result.success(openManageStorageSettings())
@@ -165,7 +170,17 @@ class PlatformCapabilitiesHandler(
         bytes: ByteArray?,
         subDir: String,
         mimeType: String,
-    ): String? {
+    ): Map<String, String>? {
+        val rawSubDir = subDir.trim().trim('/').ifEmpty { "ZakoViewer" }
+        val cleanSubDir = if (rawSubDir == "ZakoViewer" || rawSubDir.startsWith("ZakoViewer/")) {
+            rawSubDir
+        } else {
+            "ZakoViewer/$rawSubDir"
+        }
+        val publicDownloadsRoot =
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)?.absolutePath
+                ?: "/storage/emulated/0/Download"
+        val displayPath = "$publicDownloadsRoot/$cleanSubDir/$fileName"
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val resolver = context.contentResolver
@@ -174,7 +189,7 @@ class PlatformCapabilitiesHandler(
                     put(MediaStore.Downloads.MIME_TYPE, mimeType)
                     put(
                         MediaStore.Downloads.RELATIVE_PATH,
-                        "${Environment.DIRECTORY_DOWNLOADS}/$subDir",
+                        "${Environment.DIRECTORY_DOWNLOADS}/$cleanSubDir",
                     )
                     put(MediaStore.Downloads.IS_PENDING, 1)
                 }
@@ -186,18 +201,22 @@ class PlatformCapabilitiesHandler(
                             out.write(bytes)
                         } else if (!sourcePath.isNullOrEmpty()) {
                             FileInputStream(File(sourcePath)).use { input ->
-                                input.copyTo(out)
+                                input.copyTo(out, 65536)
                             }
                         }
                         out.flush()
-                    }
+                    } ?: throw IllegalStateException("Cannot open MediaStore stream")
                     val finishValues = ContentValues().apply {
                         put(MediaStore.Downloads.IS_PENDING, 0)
                     }
                     resolver.update(uri, finishValues, null, null)
-                    uri.toString()
-                } catch (e: Throwable) {
-                    resolver.delete(uri, null, null)
+                    mapOf(
+                        "displayPath" to displayPath,
+                        "shareUri" to uri.toString(),
+                        "fileName" to fileName,
+                    )
+                } catch (_: Throwable) {
+                    try { resolver.delete(uri, null, null) } catch (_: Throwable) {}
                     null
                 }
             } else {
@@ -205,7 +224,7 @@ class PlatformCapabilitiesHandler(
                 val downloadsDir = Environment.getExternalStoragePublicDirectory(
                     Environment.DIRECTORY_DOWNLOADS,
                 )
-                val targetDir = File(downloadsDir, subDir)
+                val targetDir = File(downloadsDir, cleanSubDir)
                 if (!targetDir.exists()) targetDir.mkdirs()
                 val destFile = File(targetDir, fileName)
                 FileOutputStream(destFile).use { out ->
@@ -213,15 +232,80 @@ class PlatformCapabilitiesHandler(
                         out.write(bytes)
                     } else if (!sourcePath.isNullOrEmpty()) {
                         FileInputStream(File(sourcePath)).use { input ->
-                            input.copyTo(out)
+                            input.copyTo(out, 65536)
                         }
                     }
                     out.flush()
                 }
-                destFile.absolutePath
+                val uri = FileProvider.getUriForFile(
+                    context,
+                    "${context.packageName}.fileprovider",
+                    destFile,
+                )
+                mapOf(
+                    "displayPath" to destFile.absolutePath,
+                    "shareUri" to uri.toString(),
+                    "fileName" to fileName,
+                )
             }
         } catch (_: Throwable) {
             null
+        }
+    }
+
+    private fun handleShareExportedFile(call: MethodCall, result: MethodChannel.Result) {
+        val target = call.argument<String>("shareTarget")?.trim().orEmpty()
+        val mimeType = call.argument<String>("mimeType")?.trim()?.takeIf { it.isNotEmpty() }
+            ?: "*/*"
+        val title = call.argument<String>("title")?.trim()?.takeIf { it.isNotEmpty() }
+            ?: "分享文件"
+        if (target.isEmpty()) {
+            result.success(false)
+            return
+        }
+        try {
+            val uri = if (target.startsWith("content://", ignoreCase = true)) {
+                Uri.parse(target)
+            } else {
+                val file = File(target)
+                if (!file.exists()) {
+                    result.success(false)
+                    return
+                }
+                FileProvider.getUriForFile(
+                    context,
+                    "${context.packageName}.fileprovider",
+                    file,
+                )
+            }
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = mimeType
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val chooser = Intent.createChooser(shareIntent, title).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            activity.startActivity(chooser)
+            result.success(true)
+        } catch (_: Throwable) {
+            result.success(false)
+        }
+    }
+
+    private fun handleSetKeepScreenOn(call: MethodCall, result: MethodChannel.Result) {
+        val enabled = call.argument<Boolean>("enabled") ?: false
+        mainHandler.post {
+            try {
+                if (enabled) {
+                    activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                } else {
+                    activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+                result.success(true)
+            } catch (_: Throwable) {
+                result.success(false)
+            }
         }
     }
 
@@ -331,6 +415,8 @@ class PlatformCapabilitiesHandler(
         private const val METHOD_GET_VIDEO_PLAYERS = "getVideoPlayers"
         private const val METHOD_OPEN_EXTERNAL_PLAYER = "openExternalPlayer"
         private const val METHOD_EXPORT_PUBLIC_FILE = "exportPublicFile"
+        private const val METHOD_SHARE_EXPORTED_FILE = "shareExportedFile"
+        private const val METHOD_SET_KEEP_SCREEN_ON = "setKeepScreenOn"
         private const val METHOD_APPLY_LAUNCHER_ICON = "applyLauncherIcon"
         private const val METHOD_HAS_STORAGE_PERMISSION = "hasStoragePermission"
         private const val METHOD_OPEN_MANAGE_STORAGE = "openManageStorageSettings"

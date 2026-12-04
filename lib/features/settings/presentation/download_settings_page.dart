@@ -4,18 +4,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/config/app_settings_state.dart';
-import '../../../core/download/download_migration_helper.dart';
-import '../../../core/logger/zako_logger.dart';
 import '../../../core/platform/platform_providers.dart';
 import '../../../core/theme/app_icons.dart';
 import '../../../core/theme/app_tokens.dart';
-import '../../../data/repositories/library_notifiers.dart';
 import '../../../data/source/video_data_source.dart';
-import '../../../shared/widgets/zako_adaptive_overlay.dart';
 import '../../../shared/widgets/zako_button.dart';
 import '../../../shared/widgets/zako_page_topbar.dart';
 import '../../../shared/widgets/zako_shell_scaffold.dart';
 import '../../../shared/widgets/zako_toast.dart';
+import '../../downloads/application/downloads_view_notifier.dart';
+import '../../downloads/presentation/download_dir_picker_helper.dart';
 import 'settings_tile_widgets.dart';
 
 /// Download directory, portable path layout, and concurrency settings subpage.
@@ -79,132 +77,6 @@ class _DownloadSettingsPageState extends ConsumerState<DownloadSettingsPage>
     );
   }
 
-  Future<void> _showDirectoryBrowserDialog(
-    BuildContext context,
-    String activePath,
-  ) async {
-    final tokens = AppTokens.of(context);
-    final icons = AppIcons.of(context);
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final paths = ref.read(storagePathsProvider);
-    final candidates = ref
-        .read(platformCapabilitiesBridgeProvider)
-        .candidateDownloadDirectories(paths);
-    final options = candidates.isNotEmpty
-        ? candidates
-        : const ['./data/cache/downloads'];
-
-    final selected = await showDialog<String>(
-      context: context,
-      barrierColor: tokens.overlayScrimColor,
-      builder: (dialogContext) => ZakoDialogShell(
-        icon: icons.folderOpen,
-        title: '浏览下载目录',
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              '选择便携式相对路径或自定义本地缓存目录：',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: colorScheme.onSurfaceVariant,
-              ),
-            ),
-            SizedBox(height: tokens.md),
-            for (var i = 0; i < options.length; i++) ...[
-              if (i > 0) SizedBox(height: tokens.xs),
-              SettingsSegmentedCard(
-                borderRadius: BorderRadius.circular(tokens.cardInnerRadius),
-                colorOverride: options[i] == activePath
-                    ? tokens.heroCardColor
-                    : tokens.controlFillColor,
-                padding: EdgeInsets.symmetric(
-                  horizontal: tokens.md,
-                  vertical: tokens.sm,
-                ),
-                onTap: () => Navigator.of(dialogContext).pop(options[i]),
-                child: Row(
-                  children: [
-                    Icon(
-                      icons.folder,
-                      size: tokens.iconMd,
-                      color: options[i] == activePath
-                          ? colorScheme.primary
-                          : colorScheme.onSurfaceVariant,
-                    ),
-                    SizedBox(width: tokens.sm),
-                    Expanded(
-                      child: Text(
-                        options[i],
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          fontWeight: options[i] == activePath
-                              ? tokens.headingWeight
-                              : tokens.emphasisWeight,
-                        ),
-                      ),
-                    ),
-                    if (options[i] == activePath)
-                      Icon(
-                        icons.check,
-                        size: tokens.iconSm,
-                        color: colorScheme.primary,
-                      ),
-                  ],
-                ),
-              ),
-            ],
-          ],
-        ),
-        actions: [
-          ZakoButton(
-            label: '取消操作',
-            variant: ZakoButtonVariant.outlined,
-            onPressed: () => Navigator.of(dialogContext).pop(),
-          ),
-        ],
-      ),
-    );
-
-    if (selected == null || !context.mounted) return;
-    if (selected == activePath) {
-      ref.read(settingsProvider.notifier).setCustomDownloadDir(selected);
-      ZakoToast.show(context, '已切换下载目录');
-      return;
-    }
-    final logs = ref.read(logsProvider.notifier);
-    final helper = DownloadMigrationHelper(
-      database: ref.read(zakoDatabaseProvider),
-      onLog: (level, tag, msg) {
-        if (level == ZakoLogLevel.error || level == ZakoLogLevel.fatal) {
-          logs.error(tag, msg);
-        } else if (level == ZakoLogLevel.warn) {
-          logs.warn(tag, msg);
-        } else {
-          logs.info(tag, msg);
-        }
-      },
-    );
-    final result = await helper.migrateDirectory(
-      oldPath: activePath,
-      newPath: selected,
-      tasks: ref.read(downloadsStoreProvider).tasks,
-      onUpdateSavePath: (id, path) =>
-          ref.read(downloadsStoreProvider.notifier).updateTaskSavePath(id, path),
-      onUpdateDownloadDir: (dir) async =>
-          ref.read(settingsProvider.notifier).setCustomDownloadDir(dir),
-    );
-    if (!context.mounted) return;
-    ZakoToast.show(
-      context,
-      result.totalCount > 0
-          ? '已切换目录并迁移 ${result.successCount}/${result.totalCount} 个文件'
-          : '已切换下载目录',
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final tokens = AppTokens.of(context);
@@ -212,17 +84,12 @@ class _DownloadSettingsPageState extends ConsumerState<DownloadSettingsPage>
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final storageBridge = ref.watch(storageBridgeProvider);
-    final paths = ref.watch(storagePathsProvider);
     final settings = ref.watch(settingsProvider);
     final sources = ref.watch(dataSourceRegistryProvider).allSources;
     final notifier = ref.read(settingsProvider.notifier);
     final bottomInset = ZakoShellInsets.bottomOf(context);
 
-    final activeDownloadDir = settings.customDownloadDir.isNotEmpty
-        ? settings.customDownloadDir
-        : (paths.cacheDir.isNotEmpty
-              ? '${paths.cacheDir}/downloads'
-              : './data/cache/downloads');
+    final activeDownloadDir = ref.watch(resolvedDownloadDirProvider);
     final optimalBySource = settings.optimalDownloadThreadsBySource;
     final sourceHints = [
       for (final source in sources)
@@ -346,9 +213,10 @@ class _DownloadSettingsPageState extends ConsumerState<DownloadSettingsPage>
                       icon: icons.folderOpen,
                       variant: ZakoButtonVariant.outlined,
                       compact: true,
-                      onPressed: () => _showDirectoryBrowserDialog(
+                      onPressed: () => pickAndMigrateDownloadDirectory(
                         context,
-                        activeDownloadDir,
+                        ref,
+                        currentPath: activeDownloadDir,
                       ),
                     ),
                   ],

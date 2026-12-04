@@ -160,7 +160,7 @@ class AppTokensPalette {
               color: const Color(0xFF000000).withValues(alpha: 0.14),
               blurRadius: 16.0,
               blurStyle: BlurStyle.outer,
-              offset: const Offset(0, 4),
+              offset: Offset.zero,
             ),
           ],
           ambientStartColor: colorScheme.surface,
@@ -239,7 +239,7 @@ class AppTokensPalette {
               color: const Color(0xFF000000).withValues(alpha: 0.16),
               blurRadius: 18.0,
               blurStyle: BlurStyle.outer,
-              offset: const Offset(0, 6),
+              offset: Offset.zero,
             ),
           ],
           ambientStartColor:
@@ -314,7 +314,7 @@ class AppTokensPalette {
               color: const Color(0xFF000000).withValues(alpha: 0.22),
               blurRadius: 24.0,
               blurStyle: BlurStyle.outer,
-              offset: const Offset(0, 8),
+              offset: Offset.zero,
             ),
           ],
           ambientStartColor:

@@ -3,10 +3,23 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../cdn/source_line_cache.dart';
 import '../cover/cover_cache_manager.dart';
 import '../logger/zako_logger.dart';
 import '../platform/platform_capabilities_bridge.dart';
 import '../platform/platform_providers.dart';
+
+export '../cdn/source_line_cache.dart'
+    show
+        FileSourceLineCacheStore,
+        InMemorySourceLineCacheStore,
+        SourceLineCacheNotifier,
+        SourceLineCacheStore,
+        fetchingSourceLinesProvider,
+        resolveVideoSourceId,
+        sourceLineCacheProvider,
+        sourceLineCacheStoreProvider;
+export 'app_cdn_line_providers.dart';
 
 const List<String> kPlayerEngineOptions = ['libmpv (推荐)', '系统内核 (省电)'];
 
@@ -14,54 +27,6 @@ const List<String> kPlayerEngineOptions = ['libmpv (推荐)', '系统内核 (省
 final effectiveHwDecModesProvider = Provider<List<String>>(
   (ref) => ref.watch(platformCapabilitiesBridgeProvider).supportedHwDecModes,
 );
-
-/// Tracks exact CDN/stream line names resolved for the active video in session.
-class ObservedCdnLineNamesNotifier extends Notifier<List<String>> {
-  @override
-  List<String> build() => const [];
-
-  void updateNames(List<String> names) {
-    final cleaned = [for (final n in names) if (n.trim().isNotEmpty) n.trim()];
-    if (cleaned.isNotEmpty && !listEquals(state, cleaned)) {
-      state = List<String>.unmodifiable(cleaned);
-    }
-  }
-}
-
-final observedCdnLineNamesProvider =
-    NotifierProvider<ObservedCdnLineNamesNotifier, List<String>>(ObservedCdnLineNamesNotifier.new);
-
-/// Tracks the number of CDN lines resolved for the active/last video in session.
-class ObservedCdnLineCountNotifier extends Notifier<int> {
-  @override
-  int build() => 0;
-
-  void updateCount(int count) {
-    if (count > 0 && state != count) {
-      state = count;
-      if (ref.read(observedCdnLineNamesProvider).length != count) {
-        ref.read(observedCdnLineNamesProvider.notifier).updateNames(
-          [for (var i = 0; i < count; i++) '线路 ${i + 1}'],
-        );
-      }
-    }
-  }
-}
-
-final observedCdnLineCountProvider =
-    NotifierProvider<ObservedCdnLineCountNotifier, int>(ObservedCdnLineCountNotifier.new);
-
-/// Dynamically builds CDN line dropdown labels from observed stream names/counts.
-final dynamicCdnLineOptionsProvider = Provider<List<String>>((ref) {
-  final observedNames = ref.watch(observedCdnLineNamesProvider);
-  if (observedNames.isNotEmpty) return observedNames;
-  final observedCount = ref.watch(observedCdnLineCountProvider);
-  if (observedCount > 0) {
-    return List<String>.unmodifiable([for (var i = 0; i < observedCount; i++) '线路 ${i + 1}']);
-  }
-  final preferred = ref.watch(settingsProvider.select((s) => s.preferredCdnNode)).trim();
-  return preferred.isNotEmpty ? List<String>.unmodifiable([preferred]) : const ['线路 1'];
-});
 
 /// Immutable application settings state shared across settings pages and runtime.
 @immutable
@@ -87,6 +52,7 @@ class AppSettingsState {
     this.cosAvEnabled = false,
     this.autoCdnRoute = true,
     this.preferredCdnNode = '线路 1',
+    this.preferredCdnNodeBySource = const {},
     this.downloadThreads = 16,
     this.customDownloadDir = '',
     this.cacheSizeLabel = '',
@@ -119,6 +85,7 @@ class AppSettingsState {
   final bool cosAvEnabled;
   final bool autoCdnRoute;
   final String preferredCdnNode;
+  final Map<String, String> preferredCdnNodeBySource;
   final int downloadThreads;
   final String customDownloadDir;
   final String cacheSizeLabel;
@@ -129,6 +96,16 @@ class AppSettingsState {
   final Map<String, int> optimalDownloadThreadsBySource;
   final List<String> sfwBookmarkedArticleIds;
   final List<String> sfwReadHistoryIds;
+
+  String preferredNodeForSource(String sourceId) {
+    final normalized = sourceId.trim();
+    final mapped = preferredCdnNodeBySource[normalized]?.trim();
+    if (mapped != null && mapped.isNotEmpty) return mapped;
+    if (normalized == activeSourceId && preferredCdnNode.trim().isNotEmpty) {
+      return preferredCdnNode.trim();
+    }
+    return '线路 1';
+  }
 
   AppSettingsState copyWith({
     bool? dynamicColor,
@@ -152,6 +129,7 @@ class AppSettingsState {
     bool? cosAvEnabled,
     bool? autoCdnRoute,
     String? preferredCdnNode,
+    Map<String, String>? preferredCdnNodeBySource,
     int? downloadThreads,
     String? customDownloadDir,
     String? cacheSizeLabel,
@@ -188,6 +166,8 @@ class AppSettingsState {
       cosAvEnabled: cosAvEnabled ?? this.cosAvEnabled,
       autoCdnRoute: autoCdnRoute ?? this.autoCdnRoute,
       preferredCdnNode: preferredCdnNode ?? this.preferredCdnNode,
+      preferredCdnNodeBySource:
+          preferredCdnNodeBySource ?? this.preferredCdnNodeBySource,
       downloadThreads: downloadThreads ?? this.downloadThreads,
       customDownloadDir: customDownloadDir ?? this.customDownloadDir,
       cacheSizeLabel: cacheSizeLabel ?? this.cacheSizeLabel,
@@ -338,8 +318,20 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
   void setCosAvEnabled(bool value) =>
       _commit(state.copyWith(cosAvEnabled: value));
 
-  void setActiveSourceId(String value) =>
-      _commit(state.copyWith(activeSourceId: value));
+  void setActiveSourceId(String value) {
+    final target = value.trim().isEmpty ? 'cosav' : value.trim();
+    final cachedLines = ref.read(sourceLineCacheProvider)[target] ?? const [];
+    final mapped = state.preferredCdnNodeBySource[target]?.trim();
+    final resolvedPreferred = (mapped != null && mapped.isNotEmpty)
+        ? mapped
+        : (cachedLines.isNotEmpty ? cachedLines.first : '线路 1');
+    _commit(
+      state.copyWith(
+        activeSourceId: target,
+        preferredCdnNode: resolvedPreferred,
+      ),
+    );
+  }
 
   void setJavGuruEnabled(bool value) =>
       _commit(state.copyWith(javGuruEnabled: value));
@@ -414,8 +406,22 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
   void setAutoCdnRoute(bool value) =>
       _commit(state.copyWith(autoCdnRoute: value));
 
-  void setPreferredCdnNode(String value) =>
-      _commit(state.copyWith(preferredCdnNode: value));
+  void setPreferredCdnNode(String value, {String? sourceId}) {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) return;
+    final targetSource = (sourceId != null && sourceId.trim().isNotEmpty)
+        ? sourceId.trim()
+        : state.activeSourceId;
+    final nextMap = Map<String, String>.from(state.preferredCdnNodeBySource)
+      ..[targetSource] = trimmed;
+    _commit(
+      state.copyWith(
+        preferredCdnNode:
+            targetSource == state.activeSourceId ? trimmed : state.preferredCdnNode,
+        preferredCdnNodeBySource: Map.unmodifiable(nextMap),
+      ),
+    );
+  }
 
   void setDownloadThreads(int value) =>
       _commit(state.copyWith(downloadThreads: value));
@@ -425,13 +431,14 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
 
   void clearCache() {
     _commit(state.copyWith(cacheSizeLabel: '0 B'));
+    unawaited(ref.read(sourceLineCacheProvider.notifier).clearAll());
     final cacheDir = ref.read(storagePathsProvider).cacheDir;
     if (cacheDir.isNotEmpty) {
       unawaited(_clearCacheOnDisk());
     }
     ref.read(logsProvider.notifier).info(
           'CacheManager',
-          'Cleared cover and temporary segment cache',
+          'Cleared cover, source line cache, and temporary segment cache',
         );
   }
 

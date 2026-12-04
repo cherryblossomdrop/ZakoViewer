@@ -148,8 +148,11 @@ final resolvedDownloadDirProvider = Provider<String>((ref) {
   final customDir = ref.watch(
     settingsProvider.select((s) => s.customDownloadDir),
   );
-  if (customDir.isNotEmpty) return customDir;
-  final cacheDir = ref.watch(storagePathsProvider.select((p) => p.cacheDir));
-  if (cacheDir.isNotEmpty) return '$cacheDir/downloads';
+  if (customDir.trim().isNotEmpty) return customDir.trim();
+  final paths = ref.watch(storagePathsProvider);
+  if (paths.defaultDownloadsDir.trim().isNotEmpty) {
+    return paths.defaultDownloadsDir.trim();
+  }
+  if (paths.cacheDir.isNotEmpty) return '${paths.cacheDir}/downloads';
   return './data/cache/downloads';
 });

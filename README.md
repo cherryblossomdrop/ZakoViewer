@@ -1,19 +1,19 @@
-# ZakoViewer
+﻿# ZakoViewer
 
-**ZakoViewer（v2.0.9+89）** 是一款基于 Flutter 与 Dart 构建的跨平台资讯聚合与阅读客户端，完整覆盖 **Android (`arm64-v8a`)** 与 **Windows 11 (`x86_64` 绿色便携版)**，融合 `2 × 3` 正交双设计系统（WinUI 3 纯正中性灰阶与 Material 3）、Win11 单行弹出下拉控件、MSN 多频道后台 `Isolate` 解析、Drift 响应式本地持久化，以及 Windows `./data/` 零残留便携隔离架构。
+**ZakoViewer（v2.0.10+90）** 是一款基于 Flutter 与 Dart 构建的跨平台资讯聚合与阅读客户端，完整覆盖 **Android (`arm64-v8a`)** 与 **Windows 11 (`x86_64` 绿色便携版)**，融合 `2 × 3` 正交双设计系统（WinUI 3 纯正中性灰阶与 Material 3）、Win11 单行弹出下拉控件、MSN 多频道后台 `Isolate` 解析、Drift 响应式本地持久化，以及 Windows `./data/` 零残留便携隔离架构。
 
 ---
 
 ## 📊 工程源码规模统计
 
-截至 **v2.0.9+89**，全仓库实测核心源码与配置共计 **174** 个文件、**48,374** 行（100% `.dart` 源码及测试单文件均严格控制在 500 行以内）：
+截至 **v2.0.10+90**，全仓库实测核心源码与配置共计 **186** 个文件、**52,021** 行（100% `.dart` 源码及测试单文件均严格控制在 500 行以内）：
 
 | 语言 / 模块类型 | 文件数 | 源码行数 | 核心职责 |
 | :--- | :---: | :---: | :--- |
-| **Dart 业务与基座 (`lib/`)** | 142 | 40,052 | 正交主题与密度引擎、WinUI 纯正中性灰阶、`ZakoDropdown` 单行下拉控件、双端平台抽象桥接、Drift 响应式数据库与仓储、MSN 资讯客户端与后台 `Isolate` 解析、本地缓存与各业务视图模块 |
-| **自动化测试套件 (`test/`)** | 17 | 6,657 | 响应式断点与 `2 × 3` 主题热切换、Fluent 中性灰阶与平台能力隔离、Windows 便携目录存储隔离、Drift 持久化与核心交互回归测试 |
-| **原生宿主、构建与脚本** | 15 | 1,665 | `pubspec.yaml`、`analysis_options.yaml`、Android Kotlin/Gradle/Manifest/FileProvider、Windows Win32/CMake/RC、桌面快捷方式脚本与双端并行打包脚本 |
-| **总计** | **174** | **48,374** | **双端单架构精简构建、绿色便携零残留、零静态分析警告** |
+| **Dart 业务与基座 (`lib/`)** | 153 | 43,117 | 正交主题与密度引擎、WinUI 纯正中性灰阶、`ZakoDropdown` 单行下拉控件、双端平台抽象桥接、Drift 响应式数据库与仓储、MSN 资讯客户端与后台 `Isolate` 解析、本地缓存与各业务视图模块 |
+| **自动化测试套件 (`test/`)** | 18 | 7,147 | 响应式断点与 `2 × 3` 主题热切换、Fluent 中性灰阶与平台能力隔离、Windows 便携目录存储隔离、Drift 持久化与核心交互回归测试 |
+| **原生宿主、构建与脚本** | 15 | 1,757 | `pubspec.yaml`、`analysis_options.yaml`、Android Kotlin/Gradle/Manifest/FileProvider、Windows Win32/CMake/RC、桌面快捷方式脚本与双端并行打包脚本 |
+| **总计** | **186** | **52,021** | **双端单架构精简构建、绿色便携零残留、零静态分析警告** |
 
 ---
 
@@ -40,7 +40,13 @@
 - **封面持久缓存治理**：`CoverCacheManager` 提供磁盘封面缓存管理与一键安全清理，清理缓存不会影响个人偏好设置与已收藏资讯。
 - **环形缓冲与版本隔离日志**：`ZakoLogger` 与 `FileLogSink` 采用内存环形缓冲区与按版本号隔离的本地日志文件，支持应用内日志查看与一键导出诊断日志。
 
-### 5. 📱 双端原生能力桥接 (`MethodChannel` & 桌面原生实现)
+### 5. 🔁 流式备份还原与内置文件选择器（v2.0.10 新增）
+- **流式备份与还原**：基于 `Isolate` + `ZipFileEncoder`（Store）与 `InputFileStream` / `OutputFileStream` 磁盘直写，解决 Android 大归档内存溢出导致的还原卡死；备份/还原全程输出诊断日志，并以不可关闭的进度弹窗保护（含百分比与屏幕常亮），附结果汇总与分享。
+- **内置弹出式文件/目录选择器**：支持返回上级、盘符切换、新建文件夹与存储权限提示；用于自定义下载目录（自动迁移已缓存视频）与备份文件选择。
+- **用户可见的公共导出目录**：Android 备份与日志导出至 `Download/ZakoViewer/{Backups,Logs}/` 并支持系统分享，Windows 导出至 `./data/{exports/Backups,logs}/`。
+- **视觉与交互修复**：统一控件圆角、修复悬浮菜单/Toast 底部白边、视频时长统一为 `HH:MM:SS`。
+
+### 6. 📱 双端原生能力桥接 (`MethodChannel` & 桌面原生实现)
 - **Android (`PlatformCapabilitiesHandler.kt`)**：默认锁定原版彩色桌面图标，支持在外观设置中切换「彩色图标 / 莫奈线条」双风格（含 8 组莫奈线条 `<activity-alias>` 动态色盘与「图标颜色跟随应用主题色」联动），同时集成 `MediaStore.Downloads` 公共目录导出与运行时存储权限检测。
 - **Windows (`PlatformCapabilitiesBridge` & `PlatformWindowBridge`)**：提供桌面文件导出、原生窗口材质（Mica / Acrylic）联动与无边框窗口最小尺寸约束。
 
@@ -68,7 +74,7 @@ ZakoViewer/
 │   │   └── source/msn/                     # MSN 资讯客户端、模型与 Isolate 解析器
 │   ├── shared/widgets/                     # ZakoCard/Button/Dropdown/DialogShell/ChromeBar/SearchBar 等原子组件
 │   └── features/                           # home, news, favorites, history, settings 等业务模块
-├── test/                                   # 17 套单元、集成与 UI 回归测试
+├── test/                                   # 18 套单元、集成与 UI 回归测试
 ├── android/ & windows/                     # arm64-v8a Android 宿主与 Win11 x86_64 原生 Runner
 └── scripts/                                # 单架构打包、并行双端构建与 ABI/PE 校验脚本
 ```

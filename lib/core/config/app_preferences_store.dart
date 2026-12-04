@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as path;
 
+import '../cdn/source_line_cache.dart';
 import '../logger/zako_logger.dart';
 import '../theme/app_visual_style.dart';
 import 'app_settings_state.dart';
@@ -58,6 +59,7 @@ class AppPreferencesSnapshot {
       'cosAvEnabled': settings.cosAvEnabled,
       'autoCdnRoute': settings.autoCdnRoute,
       'preferredCdnNode': settings.preferredCdnNode,
+      'preferredCdnNodeBySource': settings.preferredCdnNodeBySource,
       'downloadThreads': settings.downloadThreads,
       'customDownloadDir': settings.customDownloadDir,
       'cacheSizeLabel': settings.cacheSizeLabel,
@@ -140,13 +142,30 @@ class AppPreferencesSnapshot {
     final rawHwDec = stringOr('hwDecMode', defaults.hwDecMode);
     final normalizedHwDec =
         (rawHwDec == 'software' || rawHwDec == 'no') ? 'no (软解)' : rawHwDec;
+    final activeSourceId = stringOr('activeSourceId', defaults.activeSourceId);
     final rawCdnNode = stringOr('preferredCdnNode', defaults.preferredCdnNode).trim();
-    final upperCdnNode = rawCdnNode.toUpperCase();
-    final isLegacyCdnNode = rawCdnNode.isEmpty ||
-        const {'HK', 'JP', 'SG', 'US', 'AUTO'}.contains(upperCdnNode) ||
-        RegExp(r'\b(HK|JP|SG|US)-\d+').hasMatch(upperCdnNode) ||
-        rawCdnNode.contains('节点');
-    final normalizedCdnNode = isLegacyCdnNode ? '线路 1' : rawCdnNode;
+    final isLegacyCdnNode = isLegacyRegionCdnName(rawCdnNode);
+    final rawBySource = stringMapOr('preferredCdnNodeBySource');
+    final sanitizedBySource = <String, String>{};
+    for (final entry in rawBySource.entries) {
+      final k = entry.key.trim();
+      final v = entry.value.trim();
+      if (k.isNotEmpty && v.isNotEmpty && !isLegacyRegionCdnName(v)) {
+        sanitizedBySource[k] = v;
+      }
+    }
+    var normalizedCdnNode = isLegacyCdnNode ? '线路 1' : rawCdnNode;
+    if (activeSourceId == 'cosav' &&
+        !sanitizedBySource.containsKey('cosav') &&
+        RegExp(r'^STREAM\b', caseSensitive: false).hasMatch(normalizedCdnNode)) {
+      sanitizedBySource.putIfAbsent('javguru', () => normalizedCdnNode);
+      normalizedCdnNode = '线路 1';
+    }
+    if (!sanitizedBySource.containsKey(activeSourceId)) {
+      sanitizedBySource[activeSourceId] = normalizedCdnNode;
+    } else {
+      normalizedCdnNode = sanitizedBySource[activeSourceId]!;
+    }
 
     return AppPreferencesSnapshot(
       visualStyle: parsedStyle,
@@ -172,10 +191,11 @@ class AppPreferencesSnapshot {
         cosAvEnabled: boolOr('cosAvEnabled', defaults.cosAvEnabled),
         autoCdnRoute: boolOr('autoCdnRoute', defaults.autoCdnRoute),
         preferredCdnNode: normalizedCdnNode,
+        preferredCdnNodeBySource: Map.unmodifiable(sanitizedBySource),
         downloadThreads: intOr('downloadThreads', defaults.downloadThreads),
         customDownloadDir: stringOr('customDownloadDir', defaults.customDownloadDir),
         cacheSizeLabel: stringOr('cacheSizeLabel', defaults.cacheSizeLabel),
-        activeSourceId: stringOr('activeSourceId', defaults.activeSourceId),
+        activeSourceId: activeSourceId,
         javGuruEnabled: boolOr('javGuruEnabled', defaults.javGuruEnabled),
         sourceCookies: stringMapOr('sourceCookies'),
         sourceUserAgents: stringMapOr('sourceUserAgents'),

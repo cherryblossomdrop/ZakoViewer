@@ -13,6 +13,9 @@ class AppStoragePaths {
     required this.cacheDir,
     required this.logsDir,
     required this.configDir,
+    this.defaultDownloadsDir = '',
+    this.publicBackupsDisplayDir = '',
+    this.publicLogsDisplayDir = '',
   });
 
   final String rootDir;
@@ -20,6 +23,9 @@ class AppStoragePaths {
   final String cacheDir;
   final String logsDir;
   final String configDir;
+  final String defaultDownloadsDir;
+  final String publicBackupsDisplayDir;
+  final String publicLogsDisplayDir;
 }
 
 /// Pure Dart abstraction over platform-specific runtime storage directories.
@@ -58,8 +64,15 @@ class WindowsPortableStorageBridge implements PlatformStorageBridge {
     final exeDir = path.dirname(
       executablePathOverride ?? Platform.resolvedExecutable,
     );
-    final rootDir = path.join(exeDir, 'data');
-    return _ensureSubdirectories(rootDir);
+    final rootDir = path.normalize(path.join(exeDir, 'data'));
+    return _ensureSubdirectories(
+      rootDir,
+      defaultDownloadsDir: path.normalize(path.join(rootDir, 'downloads')),
+      publicBackupsDisplayDir: path.normalize(
+        path.join(rootDir, 'exports', 'Backups'),
+      ),
+      publicLogsDisplayDir: path.normalize(path.join(rootDir, 'logs')),
+    );
   }
 }
 
@@ -74,6 +87,7 @@ class AndroidStorageBridge implements PlatformStorageBridge {
   @override
   Future<AppStoragePaths> initialize() async {
     String? baseDir;
+    String? externalDir;
     try {
       baseDir = await _channel.invokeMethod<String>('getAppStorageDir');
     } on PlatformException {
@@ -81,12 +95,29 @@ class AndroidStorageBridge implements PlatformStorageBridge {
     } on MissingPluginException {
       baseDir = null;
     }
+    try {
+      externalDir = await _channel.invokeMethod<String>(
+        'getExternalAppFilesDir',
+      );
+    } on PlatformException {
+      externalDir = null;
+    } on MissingPluginException {
+      externalDir = null;
+    }
 
     final resolvedRoot = (baseDir != null && baseDir.isNotEmpty)
         ? baseDir
         : path.join(Directory.systemTemp.path, 'zako_viewer_data');
+    final downloadsRoot = (externalDir != null && externalDir.isNotEmpty)
+        ? path.posix.join(externalDir, 'downloads')
+        : path.posix.join(resolvedRoot, 'cache', 'downloads');
 
-    return _ensureSubdirectories(resolvedRoot);
+    return _ensureSubdirectories(
+      resolvedRoot,
+      defaultDownloadsDir: downloadsRoot,
+      publicBackupsDisplayDir: '/storage/emulated/0/Download/ZakoViewer/Backups',
+      publicLogsDisplayDir: '/storage/emulated/0/Download/ZakoViewer/Logs',
+    );
   }
 }
 
@@ -101,7 +132,12 @@ class NoopStorageBridge implements PlatformStorageBridge {
   }
 }
 
-Future<AppStoragePaths> _ensureSubdirectories(String rootDir) async {
+Future<AppStoragePaths> _ensureSubdirectories(
+  String rootDir, {
+  String defaultDownloadsDir = '',
+  String publicBackupsDisplayDir = '',
+  String publicLogsDisplayDir = '',
+}) async {
   final dbDir = path.join(rootDir, 'db');
   final cacheDir = path.join(rootDir, 'cache');
   final logsDir = path.join(rootDir, 'logs');
@@ -112,6 +148,8 @@ Future<AppStoragePaths> _ensureSubdirectories(String rootDir) async {
     Directory(cacheDir).create(recursive: true),
     Directory(logsDir).create(recursive: true),
     Directory(configDir).create(recursive: true),
+    if (defaultDownloadsDir.isNotEmpty)
+      Directory(defaultDownloadsDir).create(recursive: true),
   ]);
 
   return AppStoragePaths(
@@ -120,5 +158,8 @@ Future<AppStoragePaths> _ensureSubdirectories(String rootDir) async {
     cacheDir: cacheDir,
     logsDir: logsDir,
     configDir: configDir,
+    defaultDownloadsDir: defaultDownloadsDir,
+    publicBackupsDisplayDir: publicBackupsDisplayDir,
+    publicLogsDisplayDir: publicLogsDisplayDir,
   );
 }

@@ -29,13 +29,16 @@ typedef MigrationDiagnosticLogger =
 String resolveDownloadTargetPath({
   required String customDownloadDir,
   required String cacheDir,
+  String defaultDownloadsDir = '',
   required String fileKey,
 }) {
-  final baseDir = customDownloadDir.isNotEmpty
-      ? customDownloadDir
-      : (cacheDir.isNotEmpty
-            ? path.join(cacheDir, 'downloads')
-            : './data/cache/downloads');
+  final baseDir = customDownloadDir.trim().isNotEmpty
+      ? customDownloadDir.trim()
+      : (defaultDownloadsDir.trim().isNotEmpty
+            ? defaultDownloadsDir.trim()
+            : (cacheDir.isNotEmpty
+                  ? path.join(cacheDir, 'downloads')
+                  : './data/cache/downloads'));
   final safeBase = CoverCacheManager.sanitizeVideoId(fileKey);
   return path.join(baseDir, '$safeBase.mp4');
 }

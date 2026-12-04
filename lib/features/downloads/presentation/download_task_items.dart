@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/config/app_settings_state.dart';
+import '../../../core/duration/video_duration_manager.dart';
 import '../../../core/theme/app_icons.dart';
 import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_tokens.dart';
@@ -296,29 +297,30 @@ class _ActiveDownloadThumb extends ConsumerWidget {
               )
             else
               artwork,
-            Positioned(
-              right: tokens.xs,
-              bottom: tokens.xs,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: tokens.badgeBgColor,
-                  borderRadius: BorderRadius.circular(tokens.cardInnerRadius),
-                ),
-                child: Padding(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: tokens.xs,
-                    vertical: tokens.xxs,
+            if (DurationFormatter.format(task.duration).isNotEmpty)
+              Positioned(
+                right: tokens.xs,
+                bottom: tokens.xs,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: tokens.badgeBgColor,
+                    borderRadius: BorderRadius.circular(tokens.cardInnerRadius),
                   ),
-                  child: Text(
-                    task.duration,
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: tokens.badgeFgColor,
-                      fontWeight: FontWeight.w600,
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: tokens.xs,
+                      vertical: tokens.xxs,
+                    ),
+                    child: Text(
+                      DurationFormatter.format(task.duration),
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        color: tokens.badgeFgColor,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
           ],
         ),
       ),
@@ -347,9 +349,7 @@ class DownloadTabSwitcher extends StatelessWidget {
     final labels = ['已完成 ($completedCount)', '下载中 ($activeCount)'];
 
     return ZakoGlassSurface(
-      borderRadius: BorderRadius.circular(
-        tokens.isFluent ? tokens.cardRadius : tokens.controlRadius,
-      ),
+      borderRadius: BorderRadius.circular(tokens.cardRadius),
       padding: EdgeInsets.all(tokens.xs),
       child: Row(
         children: [
@@ -385,9 +385,7 @@ class _SegmentTabButton extends StatelessWidget {
     final tokens = AppTokens.of(context);
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final radius = BorderRadius.circular(
-      tokens.isFluent ? tokens.cardInnerRadius : tokens.controlRadius,
-    );
+    final radius = BorderRadius.circular(tokens.cardInnerRadius);
     final bgColor = selected
         ? (tokens.isFluent
             ? tokens.controlFillColor

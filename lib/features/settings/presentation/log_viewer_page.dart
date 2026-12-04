@@ -1,8 +1,10 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/logger/log_exporter.dart';
 import '../../../core/logger/zako_logger.dart';
+import '../../../core/platform/platform_providers.dart';
 import '../../../core/theme/app_icons.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../shared/widgets/zako_button.dart';
@@ -62,6 +64,10 @@ class LogViewerPage extends ConsumerWidget {
     final activeLogFileName = ref.watch(
       zakoLogSinkProvider.select((sink) => sink.activeLogFileName),
     );
+    final storagePaths = ref.watch(storagePathsProvider);
+    final logDirHint = storagePaths.publicLogsDisplayDir.trim().isNotEmpty
+        ? storagePaths.publicLogsDisplayDir.trim()
+        : storagePaths.logsDir.trim();
     final filtered = ref.watch(filteredLogsProvider);
     final bottomInset = ZakoShellInsets.bottomOf(context);
 
@@ -128,6 +134,50 @@ class LogViewerPage extends ConsumerWidget {
                       '当前版本日志：$activeLogFileName',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                  if (logDirHint.isNotEmpty) ...[
+                    SizedBox(height: tokens.xs),
+                    ZakoCard(
+                      borderRadius: BorderRadius.circular(tokens.cardInnerRadius),
+                      backgroundColor: tokens.controlFillColor,
+                      padding: EdgeInsets.symmetric(
+                        horizontal: tokens.sm,
+                        vertical: tokens.compact,
+                      ),
+                      onTap: () async {
+                        await Clipboard.setData(ClipboardData(text: logDirHint));
+                        if (context.mounted) {
+                          ZakoToast.show(context, '已复制导出目录路径');
+                        }
+                      },
+                      child: Row(
+                        children: [
+                          Icon(
+                            icons.folder,
+                            size: tokens.iconSm,
+                            color: colorScheme.primary,
+                          ),
+                          SizedBox(width: tokens.xs),
+                          Expanded(
+                            child: Text(
+                              '导出目录：$logDirHint',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                fontFamily: 'monospace',
+                                color: colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                          SizedBox(width: tokens.xs),
+                          Icon(
+                            icons.copy,
+                            size: tokens.iconSm,
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                        ],
                       ),
                     ),
                   ],

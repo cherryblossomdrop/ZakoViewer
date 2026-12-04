@@ -12,6 +12,7 @@ class ZakoDialogShell extends StatelessWidget {
     this.icon,
     this.iconColor,
     required this.title,
+    this.titleTrailing,
     required this.content,
     required this.actions,
     this.maxWidth,
@@ -20,6 +21,7 @@ class ZakoDialogShell extends StatelessWidget {
   final IconData? icon;
   final Color? iconColor;
   final String title;
+  final Widget? titleTrailing;
   final Widget content;
   final List<Widget> actions;
   final double? maxWidth;
@@ -40,10 +42,23 @@ class ZakoDialogShell extends StatelessWidget {
             icon: icon != null
                 ? Icon(icon, size: tokens.iconLg, color: iconColor ?? colorScheme.primary)
                 : null,
-            title: Text(
-              title,
-              style: theme.textTheme.titleLarge?.copyWith(fontWeight: tokens.headingWeight),
-            ),
+            title: titleTrailing == null
+                ? Text(
+                    title,
+                    style: theme.textTheme.titleLarge?.copyWith(fontWeight: tokens.headingWeight),
+                  )
+                : Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          title,
+                          style: theme.textTheme.titleLarge?.copyWith(fontWeight: tokens.headingWeight),
+                        ),
+                      ),
+                      SizedBox(width: tokens.xs),
+                      titleTrailing!,
+                    ],
+                  ),
             content: content,
             actions: actions,
           ),
@@ -80,6 +95,10 @@ class ZakoDialogShell extends StatelessWidget {
                           style: theme.textTheme.titleMedium?.copyWith(fontWeight: tokens.headingWeight),
                         ),
                       ),
+                      if (titleTrailing != null) ...[
+                        SizedBox(width: tokens.xs),
+                        titleTrailing!,
+                      ],
                     ],
                   ),
                   SizedBox(height: tokens.md),

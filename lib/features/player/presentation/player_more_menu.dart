@@ -230,7 +230,7 @@ class _PlayerMoreMenuRow extends StatelessWidget {
     final tokens = AppTokens.of(context);
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final itemRadius = BorderRadius.circular(tokens.controlRadius);
+    final itemRadius = BorderRadius.circular(tokens.cardInnerRadius);
 
     return Padding(
       padding: EdgeInsets.symmetric(

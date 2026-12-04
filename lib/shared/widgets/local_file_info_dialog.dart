@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/duration/video_duration_manager.dart';
 import '../../core/theme/app_icons.dart';
 import '../../core/theme/app_tokens.dart';
 import 'zako_adaptive_overlay.dart';
@@ -72,7 +73,12 @@ class _LocalFileInfoDialog extends StatelessWidget {
         SizedBox(height: tokens.sm),
         _MetaRow(label: '文件大小', value: data.sizeLabel),
         _MetaRow(label: '画质规格', value: data.resolution),
-        _MetaRow(label: '视频时长', value: data.duration),
+        _MetaRow(
+          label: '视频时长',
+          value: DurationFormatter.format(data.duration).isNotEmpty
+              ? DurationFormatter.format(data.duration)
+              : '未知',
+        ),
         _MetaRow(label: '本地状态', value: data.statusLabel),
         SizedBox(height: tokens.sm),
         Text(

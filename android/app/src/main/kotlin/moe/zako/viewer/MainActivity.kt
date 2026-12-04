@@ -15,6 +15,11 @@ class MainActivity : FlutterActivity() {
                 METHOD_GET_APP_STORAGE_DIR -> {
                     result.success(applicationContext.filesDir.absolutePath)
                 }
+                METHOD_GET_EXTERNAL_APP_FILES_DIR -> {
+                    val extDir = applicationContext.getExternalFilesDir(null)?.absolutePath
+                        ?: applicationContext.filesDir.absolutePath
+                    result.success(extDir)
+                }
                 else -> result.notImplemented()
             }
         }
@@ -22,11 +27,12 @@ class MainActivity : FlutterActivity() {
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             PlatformCapabilitiesHandler.CHANNEL_NAME,
-        ).setMethodCallHandler(PlatformCapabilitiesHandler(applicationContext))
+        ).setMethodCallHandler(PlatformCapabilitiesHandler(this))
     }
 
     private companion object {
         const val PLATFORM_STORAGE_CHANNEL = "moe.zako.viewer/platform_storage"
         const val METHOD_GET_APP_STORAGE_DIR = "getAppStorageDir"
+        const val METHOD_GET_EXTERNAL_APP_FILES_DIR = "getExternalAppFilesDir"
     }
 }

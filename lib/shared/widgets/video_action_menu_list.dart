@@ -22,7 +22,6 @@ class _WinUiFlyoutContainer extends StatelessWidget {
                 width: tokens.chromeBorderWidth,
               )
             : null,
-        boxShadow: tokens.floatingShadows,
       ),
       child: Padding(
         padding: EdgeInsets.symmetric(vertical: tokens.sm),
@@ -30,19 +29,26 @@ class _WinUiFlyoutContainer extends StatelessWidget {
       ),
     );
 
-    if (tokens.blurSigma > 0.15) {
-      return ClipRRect(
+    final clipped = ClipRRect(
+      borderRadius: borderRadius,
+      child: tokens.blurSigma > 0.15
+          ? BackdropFilter(
+              filter: ImageFilter.blur(
+                sigmaX: tokens.blurSigma,
+                sigmaY: tokens.blurSigma,
+              ),
+              child: box,
+            )
+          : box,
+    );
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
         borderRadius: borderRadius,
-        child: BackdropFilter(
-          filter: ImageFilter.blur(
-            sigmaX: tokens.blurSigma,
-            sigmaY: tokens.blurSigma,
-          ),
-          child: box,
-        ),
-      );
-    }
-    return ClipRRect(borderRadius: borderRadius, child: box);
+        boxShadow: tokens.floatingShadows,
+      ),
+      child: clipped,
+    );
   }
 }
 

@@ -4,6 +4,7 @@ import 'dart:isolate';
 import 'package:html/dom.dart';
 import 'package:html/parser.dart' as html_parser;
 
+import '../../../core/duration/video_duration_manager.dart';
 import '../../models/video_models.dart';
 import 'jav_guru_dom_helpers.dart';
 
@@ -199,6 +200,7 @@ abstract final class JavGuruParser {
     final streams = _extractStreams(doc, htmlString);
     if (title.isEmpty && coverUrl.isEmpty && streams.videoLines.isEmpty && streams.mp4Lines.isEmpty) return null;
 
+    final normalizedDuration = DurationFormatter.format(duration);
     final tagList = List<String>.unmodifiable(tags);
     return VideoItem(
       id: id.startsWith(JavGuruDomHelpers.idPrefix) ? id : encodeVideoId(id),
@@ -206,7 +208,8 @@ abstract final class JavGuruParser {
       barcode: barcode, author: author,
       viewsCount: JavGuruDomHelpers.parseViewsCount(viewsLabel), viewsLabel: viewsLabel,
       publishDate: publishDate, timestampDaysAgo: JavGuruDomHelpers.computeDaysAgo(publishDate),
-      duration: duration, sizeLabel: '', resolution: JavGuruDomHelpers.inferResolution(tagList),
+      duration: normalizedDuration.isNotEmpty ? normalizedDuration : duration,
+      sizeLabel: '', resolution: JavGuruDomHelpers.inferResolution(tagList),
       category: tagList.isNotEmpty ? tagList.first : 'JavGuru', tags: tagList,
       company: company, series: series, isVip: false, posterSeed: id.hashCode.abs(),
       comments: JavGuruDomHelpers.extractComments(doc), coverUrl: coverUrl,

@@ -133,12 +133,13 @@ void main() {
   );
 
   test(
-    'isVersionUnlockCipher strictly accepts 2.0.9 (Mi4wLjk=) cipher only',
+    'isVersionUnlockCipher strictly accepts 2.0.10 (Mi4wLjEw) cipher only',
     () {
-      expect(kAppVersionName, '2.0.9');
-      expect(kAppBuildNumber, 89);
-      expect(kAppVersionUnlockCipher, 'Mi4wLjk=');
-      expect(isVersionUnlockCipher('Mi4wLjk='), isTrue);
+      expect(kAppVersionName, '2.0.10');
+      expect(kAppBuildNumber, 90);
+      expect(kAppVersionUnlockCipher, 'Mi4wLjEw');
+      expect(isVersionUnlockCipher('Mi4wLjEw'), isTrue);
+      expect(isVersionUnlockCipher('Mi4wLjk='), isFalse);
       expect(isVersionUnlockCipher('Mi4wLjg='), isFalse);
       expect(isVersionUnlockCipher('Mi4wLjc='), isFalse);
       expect(isVersionUnlockCipher('Mi4wLjY='), isFalse);

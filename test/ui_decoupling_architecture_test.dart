@@ -138,10 +138,13 @@ void main() {
     expect(acrylic.cardShadows, isEmpty);
     expect(md3.floatingShadows.single.blurRadius, 16.0);
     expect(md3.floatingShadows.single.blurStyle, BlurStyle.outer);
+    expect(md3.floatingShadows.single.offset, Offset.zero);
     expect(mica.floatingShadows.single.blurRadius, 18.0);
     expect(mica.floatingShadows.single.blurStyle, BlurStyle.outer);
+    expect(mica.floatingShadows.single.offset, Offset.zero);
     expect(acrylic.floatingShadows.single.blurRadius, 24.0);
     expect(acrylic.floatingShadows.single.blurStyle, BlurStyle.outer);
+    expect(acrylic.floatingShadows.single.offset, Offset.zero);
     expect(md3.cardOpacity, 1.0);
     expect(mica.cardOpacity, 0.74);
     expect(acrylic.cardOpacity, 0.64);

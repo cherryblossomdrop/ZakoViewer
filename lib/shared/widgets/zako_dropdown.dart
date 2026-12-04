@@ -184,36 +184,41 @@ class ZakoDropdownState<T> extends State<ZakoDropdown<T>> {
       borderColor:
           tokens.isFluent ? tokens.borderColor : colorScheme.outlineVariant,
       borderWidth: tokens.borderWidth,
-      borderRadius: BorderRadius.circular(
-        tokens.isFluent ? tokens.controlRadius : tokens.inputRadius,
-      ),
+      borderRadius: BorderRadius.circular(tokens.controlRadius),
       shadows: const [],
-      padding: EdgeInsets.symmetric(
-        horizontal: tokens.md,
-        vertical: tokens.compact,
-      ),
+      padding: EdgeInsets.zero,
       onTap: widget.enabled ? openMenu : null,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Flexible(
-            child: Text(
-              displayText,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.labelLarge?.copyWith(
-                color: fgColor,
-                fontWeight: tokens.emphasisWeight,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: tokens.compactControlHeight),
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: tokens.md,
+            vertical: tokens.xxs,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Flexible(
+                child: Text(
+                  displayText,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    color: fgColor,
+                    fontWeight: tokens.emphasisWeight,
+                  ),
+                ),
               ),
-            ),
+              SizedBox(width: tokens.sm),
+              Icon(
+                icons.chevronDown,
+                size: tokens.iconSm,
+                color: widget.enabled ? colorScheme.onSurfaceVariant : fgColor,
+              ),
+            ],
           ),
-          SizedBox(width: tokens.sm),
-          Icon(
-            icons.chevronDown,
-            size: tokens.iconSm,
-            color: widget.enabled ? colorScheme.onSurfaceVariant : fgColor,
-          ),
-        ],
+        ),
       ),
     );
 
@@ -318,11 +323,11 @@ class _DropdownMenuItemRowState<T> extends State<_DropdownMenuItemRow<T>> {
           curve: AppMotion.standard,
           decoration: BoxDecoration(
             color: resolvedBg,
-            borderRadius: BorderRadius.circular(tokens.controlRadius),
+            borderRadius: BorderRadius.circular(tokens.cardInnerRadius),
           ),
           child: InkWell(
             onTap: widget.onTap,
-            borderRadius: BorderRadius.circular(tokens.controlRadius),
+            borderRadius: BorderRadius.circular(tokens.cardInnerRadius),
             hoverColor: tokens.transparent,
             child: Padding(
               padding: EdgeInsets.symmetric(

@@ -23,24 +23,49 @@ class DurationFormatter {
 
     if (trimmed.contains(':')) {
       final parts = trimmed.split(':');
-      final numbers = parts.map(int.tryParse).toList();
-      if (numbers.every((n) => n != null)) {
-        final totalSecs = switch (numbers.length) {
-          2 => numbers[0]! * 60 + numbers[1]!,
-          3 => numbers[0]! * 3600 + numbers[1]! * 60 + numbers[2]!,
-          _ => 0,
-        };
-        if (totalSecs <= 0) return '';
-        return formatSeconds(totalSecs);
+      if (parts.length == 2 || parts.length == 3) {
+        final head = parts.take(parts.length - 1).map(int.tryParse).toList();
+        final tail = double.tryParse(parts.last.trim());
+        if (head.every((n) => n != null) && tail != null) {
+          final tailSecs = tail.toInt();
+          final totalSecs = parts.length == 2
+              ? head[0]! * 60 + tailSecs
+              : head[0]! * 3600 + head[1]! * 60 + tailSecs;
+          if (totalSecs <= 0) return '';
+          return formatSeconds(totalSecs);
+        }
       }
       return '';
     }
 
     final parsedSeconds = double.tryParse(trimmed);
-    if (parsedSeconds == null) return '';
-    final totalSecs = parsedSeconds.toInt();
-    if (totalSecs <= 0) return '';
-    return formatSeconds(totalSecs);
+    if (parsedSeconds != null) {
+      final totalSecs = parsedSeconds.toInt();
+      if (totalSecs <= 0) return '';
+      return formatSeconds(totalSecs);
+    }
+
+    final hmMatch = RegExp(
+      r'(?:(\d+)\s*(?:h|hr|hrs|hour|hours|小时|時))?\s*(\d+)\s*(?:m|min|mins|minute|minutes|分|分钟)',
+      caseSensitive: false,
+    ).firstMatch(trimmed);
+    if (hmMatch != null) {
+      final hours = int.tryParse(hmMatch.group(1) ?? '0') ?? 0;
+      final mins = int.tryParse(hmMatch.group(2) ?? '0') ?? 0;
+      final totalSecs = hours * 3600 + mins * 60;
+      return totalSecs > 0 ? formatSeconds(totalSecs) : '';
+    }
+
+    final secUnitMatch = RegExp(
+      r'^(\d+(?:\.\d+)?)\s*(?:s|sec|secs|second|seconds|秒)$',
+      caseSensitive: false,
+    ).firstMatch(trimmed);
+    if (secUnitMatch != null) {
+      final secs = double.tryParse(secUnitMatch.group(1)!)?.toInt() ?? 0;
+      return secs > 0 ? formatSeconds(secs) : '';
+    }
+
+    return '';
   }
 
   static String formatMs(int durationMs) {

@@ -24,14 +24,18 @@ Future<String?> showCdnNodeSelectorDialog({
   List<VideoStreamLine> candidateLines = const [],
   List<String> candidateUrls = const [],
   String? currentSelectedNode,
+  String? sourceId,
 }) {
   final tokens = AppTokens.of(context);
+  final effectiveSourceId = (sourceId != null && sourceId.trim().isNotEmpty)
+      ? sourceId.trim()
+      : ref.read(settingsProvider).activeSourceId;
   Future.microtask(() {
     final notifier = ref.read(cdnProbeProvider.notifier);
     if (candidateLines.isNotEmpty) {
-      notifier.setCandidateLines(candidateLines);
+      notifier.setCandidateLines(candidateLines, sourceId: effectiveSourceId);
     } else {
-      notifier.setCandidateUrls(candidateUrls);
+      notifier.setCandidateUrls(candidateUrls, sourceId: effectiveSourceId);
     }
     final hasAny = candidateLines.isNotEmpty || candidateUrls.where(isHttpUrl).isNotEmpty;
     if (!isLocalPlayback && hasAny && ref.read(cdnProbeProvider).nodes.every((n) => !n.hasTested)) {
@@ -39,13 +43,18 @@ Future<String?> showCdnNodeSelectorDialog({
         isLocalPlayback: false,
         candidateLines: candidateLines.isNotEmpty ? candidateLines : null,
         candidateUrls: candidateLines.isEmpty ? candidateUrls : null,
+        sourceId: effectiveSourceId,
       ));
     }
   });
   return showDialog<String>(
     context: context,
     barrierColor: tokens.overlayScrimColor,
-    builder: (_) => _CdnNodeSelectorDialog(isLocalPlayback: isLocalPlayback, currentSelectedNode: currentSelectedNode),
+    builder: (_) => _CdnNodeSelectorDialog(
+      isLocalPlayback: isLocalPlayback,
+      currentSelectedNode: currentSelectedNode,
+      sourceId: effectiveSourceId,
+    ),
   );
 }
 
@@ -80,6 +89,7 @@ class CdnProbeNotifier extends Notifier<CdnProbeState> {
   CdnSmartRouter? _activeRouter;
   CancelToken? _embedCancelToken;
   List<VideoStreamLine> _candidateLines = const [];
+  String? _activeSourceId;
 
   @override
   CdnProbeState build() {
@@ -116,18 +126,23 @@ class CdnProbeNotifier extends Notifier<CdnProbeState> {
     return result;
   }
 
-  void setCandidateUrls(List<String> urls) =>
-      setCandidateLines(_normalizeLines(urls: urls));
+  void setCandidateUrls(List<String> urls, {String? sourceId}) =>
+      setCandidateLines(_normalizeLines(urls: urls), sourceId: sourceId);
 
-  void setCandidateLines(List<VideoStreamLine> lines) {
+  void setCandidateLines(List<VideoStreamLine> lines, {String? sourceId}) {
     final normalized = _normalizeLines(lines: lines);
     _candidateLines = normalized;
+    final targetSource = (sourceId != null && sourceId.trim().isNotEmpty)
+        ? sourceId.trim()
+        : (_activeSourceId ?? ref.read(settingsProvider).activeSourceId);
+    _activeSourceId = targetSource;
     if (normalized.isEmpty) {
       state = const CdnProbeState(isTesting: false, nodes: []);
       return;
     }
-    ref.read(observedCdnLineNamesProvider.notifier).updateNames([for (final l in normalized) l.name]);
-    ref.read(observedCdnLineCountProvider.notifier).updateCount(normalized.length);
+    ref
+        .read(sourceLineCacheProvider.notifier)
+        .recordLines(targetSource, [for (final l in normalized) l.name]);
 
     final router = ref.read(cdnSmartRouterProvider);
     final routerNodes = router.nodes;
@@ -186,6 +201,7 @@ class CdnProbeNotifier extends Notifier<CdnProbeState> {
     required bool isLocalPlayback,
     List<VideoStreamLine>? candidateLines,
     List<String>? candidateUrls,
+    String? sourceId,
   }) async {
     if (state.isTesting) return null;
     final effectiveLines = (candidateLines != null || candidateUrls != null)
@@ -197,8 +213,13 @@ class CdnProbeNotifier extends Notifier<CdnProbeState> {
     }
 
     _candidateLines = effectiveLines;
-    ref.read(observedCdnLineNamesProvider.notifier).updateNames([for (final l in effectiveLines) l.name]);
-    ref.read(observedCdnLineCountProvider.notifier).updateCount(effectiveLines.length);
+    final targetSource = (sourceId != null && sourceId.trim().isNotEmpty)
+        ? sourceId.trim()
+        : (_activeSourceId ?? ref.read(settingsProvider).activeSourceId);
+    _activeSourceId = targetSource;
+    ref
+        .read(sourceLineCacheProvider.notifier)
+        .recordLines(targetSource, [for (final l in effectiveLines) l.name]);
     state = CdnProbeState(
       isTesting: true,
       nodes: [
@@ -228,7 +249,11 @@ class CdnProbeNotifier extends Notifier<CdnProbeState> {
       if (!hasEmbed) {
         state = CdnProbeState(isTesting: false, nodes: _mapNodes(router.nodes, forceHasTested: true));
       }
-      if (!isLocalPlayback) ref.read(settingsProvider.notifier).setPreferredCdnNode(best.name);
+      if (!isLocalPlayback) {
+        ref
+            .read(settingsProvider.notifier)
+            .setPreferredCdnNode(best.name, sourceId: targetSource);
+      }
       return best.name;
     } catch (_) {
       if (!ref.mounted) return null;
@@ -310,10 +335,12 @@ class _CdnNodeSelectorDialog extends ConsumerWidget {
   const _CdnNodeSelectorDialog({
     required this.isLocalPlayback,
     this.currentSelectedNode,
+    required this.sourceId,
   });
 
   final bool isLocalPlayback;
   final String? currentSelectedNode;
+  final String sourceId;
 
   String _subtitleFor(CdnNodeEntry node, bool globalTesting) {
     if (node.testSuccess) {
@@ -330,7 +357,7 @@ class _CdnNodeSelectorDialog extends ConsumerWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final preferredNode = ref.watch(
-      settingsProvider.select((s) => s.preferredCdnNode),
+      settingsProvider.select((s) => s.preferredNodeForSource(sourceId)),
     );
     final activeNode = currentSelectedNode ?? preferredNode;
     final probe = ref.watch(cdnProbeProvider);
@@ -390,7 +417,9 @@ class _CdnNodeSelectorDialog extends ConsumerWidget {
                         subtitle: _subtitleFor(node, probe.isTesting),
                         selected: !isLocalPlayback && node.name == activeNode,
                         onTap: () {
-                          ref.read(settingsProvider.notifier).setPreferredCdnNode(node.name);
+                          ref
+                              .read(settingsProvider.notifier)
+                              .setPreferredCdnNode(node.name, sourceId: sourceId);
                           Navigator.of(context).pop(node.name);
                         },
                       ),

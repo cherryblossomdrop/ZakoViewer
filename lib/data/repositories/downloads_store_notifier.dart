@@ -234,10 +234,12 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
             ? video.videoLines
             : [for (final l in video.namedLines) l.url]);
     final liveDownload = ref.read(liveNetworkModeProvider) && cdnUrls.any(isHttpUrl);
+    final paths = ref.read(storagePathsProvider);
     final targetPath = liveDownload
         ? resolveDownloadTargetPath(
             customDownloadDir: ref.read(settingsProvider).customDownloadDir,
-            cacheDir: ref.read(storagePathsProvider).cacheDir,
+            cacheDir: paths.cacheDir,
+            defaultDownloadsDir: paths.defaultDownloadsDir,
             fileKey: video.barcode.isNotEmpty ? video.barcode : video.id,
           )
         : './data/cache/downloads/${video.barcode}.mp4';

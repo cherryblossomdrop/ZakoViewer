@@ -59,7 +59,7 @@ class PlaybackSourceCoordinator {
   final LocalStreamProxy Function() _readStreamProxy;
   final JavGuruStreamResolver? javGuruResolver;
   final void Function(int count)? onCandidateCountObserved;
-  final void Function(List<String> names)? onCandidateNamesObserved;
+  final void Function(String sourceId, List<String> names)? onCandidateNamesObserved;
 
   /// Collects unique valid HTTP stream URLs prioritizing `videoLines`, falling
   /// back to `mp4Lines` only when `videoLines` is empty.
@@ -142,11 +142,17 @@ class PlaybackSourceCoordinator {
 
     final lines = collectCandidateLines(video);
     if (lines.isEmpty) return null;
-    onCandidateNamesObserved?.call([for (final l in lines) l.name]);
+    final settings = _readSettings();
+    final sourceId = resolveVideoSourceId(
+      video,
+      videoId: videoId,
+      fallbackActiveSourceId: settings.activeSourceId,
+    );
+    onCandidateNamesObserved?.call(sourceId, [for (final l in lines) l.name]);
     onCandidateCountObserved?.call(lines.length);
 
-    final settings = _readSettings();
     final shouldUseProxy = useProxy ?? !settings.defaultEngine.contains('libmpv');
+    final preferredNode = overrideCdnNode ?? settings.preferredNodeForSource(sourceId);
     final hasEmbedLines = lines.any((l) => l.isEmbed) ||
         (video?.sourceId == 'javguru' &&
             lines.any((l) => !JavGuruStreamResolver.isDirectMediaUrl(l.url)));
@@ -155,7 +161,7 @@ class PlaybackSourceCoordinator {
       return _resolveEmbedLines(
         videoId: videoId,
         lines: lines,
-        preferredLabel: overrideCdnNode ?? settings.preferredCdnNode,
+        preferredLabel: preferredNode,
         shouldUseProxy: shouldUseProxy,
       );
     }
@@ -181,7 +187,7 @@ class PlaybackSourceCoordinator {
     } else {
       selectedNode = _selectPreferredNode(
         lines,
-        overrideCdnNode ?? settings.preferredCdnNode,
+        preferredNode,
         headersList: headersList,
       );
     }
@@ -402,7 +408,8 @@ final playbackSourceCoordinatorProvider = Provider<PlaybackSourceCoordinator>((
     readCdnRouter: () => ref.read(cdnSmartRouterProvider),
     readStreamProxy: () => ref.read(localStreamProxyProvider),
     javGuruResolver: resolver,
-    onCandidateNamesObserved: (names) =>
-        ref.read(observedCdnLineNamesProvider.notifier).updateNames(names),
+    onCandidateNamesObserved: (sourceId, names) => ref
+        .read(sourceLineCacheProvider.notifier)
+        .recordLines(sourceId, names),
   );
 });

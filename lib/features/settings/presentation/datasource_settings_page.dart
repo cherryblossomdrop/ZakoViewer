@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/cdn/source_line_loader.dart';
 import '../../../core/config/app_settings_state.dart';
 import '../../../core/theme/app_icons.dart';
 import '../../../core/theme/app_tokens.dart';
@@ -15,8 +18,25 @@ import '../../../shared/widgets/zako_toast.dart';
 import 'settings_tile_widgets.dart';
 
 /// Data source & CDN node routing settings subpage.
-class DataSourceSettingsPage extends ConsumerWidget {
+class DataSourceSettingsPage extends ConsumerStatefulWidget {
   const DataSourceSettingsPage({super.key});
+
+  @override
+  ConsumerState<DataSourceSettingsPage> createState() =>
+      _DataSourceSettingsPageState();
+}
+
+class _DataSourceSettingsPageState
+    extends ConsumerState<DataSourceSettingsPage> {
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(() {
+      if (!mounted) return;
+      final sourceId = ref.read(settingsProvider).activeSourceId;
+      unawaited(ref.read(sourceLineLoaderProvider).ensureLinesLoaded(sourceId));
+    });
+  }
 
   Future<void> _openJavGuruVerification(
     BuildContext context,
@@ -51,13 +71,19 @@ class DataSourceSettingsPage extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final tokens = AppTokens.of(context);
     final icons = AppIcons.of(context);
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final settings = ref.watch(settingsProvider);
     final lineOptions = ref.watch(dynamicCdnLineOptionsProvider);
+    final isFetchingLines = ref.watch(
+      fetchingSourceLinesProvider.select(
+        (set) => set.contains(settings.activeSourceId),
+      ),
+    );
+    final preferredNode = settings.preferredNodeForSource(settings.activeSourceId);
     final notifier = ref.read(settingsProvider.notifier);
     final bottomInset = ZakoShellInsets.bottomOf(context);
     final hasClearance =
@@ -87,7 +113,12 @@ class DataSourceSettingsPage extends ConsumerWidget {
                   SettingsChoiceOption(value: 'cosav', label: 'CosAV'),
                   SettingsChoiceOption(value: 'javguru', label: 'JavGuru'),
                 ],
-                onSelected: notifier.setActiveSourceId,
+                onSelected: (sourceId) {
+                  notifier.setActiveSourceId(sourceId);
+                  unawaited(
+                    ref.read(sourceLineLoaderProvider).ensureLinesLoaded(sourceId),
+                  );
+                },
               ),
               SettingsSwitchTile(
                 title: 'CosAV 数据源',
@@ -181,16 +212,21 @@ class DataSourceSettingsPage extends ConsumerWidget {
               if (!settings.autoCdnRoute)
                 SettingsOptionSelectorTile<String>(
                   title: '默认优先节点',
-                  subtitle: '关闭自动选优后优先使用的流媒体线路（按实际获取线路动态生成）',
+                  subtitle: isFetchingLines
+                      ? '正在从当前数据源获取可用线路并写入缓存…'
+                      : '关闭自动选优后优先使用的流媒体线路（随数据源缓存自动切换）',
                   borderRadius: segmentedSettingsRadius(tokens, 1, 2),
-                  selectedValue: lineOptions.contains(settings.preferredCdnNode)
-                      ? settings.preferredCdnNode
+                  selectedValue: lineOptions.contains(preferredNode)
+                      ? preferredNode
                       : lineOptions.first,
                   options: [
                     for (final line in lineOptions)
                       SettingsChoiceOption(value: line, label: line),
                   ],
-                  onSelected: notifier.setPreferredCdnNode,
+                  onSelected: (val) => notifier.setPreferredCdnNode(
+                    val,
+                    sourceId: settings.activeSourceId,
+                  ),
                 ),
             ],
           ),

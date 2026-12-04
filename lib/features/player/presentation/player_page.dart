@@ -105,12 +105,18 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
     VideoItem? video,
   ) async {
     notifier.cancelControlsAutoHide();
+    final sourceId = resolveVideoSourceId(
+      video,
+      videoId: widget.videoId,
+      fallbackActiveSourceId: ref.read(settingsProvider).activeSourceId,
+    );
     final selected = await showCdnNodeSelectorDialog(
       context: context,
       ref: ref,
       isLocalPlayback: session.isLocalPlayback,
       candidateLines: PlaybackSourceCoordinator.collectCandidateLines(video),
       currentSelectedNode: session.selectedCdnNode ?? session.activeNodeLabel,
+      sourceId: sourceId,
     );
     if (selected != null && mounted) {
       notifier.selectCdnNode(selected);
@@ -179,6 +185,11 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
           );
         case 'cdn_speed_test':
           final lines = PlaybackSourceCoordinator.collectCandidateLines(video);
+          final sourceId = resolveVideoSourceId(
+            video,
+            videoId: widget.videoId,
+            fallbackActiveSourceId: ref.read(settingsProvider).activeSourceId,
+          );
           if (lines.isEmpty) {
             ZakoToast.show(context, '当前视频暂无可测速在线线路');
           } else {
@@ -186,6 +197,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
             final best = await ref.read(cdnProbeProvider.notifier).runSpeedTest(
               isLocalPlayback: session.isLocalPlayback,
               candidateLines: lines,
+              sourceId: sourceId,
             );
             if (best != null && mounted) {
               notifier.selectCdnNode(best);
@@ -225,12 +237,17 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
     final coverBlur = ref.watch(coverBlurEnabledProvider);
     final video = ref.watch(videosByIdProvider)[widget.videoId] ??
         (liveMode ? null : ref.watch(catalogVideosProvider).firstOrNull);
+    final videoSourceId = resolveVideoSourceId(
+      video,
+      videoId: widget.videoId,
+      fallbackActiveSourceId: ref.read(settingsProvider).activeSourceId,
+    );
     final (defaultEngine, preferredCdnNode, hwDecMode, swipeBrightnessVolume) =
         ref.watch(
           settingsProvider.select(
             (s) => (
               s.defaultEngine,
-              s.preferredCdnNode,
+              s.preferredNodeForSource(videoSourceId),
               s.hwDecMode,
               s.swipeBrightnessVolume,
             ),

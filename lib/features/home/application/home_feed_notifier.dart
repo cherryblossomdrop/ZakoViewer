@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/config/app_settings_state.dart';
 import '../../../core/logger/zako_logger.dart';
 import '../../../core/platform/platform_providers.dart';
+import '../../../core/player/playback_source_coordinator.dart';
 import '../../../core/search/search_query_parser.dart';
 import '../../../core/share/share_cipher_codec.dart';
 import '../../../core/webview/web_challenge_models.dart';
@@ -278,9 +279,8 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> {
     _activeCancelToken = null;
   }
 
-  List<VideoItem> _filterRemoteItems(List<VideoItem> raw) {
-    return List<VideoItem>.unmodifiable(
-      filterAndSortHomeVideos(
+  List<VideoItem> _filterRemoteItems(List<VideoItem> raw) =>
+      List<VideoItem>.unmodifiable(filterAndSortHomeVideos(
         catalog: raw,
         searchQuery: state.searchQuery,
         selectedCategory: '推荐',
@@ -288,9 +288,7 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> {
         timeRange: state.timeRange,
         sortDimension: state.sortDimension,
         sortDirection: state.sortDirection,
-      ),
-    );
-  }
+      ));
 
   /// Fetches live feed from [activeDataSourceProvider] when live mode is active.
   Future<void> refreshLiveFeed() async {
@@ -333,6 +331,14 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> {
       if (!ref.mounted || token.isCancelled) return;
       _rawRemoteItems = List<VideoItem>.unmodifiable(fetched);
       ref.read(remoteVideosCacheProvider.notifier).putAll(fetched);
+      for (final item in fetched) {
+        final lines = PlaybackSourceCoordinator.collectCandidateLines(item);
+        if (lines.isNotEmpty) {
+          final srcId = resolveVideoSourceId(item, fallbackActiveSourceId: dataSource.id);
+          ref.read(sourceLineCacheProvider.notifier).recordLines(srcId, [for (final l in lines) l.name]);
+          break;
+        }
+      }
       state = state.copyWith(
         status: HomeFeedStatus.ready,
         remoteItems: _filterRemoteItems(_rawRemoteItems),

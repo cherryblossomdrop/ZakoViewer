@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/config/app_settings_state.dart';
+import '../../core/duration/video_duration_manager.dart';
 import '../../core/network/network_client_provider.dart';
 import '../../core/theme/app_icons.dart';
 import '../../core/theme/app_tokens.dart';
@@ -374,7 +375,7 @@ class _VideoPosterCover extends ConsumerWidget {
               ),
             ),
           ),
-        if (data.duration.trim().isNotEmpty)
+        if (DurationFormatter.format(data.duration).isNotEmpty)
           Positioned(
             right: tokens.xs,
             bottom: tokens.xs,
@@ -389,7 +390,7 @@ class _VideoPosterCover extends ConsumerWidget {
                   vertical: tokens.xxs,
                 ),
                 child: Text(
-                  data.duration,
+                  DurationFormatter.format(data.duration),
                   style: Theme.of(context).textTheme.labelSmall?.copyWith(
                     color: tokens.badgeFgColor,
                     fontWeight: FontWeight.w600,

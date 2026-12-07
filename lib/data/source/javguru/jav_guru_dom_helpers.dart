@@ -389,5 +389,63 @@ abstract final class JavGuruDomHelpers {
     return '';
   }
 
+  static final _digitsOnlyRe = RegExp(r'^\d+$');
+  static final _categoryLinkRe = RegExp(
+    r'/category/([a-z0-9][a-z0-9_-]*)/?$',
+    caseSensitive: false,
+  );
+  static final _tagLinkRe = RegExp(
+    r'/tag/([a-z0-9][a-z0-9_-]*)/?$',
+    caseSensitive: false,
+  );
+  static final _trailingCountRe = RegExp(r'\s*\(\d[\d,]*\)\s*$');
+
+  /// Extracts WordPress `/category/<slug>/` and `/tag/<slug>/` links from [root].
+  static ({
+    List<({String label, String slug})> categories,
+    List<({String label, String slug})> tags,
+  })
+  extractTaxonomyLinks(Element? root) {
+    if (root == null) {
+      return (categories: const [], tags: const []);
+    }
+    final categories = <({String label, String slug})>[];
+    final tags = <({String label, String slug})>[];
+    final seenCatSlugs = <String>{};
+    final seenTagSlugs = <String>{};
+
+    for (final anchor in root.querySelectorAll('a[href]')) {
+      final href = (anchor.attributes['href'] ?? '').trim();
+      if (href.isEmpty || href.contains('/page/')) continue;
+      final label = cleanText(
+        anchor.text.replaceAll(_trailingCountRe, ''),
+      );
+      if (label.isEmpty || label.length > 18 || _digitsOnlyRe.hasMatch(label)) {
+        continue;
+      }
+
+      final catMatch = _categoryLinkRe.firstMatch(href);
+      if (catMatch != null) {
+        final slug = catMatch.group(1)!.toLowerCase();
+        if (seenCatSlugs.add(slug)) {
+          categories.add((label: label, slug: slug));
+        }
+        continue;
+      }
+
+      final tagMatch = _tagLinkRe.firstMatch(href);
+      if (tagMatch != null) {
+        final slug = tagMatch.group(1)!.toLowerCase();
+        if (seenTagSlugs.add(slug)) {
+          tags.add((label: label, slug: slug));
+        }
+      }
+    }
+    return (
+      categories: List.unmodifiable(categories),
+      tags: List.unmodifiable(tags),
+    );
+  }
+
   static String cleanText(String raw) => raw.replaceAll(RegExp(r'\s+'), ' ').trim();
 }

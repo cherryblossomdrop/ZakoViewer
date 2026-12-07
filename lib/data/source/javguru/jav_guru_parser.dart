@@ -71,6 +71,17 @@ abstract final class JavGuruParser {
   static Future<({List<VideoItem> items, bool hasNextPage})> parseListWithPaginationAsync(String htmlString) =>
       Isolate.run(() => _parseListWithPaginationSync(htmlString));
 
+  static Future<
+    ({
+      List<VideoItem> items,
+      bool hasNextPage,
+      List<({String label, String slug})> categories,
+      List<({String label, String slug})> tags,
+    })
+  >
+  parseListWithTaxonomiesAsync(String htmlString) =>
+      Isolate.run(() => _parseListWithTaxonomiesSync(htmlString));
+
   static Future<VideoItem?> parseDetailAsync(String id, String htmlString) =>
       Isolate.run(() => _parseDetailSync(id, htmlString));
 
@@ -82,6 +93,32 @@ abstract final class JavGuruParser {
     final doc = html_parser.parse(htmlString);
     final hasNext = doc.querySelector('a.next.page-numbers, .nav-previous a, link[rel="next"], a[rel="next"]') != null;
     return (items: _parseListDocItems(doc), hasNextPage: hasNext);
+  }
+
+  static ({
+    List<VideoItem> items,
+    bool hasNextPage,
+    List<({String label, String slug})> categories,
+    List<({String label, String slug})> tags,
+  })
+  _parseListWithTaxonomiesSync(String htmlString) {
+    if (htmlString.trim().isEmpty) {
+      return (
+        items: const [],
+        hasNextPage: false,
+        categories: const [],
+        tags: const [],
+      );
+    }
+    final doc = html_parser.parse(htmlString);
+    final hasNext = doc.querySelector('a.next.page-numbers, .nav-previous a, link[rel="next"], a[rel="next"]') != null;
+    final taxonomies = JavGuruDomHelpers.extractTaxonomyLinks(doc.body);
+    return (
+      items: _parseListDocItems(doc),
+      hasNextPage: hasNext,
+      categories: taxonomies.categories,
+      tags: taxonomies.tags,
+    );
   }
 
   static List<VideoItem> _parseListDocItems(Document doc) {

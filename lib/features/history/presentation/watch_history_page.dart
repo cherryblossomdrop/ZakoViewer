@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/config/app_settings_state.dart';
+import '../../../core/player/playback_queue_provider.dart';
 import '../../../core/theme/app_icons.dart';
 import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_tokens.dart';
@@ -28,6 +29,16 @@ import '../application/watch_history_view_notifier.dart';
 /// Watch history page grouped by day bucket with search, multi-select, and Zygote menus.
 class WatchHistoryPage extends ConsumerWidget {
   const WatchHistoryPage({super.key});
+
+  void _syncHistoryQueue(WidgetRef ref) {
+    final filtered = ref.read(filteredWatchHistoryEntriesProvider);
+    final completed = ref.read(completedDownloadsProvider);
+    ref.read(playbackQueueProvider.notifier).setVideoIds(
+      'history',
+      filtered.map((e) => e.videoId),
+      completedDownloads: completed,
+    );
+  }
 
   Future<void> _addVideosToFavorites(
     BuildContext context,
@@ -119,6 +130,7 @@ class WatchHistoryPage extends ConsumerWidget {
       ref.read(watchHistoryViewProvider.notifier).toggleSelect(entry.videoId);
       return;
     }
+    _syncHistoryQueue(ref);
     if (cached != null) {
       final encoded = Uri.encodeComponent(cached.savePath);
       context.push(
@@ -163,6 +175,7 @@ class WatchHistoryPage extends ConsumerWidget {
         case BaseVideoMenuAction.watchLater:
           _addVideosToWatchLater(context, ref, [entry.videoId]);
         case BaseVideoMenuAction.videoDetail:
+          _syncHistoryQueue(ref);
           context.push('/video/${entry.videoId}');
         case BaseVideoMenuAction.fileInfo:
           if (cachedTask != null) {

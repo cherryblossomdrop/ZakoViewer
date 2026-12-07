@@ -53,7 +53,8 @@ Future<void> main() async {
   final initialPrefs = await preferencesStore.load();
 
   final sourceLineCacheStore = FileSourceLineCacheStore(
-    cacheDir: storagePaths.cacheDir,
+    configDir: storagePaths.configDir,
+    legacyCacheDir: storagePaths.cacheDir,
     onDiagnostic: recordBootstrapDiagnostic,
   );
   await sourceLineCacheStore.load();

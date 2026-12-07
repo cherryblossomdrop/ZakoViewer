@@ -1,0 +1,583 @@
+import 'dart:async';
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:media_kit_video/media_kit_video.dart';
+import 'package:zako_viewer/core/config/app_preferences_store.dart';
+import 'package:zako_viewer/core/config/app_settings_state.dart';
+import 'package:zako_viewer/core/platform/platform_capabilities_bridge.dart';
+import 'package:zako_viewer/core/platform/platform_media_control_bridge.dart';
+import 'package:zako_viewer/core/platform/platform_providers.dart';
+import 'package:zako_viewer/core/platform/platform_storage_bridge.dart';
+import 'package:zako_viewer/core/platform/platform_window_bridge.dart';
+import 'package:zako_viewer/core/player/playback_queue_provider.dart';
+import 'package:zako_viewer/core/player/player_kernel_adapter.dart';
+import 'package:zako_viewer/core/router/app_router.dart';
+import 'package:zako_viewer/core/theme/app_icons.dart';
+import 'package:zako_viewer/core/theme/app_theme.dart';
+import 'package:zako_viewer/core/theme/app_tokens.dart';
+import 'package:zako_viewer/core/theme/app_visual_style.dart';
+import 'package:zako_viewer/data/models/library_models.dart';
+import 'package:zako_viewer/data/models/video_models.dart';
+import 'package:zako_viewer/data/repositories/catalog_repository.dart';
+import 'package:zako_viewer/data/repositories/library_repositories.dart';
+import 'package:zako_viewer/features/detail/detail_api.dart';
+import 'package:zako_viewer/features/player/presentation/player_page.dart';
+import 'package:zako_viewer/features/player/presentation/player_viewport.dart';
+import 'package:zako_viewer/shared/widgets/player_gesture_surface.dart';
+import 'package:zako_viewer/shared/widgets/zako_card.dart';
+
+const _kStoragePaths = AppStoragePaths(
+  rootDir: '/tmp/zako/data',
+  dbDir: '/tmp/zako/data/db',
+  cacheDir: '/tmp/zako/data/cache',
+  logsDir: '/tmp/zako/data/logs',
+  configDir: '/tmp/zako/data/config',
+);
+
+VideoItem _makeVideo(String id, String title, String barcode, {int seed = 1}) => VideoItem(
+  id: id, title: title, author: '作者', company: '社团', series: '系列一',
+  category: '推荐', duration: '10:00', viewsLabel: '1.2万', viewsCount: 12000,
+  publishDate: '2026-12-01', timestampDaysAgo: seed, barcode: barcode,
+  resolution: '1080P', sizeLabel: '120 MB', isVip: false, posterSeed: seed,
+  tags: const ['标签一', '标签二', '标签三'],
+  videoLines: ['https://cdn.example.com/$id.mp4'],
+);
+
+final _kVideos = [
+  _makeVideo('vid_1', '测试视频一：第一集', 'ZAKO-001', seed: 1),
+  _makeVideo('vid_2', '测试视频二：第二集', 'ZAKO-002', seed: 2),
+  _makeVideo('vid_3', '测试视频三：第三集', 'ZAKO-003', seed: 3),
+  _makeVideo('vid_4', '测试视频四：第四集', 'ZAKO-004', seed: 4),
+  _makeVideo('vid_5', '测试视频五：第五集', 'ZAKO-005', seed: 5),
+  _makeVideo('vid_6', '测试视频六：第六集', 'ZAKO-006', seed: 6),
+];
+
+class _FakePlayerStream implements PlayerStream {
+  @override
+  Stream<int?> get width => const Stream.empty();
+  @override
+  Stream<int?> get height => const Stream.empty();
+  @override
+  Stream<bool> get playing => const Stream.empty();
+  @override
+  Stream<List<String>> get subtitle => const Stream.empty();
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakePlayer implements Player {
+  @override
+  final PlayerState state = const PlayerState();
+  @override
+  final PlayerStream stream = _FakePlayerStream();
+  @override
+  PlatformPlayer? platform;
+  @override
+  Future<void> pause() async {}
+  @override
+  Future<void> play() async {}
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeVideoController implements VideoController {
+  @override
+  final Player player = _FakePlayer();
+  @override
+  final Completer<PlatformVideoController> platform = Completer();
+  @override
+  final ValueNotifier<PlatformVideoController?> notifier = ValueNotifier(null);
+  @override
+  final ValueNotifier<int?> id = ValueNotifier(null);
+  @override
+  final ValueNotifier<Rect?> rect = ValueNotifier(null);
+  @override
+  Future<void> get waitUntilFirstFrameRendered => Future.value();
+  @override
+  Future<void> setSize({int? width, int? height}) async {}
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _StubPlayerKernel implements PlayerKernel {
+  final _pos = StreamController<Duration>.broadcast();
+  final _dur = StreamController<Duration>.broadcast();
+  final _buf = StreamController<Duration>.broadcast();
+  final _play = StreamController<bool>.broadcast();
+  final _buffering = StreamController<bool>.broadcast();
+  final _done = StreamController<bool>.broadcast();
+
+  @override Stream<Duration> get positionStream => _pos.stream;
+  @override Stream<Duration> get durationStream => _dur.stream;
+  @override Stream<Duration> get bufferStream => _buf.stream;
+  @override Stream<bool> get playingStream => _play.stream;
+  @override Stream<bool> get bufferingStream => _buffering.stream;
+  @override Stream<bool> get completedStream => _done.stream;
+  @override VideoController? get videoController => null;
+  @override
+  Future<void> open(String uriOrPath, {Map<String, String> headers = const {}, bool autoPlay = true}) async =>
+      _play.add(autoPlay);
+  @override Future<void> play() async => _play.add(true);
+  @override Future<void> pause() async => _play.add(false);
+  @override Future<void> seek(Duration position) async => _pos.add(position);
+  @override Future<void> setRate(double rate) async {}
+  @override Future<void> setVolume(double volumeZeroToOne) async {}
+  @override Future<void> setHardwareDecoding(String hwDecMode) async {}
+  @override
+  Future<void> dispose() async {
+    await Future.wait([_pos.close(), _dur.close(), _buf.close(), _play.close(), _buffering.close(), _done.close()]);
+  }
+}
+
+class _FakeMediaBridge extends NoopMediaControlBridge {
+  double _brightness = 0.5;
+  double _volume = 0.5;
+  @override Future<double?> getBrightness() async => _brightness;
+  @override
+  Future<bool> setBrightness(double value) async {
+    _brightness = value.clamp(0.0, 1.0);
+    return true;
+  }
+  @override Future<double?> getVolume() async => _volume;
+  @override
+  Future<void> setVolume(double value) async => _volume = value.clamp(0.0, 1.0);
+}
+
+ProviderContainer _makeContainer({
+  NoopWindowBridge? windowBridge,
+  List<FavoriteFolder> folders = const [
+    FavoriteFolder(id: 'root', parentId: null, name: '全部收藏', createdAt: '2026-12-01'),
+  ],
+  List<FavoriteVideo> favorites = const [],
+  List<DownloadTask> downloads = const [],
+  List<VideoItem> watchLater = const [],
+  bool coverBlurEnabled = false,
+  PlayerKernelFactory? kernelFactory,
+}) {
+  return ProviderContainer(
+    overrides: [
+      liveNetworkModeProvider.overrideWithValue(false),
+      appPreferencesStoreProvider.overrideWithValue(
+        InMemoryAppPreferencesStore(
+          AppPreferencesSnapshot(
+            settings: AppSettingsState(cosAvUnlocked: true, coverBlurEnabled: coverBlurEnabled),
+          ),
+        ),
+      ),
+      windowBridgeProvider.overrideWithValue(windowBridge ?? NoopWindowBridge()),
+      storageBridgeProvider.overrideWithValue(NoopStorageBridge()),
+      storagePathsProvider.overrideWithValue(_kStoragePaths),
+      platformCapabilitiesBridgeProvider.overrideWithValue(NoopCapabilitiesBridge()),
+      platformMediaControlBridgeProvider.overrideWithValue(_FakeMediaBridge()),
+      catalogRepositoryProvider.overrideWithValue(InMemoryCatalogRepository(seed: _kVideos)),
+      favoritesRepositoryProvider.overrideWithValue(
+        InMemoryFavoritesRepository(seedFolders: folders, seedItems: favorites),
+      ),
+      downloadsRepositoryProvider.overrideWithValue(InMemoryDownloadsRepository(seedTasks: downloads)),
+      historyRepositoryProvider.overrideWithValue(
+        InMemoryHistoryRepository(
+          seedEntries: const [],
+          seedWatchLaterIds: [for (final v in watchLater) v.id],
+          seedSearchHistory: const [],
+        ),
+      ),
+      if (kernelFactory != null) playerKernelFactoryProvider.overrideWithValue(kernelFactory),
+    ],
+  );
+}
+
+Widget _wrapRouterApp(ProviderContainer container) {
+  final scheme = AppThemeBuilder.resolveColorScheme(brightness: Brightness.dark);
+  final theme = AppThemeBuilder.buildMaterialTheme(
+    colorScheme: scheme,
+    visualStyle: AppVisualStyle.material3,
+    supportsNativeWindowEffects: false,
+  );
+  return UncontrolledProviderScope(
+    container: container,
+    child: MaterialApp.router(
+      theme: theme,
+      routerConfig: container.read(appRouterProvider),
+    ),
+  );
+}
+
+void main() {
+  group('Batch Fix 2 regressions', () {
+    testWidgets(
+      '1. Pausing with coverBlurEnabled=true keeps Video surface unblurred',
+      (tester) async {
+        final fakeController = _FakeVideoController();
+        addTearDown(() {
+          fakeController.notifier.dispose();
+          fakeController.id.dispose();
+          fakeController.rect.dispose();
+        });
+
+        final scheme = AppThemeBuilder.resolveColorScheme(
+          brightness: Brightness.dark,
+        );
+        final theme = AppThemeBuilder.buildMaterialTheme(
+          colorScheme: scheme,
+          visualStyle: AppVisualStyle.material3,
+          supportsNativeWindowEffects: false,
+        );
+
+        Widget buildCanvas({
+          required bool isPlaying,
+          required VideoController? controller,
+        }) {
+          return MaterialApp(
+            theme: theme,
+            home: Scaffold(
+              body: SizedBox(
+                width: 320,
+                height: 180,
+                child: PlayerViewportCanvas(
+                  aspectRatio: 16 / 9,
+                  brightness: 0.72,
+                  isPlaying: isPlaying,
+                  videoId: 'vid_1',
+                  video: _kVideos.first,
+                  isLocalPlayback: true,
+                  localPath: './data/cache/v1.mp4',
+                  opaqueBlack: Colors.black,
+                  videoController: controller,
+                  coverBlurEnabled: true,
+                ),
+              ),
+            ),
+          );
+        }
+
+        // Playing with active controller -> Video mounted, no ImageFiltered blur.
+        await tester.pumpWidget(
+          buildCanvas(isPlaying: true, controller: fakeController),
+        );
+        await tester.pump();
+        expect(find.byType(Video), findsOneWidget);
+        expect(find.byType(ImageFiltered), findsNothing);
+
+        // Paused with active controller + coverBlurEnabled=true -> Video remains mounted & unblurred.
+        await tester.pumpWidget(
+          buildCanvas(isPlaying: false, controller: fakeController),
+        );
+        await tester.pump();
+        expect(find.byType(Video), findsOneWidget);
+        expect(find.byType(ImageFiltered), findsNothing);
+
+        // Null controller fallback with coverBlurEnabled=true -> cover fallback is blurred.
+        await tester.pumpWidget(
+          buildCanvas(isPlaying: false, controller: null),
+        );
+        await tester.pump();
+        expect(find.byType(Video), findsNothing);
+        expect(find.byType(ImageFiltered), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      '2. Detail inline player unpins on scroll and isolates inside-card vertical gestures',
+      (tester) async {
+        addTearDown(tester.view.reset);
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(390, 844);
+
+        final container = _makeContainer(kernelFactory: _StubPlayerKernel.new);
+        addTearDown(container.dispose);
+
+        await tester.pumpWidget(_wrapRouterApp(container));
+        await tester.pumpAndSettle();
+
+        container.read(appRouterProvider).go('/video/vid_1');
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+
+        final playerFinder = find.byType(DetailInlinePlayerSection);
+        final scrollFinder = find.descendant(
+          of: find.byType(VideoDetailPage),
+          matching: find.byType(CustomScrollView),
+        );
+        final initialRect = tester.getRect(playerFinder);
+        expect(initialRect.top, greaterThanOrEqualTo(0.0));
+
+        // Vertical swipe inside left side of player -> adjusts brightness, keeps page scroll at 0.
+        final gestureRect = tester.getRect(find.byType(PlayerGestureSurface));
+        final beforeBrightness =
+            container.read(videoDetailSessionProvider('vid_1')).brightness;
+        final insideDrag = await tester.startGesture(
+          Offset(
+            gestureRect.left + gestureRect.width * 0.25,
+            gestureRect.center.dy,
+          ),
+          kind: PointerDeviceKind.touch,
+        );
+        await insideDrag.moveBy(const Offset(0, -25));
+        await tester.pump();
+        await insideDrag.moveBy(const Offset(0, -35));
+        await tester.pump();
+        await insideDrag.up();
+        await tester.pump();
+
+        expect(
+          container.read(videoDetailSessionProvider('vid_1')).brightness,
+          greaterThan(beforeBrightness),
+        );
+        final scrollableState = tester.state<ScrollableState>(
+          find.descendant(of: scrollFinder, matching: find.byType(Scrollable)).first,
+        );
+        expect(scrollableState.position.pixels, 0.0);
+
+        // Vertical drag starting OUTSIDE player card -> scrolls the detail page and unpins player!
+        final outsideStart = Offset(
+          gestureRect.center.dx,
+          gestureRect.bottom + 220,
+        );
+        await tester.dragFrom(outsideStart, const Offset(0, -140));
+        await tester.pump(const Duration(milliseconds: 50));
+
+        expect(scrollableState.position.pixels, greaterThan(80.0));
+        expect(tester.getRect(playerFinder).top, lessThan(0.0));
+
+        await tester.dragFrom(outsideStart, const Offset(0, -160));
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(scrollableState.position.pixels, greaterThan(220.0));
+        expect(playerFinder, findsNothing);
+
+        // Verify wide split layout (>= 840dp) also keeps left column unpinned inside CustomScrollView.
+        tester.view.physicalSize = const Size(1024, 520);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(scrollFinder, findsNWidgets(2));
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 5));
+      },
+    );
+
+    testWidgets(
+      '3. Orientation button adapts to platform, hides absent neighbors, switches prev/next, and fits 360x540',
+      (tester) async {
+        addTearDown(tester.view.reset);
+        tester.view.devicePixelRatio = 1.0;
+
+        // 3a. Desktop bridge hides rotate button; middle item shows both skip buttons & fits 360x540.
+        tester.view.physicalSize = const Size(360, 540);
+        final desktopBridge = NoopWindowBridge()
+          ..supportsOrientationOverride = false;
+        final desktopContainer = _makeContainer(
+          windowBridge: desktopBridge,
+          kernelFactory: _StubPlayerKernel.new,
+        );
+        addTearDown(desktopContainer.dispose);
+        desktopContainer.read(playbackQueueProvider.notifier).setVideoIds(
+          'test_list',
+          ['vid_1', 'vid_2', 'vid_3'],
+        );
+
+        await tester.pumpWidget(_wrapRouterApp(desktopContainer));
+        await tester.pumpAndSettle();
+
+        desktopContainer.read(appRouterProvider).go('/video/vid_1');
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+
+        // First item: previous hidden, next visible, rotate hidden on desktop.
+        expect(find.byTooltip('上一个视频'), findsNothing);
+        expect(find.byTooltip('下一个视频'), findsOneWidget);
+        expect(find.byTooltip('旋转屏幕'), findsNothing);
+
+        // Tap next -> switches detail page to vid_2 where both prev & next show.
+        await tester.tap(find.byTooltip('下一个视频'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(find.text('测试视频二：第二集'), findsWidgets);
+        expect(find.byTooltip('上一个视频'), findsOneWidget);
+        expect(find.byTooltip('下一个视频'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 5));
+
+        // 3b. Mobile bridge shows rotate button, flips orientation, switches in fullscreen, and resets on exit.
+        tester.view.physicalSize = const Size(390, 844);
+        final mobileBridge = NoopWindowBridge()
+          ..supportsOrientationOverride = true;
+        final mobileContainer = _makeContainer(
+          windowBridge: mobileBridge,
+          kernelFactory: _StubPlayerKernel.new,
+        );
+        addTearDown(mobileContainer.dispose);
+        mobileContainer.read(playbackQueueProvider.notifier).setVideoIds(
+          'test_list',
+          ['vid_1', 'vid_2', 'vid_3'],
+        );
+
+        await tester.pumpWidget(_wrapRouterApp(mobileContainer));
+        await tester.pumpAndSettle();
+
+        mobileContainer.read(appRouterProvider).go('/video/vid_2');
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+
+        expect(find.byTooltip('旋转屏幕'), findsOneWidget);
+        expect(find.byTooltip('上一个视频'), findsOneWidget);
+        expect(find.byTooltip('下一个视频'), findsOneWidget);
+
+        await tester.tap(find.byTooltip('旋转屏幕'));
+        await tester.pump();
+        expect(mobileBridge.lastOrientationMode, ScreenOrientationMode.landscape);
+
+        // Enter fullscreen -> verify next/prev switch in-place to vid_3 (last item: next hidden).
+        await tester.tap(find.byTooltip('全屏播放'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        final playerPage = find.byType(PlayerPage);
+        expect(playerPage, findsOneWidget);
+        expect(
+          find.descendant(of: playerPage, matching: find.byTooltip('旋转屏幕')),
+          findsOneWidget,
+        );
+
+        await tester.tap(
+          find.descendant(of: playerPage, matching: find.byTooltip('下一个视频')),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(
+          find.descendant(of: playerPage, matching: find.text('测试视频三：第三集')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: playerPage, matching: find.byTooltip('上一个视频')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: playerPage, matching: find.byTooltip('下一个视频')),
+          findsNothing,
+        );
+
+        // Pop fullscreen -> resets orientation & syncs detail page to vid_3.
+        await tester.tap(
+          find.descendant(of: playerPage, matching: find.byTooltip('退出播放')),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(mobileBridge.lastOrientationMode, ScreenOrientationMode.systemDefault);
+        expect(find.byType(VideoDetailPage), findsOneWidget);
+        expect(find.text('测试视频三：第三集'), findsWidgets);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 5));
+      },
+    );
+
+    testWidgets(
+      '4. Detail action buttons toggle 4-char labels & solid/outline icons without coloring button containers',
+      (tester) async {
+        Future<void> verifyForStyle(AppVisualStyle style) async {
+          final icons = AppIcons.forStyle(style);
+          final scheme = AppThemeBuilder.resolveColorScheme(
+            brightness: Brightness.light,
+          );
+          final theme = AppThemeBuilder.buildMaterialTheme(
+            colorScheme: scheme,
+            visualStyle: style,
+            supportsNativeWindowEffects: false,
+          );
+
+          Future<void> pumpActions(ProviderContainer container) async {
+            await tester.pumpWidget(
+              UncontrolledProviderScope(
+                container: container,
+                child: MaterialApp(
+                  theme: theme,
+                  home: Scaffold(
+                    body: SingleChildScrollView(
+                      child: DetailInfoAndActionsSection(video: _kVideos.first),
+                    ),
+                  ),
+                ),
+              ),
+            );
+            await tester.pumpAndSettle();
+          }
+
+          void expectCleanContainer(String label, AppTokens tokens) {
+            final card = tester.widget<ZakoCard>(
+              find.ancestor(of: find.text(label), matching: find.byType(ZakoCard)).first,
+            );
+            expect(card.selected, isFalse);
+            expect(card.backgroundColor, tokens.controlFillColor);
+            expect(card.borderColor, tokens.borderColor);
+          }
+
+          final inactiveContainer = _makeContainer();
+          addTearDown(inactiveContainer.dispose);
+          await pumpActions(inactiveContainer);
+
+          expect(find.text('加入收藏'), findsOneWidget);
+          expect(find.text('离线下载'), findsOneWidget);
+          expect(find.text('稍后再看'), findsOneWidget);
+          expect(find.text('暗号分享'), findsOneWidget);
+          expect(find.byIcon(icons.favorites), findsOneWidget);
+          expect(find.byIcon(icons.download), findsOneWidget);
+          expect(find.byIcon(icons.watchLater), findsOneWidget);
+
+          final tokens = AppTokens.of(tester.element(find.text('加入收藏')));
+          expectCleanContainer('加入收藏', tokens);
+
+          final downloadingContainer = _makeContainer(
+            favorites: const [
+              FavoriteVideo(id: 'fav_1', folderId: 'root', videoId: 'vid_1', customTitle: '测试视频一', addedAt: '2026-12-01'),
+            ],
+            downloads: const [
+              DownloadTask(
+                videoId: 'vid_1', title: '测试视频一', duration: '10:00', sizeLabel: '120 MB',
+                savePath: './data/cache/v1.mp4', resolution: '1080P', progress: 0.45,
+                speedLabel: '4.2 MB/s', isCompleted: false, isPaused: false, posterSeed: 1,
+              ),
+            ],
+            watchLater: [_kVideos.first],
+          );
+          addTearDown(downloadingContainer.dispose);
+          await pumpActions(downloadingContainer);
+
+          expect(find.text('已加收藏'), findsOneWidget);
+          expect(find.text('正在下载'), findsOneWidget);
+          expect(find.text('已加待看'), findsOneWidget);
+          expect(find.byIcon(icons.favoritesSelected), findsOneWidget);
+          expect(find.byIcon(icons.downloading), findsOneWidget);
+          expect(find.byIcon(icons.watchLaterSelected), findsOneWidget);
+          for (final label in ['已加收藏', '正在下载', '已加待看']) {
+            expectCleanContainer(label, tokens);
+          }
+
+          final completedContainer = _makeContainer(
+            downloads: const [
+              DownloadTask(
+                videoId: 'vid_1', title: '测试视频一', duration: '10:00', sizeLabel: '120 MB',
+                savePath: './data/cache/v1.mp4', resolution: '1080P', progress: 1.0,
+                speedLabel: '已完成', isCompleted: true, isPaused: false, posterSeed: 1,
+              ),
+            ],
+          );
+          addTearDown(completedContainer.dispose);
+          await pumpActions(completedContainer);
+
+          expect(find.text('已经下载'), findsOneWidget);
+          expect(find.byIcon(icons.downloadDone), findsOneWidget);
+          expectCleanContainer('已经下载', tokens);
+        }
+
+        await verifyForStyle(AppVisualStyle.material3);
+        await verifyForStyle(AppVisualStyle.fluentMica);
+      },
+    );
+  });
+}

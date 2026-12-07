@@ -242,6 +242,9 @@ class PlayerBottomControls extends StatelessWidget {
     required this.onSeekEnd,
     required this.onOpenSpeedDialog,
     required this.onToggleFullscreen,
+    this.onSkipPrevious,
+    this.onSkipNext,
+    this.onRotateOrientation,
     this.isFullscreen = true,
     this.useSafeArea = true,
   });
@@ -257,6 +260,9 @@ class PlayerBottomControls extends StatelessWidget {
   final ValueChanged<double> onSeekEnd;
   final VoidCallback onOpenSpeedDialog;
   final VoidCallback onToggleFullscreen;
+  final VoidCallback? onSkipPrevious;
+  final VoidCallback? onSkipNext;
+  final VoidCallback? onRotateOrientation;
   final bool isFullscreen;
   final bool useSafeArea;
 
@@ -266,57 +272,103 @@ class PlayerBottomControls extends StatelessWidget {
     final icons = AppIcons.of(context);
     final theme = Theme.of(context);
 
-    final content = Padding(
-      padding: EdgeInsets.fromLTRB(
-        tokens.md,
-        tokens.compact,
-        tokens.md,
-        tokens.sm,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          WavyProgressSlider(
-            progress: progress,
-            bufferedProgress: bufferedProgress,
-            isPlaying: isPlaying,
-            onChanged: onSeekChanged,
-            onChangeEnd: onSeekEnd,
+    final content = LayoutBuilder(
+      builder: (context, constraints) {
+        final isCompactBar = constraints.maxWidth < 420;
+        final hPad = isCompactBar ? tokens.sm : tokens.md;
+        final gap = isCompactBar ? tokens.xxs : tokens.xs;
+        final btnSize = isCompactBar ? tokens.compactControlHeight : null;
+        final actionIconSize = isCompactBar ? tokens.iconSm : tokens.iconMd;
+        final playIconSize = isCompactBar ? tokens.iconMd : tokens.iconLg;
+
+        return Padding(
+          padding: EdgeInsets.fromLTRB(
+            hPad,
+            tokens.compact,
+            hPad,
+            tokens.sm,
           ),
-          Row(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              ZakoIconButton(
-                tooltip: isPlaying ? '暂停' : '播放',
-                onPressed: onTogglePlayPause,
-                icon: isPlaying ? icons.pause : icons.play,
-                iconSize: tokens.iconLg,
-                iconColor: tokens.badgeFgColor,
+              WavyProgressSlider(
+                progress: progress,
+                bufferedProgress: bufferedProgress,
+                isPlaying: isPlaying,
+                onChanged: onSeekChanged,
+                onChangeEnd: onSeekEnd,
               ),
-              SizedBox(width: tokens.xs),
-              Text(
-                '$currentLabel / $durationLabel',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: tokens.badgeFgColor,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const Spacer(),
-              SpeedBadge(
-                speed: speed,
-                onTap: onOpenSpeedDialog,
-              ),
-              SizedBox(width: tokens.sm),
-              ZakoIconButton(
-                tooltip: isFullscreen ? '退出全屏' : '全屏播放',
-                onPressed: onToggleFullscreen,
-                icon: isFullscreen ? icons.exitFullscreen : icons.fullscreen,
-                iconSize: tokens.iconMd,
-                iconColor: tokens.badgeFgColor,
+              Row(
+                children: [
+                  if (onSkipPrevious != null)
+                    ZakoIconButton(
+                      tooltip: '上一个视频',
+                      onPressed: onSkipPrevious,
+                      icon: icons.skipPrevious,
+                      iconSize: actionIconSize,
+                      iconColor: tokens.badgeFgColor,
+                      buttonSize: btnSize,
+                    ),
+                  ZakoIconButton(
+                    tooltip: isPlaying ? '暂停' : '播放',
+                    onPressed: onTogglePlayPause,
+                    icon: isPlaying ? icons.pause : icons.play,
+                    iconSize: playIconSize,
+                    iconColor: tokens.badgeFgColor,
+                    buttonSize: btnSize,
+                  ),
+                  if (onSkipNext != null)
+                    ZakoIconButton(
+                      tooltip: '下一个视频',
+                      onPressed: onSkipNext,
+                      icon: icons.skipNext,
+                      iconSize: actionIconSize,
+                      iconColor: tokens.badgeFgColor,
+                      buttonSize: btnSize,
+                    ),
+                  SizedBox(width: gap),
+                  Expanded(
+                    child: Text(
+                      '$currentLabel / $durationLabel',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: tokens.badgeFgColor,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  SizedBox(width: gap),
+                  SpeedBadge(
+                    speed: speed,
+                    onTap: onOpenSpeedDialog,
+                  ),
+                  if (onRotateOrientation != null) ...[
+                    SizedBox(width: gap),
+                    ZakoIconButton(
+                      tooltip: '旋转屏幕',
+                      onPressed: onRotateOrientation,
+                      icon: icons.screenRotate,
+                      iconSize: actionIconSize,
+                      iconColor: tokens.badgeFgColor,
+                      buttonSize: btnSize,
+                    ),
+                  ],
+                  SizedBox(width: isCompactBar ? gap : tokens.sm),
+                  ZakoIconButton(
+                    tooltip: isFullscreen ? '退出全屏' : '全屏播放',
+                    onPressed: onToggleFullscreen,
+                    icon: isFullscreen ? icons.exitFullscreen : icons.fullscreen,
+                    iconSize: actionIconSize,
+                    iconColor: tokens.badgeFgColor,
+                    buttonSize: btnSize,
+                  ),
+                ],
               ),
             ],
           ),
-        ],
-      ),
+        );
+      },
     );
 
     return DecoratedBox(

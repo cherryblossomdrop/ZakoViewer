@@ -39,8 +39,7 @@ class AppSettingsState {
     this.coverBlurEnabled = false,
     this.incognitoMode = false,
     this.longPressShareUnlocked = false,
-    this.sfwCipherShare = true,
-    this.shareIncludeTitle = true,
+    this.longPressShareEnabled = false,
     this.defaultEngine = 'libmpv (推荐)',
     this.hwDecMode = 'auto-safe',
     this.longPressSpeed = 2.0,
@@ -72,8 +71,7 @@ class AppSettingsState {
   final bool coverBlurEnabled;
   final bool incognitoMode;
   final bool longPressShareUnlocked;
-  final bool sfwCipherShare;
-  final bool shareIncludeTitle;
+  final bool longPressShareEnabled;
   final String defaultEngine;
   final String hwDecMode;
   final double longPressSpeed;
@@ -98,13 +96,22 @@ class AppSettingsState {
   final List<String> sfwReadHistoryIds;
 
   String preferredNodeForSource(String sourceId) {
-    final normalized = sourceId.trim();
+    final normalized = sourceId.trim().isEmpty ? 'cosav' : sourceId.trim();
     final mapped = preferredCdnNodeBySource[normalized]?.trim();
-    if (mapped != null && mapped.isNotEmpty) return mapped;
-    if (normalized == activeSourceId && preferredCdnNode.trim().isNotEmpty) {
-      return preferredCdnNode.trim();
+    if (mapped != null && mapped.isNotEmpty) {
+      if (normalized != 'cosav' && RegExp(r'^线路\s*\d+$').hasMatch(mapped)) {
+        return '';
+      }
+      return mapped;
     }
-    return '线路 1';
+    if (normalized == activeSourceId && preferredCdnNode.trim().isNotEmpty) {
+      final candidate = preferredCdnNode.trim();
+      if (normalized != 'cosav' && RegExp(r'^线路\s*\d+$').hasMatch(candidate)) {
+        return '';
+      }
+      return candidate;
+    }
+    return normalized == 'cosav' ? '线路 1' : '';
   }
 
   AppSettingsState copyWith({
@@ -116,8 +123,7 @@ class AppSettingsState {
     bool? coverBlurEnabled,
     bool? incognitoMode,
     bool? longPressShareUnlocked,
-    bool? sfwCipherShare,
-    bool? shareIncludeTitle,
+    bool? longPressShareEnabled,
     String? defaultEngine,
     String? hwDecMode,
     double? longPressSpeed,
@@ -152,8 +158,8 @@ class AppSettingsState {
       incognitoMode: incognitoMode ?? this.incognitoMode,
       longPressShareUnlocked:
           longPressShareUnlocked ?? this.longPressShareUnlocked,
-      sfwCipherShare: sfwCipherShare ?? this.sfwCipherShare,
-      shareIncludeTitle: shareIncludeTitle ?? this.shareIncludeTitle,
+      longPressShareEnabled:
+          longPressShareEnabled ?? this.longPressShareEnabled,
       defaultEngine: defaultEngine ?? this.defaultEngine,
       hwDecMode: hwDecMode ?? this.hwDecMode,
       longPressSpeed: longPressSpeed ?? this.longPressSpeed,
@@ -269,11 +275,8 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
   void setLongPressShareUnlocked(bool value) =>
       _commit(state.copyWith(longPressShareUnlocked: value));
 
-  void setSfwCipherShare(bool value) =>
-      _commit(state.copyWith(sfwCipherShare: value));
-
-  void setShareIncludeTitle(bool value) =>
-      _commit(state.copyWith(shareIncludeTitle: value));
+  void setLongPressShareEnabled(bool value) =>
+      _commit(state.copyWith(longPressShareEnabled: value));
 
   void setDefaultEngine(String value) =>
       _commit(state.copyWith(defaultEngine: value));
@@ -321,10 +324,13 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
   void setActiveSourceId(String value) {
     final target = value.trim().isEmpty ? 'cosav' : value.trim();
     final cachedLines = ref.read(sourceLineCacheProvider)[target] ?? const [];
-    final mapped = state.preferredCdnNodeBySource[target]?.trim();
-    final resolvedPreferred = (mapped != null && mapped.isNotEmpty)
-        ? mapped
-        : (cachedLines.isNotEmpty ? cachedLines.first : '线路 1');
+    final mapped = state.preferredNodeForSource(target);
+    final resolvedPreferred =
+        (mapped.isNotEmpty && (cachedLines.isEmpty || cachedLines.contains(mapped)))
+            ? mapped
+            : (cachedLines.isNotEmpty
+                  ? cachedLines.first
+                  : (target == 'cosav' ? '线路 1' : ''));
     _commit(
       state.copyWith(
         activeSourceId: target,
@@ -431,14 +437,13 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
 
   void clearCache() {
     _commit(state.copyWith(cacheSizeLabel: '0 B'));
-    unawaited(ref.read(sourceLineCacheProvider.notifier).clearAll());
     final cacheDir = ref.read(storagePathsProvider).cacheDir;
     if (cacheDir.isNotEmpty) {
       unawaited(_clearCacheOnDisk());
     }
     ref.read(logsProvider.notifier).info(
           'CacheManager',
-          'Cleared cover, source line cache, and temporary segment cache',
+          'Cleared cover and temporary segment cache (preserved per-source line configs)',
         );
   }
 
@@ -461,39 +466,4 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
 
 final settingsProvider = NotifierProvider<AppSettingsNotifier, AppSettingsState>(
   AppSettingsNotifier.new,
-);
-
-/// Convenience selector watched by privacy-aware video cards.
-final coverBlurEnabledProvider = Provider<bool>(
-  (ref) => ref.watch(settingsProvider.select((s) => s.coverBlurEnabled)),
-);
-
-/// Convenience selector indicating whether media unlock mode is active.
-final isAppUnlockedProvider = Provider<bool>(
-  (ref) => ref.watch(
-    settingsProvider.select((s) => s.cosAvUnlocked && !s.msnModeEnabled),
-  ),
-);
-
-/// Convenience selector indicating whether the user has ever unlocked media mode.
-final hasEverUnlockedProvider = Provider<bool>(
-  (ref) => ref.watch(settingsProvider.select((s) => s.cosAvUnlocked)),
-);
-
-/// Controls whether the player hides the desktop custom title bar in fullscreen.
-class FullscreenPlayerModeNotifier extends Notifier<bool> {
-  @override
-  bool build() => false;
-
-  void setFullscreen(bool value) {
-    if (!ref.mounted) return;
-    if (state != value) {
-      state = value;
-    }
-  }
-}
-
-final fullscreenPlayerModeProvider =
-    NotifierProvider<FullscreenPlayerModeNotifier, bool>(
-  FullscreenPlayerModeNotifier.new,
 );

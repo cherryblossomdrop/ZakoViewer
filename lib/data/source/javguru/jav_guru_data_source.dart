@@ -14,6 +14,13 @@ typedef SourceClearanceReader = ({String cookie, String userAgent}) Function();
 typedef SourceDiagnosticLogger =
     void Function(ZakoLogLevel level, String tag, String message);
 
+/// Callback invoked when WordPress taxonomy links are discovered in HTML pages.
+typedef JavGuruTaxonomyListener =
+    void Function(
+      List<({String label, String slug})> categories,
+      List<({String label, String slug})> tags,
+    );
+
 /// [VideoDataSource] plugin scraping `jav.guru` HTML pages and propagating
 /// [CloudflareChallengeException] when manual human verification is required.
 class JavGuruDataSource implements VideoDataSource {
@@ -22,6 +29,7 @@ class JavGuruDataSource implements VideoDataSource {
     required this.clearanceReader,
     this.baseUrl = defaultBaseUrl,
     this.onLog,
+    this.onTaxonomiesDiscovered,
   });
 
   static const String _tag = 'JavGuruDataSource';
@@ -31,6 +39,7 @@ class JavGuruDataSource implements VideoDataSource {
   final SourceClearanceReader clearanceReader;
   final String baseUrl;
   final SourceDiagnosticLogger? onLog;
+  final JavGuruTaxonomyListener? onTaxonomiesDiscovered;
 
   @override
   String get id => JavGuruParser.sourceId;
@@ -57,6 +66,7 @@ class JavGuruDataSource implements VideoDataSource {
     int page = 1,
     String order = '',
     String keyword = '',
+    String channel = '',
     String tags = '',
     int limit = 20,
     CancelToken? cancelToken,
@@ -66,11 +76,15 @@ class JavGuruDataSource implements VideoDataSource {
       page: safePage,
       order: order,
       keyword: keyword,
+      channel: channel,
       tags: tags,
     );
 
     final html = await _fetchHtml(requestUrl, cancelToken: cancelToken);
-    final parsed = await JavGuruParser.parseListWithPaginationAsync(html);
+    final parsed = await JavGuruParser.parseListWithTaxonomiesAsync(html);
+    if (parsed.categories.isNotEmpty || parsed.tags.isNotEmpty) {
+      onTaxonomiesDiscovered?.call(parsed.categories, parsed.tags);
+    }
     final items = parsed.items;
     final totalCount = items.isEmpty
         ? 0
@@ -108,29 +122,47 @@ class JavGuruDataSource implements VideoDataSource {
     );
   }
 
+  String _slugify(String raw) =>
+      Uri.encodeComponent(raw.toLowerCase().replaceAll(RegExp(r'\s+'), '-'));
+
   String _buildListUrl({
     required int page,
     required String order,
     required String keyword,
+    required String channel,
     required String tags,
   }) {
     final trimmedKeyword = keyword.trim();
+    final trimmedChannel = channel.trim();
     final trimmedTags = tags.trim();
     final normalizedOrder = order.trim().toLowerCase();
 
     String url;
-    if (trimmedKeyword.isNotEmpty) {
+    if (trimmedChannel.isNotEmpty) {
+      final catSlug = _slugify(trimmedChannel);
+      url = page == 1
+          ? '$_cleanBaseUrl/category/$catSlug/'
+          : '$_cleanBaseUrl/category/$catSlug/page/$page/';
+      final combinedSearch = [
+        if (trimmedKeyword.isNotEmpty) trimmedKeyword,
+        if (trimmedTags.isNotEmpty) trimmedTags.replaceAll('-', ' '),
+      ].join(' ').trim();
+      if (combinedSearch.isNotEmpty) {
+        url = '$url?s=${Uri.encodeQueryComponent(combinedSearch)}';
+      }
+    } else if (trimmedTags.isNotEmpty) {
+      final tagSlug = _slugify(trimmedTags);
+      url = page == 1
+          ? '$_cleanBaseUrl/tag/$tagSlug/'
+          : '$_cleanBaseUrl/tag/$tagSlug/page/$page/';
+      if (trimmedKeyword.isNotEmpty) {
+        url = '$url?s=${Uri.encodeQueryComponent(trimmedKeyword)}';
+      }
+    } else if (trimmedKeyword.isNotEmpty) {
       final encoded = Uri.encodeQueryComponent(trimmedKeyword);
       url = page == 1
           ? '$_cleanBaseUrl/?s=$encoded'
           : '$_cleanBaseUrl/page/$page/?s=$encoded';
-    } else if (trimmedTags.isNotEmpty) {
-      final slug = Uri.encodeComponent(
-        trimmedTags.toLowerCase().replaceAll(RegExp(r'\s+'), '-'),
-      );
-      url = page == 1
-          ? '$_cleanBaseUrl/tag/$slug/'
-          : '$_cleanBaseUrl/tag/$slug/page/$page/';
     } else {
       url = page == 1 ? '$_cleanBaseUrl/' : '$_cleanBaseUrl/page/$page/';
     }

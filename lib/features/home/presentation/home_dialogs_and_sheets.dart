@@ -9,18 +9,7 @@ import '../../../shared/widgets/zako_text_field.dart';
 
 export '../../../data/models/video_models.dart'
     show HomeTimeRange, HomeSortDimension, HomeSortDirection;
-
-/// Filter options returned by [showHomeFilterDialog].
-@immutable
-class HomeFilterResult {
-  const HomeFilterResult({
-    required this.includeVip,
-    required this.timeRange,
-  });
-
-  final bool includeVip;
-  final HomeTimeRange timeRange;
-}
+export 'home_filter_sheet.dart' show HomeFilterResult, showHomeFilterDialog;
 
 /// Sort options returned by [showHomeSortDialog].
 @immutable
@@ -32,105 +21,6 @@ class HomeSortResult {
 
   final HomeSortDimension dimension;
   final HomeSortDirection direction;
-}
-
-/// Opens the Home filter dialog with VIP toggle and publish time chips.
-Future<HomeFilterResult?> showHomeFilterDialog({
-  required BuildContext context,
-  required bool initialIncludeVip,
-  required HomeTimeRange initialTimeRange,
-}) {
-  final tokens = AppTokens.of(context);
-  return showDialog<HomeFilterResult>(
-    context: context,
-    barrierColor: tokens.overlayScrimColor,
-    builder: (dialogContext) => _HomeFilterDialog(
-      initialIncludeVip: initialIncludeVip,
-      initialTimeRange: initialTimeRange,
-    ),
-  );
-}
-
-class _HomeFilterDialog extends StatefulWidget {
-  const _HomeFilterDialog({
-    required this.initialIncludeVip,
-    required this.initialTimeRange,
-  });
-
-  final bool initialIncludeVip;
-  final HomeTimeRange initialTimeRange;
-
-  @override
-  State<_HomeFilterDialog> createState() => _HomeFilterDialogState();
-}
-
-class _HomeFilterDialogState extends State<_HomeFilterDialog> {
-  late bool _includeVip = widget.initialIncludeVip;
-  late HomeTimeRange _timeRange = widget.initialTimeRange;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = AppTokens.of(context);
-    final theme = Theme.of(context);
-
-    return ZakoDialogShell(
-      title: '综合筛选',
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Expanded(child: Text('包含VIP抢先看')),
-              ZakoSwitch(
-                value: _includeVip,
-                onChanged: (value) => setState(() => _includeVip = value),
-              ),
-            ],
-          ),
-          SizedBox(height: tokens.sm),
-          Text(
-            '发布时间',
-            style: theme.textTheme.titleSmall?.copyWith(
-              fontWeight: tokens.headingWeight,
-            ),
-          ),
-          SizedBox(height: tokens.sm),
-          Wrap(
-            spacing: tokens.sm,
-            runSpacing: tokens.xs,
-            children: [
-              for (final range in HomeTimeRange.values)
-                ZakoChip(
-                  label: range.label,
-                  selected: _timeRange == range,
-                  onTap: () => setState(() => _timeRange = range),
-                ),
-            ],
-          ),
-        ],
-      ),
-      actions: [
-        ZakoButton(
-          label: '重置筛选',
-          variant: ZakoButtonVariant.ghost,
-          onPressed: () {
-            setState(() {
-              _includeVip = true;
-              _timeRange = HomeTimeRange.all;
-            });
-          },
-        ),
-        ZakoButton(
-          label: '完成筛选',
-          variant: ZakoButtonVariant.filled,
-          onPressed: () => Navigator.of(context).pop(
-            HomeFilterResult(includeVip: _includeVip, timeRange: _timeRange),
-          ),
-        ),
-      ],
-    );
-  }
 }
 
 /// Opens the Home sort dimension and direction selector dialog.

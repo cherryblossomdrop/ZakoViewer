@@ -2,7 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../features/detail/presentation/video_detail_page.dart';
+import '../../features/detail/detail_api.dart';
 import '../../features/downloads/presentation/downloads_page.dart';
 import '../../features/favorites/presentation/favorites_page.dart';
 import '../../features/history/presentation/watch_history_page.dart';

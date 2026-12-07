@@ -57,7 +57,7 @@ class _BridgeTestJavGuruSource extends JavGuruDataSource {
   final List<VideoItem> parsedItems;
   @override
   Future<VideoPageResult> getVideoLists({
-    int page = 1, String order = '', String keyword = '', String tags = '', int limit = 20, CancelToken? cancelToken,
+    int page = 1, String order = '', String keyword = '', String channel = '', String tags = '', int limit = 20, CancelToken? cancelToken,
   }) async {
     final c = clearanceReader();
     if (c.cookie != 'cf_clearance=verified_token') {

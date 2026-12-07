@@ -70,15 +70,21 @@ class InMemorySourceLineCacheStore implements SourceLineCacheStore {
   }
 }
 
-/// JSON file-backed per-source CDN line cache stored under `<cacheDir>/source_lines.json`.
+/// JSON file-backed per-source CDN line cache stored under `<configDir>/source_lines.json`
+/// (with one-time migration from legacy `<legacyCacheDir>/source_lines.json`).
 class FileSourceLineCacheStore implements SourceLineCacheStore {
   FileSourceLineCacheStore({
-    required this.cacheDir,
+    String? configDir,
+    String cacheDir = '',
+    this.legacyCacheDir = '',
     this.fileName = 'source_lines.json',
     this.onDiagnostic,
-  });
+  }) : storageDir = (configDir != null && configDir.trim().isNotEmpty)
+           ? configDir
+           : cacheDir;
 
-  final String cacheDir;
+  final String storageDir;
+  final String legacyCacheDir;
   final String fileName;
   final void Function(ZakoLogLevel level, String tag, String message)?
       onDiagnostic;
@@ -86,18 +92,32 @@ class FileSourceLineCacheStore implements SourceLineCacheStore {
   Map<String, List<String>> _current = const {};
   Future<void> _writeChain = Future<void>.value();
 
-  String get filePath => path.join(cacheDir, fileName);
+  String get filePath => path.join(storageDir, fileName);
 
   @override
   Map<String, List<String>> get current => _current;
 
   @override
   Future<Map<String, List<String>>> load() async {
-    if (cacheDir.trim().isEmpty) return _current;
-    final file = File(filePath);
+    if (storageDir.trim().isEmpty) return _current;
+    final primaryFile = File(filePath);
+    final hasPrimary = await primaryFile.exists();
+    File? sourceFile = hasPrimary ? primaryFile : null;
+    var migratedFromLegacy = false;
+
+    if (sourceFile == null &&
+        legacyCacheDir.trim().isNotEmpty &&
+        legacyCacheDir != storageDir) {
+      final legacyFile = File(path.join(legacyCacheDir, fileName));
+      if (await legacyFile.exists()) {
+        sourceFile = legacyFile;
+        migratedFromLegacy = true;
+      }
+    }
+    if (sourceFile == null) return _current;
+
     try {
-      if (!await file.exists()) return _current;
-      final raw = await file.readAsString();
+      final raw = await sourceFile.readAsString();
       if (raw.trim().isEmpty) return _current;
       final decoded = jsonDecode(raw);
       if (decoded is! Map) return _current;
@@ -106,12 +126,23 @@ class FileSourceLineCacheStore implements SourceLineCacheStore {
         if (entry.key is! String || entry.value is! List) continue;
         final sourceId = (entry.key as String).trim();
         if (sourceId.isEmpty) continue;
-        final lines = _cleanLineNames((entry.value as List).whereType<String>());
+        final lines = _cleanLineNames(
+          (entry.value as List).whereType<String>(),
+          sourceId: sourceId,
+        );
         if (lines.isNotEmpty) {
           parsed[sourceId] = lines;
         }
       }
       _current = Map.unmodifiable(parsed);
+      if (migratedFromLegacy && _current.isNotEmpty) {
+        await _writeToDisk(_current);
+        try {
+          await sourceFile.delete();
+        } on IOException {
+          // Ignore legacy cleanup errors.
+        }
+      }
     } on IOException catch (e) {
       onDiagnostic?.call(
         ZakoLogLevel.warn,
@@ -146,8 +177,8 @@ class FileSourceLineCacheStore implements SourceLineCacheStore {
   }
 
   Future<void> _writeToDisk(Map<String, List<String>> snapshot) async {
-    if (cacheDir.trim().isEmpty) return;
-    final dir = Directory(cacheDir);
+    if (storageDir.trim().isEmpty) return;
+    final dir = Directory(storageDir);
     final target = File(filePath);
     final tmp = File('$filePath.tmp');
     final encoded = const JsonEncoder.withIndent('  ').convert(snapshot);
@@ -170,7 +201,7 @@ class FileSourceLineCacheStore implements SourceLineCacheStore {
   }
 
   Future<void> _deleteOnDisk() async {
-    if (cacheDir.trim().isEmpty) return;
+    if (storageDir.trim().isEmpty) return;
     try {
       final target = File(filePath);
       if (await target.exists()) await target.delete();
@@ -202,7 +233,7 @@ class SourceLineCacheNotifier extends Notifier<Map<String, List<String>>> {
   void recordLines(String sourceId, Iterable<String> rawNames) {
     final normalizedId = sourceId.trim();
     if (normalizedId.isEmpty) return;
-    final incoming = _cleanLineNames(rawNames);
+    final incoming = _cleanLineNames(rawNames, sourceId: normalizedId);
     if (incoming.isEmpty) return;
 
     final existing = state[normalizedId] ?? const <String>[];
@@ -263,12 +294,19 @@ final fetchingSourceLinesProvider =
       FetchingSourceLinesNotifier.new,
     );
 
-List<String> _cleanLineNames(Iterable<String> rawNames) {
+List<String> _cleanLineNames(
+  Iterable<String> rawNames, {
+  String sourceId = '',
+}) {
+  final isNumberedOnlySource = sourceId.isEmpty || sourceId == 'cosav';
   final seen = <String>{};
   final cleaned = <String>[];
   for (final raw in rawNames) {
     final trimmed = raw.trim();
     if (trimmed.isEmpty || isLegacyRegionCdnName(trimmed)) continue;
+    if (!isNumberedOnlySource && RegExp(r'^线路\s*\d+$').hasMatch(trimmed)) {
+      continue;
+    }
     if (seen.add(trimmed)) {
       cleaned.add(trimmed);
     }
@@ -281,7 +319,7 @@ Map<String, List<String>> _freezeMap(Map<String, List<String>> raw) {
   for (final entry in raw.entries) {
     final key = entry.key.trim();
     if (key.isEmpty) continue;
-    final lines = _cleanLineNames(entry.value);
+    final lines = _cleanLineNames(entry.value, sourceId: key);
     if (lines.isNotEmpty) {
       result[key] = lines;
     }

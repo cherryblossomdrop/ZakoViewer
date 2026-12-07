@@ -89,6 +89,12 @@ class AppIconSet {
     required this.newsSelected,
     required this.verified,
     required this.globe,
+    required this.screenRotate,
+    required this.skipPrevious,
+    required this.skipNext,
+    required this.downloading,
+    required this.downloadDone,
+    required this.watchLaterSelected,
   });
 
   final IconData home;
@@ -172,6 +178,12 @@ class AppIconSet {
   final IconData newsSelected;
   final IconData verified;
   final IconData globe;
+  final IconData screenRotate;
+  final IconData skipPrevious;
+  final IconData skipNext;
+  final IconData downloading;
+  final IconData downloadDone;
+  final IconData watchLaterSelected;
 
   /// Backwards-compatible alias for [vip].
   IconData get vipBadge => vip;
@@ -275,6 +287,12 @@ abstract final class AppIcons {
     newsSelected: Icons.newspaper_rounded,
     verified: Icons.verified_user_outlined,
     globe: Icons.language_rounded,
+    screenRotate: Icons.screen_rotation_rounded,
+    skipPrevious: Icons.skip_previous_rounded,
+    skipNext: Icons.skip_next_rounded,
+    downloading: Icons.downloading_rounded,
+    downloadDone: Icons.check_circle_rounded,
+    watchLaterSelected: Icons.watch_later_rounded,
   );
 
   static const AppIconSet fluent = AppIconSet(
@@ -359,6 +377,12 @@ abstract final class AppIcons {
     newsSelected: fluent_ui.FluentIcons.news,
     verified: fluent_ui.FluentIcons.shield_solid,
     globe: fluent_ui.FluentIcons.globe,
+    screenRotate: fluent_ui.FluentIcons.orientation,
+    skipPrevious: fluent_ui.FluentIcons.previous,
+    skipNext: fluent_ui.FluentIcons.next,
+    downloading: fluent_ui.FluentIcons.sync,
+    downloadDone: fluent_ui.FluentIcons.completed_solid,
+    watchLaterSelected: fluent_ui.FluentIcons.skype_circle_clock,
   );
 
   static AppIconSet forStyle(AppVisualStyle style) {

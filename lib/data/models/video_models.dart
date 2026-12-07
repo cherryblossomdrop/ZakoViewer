@@ -2,12 +2,16 @@ import 'package:flutter/foundation.dart';
 
 /// Time window filter options shared across Home feed queries and dialogs.
 enum HomeTimeRange {
-  all('全部'),
-  sevenDays('近7天'),
-  thirtyDays('近30天');
+  all('全部', null),
+  today('今日', 1),
+  sevenDays('本周', 7),
+  thirtyDays('本月', 30),
+  halfYear('半年内', 182),
+  oneYear('一年内', 365);
 
-  const HomeTimeRange(this.label);
+  const HomeTimeRange(this.label, this.maxDays);
   final String label;
+  final int? maxDays;
 }
 
 /// Sort dimension options shared across Home feed queries and dialogs.
@@ -174,6 +178,7 @@ class VideoItem {
 
   /// Ordered searchable text fields inspected by search query matching.
   List<String> get searchableFields => [
+    id,
     title,
     author,
     barcode,

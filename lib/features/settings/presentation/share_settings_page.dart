@@ -12,7 +12,7 @@ import '../../../shared/widgets/zako_shell_scaffold.dart';
 import '../../../shared/widgets/zako_toast.dart';
 import 'settings_tile_widgets.dart';
 
-/// Hidden SFW Chinese steganography share protocol settings subpage.
+/// Hidden SFW Chinese steganography & full-link share settings subpage.
 class ShareSettingsPage extends ConsumerWidget {
   const ShareSettingsPage({super.key});
 
@@ -26,12 +26,7 @@ class ShareSettingsPage extends ConsumerWidget {
     final notifier = ref.read(settingsProvider.notifier);
     final bottomInset = ZakoShellInsets.bottomOf(context);
 
-    final sampleText = ShareCipherCodec.formatShareText(
-      videoId: 'ZK-2026-001',
-      title: 'WinUI 3 原生 Mica 与亚克力合成体验演示',
-      sfwCipherShare: settings.sfwCipherShare,
-      shareIncludeTitle: settings.shareIncludeTitle,
-    );
+    final sampleText = ShareCipherCodec.encode('55519');
 
     return Scaffold(
       backgroundColor: tokens.surfaceColor,
@@ -45,24 +40,17 @@ class ShareSettingsPage extends ConsumerWidget {
         ),
         children: [
           SettingsGroupColumn(
-            title: '分享协议',
+            title: '链接分享',
             children: [
               SettingsSwitchTile(
-                title: '汉字隐写暗号分享',
-                subtitle: '将视频编号编码为常见汉字短语，粘贴至搜索框自动解码',
-                value: settings.sfwCipherShare,
-                borderRadius: segmentedSettingsRadius(tokens, 0, 3),
-                onChanged: notifier.setSfwCipherShare,
-              ),
-              SettingsSwitchTile(
-                title: '复制时附带视频标题',
-                subtitle: '分享文本首行自动附带视频标题便于辨识',
-                value: settings.shareIncludeTitle,
-                borderRadius: segmentedSettingsRadius(tokens, 1, 3),
-                onChanged: notifier.setShareIncludeTitle,
+                title: '开启长按分享复制完整链接',
+                subtitle: '详情页长按（桌面端右键）暗号分享按钮时复制原始链接',
+                value: settings.longPressShareEnabled,
+                borderRadius: segmentedSettingsRadius(tokens, 0, 2),
+                onChanged: notifier.setLongPressShareEnabled,
               ),
               SettingsSegmentedCard(
-                borderRadius: segmentedSettingsRadius(tokens, 2, 3),
+                borderRadius: segmentedSettingsRadius(tokens, 1, 2),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -70,7 +58,7 @@ class ShareSettingsPage extends ConsumerWidget {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(
-                          '分享文本预览',
+                          '暗号示例预览',
                           style: theme.textTheme.bodyMedium?.copyWith(
                             fontWeight: FontWeight.w600,
                           ),
@@ -85,7 +73,7 @@ class ShareSettingsPage extends ConsumerWidget {
                               ClipboardData(text: sampleText),
                             );
                             if (context.mounted) {
-                              ZakoToast.show(context, '已复制示例分享口令');
+                              ZakoToast.show(context, '已复制示例分享暗号');
                             }
                           },
                         ),

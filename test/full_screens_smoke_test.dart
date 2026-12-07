@@ -8,7 +8,7 @@ import 'package:zako_viewer/core/config/app_version.dart';
 import 'package:zako_viewer/core/platform/platform_providers.dart';
 import 'package:zako_viewer/core/platform/platform_storage_bridge.dart';
 import 'package:zako_viewer/core/platform/platform_window_bridge.dart';
-import 'package:zako_viewer/features/detail/presentation/video_detail_page.dart';
+import 'package:zako_viewer/features/detail/detail_api.dart';
 import 'package:zako_viewer/features/downloads/presentation/downloads_page.dart';
 import 'package:zako_viewer/features/favorites/presentation/favorites_page.dart';
 import 'package:zako_viewer/features/history/presentation/watch_history_page.dart';

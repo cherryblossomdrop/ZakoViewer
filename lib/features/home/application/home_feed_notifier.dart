@@ -1,231 +1,33 @@
 import 'dart:async';
 
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/config/app_settings_state.dart';
 import '../../../core/logger/zako_logger.dart';
 import '../../../core/platform/platform_providers.dart';
-import '../../../core/player/playback_source_coordinator.dart';
 import '../../../core/search/search_query_parser.dart';
 import '../../../core/share/share_cipher_codec.dart';
 import '../../../core/webview/web_challenge_models.dart';
 import '../../../data/models/video_models.dart';
 import '../../../data/repositories/catalog_repository.dart';
 import '../../../data/repositories/library_notifiers.dart';
-import '../../../data/source/cosav/cos_models.dart';
+import '../../../data/source/source_filter_catalog.dart';
 import '../../../data/source/video_data_source.dart';
 import '../../news/application/msn_news_notifier.dart';
+import 'home_feed_filter_helper.dart';
+import 'home_feed_remote_helper.dart';
 
-/// Immutable query key for [homeFilteredVideosProvider].
-@immutable
-class HomeFeedQuery {
-  const HomeFeedQuery({
-    required this.searchQuery,
-    required this.selectedCategory,
-    required this.includeVip,
-    required this.timeRange,
-    required this.sortDimension,
-    required this.sortDirection,
-  });
-
-  final String searchQuery;
-  final String selectedCategory;
-  final bool includeVip;
-  final HomeTimeRange timeRange;
-  final HomeSortDimension sortDimension;
-  final HomeSortDirection sortDirection;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      (other is HomeFeedQuery &&
-          other.searchQuery == searchQuery &&
-          other.selectedCategory == selectedCategory &&
-          other.includeVip == includeVip &&
-          other.timeRange == timeRange &&
-          other.sortDimension == sortDimension &&
-          other.sortDirection == sortDirection);
-
-  @override
-  int get hashCode => Object.hash(
-    searchQuery,
-    selectedCategory,
-    includeVip,
-    timeRange,
-    sortDimension,
-    sortDirection,
-  );
-}
-
-/// Parses `MM:SS` or `HH:MM:SS` duration labels into total seconds.
-int parseHomeDurationSeconds(String duration) {
-  final parts = duration.split(':');
-  if (parts.length == 2) {
-    return (int.tryParse(parts[0]) ?? 0) * 60 + (int.tryParse(parts[1]) ?? 0);
-  }
-  if (parts.length == 3) {
-    return (int.tryParse(parts[0]) ?? 0) * 3600 +
-        (int.tryParse(parts[1]) ?? 0) * 60 +
-        (int.tryParse(parts[2]) ?? 0);
-  }
-  return 0;
-}
-
-/// Filters and sorts [catalog] using compound boolean search query semantics.
-List<VideoItem> filterAndSortHomeVideos({
-  required List<VideoItem> catalog,
-  required String searchQuery,
-  required String selectedCategory,
-  required bool includeVip,
-  required HomeTimeRange timeRange,
-  required HomeSortDimension sortDimension,
-  required HomeSortDirection sortDirection,
-}) {
-  final parsed = SearchQueryParser.parse(searchQuery);
-  final filtered = catalog.where((item) {
-    if (!includeVip && item.isVip) return false;
-    if (selectedCategory != '推荐' && item.category != selectedCategory) return false;
-    if (timeRange == HomeTimeRange.sevenDays && item.timestampDaysAgo > 7) return false;
-    if (timeRange == HomeTimeRange.thirtyDays && item.timestampDaysAgo > 30) return false;
-    return parsed.matchesFields(item.searchableFields);
-  }).toList();
-
-  filtered.sort((a, b) {
-    final cmp = switch (sortDimension) {
-      HomeSortDimension.views => a.viewsCount.compareTo(b.viewsCount),
-      HomeSortDimension.publishDate => a.publishDate.compareTo(b.publishDate),
-      HomeSortDimension.duration =>
-        parseHomeDurationSeconds(a.duration).compareTo(parseHomeDurationSeconds(b.duration)),
-    };
-    return sortDirection == HomeSortDirection.desc ? -cmp : cmp;
-  });
-
-  return filtered;
-}
-
-/// Lazily filters, sorts, and caches home feed videos per [HomeFeedQuery].
-final homeFilteredVideosProvider = Provider.family<List<VideoItem>, HomeFeedQuery>((ref, query) {
-  final catalog = ref.watch(catalogVideosProvider);
-  return List.unmodifiable(
-    filterAndSortHomeVideos(
-      catalog: catalog,
-      searchQuery: query.searchQuery,
-      selectedCategory: query.selectedCategory,
-      includeVip: query.includeVip,
-      timeRange: query.timeRange,
-      sortDimension: query.sortDimension,
-      sortDirection: query.sortDirection,
-    ),
-  );
-});
-
-enum HomeFeedStatus { ready, loading, error, dataSourceDisabled }
-
-enum HomeSearchAction { unlockedDataSource, navigateToVideo, invalidShareCipher, appliedSearch }
-
-@immutable
-class HomeSearchOutcome {
-  const HomeSearchOutcome({required this.action, this.targetVideoId});
-
-  final HomeSearchAction action;
-  final String? targetVideoId;
-}
-
-/// Immutable state machine payload for the Home feed screen.
-@immutable
-class HomeFeedState {
-  const HomeFeedState({
-    this.searchQuery = '',
-    this.selectedCategory = '推荐',
-    this.includeVip = true,
-    this.timeRange = HomeTimeRange.all,
-    this.sortDimension = HomeSortDimension.views,
-    this.sortDirection = HomeSortDirection.desc,
-    this.isPaginatedMode = false,
-    this.currentPage = 1,
-    this.showHistoryPanel = false,
-    this.status = HomeFeedStatus.ready,
-    this.errorMessage,
-    this.challengeSourceId,
-    this.challengeUrl,
-    this.remoteItems = const [],
-    this.remoteTotalCount = 0,
-  });
-
-  final String searchQuery;
-  final String selectedCategory;
-  final bool includeVip;
-  final HomeTimeRange timeRange;
-  final HomeSortDimension sortDimension;
-  final HomeSortDirection sortDirection;
-  final bool isPaginatedMode;
-  final int currentPage;
-  final bool showHistoryPanel;
-  final HomeFeedStatus status;
-  final String? errorMessage;
-  final String? challengeSourceId;
-  final String? challengeUrl;
-  final List<VideoItem> remoteItems;
-  final int remoteTotalCount;
-
-  HomeFeedQuery get query => HomeFeedQuery(
-    searchQuery: searchQuery,
-    selectedCategory: selectedCategory,
-    includeVip: includeVip,
-    timeRange: timeRange,
-    sortDimension: sortDimension,
-    sortDirection: sortDirection,
-  );
-
-  bool get hasNonDefaultFilter => !includeVip || timeRange != HomeTimeRange.all;
-
-  bool get hasNonDefaultSort =>
-      sortDimension != HomeSortDimension.views || sortDirection != HomeSortDirection.desc;
-
-  HomeFeedState copyWith({
-    String? searchQuery,
-    String? selectedCategory,
-    bool? includeVip,
-    HomeTimeRange? timeRange,
-    HomeSortDimension? sortDimension,
-    HomeSortDirection? sortDirection,
-    bool? isPaginatedMode,
-    int? currentPage,
-    bool? showHistoryPanel,
-    HomeFeedStatus? status,
-    String? errorMessage,
-    bool clearErrorMessage = false,
-    String? challengeSourceId,
-    String? challengeUrl,
-    List<VideoItem>? remoteItems,
-    int? remoteTotalCount,
-  }) {
-    return HomeFeedState(
-      searchQuery: searchQuery ?? this.searchQuery,
-      selectedCategory: selectedCategory ?? this.selectedCategory,
-      includeVip: includeVip ?? this.includeVip,
-      timeRange: timeRange ?? this.timeRange,
-      sortDimension: sortDimension ?? this.sortDimension,
-      sortDirection: sortDirection ?? this.sortDirection,
-      isPaginatedMode: isPaginatedMode ?? this.isPaginatedMode,
-      currentPage: currentPage ?? this.currentPage,
-      showHistoryPanel: showHistoryPanel ?? this.showHistoryPanel,
-      status: status ?? this.status,
-      errorMessage: clearErrorMessage ? null : (errorMessage ?? this.errorMessage),
-      challengeSourceId: clearErrorMessage ? null : (challengeSourceId ?? this.challengeSourceId),
-      challengeUrl: clearErrorMessage ? null : (challengeUrl ?? this.challengeUrl),
-      remoteItems: remoteItems ?? this.remoteItems,
-      remoteTotalCount: remoteTotalCount ?? this.remoteTotalCount,
-    );
-  }
-}
+export 'home_feed_filter_helper.dart';
 
 /// Manages Home feed query filters, pagination, ciphers, and live/offline load status.
 class HomeFeedNotifier extends Notifier<HomeFeedState> {
   CancelToken? _activeCancelToken;
   List<VideoItem> _rawRemoteItems = const [];
+  String _rawSourceId = 'cosav';
+  bool _rawFromRecommend = false;
+  bool _cosCategoriesRequested = false;
+  final Map<String, SourceScopedFilterSnapshot> _perSourceFilters = {};
 
   @override
   HomeFeedState build() {
@@ -234,23 +36,57 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> {
     final liveMode = ref.watch(liveNetworkModeProvider);
     final cosAvEnabled = ref.read(settingsProvider).cosAvEnabled;
     if (!liveMode) {
-      ref.listen<bool>(settingsProvider.select((s) => s.cosAvEnabled), (prev, next) {
+      ref.listen<bool>(settingsProvider.select((s) => s.cosAvEnabled), (
+        prev,
+        next,
+      ) {
         if (prev == next) return;
         if (!next) {
           _cancelActiveRequest();
           if (ref.read(catalogRepositoryProvider).requiresActivation) {
-            state = state.copyWith(status: HomeFeedStatus.dataSourceDisabled, clearErrorMessage: true);
+            state = state.copyWith(
+              status: HomeFeedStatus.dataSourceDisabled,
+              clearErrorMessage: true,
+            );
           }
         } else {
-          state = state.copyWith(status: HomeFeedStatus.ready, clearErrorMessage: true);
+          state = state.copyWith(
+            status: HomeFeedStatus.ready,
+            clearErrorMessage: true,
+          );
         }
       });
     } else {
       ref.listen<VideoDataSource?>(activeDataSourceProvider, (prev, next) {
         if (next == null) {
           _cancelActiveRequest();
-          state = state.copyWith(status: HomeFeedStatus.dataSourceDisabled, clearErrorMessage: true);
+          state = state.copyWith(
+            status: HomeFeedStatus.dataSourceDisabled,
+            isLoadingMore: false,
+            clearErrorMessage: true,
+          );
         } else if (prev?.id != next.id) {
+          if (prev != null) {
+            _perSourceFilters[prev.id] =
+                SourceScopedFilterSnapshot.fromState(state);
+          }
+          final store = ref.read(sourceFilterCatalogStoreProvider);
+          final targetCatalog =
+              store[next.id] ??
+              (next.id == 'javguru'
+                  ? kDefaultJavGuruFilterCatalog
+                  : kDefaultCosAvFilterCatalog);
+          final restored =
+              (_perSourceFilters[next.id] ?? const SourceScopedFilterSnapshot())
+                  .sanitizeFor(targetCatalog);
+          state = state.copyWith(
+            selectedCategory: restored.category,
+            selectedTag: restored.tag,
+            includeVip: restored.includeVip,
+            timeRange: restored.timeRange,
+            currentPage: 1,
+            isLoadingMore: false,
+          );
           unawaited(refreshLiveFeed());
         }
       });
@@ -266,7 +102,9 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> {
       return const HomeFeedState(status: HomeFeedStatus.loading);
     }
 
-    final requiresActivation = ref.watch(catalogRepositoryProvider.select((r) => r.requiresActivation));
+    final requiresActivation = ref.watch(
+      catalogRepositoryProvider.select((r) => r.requiresActivation),
+    );
     return HomeFeedState(
       status: (requiresActivation && !cosAvEnabled)
           ? HomeFeedStatus.dataSourceDisabled
@@ -279,102 +117,175 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> {
     _activeCancelToken = null;
   }
 
-  List<VideoItem> _filterRemoteItems(List<VideoItem> raw) =>
-      List<VideoItem>.unmodifiable(filterAndSortHomeVideos(
-        catalog: raw,
+  List<VideoItem> _filterRemoteItems(List<VideoItem> raw) {
+    final supportsVip = ref.read(activeSourceFilterCatalogProvider).supportsVipFilter;
+    return List<VideoItem>.unmodifiable(
+      filterAndSortRemoteHomeVideos(
+        remoteItems: raw,
         searchQuery: state.searchQuery,
-        selectedCategory: '推荐',
+        sourceId: _rawSourceId,
         includeVip: state.includeVip,
+        supportsVipFilter: supportsVip,
         timeRange: state.timeRange,
         sortDimension: state.sortDimension,
         sortDirection: state.sortDirection,
-      ));
+        applyClientSort: state.hasUserAppliedSort,
+      ),
+    );
+  }
+
+  Future<void> _warmCosAvCategories() async {
+    try {
+      final cats = await ref.read(cosApiClientProvider).getVideoCategories();
+      if (ref.mounted && cats.isNotEmpty) {
+        ref
+            .read(sourceFilterCatalogStoreProvider.notifier)
+            .mergeCosAvCategories(cats);
+      }
+    } catch (_) {}
+  }
 
   /// Fetches live feed from [activeDataSourceProvider] when live mode is active.
   Future<void> refreshLiveFeed() async {
     if (!ref.mounted || !ref.read(liveNetworkModeProvider)) return;
     final dataSource = ref.read(activeDataSourceProvider);
     if (dataSource == null) {
-      state = state.copyWith(status: HomeFeedStatus.dataSourceDisabled, clearErrorMessage: true);
+      state = state.copyWith(
+        status: HomeFeedStatus.dataSourceDisabled,
+        isLoadingMore: false,
+        clearErrorMessage: true,
+      );
       return;
     }
 
     _cancelActiveRequest();
     final token = CancelToken();
     _activeCancelToken = token;
-    state = state.copyWith(status: HomeFeedStatus.loading, clearErrorMessage: true);
+    state = state.copyWith(
+      status: HomeFeedStatus.loading,
+      isLoadingMore: false,
+      clearErrorMessage: true,
+    );
+
+    if (dataSource.id == 'cosav' && !_cosCategoriesRequested) {
+      _cosCategoriesRequested = true;
+      unawaited(_warmCosAvCategories());
+    }
 
     try {
-      final parsed = SearchQueryParser.parse(state.searchQuery);
-      final useRecommend =
-          state.selectedCategory == '推荐' && state.searchQuery.trim().isEmpty && state.currentPage == 1;
-      final List<VideoItem> fetched;
-      final int totalCount;
-      if (useRecommend) {
-        fetched = await dataSource.getRecommend(cancelToken: token);
-        totalCount = fetched.length;
-      } else {
-        final order =
-            (state.selectedCategory == '最新' || state.sortDimension == HomeSortDimension.publishDate)
-                ? 'mr'
-                : 'mv';
-        final result = await dataSource.getVideoLists(
-          page: state.currentPage,
-          order: order,
-          keyword: parsed.mainKeyword,
-          cancelToken: token,
-        );
-        fetched = result.items;
-        totalCount = result.totalCount;
-      }
-
+      final fetched = await fetchHomeRemoteFeed(
+        dataSource: dataSource,
+        state: state,
+        catalog: ref.read(activeSourceFilterCatalogProvider),
+        cancelToken: token,
+      );
       if (!ref.mounted || token.isCancelled) return;
-      _rawRemoteItems = List<VideoItem>.unmodifiable(fetched);
-      ref.read(remoteVideosCacheProvider.notifier).putAll(fetched);
-      for (final item in fetched) {
-        final lines = PlaybackSourceCoordinator.collectCandidateLines(item);
-        if (lines.isNotEmpty) {
-          final srcId = resolveVideoSourceId(item, fallbackActiveSourceId: dataSource.id);
-          ref.read(sourceLineCacheProvider.notifier).recordLines(srcId, [for (final l in lines) l.name]);
-          break;
-        }
-      }
+      _rawFromRecommend = fetched.fromRecommend;
+      _rawSourceId = dataSource.id;
+      _rawRemoteItems = List<VideoItem>.unmodifiable(fetched.items);
+      ref.read(remoteVideosCacheProvider.notifier).putAll(fetched.items);
+      recordHomeSourceMetadata(ref, dataSource, fetched.items);
       state = state.copyWith(
         status: HomeFeedStatus.ready,
         remoteItems: _filterRemoteItems(_rawRemoteItems),
-        remoteTotalCount: totalCount,
+        remoteTotalCount: fetched.totalCount,
+        remotePageSize: fetched.pageSize,
+        hasMoreRemote: fetched.hasMore,
+        isLoadingMore: false,
         clearErrorMessage: true,
       );
     } on CloudflareChallengeException catch (e) {
       if (!ref.mounted || token.isCancelled) return;
       state = state.copyWith(
         status: HomeFeedStatus.error,
+        isLoadingMore: false,
         errorMessage: e.message,
         challengeSourceId: e.sourceId,
         challengeUrl: e.targetUrl,
       );
-    } on CosApiException catch (e) {
-      if (!ref.mounted || token.isCancelled) return;
-      state = state.copyWith(status: HomeFeedStatus.error, errorMessage: e.rawMessage);
     } on DioException catch (e) {
       if (CancelToken.isCancel(e) || !ref.mounted) return;
-      final message = switch (e.type) {
-        DioExceptionType.connectionTimeout ||
-        DioExceptionType.sendTimeout ||
-        DioExceptionType.receiveTimeout => '网络请求超时，请检查网络连接',
-        _ => e.response?.statusCode == 429 ? '搜索请求过于频繁，请稍候再试' : '网络连接失败，请稍后重试',
-      };
-      state = state.copyWith(status: HomeFeedStatus.error, errorMessage: message);
+      state = state.copyWith(
+        status: HomeFeedStatus.error,
+        isLoadingMore: false,
+        errorMessage: formatHomeRemoteErrorMessage(e),
+      );
+    } catch (e) {
+      if (!ref.mounted || token.isCancelled) return;
+      state = state.copyWith(
+        status: HomeFeedStatus.error,
+        isLoadingMore: false,
+        errorMessage: formatHomeRemoteErrorMessage(e),
+      );
+    }
+  }
+
+  /// Loads and appends the next remote page when scrolling near bottom in waterfall mode.
+  Future<void> loadMore() async {
+    if (!ref.mounted ||
+        !ref.read(liveNetworkModeProvider) ||
+        state.isPaginatedMode ||
+        state.status != HomeFeedStatus.ready ||
+        state.isLoadingMore ||
+        !state.hasMoreRemote) {
+      return;
+    }
+    final dataSource = ref.read(activeDataSourceProvider);
+    if (dataSource == null) return;
+
+    final token = CancelToken();
+    _activeCancelToken = token;
+    final nextPage = state.currentPage + 1;
+    state = state.copyWith(isLoadingMore: true);
+
+    try {
+      final fetched = await fetchNextHomeRemotePage(
+        dataSource: dataSource,
+        state: state,
+        catalog: ref.read(activeSourceFilterCatalogProvider),
+        existingRawItems: _rawRemoteItems,
+        nextPage: nextPage,
+        cancelToken: token,
+      );
+      if (!ref.mounted || token.isCancelled) return;
+      final seen = <String>{};
+      final combined = <VideoItem>[
+        for (final v in [..._rawRemoteItems, ...fetched.items])
+          if (seen.add(v.id)) v,
+      ];
+      _rawSourceId = dataSource.id;
+      _rawRemoteItems = List<VideoItem>.unmodifiable(combined);
+      if (fetched.items.isNotEmpty) {
+        ref.read(remoteVideosCacheProvider.notifier).putAll(fetched.items);
+        recordHomeSourceMetadata(
+          ref,
+          dataSource,
+          fetched.items,
+          warmLinesIfMissing: false,
+        );
+      }
+      state = state.copyWith(
+        currentPage: nextPage,
+        remoteItems: _filterRemoteItems(_rawRemoteItems),
+        remoteTotalCount: fetched.totalCount,
+        remotePageSize: fetched.pageSize,
+        hasMoreRemote: fetched.hasMore,
+        isLoadingMore: false,
+      );
     } catch (_) {
       if (!ref.mounted || token.isCancelled) return;
-      state = state.copyWith(status: HomeFeedStatus.error, errorMessage: '加载失败，请稍后重试');
+      state = state.copyWith(isLoadingMore: false);
     }
   }
 
   /// Applies an external route query parameter without touching search history.
   void applyExternalQuery(String rawQuery) {
     if (rawQuery.isEmpty) return;
-    state = state.copyWith(searchQuery: rawQuery, currentPage: 1, showHistoryPanel: false);
+    state = state.copyWith(
+      searchQuery: rawQuery,
+      currentPage: 1,
+      showHistoryPanel: false,
+    );
     if (ref.read(liveNetworkModeProvider)) unawaited(refreshLiveFeed());
   }
 
@@ -400,20 +311,66 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> {
     if (ref.read(liveNetworkModeProvider)) unawaited(refreshLiveFeed());
   }
 
-  void applyFilter({required bool includeVip, required HomeTimeRange timeRange}) {
-    state = state.copyWith(includeVip: includeVip, timeRange: timeRange, currentPage: 1);
-    if (ref.read(liveNetworkModeProvider)) {
+  /// Selects a tag chip cleanly without mutating [HomeFeedState.searchQuery].
+  void selectTag(String tag) {
+    if (state.selectedTag == tag && state.currentPage == 1) return;
+    state = state.copyWith(selectedTag: tag, currentPage: 1);
+    if (ref.read(liveNetworkModeProvider)) unawaited(refreshLiveFeed());
+  }
+
+  /// Toggles [tag] on or off without mutating [HomeFeedState.searchQuery].
+  void toggleTag(String tag) => selectTag(state.selectedTag == tag ? '' : tag);
+
+  void applyFilter({
+    String? category,
+    String? tag,
+    required bool includeVip,
+    required HomeTimeRange timeRange,
+  }) {
+    final nextCategory = category ?? state.selectedCategory;
+    final nextTag = tag ?? state.selectedTag;
+    final supportsVip = ref.read(activeSourceFilterCatalogProvider).supportsVipFilter;
+    final safeIncludeVip = supportsVip ? includeVip : true;
+    final serverQueryChanged =
+        nextCategory != state.selectedCategory ||
+        nextTag != state.selectedTag ||
+        (timeRange != HomeTimeRange.all) != (state.timeRange != HomeTimeRange.all);
+
+    state = state.copyWith(
+      selectedCategory: nextCategory,
+      selectedTag: nextTag,
+      includeVip: safeIncludeVip,
+      timeRange: timeRange,
+      currentPage: 1,
+    );
+    if (!ref.read(liveNetworkModeProvider)) return;
+    if (serverQueryChanged || _rawRemoteItems.isEmpty || _rawFromRecommend) {
+      unawaited(refreshLiveFeed());
+    } else {
       state = state.copyWith(remoteItems: _filterRemoteItems(_rawRemoteItems));
     }
   }
 
-  void applySort({required HomeSortDimension dimension, required HomeSortDirection direction}) {
-    state = state.copyWith(sortDimension: dimension, sortDirection: direction, currentPage: 1);
+  void applySort({
+    required HomeSortDimension dimension,
+    required HomeSortDirection direction,
+  }) {
+    state = state.copyWith(
+      sortDimension: dimension,
+      sortDirection: direction,
+      hasUserAppliedSort: true,
+      currentPage: 1,
+    );
     if (ref.read(liveNetworkModeProvider)) unawaited(refreshLiveFeed());
   }
 
   void toggleLayoutMode() {
-    state = state.copyWith(isPaginatedMode: !state.isPaginatedMode, currentPage: 1);
+    final nextPaginated = !state.isPaginatedMode;
+    final needsReload =
+        ref.read(liveNetworkModeProvider) &&
+        (state.currentPage > 1 || _rawRemoteItems.length > state.remotePageSize);
+    state = state.copyWith(isPaginatedMode: nextPaginated, currentPage: 1);
+    if (needsReload) unawaited(refreshLiveFeed());
   }
 
   /// Navigates to a 1-based [page] clamped to `[1, totalPages]`.
@@ -441,7 +398,10 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> {
     final requiresActivation = ref.read(catalogRepositoryProvider).requiresActivation;
     final cosAvEnabled = ref.read(settingsProvider).cosAvEnabled;
     if (requiresActivation && !cosAvEnabled) {
-      state = state.copyWith(status: HomeFeedStatus.dataSourceDisabled, clearErrorMessage: true);
+      state = state.copyWith(
+        status: HomeFeedStatus.dataSourceDisabled,
+        clearErrorMessage: true,
+      );
       return;
     }
     state = state.copyWith(status: HomeFeedStatus.ready, clearErrorMessage: true);
@@ -479,7 +439,10 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> {
     if (ShareCipherCodec.containsCipherMarker(trimmed)) {
       final decodedId = ShareCipherCodec.decode(trimmed);
       if (decodedId != null) {
-        return HomeSearchOutcome(action: HomeSearchAction.navigateToVideo, targetVideoId: decodedId);
+        return HomeSearchOutcome(
+          action: HomeSearchAction.navigateToVideo,
+          targetVideoId: decodedId,
+        );
       }
       return const HomeSearchOutcome(action: HomeSearchAction.invalidShareCipher);
     }
@@ -493,4 +456,6 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> {
   }
 }
 
-final homeFeedProvider = NotifierProvider<HomeFeedNotifier, HomeFeedState>(HomeFeedNotifier.new);
+final homeFeedProvider = NotifierProvider<HomeFeedNotifier, HomeFeedState>(
+  HomeFeedNotifier.new,
+);

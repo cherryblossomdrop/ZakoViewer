@@ -18,6 +18,9 @@ class ZakoFilterBar extends StatelessWidget {
     required this.categories,
     required this.selectedCategory,
     required this.onSelectCategory,
+    this.quickTags = const [],
+    this.selectedTag = '',
+    this.onToggleTag,
   });
 
   final bool hasActiveFilter;
@@ -29,11 +32,19 @@ class ZakoFilterBar extends StatelessWidget {
   final List<String> categories;
   final String selectedCategory;
   final ValueChanged<String> onSelectCategory;
+  final List<String> quickTags;
+  final String selectedTag;
+  final ValueChanged<String>? onToggleTag;
 
   @override
   Widget build(BuildContext context) {
     final tokens = AppTokens.of(context);
     final icons = AppIcons.of(context);
+    final categorySet = categories.toSet();
+    final visibleTags = [
+      for (final tag in quickTags)
+        if (!categorySet.contains(tag) || tag == selectedTag) tag,
+    ];
 
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
@@ -70,6 +81,22 @@ class ZakoFilterBar extends StatelessWidget {
               onTap: () => onSelectCategory(category),
             ),
             SizedBox(width: tokens.sm),
+          ],
+          if (visibleTags.isNotEmpty && onToggleTag != null) ...[
+            Container(
+              width: tokens.borderWidth,
+              height: tokens.iconMd,
+              color: tokens.borderColor,
+            ),
+            SizedBox(width: tokens.sm),
+            for (final tag in visibleTags) ...[
+              _CategoryToggleChip(
+                label: tag,
+                selected: tag == selectedTag,
+                onTap: () => onToggleTag!(tag),
+              ),
+              SizedBox(width: tokens.sm),
+            ],
           ],
         ],
       ),

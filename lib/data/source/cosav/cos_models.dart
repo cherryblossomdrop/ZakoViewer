@@ -2,6 +2,7 @@ import 'dart:io';
 
 import '../../../core/duration/video_duration_manager.dart';
 import '../../models/video_models.dart';
+import 'cos_json_helpers.dart';
 
 /// Exception thrown when the CosAV API returns an HTTP or business error.
 class CosApiException implements IOException {
@@ -26,8 +27,8 @@ class CosApiResponse {
 
   factory CosApiResponse.fromJson(Map<String, dynamic> json) {
     return CosApiResponse(
-      code: _lenientInt(json['code']) ?? 0,
-      status: _lenientInt(json['status']),
+      code: lenientCosInt(json['code']) ?? 0,
+      status: lenientCosInt(json['status']),
       data: json['data']?.toString(),
       msg: json['msg']?.toString(),
       message: json['message']?.toString(),
@@ -58,16 +59,16 @@ class CosComment {
 
   factory CosComment.fromJson(Map<String, dynamic> json) {
     return CosComment(
-      cid: _nonEmptyStr(json['CID']),
-      id: _nonEmptyStr(json['id']),
-      username: _nonEmptyStr(json['username']),
-      nickname: _nonEmptyStr(json['nickname']),
-      userAvatar: _nonEmptyStr(json['user_avatar']),
-      avatar: _nonEmptyStr(json['avatar']),
-      comment: _nonEmptyStr(json['comment']),
-      content: _nonEmptyStr(json['content']),
-      addtime: _nonEmptyStr(json['addtime']),
-      createdAt: _nonEmptyStr(json['created_at']),
+      cid: nonEmptyCosStr(json['CID']),
+      id: nonEmptyCosStr(json['id']),
+      username: nonEmptyCosStr(json['username']),
+      nickname: nonEmptyCosStr(json['nickname']),
+      userAvatar: nonEmptyCosStr(json['user_avatar']),
+      avatar: nonEmptyCosStr(json['avatar']),
+      comment: nonEmptyCosStr(json['comment']),
+      content: nonEmptyCosStr(json['content']),
+      addtime: nonEmptyCosStr(json['addtime']),
+      createdAt: nonEmptyCosStr(json['created_at']),
     );
   }
 
@@ -151,40 +152,40 @@ class CosVideoItem {
     return CosVideoItem(
       id: (json['id'] ?? '').toString(),
       title: (json['title'] ?? '').toString(),
-      photo: _nonEmptyStr(json['photo']),
-      videoImg: _nonEmptyStr(json['video_img']),
-      img: _nonEmptyStr(json['img']),
-      cover: _nonEmptyStr(json['cover']),
-      duration: _nonEmptyStr(json['duration']),
-      viewnumber: _nonEmptyStr(json['viewnumber']),
+      photo: nonEmptyCosStr(json['photo']),
+      videoImg: nonEmptyCosStr(json['video_img']),
+      img: nonEmptyCosStr(json['img']),
+      cover: nonEmptyCosStr(json['cover']),
+      duration: nonEmptyCosStr(json['duration']),
+      viewnumber: nonEmptyCosStr(json['viewnumber']),
       hits: json['hits'],
       views: json['views'],
-      adddate: _nonEmptyStr(json['adddate']),
-      addtime: _nonEmptyStr(json['addtime']),
+      adddate: nonEmptyCosStr(json['adddate']),
+      addtime: nonEmptyCosStr(json['addtime']),
       addtimestamp: json['addtimestamp'],
-      barcode: _nonEmptyStr(json['barcode']),
-      author: _nonEmptyStr(json['author']),
-      cosRole: _nonEmptyStr(json['cos_role']),
-      cosWorks: _nonEmptyStr(json['cos_works']),
-      company: _nonEmptyStr(json['company']),
-      series: _nonEmptyStr(json['series']),
-      channelName: _nonEmptyStr(json['channel_name']),
+      barcode: nonEmptyCosStr(json['barcode']),
+      author: nonEmptyCosStr(json['author']),
+      cosRole: nonEmptyCosStr(json['cos_role']),
+      cosWorks: nonEmptyCosStr(json['cos_works']),
+      company: nonEmptyCosStr(json['company']),
+      series: nonEmptyCosStr(json['series']),
+      channelName: nonEmptyCosStr(json['channel_name']),
       tags: json['tags'],
       isExclusive: json['is_exclusive'],
       isVip: json['is_vip'],
       canPlay: json['can_play'],
       canPlayStatus: json['can_play_status'],
-      canPlayMsg: _nonEmptyStr(json['can_play_msg']),
-      type: _nonEmptyStr(json['type']),
-      username: _nonEmptyStr(json['username']),
-      videoUrls: _lenientStringList(json['video_url']),
-      videoUrlsVip: _lenientStringList(json['video_url_vip']),
-      videoUrlsMp4: _lenientStringList(json['video_url_mp4']),
-      videoUrlsMp4Vip: _lenientStringList(json['video_url_mp4_vip']),
-      videoUrlsCompat: _lenientStringList(json['video_url_compat']),
-      videoUrlsCompatVip: _lenientStringList(json['video_url_compat_vip']),
-      comments: _lenientCommentList(json['comments']),
-      relatedVideos: _lenientVideoList(json['cnxh']),
+      canPlayMsg: nonEmptyCosStr(json['can_play_msg']),
+      type: nonEmptyCosStr(json['type']),
+      username: nonEmptyCosStr(json['username']),
+      videoUrls: lenientCosStringList(json['video_url']),
+      videoUrlsVip: lenientCosStringList(json['video_url_vip']),
+      videoUrlsMp4: lenientCosStringList(json['video_url_mp4']),
+      videoUrlsMp4Vip: lenientCosStringList(json['video_url_mp4_vip']),
+      videoUrlsCompat: lenientCosStringList(json['video_url_compat']),
+      videoUrlsCompatVip: lenientCosStringList(json['video_url_compat_vip']),
+      comments: lenientCosCommentList(json['comments']),
+      relatedVideos: lenientCosVideoList(json['cnxh']),
     );
   }
 
@@ -229,8 +230,9 @@ class CosVideoItem {
       photo ?? videoImg ?? img ?? cover ?? '';
 
   bool get isVipEarlyAccess {
-    final exclusive = _lenientBool(isExclusive);
-    final cantPlay = canPlay != null ? !_lenientBool(canPlay, defaultValue: true) : false;
+    final exclusive = lenientCosBool(isExclusive);
+    final cantPlay =
+        canPlay != null ? !lenientCosBool(canPlay, defaultValue: true) : false;
     final hasUnlockMsg = canPlayMsg != null &&
         canPlayMsg!.isNotEmpty &&
         (canPlayMsg!.contains('解锁') ||
@@ -265,9 +267,9 @@ class CosVideoItem {
   int get displayViews {
     final vn = int.tryParse((viewnumber ?? '').trim());
     if (vn != null) return vn;
-    final h = _lenientInt(hits);
+    final h = lenientCosInt(hits);
     if (h != null) return h;
-    final v = _lenientInt(views);
+    final v = lenientCosInt(views);
     if (v != null) return v;
     return 0;
   }
@@ -302,6 +304,13 @@ class CosVideoItem {
         ? '${(viewsVal / 10000).toStringAsFixed(1)}万'
         : '$viewsVal';
     final publishDate = _resolvePublishDate();
+    final mergedTags = <String>[];
+    for (final candidate in [cosRole, cosWorks, ...tagList]) {
+      final cleaned = candidate?.trim() ?? '';
+      if (cleaned.isNotEmpty && !mergedTags.contains(cleaned)) {
+        mergedTags.add(cleaned);
+      }
+    }
     return VideoItem(
       id: id,
       title: title.trim(),
@@ -317,7 +326,7 @@ class CosVideoItem {
           ? '1080P'
           : 'HD',
       category: channelName ?? type ?? '推荐',
-      tags: tagList,
+      tags: mergedTags,
       company: company ?? '',
       series: series ?? cosWorks ?? '',
       isVip: isVipEarlyAccess,
@@ -336,7 +345,7 @@ class CosVideoItem {
     if (addtime != null && addtime!.isNotEmpty) {
       return addtime!.split(' ').first;
     }
-    final ts = _lenientInt(addtimestamp);
+    final ts = lenientCosInt(addtimestamp);
     if (ts != null && ts > 0) {
       final dt = DateTime.fromMillisecondsSinceEpoch(ts * 1000);
       final mm = dt.month.toString().padLeft(2, '0');
@@ -347,7 +356,7 @@ class CosVideoItem {
   }
 
   int _resolveDaysAgo(String publishDate) {
-    final ts = _lenientInt(addtimestamp);
+    final ts = lenientCosInt(addtimestamp);
     if (ts != null && ts > 0) {
       final dt = DateTime.fromMillisecondsSinceEpoch(ts * 1000);
       return DateTime.now().difference(dt).inDays.clamp(0, 36500);
@@ -372,23 +381,23 @@ class CosVideoListResponse {
     this.totalCnt,
     this.total,
     this.lastpage,
-    this.page = 1,
-    this.limit = 20,
+    this.page = 0,
+    this.limit = 30,
   });
 
   factory CosVideoListResponse.fromJson(Map<String, dynamic> json) {
     return CosVideoListResponse(
-      code: _lenientInt(json['code']),
-      status: _lenientInt(json['status']),
-      msg: _nonEmptyStr(json['msg']),
-      message: _nonEmptyStr(json['message']),
-      list: json['list'] != null ? _lenientVideoList(json['list']) : null,
-      lists: json['lists'] != null ? _lenientVideoList(json['lists']) : null,
+      code: lenientCosInt(json['code']),
+      status: lenientCosInt(json['status']),
+      msg: nonEmptyCosStr(json['msg']),
+      message: nonEmptyCosStr(json['message']),
+      list: json['list'] != null ? lenientCosVideoList(json['list']) : null,
+      lists: json['lists'] != null ? lenientCosVideoList(json['lists']) : null,
       totalCnt: json['totalCnt'],
       total: json['total'],
       lastpage: json['lastpage'],
-      page: _lenientInt(json['page']) ?? 1,
-      limit: _lenientInt(json['limit']) ?? 20,
+      page: lenientCosInt(json['page']) ?? 0,
+      limit: lenientCosInt(json['limit']) ?? 30,
     );
   }
 
@@ -407,64 +416,5 @@ class CosVideoListResponse {
   List<CosVideoItem> get items => list ?? lists ?? const [];
 
   int get totalCount =>
-      _lenientInt(totalCnt) ?? _lenientInt(total) ?? items.length;
-}
-
-String? _nonEmptyStr(dynamic value) {
-  if (value == null) return null;
-  final str = value.toString().trim();
-  return str.isEmpty ? null : str;
-}
-
-int? _lenientInt(dynamic value) {
-  if (value is int) return value;
-  if (value is num) return value.toInt();
-  if (value is String) return int.tryParse(value.trim());
-  return null;
-}
-
-bool _lenientBool(dynamic value, {bool defaultValue = false}) {
-  if (value is bool) return value;
-  if (value is num) return value.toInt() == 1;
-  if (value is String) {
-    final lower = value.trim().toLowerCase();
-    if (lower == '1' || lower == 'true') return true;
-    if (lower == '0' || lower == 'false') return false;
-  }
-  return defaultValue;
-}
-
-List<String> _lenientStringList(dynamic value) {
-  if (value is! List) return const [];
-  return [
-    for (final entry in value)
-      if (entry != null && entry.toString().trim().isNotEmpty)
-        entry.toString().trim(),
-  ];
-}
-
-List<CosComment> _lenientCommentList(dynamic value) {
-  if (value is! List) return const [];
-  final result = <CosComment>[];
-  for (final entry in value) {
-    if (entry is Map<String, dynamic>) {
-      result.add(CosComment.fromJson(entry));
-    } else if (entry is Map) {
-      result.add(CosComment.fromJson(Map<String, dynamic>.from(entry)));
-    }
-  }
-  return result;
-}
-
-List<CosVideoItem> _lenientVideoList(dynamic value) {
-  if (value is! List) return const [];
-  final result = <CosVideoItem>[];
-  for (final entry in value) {
-    if (entry is Map<String, dynamic>) {
-      result.add(CosVideoItem.fromJson(entry));
-    } else if (entry is Map) {
-      result.add(CosVideoItem.fromJson(Map<String, dynamic>.from(entry)));
-    }
-  }
-  return result;
+      lenientCosInt(totalCnt) ?? lenientCosInt(total) ?? items.length;
 }

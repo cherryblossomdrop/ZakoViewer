@@ -10,17 +10,22 @@ import 'package:window_manager/window_manager.dart' as wm;
 import '../logger/zako_logger.dart';
 import '../theme/app_visual_style.dart';
 
+/// Preferred screen orientation targets for platforms supporting rotation.
+enum ScreenOrientationMode { systemDefault, landscape, portrait }
+
 /// Pure Dart abstraction over platform window chrome and native surface effects.
 abstract interface class PlatformWindowBridge {
   AppVisualStyle get defaultVisualStyle;
   bool get usesCustomTitleBar;
   bool get supportsNativeWindowEffects;
+  bool get supportsScreenOrientation;
   Size get minimumWindowSize;
   String? get primarySystemFontFamily;
   List<String> get systemFontFallback;
 
   Future<void> initialize();
   Future<void> applyVisualStyle(AppVisualStyle style, Brightness brightness);
+  Future<void> setPreferredScreenOrientation(ScreenOrientationMode mode);
   Future<void> minimize();
   Future<void> toggleMaximize();
   Future<bool> isMaximized();
@@ -63,6 +68,9 @@ class WindowsWindowBridge implements PlatformWindowBridge {
 
   @override
   bool get supportsNativeWindowEffects => true;
+
+  @override
+  bool get supportsScreenOrientation => false;
 
   @override
   Size get minimumWindowSize => const Size(360, 540);
@@ -204,6 +212,9 @@ class WindowsWindowBridge implements PlatformWindowBridge {
   }
 
   @override
+  Future<void> setPreferredScreenOrientation(ScreenOrientationMode mode) async {}
+
+  @override
   Future<void> minimize() async {
     _resolveWindow()?.minimize();
   }
@@ -246,6 +257,9 @@ class AndroidWindowBridge implements PlatformWindowBridge {
   bool get supportsNativeWindowEffects => false;
 
   @override
+  bool get supportsScreenOrientation => true;
+
+  @override
   Size get minimumWindowSize => const Size(360, 540);
 
   @override
@@ -268,6 +282,19 @@ class AndroidWindowBridge implements PlatformWindowBridge {
     Brightness brightness,
   ) async {
     _applySystemBars(brightness);
+  }
+
+  @override
+  Future<void> setPreferredScreenOrientation(ScreenOrientationMode mode) async {
+    final orientations = switch (mode) {
+      ScreenOrientationMode.systemDefault => const <DeviceOrientation>[],
+      ScreenOrientationMode.landscape => const [
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ],
+      ScreenOrientationMode.portrait => const [DeviceOrientation.portraitUp],
+    };
+    await SystemChrome.setPreferredOrientations(orientations);
   }
 
   void _applySystemBars(Brightness brightness) {
@@ -306,6 +333,9 @@ class NoopWindowBridge implements PlatformWindowBridge {
   AppVisualStyle? lastAppliedStyle;
   Brightness? lastAppliedBrightness;
   int applyCount = 0;
+  bool supportsOrientationOverride = false;
+  ScreenOrientationMode? lastOrientationMode;
+  int orientationCallCount = 0;
 
   @override
   AppVisualStyle get defaultVisualStyle => AppVisualStyle.material3;
@@ -315,6 +345,9 @@ class NoopWindowBridge implements PlatformWindowBridge {
 
   @override
   bool get supportsNativeWindowEffects => false;
+
+  @override
+  bool get supportsScreenOrientation => supportsOrientationOverride;
 
   @override
   Size get minimumWindowSize => const Size(360, 540);
@@ -336,6 +369,12 @@ class NoopWindowBridge implements PlatformWindowBridge {
     lastAppliedStyle = style;
     lastAppliedBrightness = brightness;
     applyCount += 1;
+  }
+
+  @override
+  Future<void> setPreferredScreenOrientation(ScreenOrientationMode mode) async {
+    lastOrientationMode = mode;
+    orientationCallCount += 1;
   }
 
   @override

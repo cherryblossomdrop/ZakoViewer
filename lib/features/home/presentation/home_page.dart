@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,12 +7,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/config/app_settings_state.dart';
 import '../../../core/platform/platform_providers.dart';
+import '../../../core/player/playback_queue_provider.dart';
 import '../../../core/theme/app_layout.dart';
 import '../../../core/theme/app_tokens.dart';
-import '../../../core/webview/web_challenge_dialog.dart';
 import '../../../data/models/video_models.dart';
 import '../../../data/repositories/library_notifiers.dart';
 import '../../../data/source/msn/msn_news_models.dart';
+import '../../../data/source/source_filter_catalog.dart';
 import '../../../shared/widgets/zako_filter_bar.dart';
 import '../../../shared/widgets/zako_glass_surface.dart';
 import '../../../shared/widgets/zako_search_bar.dart';
@@ -26,7 +28,6 @@ import 'home_action_helper.dart';
 import 'home_chrome_widgets.dart';
 import 'home_dialogs_and_sheets.dart';
 
-const List<String> _kHomeCategories = ['推荐', '最新', '热门', '精选'];
 const int _kPageSize = 6;
 
 /// Full Home feed screen backed by [homeFeedProvider] state machine.
@@ -97,6 +98,7 @@ class _HomePageState extends ConsumerState<HomePage> {
         ZakoToast.show(context, '已解锁隐藏数据源');
       case HomeSearchAction.navigateToVideo:
         if (outcome.targetVideoId != null) {
+          ref.read(playbackQueueProvider.notifier).clear();
           context.push('/video/${outcome.targetVideoId}');
         }
       case HomeSearchAction.invalidShareCipher:
@@ -106,70 +108,15 @@ class _HomePageState extends ConsumerState<HomePage> {
     }
   }
 
-  String _shortDate(String publishDate) {
-    final parts = publishDate.split('-');
-    if (parts.length == 3) {
-      return '${parts[1]}-${parts[2]}';
-    }
-    return publishDate;
-  }
-
-  ZakoVideoCardData _toCardData(VideoItem item, bool isLocalCached) {
-    return ZakoVideoCardData(
-      id: item.id,
-      title: item.title,
-      author: item.author,
-      viewsLabel: item.viewsLabel,
-      dateLabel: _shortDate(item.publishDate),
-      duration: item.duration,
-      sizeLabel: item.sizeLabel,
-      category: item.category,
-      isLocalCached: isLocalCached,
-      isVipEarlyAccess: item.isVip,
-      posterSeed: item.posterSeed,
-      coverUrl: item.coverUrl,
+  void _openVideoDetail(VideoItem item, List<VideoItem> queueVideos) {
+    final completed = ref.read(completedDownloadsProvider);
+    ref.read(playbackQueueProvider.notifier).setVideoIds(
+      'home',
+      queueVideos.map((v) => v.id),
+      completedDownloads: completed,
     );
-  }
-
-  void _openVideoDetail(VideoItem item) {
     ref.read(watchHistoryStoreProvider.notifier).recordWatch(item);
     context.push('/video/${item.id}');
-  }
-
-  Future<void> _openFilterDialog(HomeFeedState feedState) async {
-    final result = await showHomeFilterDialog(
-      context: context,
-      initialIncludeVip: feedState.includeVip,
-      initialTimeRange: feedState.timeRange,
-    );
-    if (result != null && mounted) {
-      ref.read(homeFeedProvider.notifier).applyFilter(includeVip: result.includeVip, timeRange: result.timeRange);
-    }
-  }
-
-  Future<void> _openSortDialog(HomeFeedState feedState) async {
-    final result = await showHomeSortDialog(
-      context: context,
-      initialDimension: feedState.sortDimension,
-      initialDirection: feedState.sortDirection,
-    );
-    if (result != null && mounted) {
-      ref.read(homeFeedProvider.notifier).applySort(dimension: result.dimension, direction: result.direction);
-    }
-  }
-
-  Future<void> _openMsnFilterDialog(MsnNewsState msnState) async {
-    final range = await showMsnFilterDialog(context: context, initialTimeRange: msnState.timeRange);
-    if (range != null && mounted) {
-      ref.read(msnNewsProvider.notifier).applyFilter(timeRange: range);
-    }
-  }
-
-  Future<void> _openMsnSortDialog(MsnNewsState msnState) async {
-    final newest = await showMsnSortDialog(context: context, initialNewestFirst: msnState.sortNewestFirst);
-    if (newest != null && mounted) {
-      ref.read(msnNewsProvider.notifier).applySort(sortNewestFirst: newest);
-    }
   }
 
   void _jumpToPage(int target, int totalPages) {
@@ -178,20 +125,12 @@ class _HomePageState extends ConsumerState<HomePage> {
   }
 
   Future<void> _openJumpDialog(int currentPage, int totalPages) async {
-    final target = await showHomeJumpPageDialog(context: context, currentPage: currentPage, totalPages: totalPages);
-    if (target != null && mounted) _jumpToPage(target, totalPages);
-  }
-
-  Future<void> _handleVerifyChallenge(HomeFeedState feedState) async {
-    final result = await showWebChallengeDialog(
+    final target = await showHomeJumpPageDialog(
       context: context,
-      ref: ref,
-      sourceId: feedState.challengeSourceId ?? 'javguru',
-      initialUrl: feedState.challengeUrl ?? 'https://jav.guru/',
+      currentPage: currentPage,
+      totalPages: totalPages,
     );
-    if (result != null && result.hasClearance && mounted) {
-      ref.read(homeFeedProvider.notifier).retry();
-    }
+    if (target != null && mounted) _jumpToPage(target, totalPages);
   }
 
   Widget _buildStatusBody(BuildContext context, HomeFeedState feedState, double bottomInset) {
@@ -210,7 +149,8 @@ class _HomePageState extends ConsumerState<HomePage> {
         status: feedState.status,
         errorMessage: feedState.errorMessage,
         onRetry: () => ref.read(homeFeedProvider.notifier).retry(),
-        onVerifyChallenge: () => _handleVerifyChallenge(feedState),
+        onVerifyChallenge: () =>
+            HomeFeedHelpers.handleVerifyChallenge(context, ref, feedState),
       ),
     );
   }
@@ -234,8 +174,9 @@ class _HomePageState extends ConsumerState<HomePage> {
         ? feedState.remoteItems
         : ref.watch(homeFilteredVideosProvider(feedState.query));
 
+    final remotePageSize = math.max(1, feedState.remotePageSize);
     final totalPages = isLiveMode
-        ? math.max(1, (feedState.remoteTotalCount / 20).ceil())
+        ? math.max(1, (feedState.remoteTotalCount / remotePageSize).ceil())
         : math.max(1, (filteredVideos.length / _kPageSize).ceil());
     final safePage = feedState.currentPage.clamp(1, totalPages);
     final displayVideos = (!isLiveMode && feedState.isPaginatedMode)
@@ -298,15 +239,18 @@ class _HomePageState extends ConsumerState<HomePage> {
                           final item = displayVideos[index];
                           final completedTask = completedDownloads[item.id];
                           return ZakoVideoCard(
-                            data: _toCardData(item, completedTask != null),
+                            data: HomeFeedHelpers.toVideoCardData(
+                              item,
+                              completedTask != null,
+                            ),
                             variant: ZakoVideoCardVariant.grid,
-                            onTap: () => _openVideoDetail(item),
+                            onTap: () => _openVideoDetail(item, displayVideos),
                             onContextMenu: (pos) => HomeFeedHelpers.openVideoMenu(
                               context: context,
                               ref: ref,
                               item: item,
                               completedTask: completedTask,
-                              onOpenDetail: () => _openVideoDetail(item),
+                              onOpenDetail: () => _openVideoDetail(item, displayVideos),
                               globalPosition: pos,
                             ),
                           );
@@ -351,6 +295,9 @@ class _HomePageState extends ConsumerState<HomePage> {
     final tokens = AppTokens.of(context);
     final isUnlocked = ref.watch(isAppUnlockedProvider);
     final feedState = ref.watch(homeFeedProvider);
+    final filterCatalog = isUnlocked
+        ? ref.watch(activeSourceFilterCatalogProvider)
+        : null;
     final msnState = isUnlocked ? null : ref.watch(msnNewsProvider);
     final feedNotifier = ref.read(homeFeedProvider.notifier);
     final msnNotifier = isUnlocked ? null : ref.read(msnNewsProvider.notifier);
@@ -364,10 +311,18 @@ class _HomePageState extends ConsumerState<HomePage> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _measureHeader());
 
     return ZakoScrollUnfocusScope(
-      child: NotificationListener<UserScrollNotification>(
-        onNotification: (_) {
-          if (ref.read(homeFeedProvider).showHistoryPanel) {
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (notification) {
+          if (notification is UserScrollNotification &&
+              ref.read(homeFeedProvider).showHistoryPanel) {
             feedNotifier.setShowHistoryPanel(false);
+          }
+          if (isUnlocked &&
+              !feedState.isPaginatedMode &&
+              notification.metrics.maxScrollExtent > 0 &&
+              notification.metrics.pixels >=
+                  notification.metrics.maxScrollExtent - 320) {
+            unawaited(feedNotifier.loadMore());
           }
           return false;
         },
@@ -449,30 +404,56 @@ class _HomePageState extends ConsumerState<HomePage> {
                         SizedBox(height: tokens.sm),
                         ZakoFilterBar(
                           hasActiveFilter: isUnlocked
-                              ? feedState.hasNonDefaultFilter
+                              ? feedState.hasActiveFilter(
+                                  supportsVipFilter: filterCatalog!.supportsVipFilter,
+                                )
                               : msnState!.hasNonDefaultFilter,
                           onToggleFilter: () => isUnlocked
-                              ? _openFilterDialog(feedState)
-                              : _openMsnFilterDialog(msnState!),
+                              ? HomeFeedHelpers.openFilterDialog(
+                                  context,
+                                  ref,
+                                  feedState,
+                                  filterCatalog!,
+                                )
+                              : HomeFeedHelpers.openMsnFilterDialog(
+                                  context,
+                                  ref,
+                                  msnState!,
+                                ),
                           isSortActive: isUnlocked
                               ? feedState.hasNonDefaultSort
                               : msnState!.hasNonDefaultSort,
                           onToggleSort: () => isUnlocked
-                              ? _openSortDialog(feedState)
-                              : _openMsnSortDialog(msnState!),
+                              ? HomeFeedHelpers.openSortDialog(
+                                  context,
+                                  ref,
+                                  feedState,
+                                )
+                              : HomeFeedHelpers.openMsnSortDialog(
+                                  context,
+                                  ref,
+                                  msnState!,
+                                ),
                           isPaginatedLayout: isUnlocked
                               ? feedState.isPaginatedMode
                               : msnState!.isPaginatedMode,
                           onToggleLayout: isUnlocked
                               ? feedNotifier.toggleLayoutMode
                               : msnNotifier!.toggleLayoutMode,
-                          categories: isUnlocked ? _kHomeCategories : kMsnCategories,
+                          categories: isUnlocked
+                              ? [for (final c in filterCatalog!.categories) c.label]
+                              : kMsnCategories,
                           selectedCategory: isUnlocked
                               ? feedState.selectedCategory
                               : msnState!.selectedCategory,
                           onSelectCategory: isUnlocked
                               ? feedNotifier.selectCategory
                               : msnNotifier!.selectCategory,
+                          quickTags: isUnlocked
+                              ? [for (final t in filterCatalog!.tags) t.label]
+                              : const [],
+                          selectedTag: isUnlocked ? feedState.selectedTag : '',
+                          onToggleTag: isUnlocked ? feedNotifier.toggleTag : null,
                         ),
                       ],
                     ),

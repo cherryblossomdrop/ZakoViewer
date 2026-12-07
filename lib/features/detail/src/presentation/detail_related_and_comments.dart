@@ -2,19 +2,20 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/theme/app_icons.dart';
-import '../../../core/theme/app_motion.dart';
-import '../../../core/theme/app_tokens.dart';
-import '../../../data/models/library_models.dart';
-import '../../../data/models/video_models.dart';
-import '../../../data/repositories/library_notifiers.dart';
-import '../../../shared/widgets/folder_tree_dialog.dart';
-import '../../../shared/widgets/local_file_info_dialog.dart';
-import '../../../shared/widgets/video_action_menu.dart';
-import '../../../shared/widgets/zako_card.dart';
-import '../../../shared/widgets/zako_confirm_dialog.dart';
-import '../../../shared/widgets/zako_toast.dart';
-import '../../../shared/widgets/zako_video_card.dart';
+import '../../../../core/player/playback_queue_provider.dart';
+import '../../../../core/theme/app_icons.dart';
+import '../../../../core/theme/app_motion.dart';
+import '../../../../core/theme/app_tokens.dart';
+import '../../../../data/models/library_models.dart';
+import '../../../../data/models/video_models.dart';
+import '../../../../data/repositories/library_notifiers.dart';
+import '../../../../shared/widgets/folder_tree_dialog.dart';
+import '../../../../shared/widgets/local_file_info_dialog.dart';
+import '../../../../shared/widgets/video_action_menu.dart';
+import '../../../../shared/widgets/zako_card.dart';
+import '../../../../shared/widgets/zako_confirm_dialog.dart';
+import '../../../../shared/widgets/zako_toast.dart';
+import '../../../../shared/widgets/zako_video_card.dart';
 import '../application/video_detail_notifier.dart';
 
 /// Collapsible comments section for [VideoDetailPage] backed by [videoDetailSessionProvider].
@@ -120,16 +121,20 @@ class DetailRelatedSliverSection extends StatelessWidget {
   const DetailRelatedSliverSection({
     super.key,
     required this.relatedVideos,
+    this.currentVideoId = '',
     this.isLoading = false,
   });
 
   final List<VideoItem> relatedVideos;
+  final String currentVideoId;
   final bool isLoading;
 
   @override
   Widget build(BuildContext context) {
     return _DetailVideoListSliver(
       title: '相关推荐 (${relatedVideos.length})',
+      queueTag: 'related',
+      currentVideoId: currentVideoId,
       videos: relatedVideos,
       isLoading: isLoading,
       loadingLabel: '正在加载相关推荐...',
@@ -143,14 +148,18 @@ class DetailTrendingSliverSection extends StatelessWidget {
   const DetailTrendingSliverSection({
     super.key,
     required this.trendingVideos,
+    this.currentVideoId = '',
   });
 
   final List<VideoItem> trendingVideos;
+  final String currentVideoId;
 
   @override
   Widget build(BuildContext context) {
     return _DetailVideoListSliver(
       title: '每周热门 (${trendingVideos.length})',
+      queueTag: 'trending',
+      currentVideoId: currentVideoId,
       videos: trendingVideos,
       prefixPlayViews: true,
       emptyLabel: '暂无每周热门',
@@ -161,6 +170,8 @@ class DetailTrendingSliverSection extends StatelessWidget {
 class _DetailVideoListSliver extends ConsumerWidget {
   const _DetailVideoListSliver({
     required this.title,
+    required this.queueTag,
+    required this.currentVideoId,
     required this.videos,
     required this.emptyLabel,
     this.isLoading = false,
@@ -169,11 +180,30 @@ class _DetailVideoListSliver extends ConsumerWidget {
   });
 
   final String title;
+  final String queueTag;
+  final String currentVideoId;
   final List<VideoItem> videos;
   final String emptyLabel;
   final bool isLoading;
   final String loadingLabel;
   final bool prefixPlayViews;
+
+  void _openVideoFromDetailList(
+    BuildContext context,
+    WidgetRef ref,
+    VideoItem item,
+  ) {
+    final completed = ref.read(completedDownloadsProvider);
+    ref.read(playbackQueueProvider.notifier).setVideoIds(
+      queueTag,
+      [
+        if (currentVideoId.isNotEmpty) currentVideoId,
+        ...videos.map((v) => v.id),
+      ],
+      completedDownloads: completed,
+    );
+    context.push('/video/${item.id}');
+  }
 
   Future<void> _handleBaseAction(
     BuildContext context,
@@ -204,7 +234,7 @@ class _DetailVideoListSliver extends ConsumerWidget {
         ref.read(watchLaterStoreProvider.notifier).add(item);
         ZakoToast.show(context, '已加入稍后再看');
       case BaseVideoMenuAction.videoDetail:
-        context.push('/video/${item.id}');
+        _openVideoFromDetailList(context, ref, item);
       case BaseVideoMenuAction.fileInfo:
         if (completedTask != null) {
           await showLocalFileInfoDialog(
@@ -332,7 +362,7 @@ class _DetailVideoListSliver extends ConsumerWidget {
                     coverUrl: item.coverUrl,
                   ),
                   variant: ZakoVideoCardVariant.list,
-                  onTap: () => context.push('/video/${item.id}'),
+                  onTap: () => _openVideoFromDetailList(context, ref, item),
                   onContextMenu: (globalPosition) =>
                       showAdaptiveVideoActionMenu(
                     context: context,

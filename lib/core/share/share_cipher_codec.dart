@@ -26,20 +26,6 @@ abstract final class ShareCipherCodec {
     return '春水碧于天，画船听雨眠。$cipherMarker【$buffer】明月松间照，清泉石上流。';
   }
 
-  /// Formats share text using either SFW poetic cipher or a direct canonical URL.
-  static String formatShareText({
-    required String videoId,
-    required String title,
-    required bool sfwCipherShare,
-    required bool shareIncludeTitle,
-  }) {
-    final body = sfwCipherShare ? encode(videoId) : 'https://zako.moe/v/$videoId';
-    if (shareIncludeTitle && title.trim().isNotEmpty) {
-      return '$title\n$body';
-    }
-    return body;
-  }
-
   /// Checks whether [text] carries the steganography marker.
   static bool containsCipherMarker(String text) {
     return text.contains(cipherMarker);

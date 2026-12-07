@@ -16,7 +16,7 @@ import '../../../data/repositories/catalog_repository.dart';
 import '../../../data/repositories/library_notifiers.dart';
 import '../../../data/repositories/library_repositories.dart';
 import '../../../shared/widgets/player_gesture_surface.dart';
-import '../../detail/application/video_detail_session_state.dart'
+import '../../detail/detail_api.dart'
     show
         applyBrightnessStep,
         clampPlayerSeekSeconds,

@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/player/playback_queue_provider.dart';
 import '../../../core/theme/app_icons.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../data/models/library_models.dart';
@@ -23,6 +24,19 @@ import 'download_task_items.dart';
 /// Offline download manager screen with Completed and Active task tabs.
 class DownloadsPage extends ConsumerWidget {
   const DownloadsPage({super.key});
+
+  void _syncDownloadsQueue(WidgetRef ref) {
+    final completedTasks = ref
+        .read(downloadsStoreProvider)
+        .tasks
+        .where((t) => t.isCompleted);
+    ref.read(playbackQueueProvider.notifier).setQueue(
+      'downloads',
+      completedTasks.map(
+        (t) => PlaybackQueueItem(videoId: t.videoId, localPath: t.savePath),
+      ),
+    );
+  }
 
   Future<void> _addVideosToFavorites(
     BuildContext context,
@@ -129,6 +143,7 @@ class DownloadsPage extends ConsumerWidget {
         case BaseVideoMenuAction.watchLater:
           _addVideosToWatchLater(context, ref, [task.videoId]);
         case BaseVideoMenuAction.videoDetail:
+          _syncDownloadsQueue(ref);
           context.push('/video/${task.videoId}');
         case BaseVideoMenuAction.fileInfo:
           showLocalFileInfoDialog(
@@ -348,6 +363,7 @@ class DownloadsPage extends ConsumerWidget {
                               if (viewState.isSelectionMode) {
                                 viewNotifier.toggleSelect(task.videoId);
                               } else {
+                                _syncDownloadsQueue(ref);
                                 final encoded = Uri.encodeComponent(
                                   task.savePath,
                                 );

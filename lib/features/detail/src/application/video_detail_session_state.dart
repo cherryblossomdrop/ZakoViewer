@@ -5,19 +5,19 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/config/app_settings_state.dart';
-import '../../../core/duration/video_duration_manager.dart';
-import '../../../core/platform/platform_media_control_bridge.dart';
-import '../../../core/platform/platform_providers.dart';
-import '../../../core/player/playback_source_coordinator.dart';
-import '../../../core/player/player_kernel_adapter.dart';
-import '../../../core/webview/web_challenge_models.dart';
-import '../../../data/models/video_models.dart';
-import '../../../data/repositories/catalog_repository.dart';
-import '../../../data/source/cosav/cos_models.dart';
-import '../../../data/source/video_data_source.dart';
+import '../../../../core/config/app_settings_state.dart';
+import '../../../../core/duration/video_duration_manager.dart';
+import '../../../../core/platform/platform_media_control_bridge.dart';
+import '../../../../core/platform/platform_providers.dart';
+import '../../../../core/player/playback_source_coordinator.dart';
+import '../../../../core/player/player_kernel_adapter.dart';
+import '../../../../core/webview/web_challenge_models.dart';
+import '../../../../data/models/video_models.dart';
+import '../../../../data/repositories/catalog_repository.dart';
+import '../../../../data/source/cosav/cos_models.dart';
+import '../../../../data/source/video_data_source.dart';
 
-export '../../../core/player/player_kernel_adapter.dart'
+export '../../../../core/player/player_kernel_adapter.dart'
     show
         PlayerFullscreenReturnPayload,
         PlayerHudKind,

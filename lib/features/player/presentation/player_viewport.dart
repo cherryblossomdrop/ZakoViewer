@@ -121,13 +121,12 @@ class PlayerViewportCanvas extends StatelessWidget {
     final tokens = AppTokens.of(context);
     final theme = Theme.of(context);
     final controller = videoController;
-    final showCoverLayer =
-        controller == null || playbackError != null || (coverBlurEnabled && !isPlaying);
+    final showCoverLayer = controller == null || playbackError != null;
 
     Widget rawSurface;
     if (showCoverLayer) {
       rawSurface = _buildCoverFallback(context, tokens);
-      if (coverBlurEnabled && !isPlaying) {
+      if (coverBlurEnabled) {
         rawSurface = ClipRect(
           child: ImageFiltered(
             imageFilter: ImageFilter.blur(

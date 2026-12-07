@@ -22,6 +22,7 @@ class CosApiClient {
        _deviceId = _generateDeviceId();
 
   static const String _tag = 'CosApiClient';
+  static const int defaultPageSize = 30;
   static const String defaultCloudServerUrl =
       'https://di4n3-c01.tos-cn-hongkong.bytepluses.com/cossvr2025.txt';
   static const String defaultApiBaseUrl = 'https://api.cos-dkop.net/api/app/v1';
@@ -179,19 +180,58 @@ class CosApiClient {
     return const [];
   }
 
-  /// Fetches paginated video lists (`/video/lists`) using strictly 1-based [page].
+  /// Fetches available video channels (`/video/categories`).
+  Future<List<({String chid, String name})>> getVideoCategories({
+    CancelToken? cancelToken,
+  }) async {
+    final payload = await _executeGet(
+      '/video/categories',
+      cancelToken: cancelToken,
+    );
+    final rawList = switch (payload) {
+      List() => payload,
+      Map() => payload['categories'] ?? payload['lists'] ?? payload['data'],
+      _ => null,
+    };
+    if (rawList is! List) return const [];
+
+    final channels = <({String chid, String name})>[];
+    for (final item in rawList) {
+      if (item is! Map) continue;
+      final chid = (item['CHID'] ?? item['chid'] ?? item['id'] ?? '')
+          .toString()
+          .trim();
+      final name = (item['name'] ?? item['title'] ?? '').toString().trim();
+      if (chid.isEmpty ||
+          name.isEmpty ||
+          chid.toLowerCase() == 'cos' ||
+          name == 'COS图') {
+        continue;
+      }
+      channels.add((chid: chid, name: name));
+    }
+    return channels;
+  }
+
+  /// Fetches paginated video lists (`/video/lists`) translating 1-based domain
+  /// [page] to CosAV's 0-based backend `page` (`currentPage - 1`).
   Future<CosVideoListResponse> getVideoLists({
     int page = 1,
     String order = '',
     String keyword = '',
+    String channel = '',
     String tags = '',
-    int limit = 20,
+    int limit = defaultPageSize,
     CancelToken? cancelToken,
   }) async {
     final safePage = page < 1 ? 1 : page;
+    final apiPage = safePage - 1;
     final params = <String>[];
     if (keyword.isNotEmpty) {
       params.add('kw=${Uri.encodeQueryComponent(keyword)}');
+    }
+    if (channel.isNotEmpty) {
+      params.add('ct=${Uri.encodeQueryComponent(channel)}');
     }
     if (tags.isNotEmpty) {
       params.add('tags=${Uri.encodeQueryComponent(tags)}');
@@ -199,7 +239,7 @@ class CosApiClient {
     if (order.isNotEmpty) {
       params.add('order=${Uri.encodeQueryComponent(order)}');
     }
-    params.add('page=$safePage');
+    params.add('page=$apiPage');
     params.add('limit=$limit');
 
     final pathAndQuery = '/video/lists?${params.join('&')}';
@@ -240,16 +280,19 @@ class CosApiClient {
     return null;
   }
 
-  /// Searches videos by [keyword] ordered by views (`order=mv`) at 1-based [page].
+  /// Searches videos by [keyword] at 1-based [page] matching original CosAV search parameters.
   Future<CosVideoListResponse> searchVideos(
     String keyword, {
     int page = 1,
+    String order = '',
+    int limit = defaultPageSize,
     CancelToken? cancelToken,
   }) {
     return getVideoLists(
       page: page,
-      order: 'mv',
+      order: order,
       keyword: keyword,
+      limit: limit,
       cancelToken: cancelToken,
     );
   }

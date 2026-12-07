@@ -50,9 +50,80 @@ class ParsedSearchQuery {
   }
 }
 
-/// Parses search queries supporting `+term` (AND), `-term` (NOT), and bare `term` (OR).
+/// Parses search queries supporting `+term` / `A+B` (AND), `-term` / `A-B` (NOT),
+/// and space-separated `term` (OR), while preserving ASCII hyphenated codes (`IPX-456`).
 abstract final class SearchQueryParser {
   static final RegExp _whitespacePattern = RegExp(r'\s+');
+
+  static bool _isAsciiAlnum(int codeUnit) =>
+      (codeUnit >= 0x30 && codeUnit <= 0x39) ||
+      (codeUnit >= 0x41 && codeUnit <= 0x5A) ||
+      (codeUnit >= 0x61 && codeUnit <= 0x7A);
+
+  static void _parseToken(
+    String token,
+    List<String> andTerms,
+    List<String> notTerms,
+    List<String> orTerms,
+  ) {
+    if (token.isEmpty || token == '+' || token == '-') return;
+
+    final segments = <({String op, String text})>[];
+    var currentOp = '';
+    final buf = StringBuffer();
+
+    for (var i = 0; i < token.length; i++) {
+      final ch = token[i];
+      if (ch == '+') {
+        if (i == 0) {
+          currentOp = '+';
+        } else {
+          segments.add((op: currentOp, text: buf.toString()));
+          buf.clear();
+          currentOp = '+';
+        }
+        continue;
+      }
+      if (ch == '-') {
+        if (i == 0) {
+          currentOp = '-';
+          continue;
+        }
+        final isLiteralHyphen =
+            i + 1 < token.length &&
+            _isAsciiAlnum(token.codeUnitAt(i - 1)) &&
+            _isAsciiAlnum(token.codeUnitAt(i + 1));
+        if (!isLiteralHyphen) {
+          segments.add((op: currentOp, text: buf.toString()));
+          buf.clear();
+          currentOp = '-';
+          continue;
+        }
+      }
+      buf.write(ch);
+    }
+    segments.add((op: currentOp, text: buf.toString()));
+
+    final nonEmpty = [
+      for (final seg in segments)
+        if (seg.text.trim().isNotEmpty)
+          (op: seg.op, text: seg.text.trim().toLowerCase()),
+    ];
+    if (nonEmpty.isEmpty) return;
+
+    final hasInlineOperators = segments.length > 1;
+    for (final seg in nonEmpty) {
+      if (seg.op == '+') {
+        andTerms.add(seg.text);
+      } else if (seg.op == '-') {
+        notTerms.add(seg.text);
+      } else if (hasInlineOperators) {
+        andTerms.add(seg.text);
+      } else {
+        orTerms.add(seg.text);
+      }
+    }
+  }
 
   /// Parses [query] into normalized lowercase boolean term buckets.
   static ParsedSearchQuery parse(String query) {
@@ -72,14 +143,7 @@ abstract final class SearchQueryParser {
     final orTerms = <String>[];
 
     for (final token in trimmed.split(_whitespacePattern)) {
-      if (token.isEmpty) continue;
-      if (token.startsWith('+') && token.length > 1) {
-        andTerms.add(token.substring(1).toLowerCase());
-      } else if (token.startsWith('-') && token.length > 1) {
-        notTerms.add(token.substring(1).toLowerCase());
-      } else if (token != '+' && token != '-') {
-        orTerms.add(token.toLowerCase());
-      }
+      _parseToken(token, andTerms, notTerms, orTerms);
     }
 
     final mainKeyword = orTerms.isNotEmpty

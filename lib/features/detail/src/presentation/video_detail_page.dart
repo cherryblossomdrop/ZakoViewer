@@ -1,22 +1,25 @@
+import 'dart:async' show unawaited;
 import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/theme/app_layout.dart';
-import '../../../core/theme/app_tokens.dart';
-import '../../../data/repositories/catalog_repository.dart';
-import '../../../shared/widgets/zako_button.dart';
-import '../../../shared/widgets/zako_page_topbar.dart';
+import '../../../../core/platform/platform_providers.dart';
+import '../../../../core/platform/platform_window_bridge.dart';
+import '../../../../core/theme/app_layout.dart';
+import '../../../../core/theme/app_tokens.dart';
+import '../../../../data/repositories/catalog_repository.dart';
+import '../../../../shared/widgets/zako_button.dart';
+import '../../../../shared/widgets/zako_page_topbar.dart';
 import '../application/video_detail_notifier.dart';
 import 'detail_info_and_related.dart';
 import 'detail_inline_player.dart';
 import 'detail_related_and_comments.dart';
 
 /// Responsive video detail screen:
-/// - `< 840dp`: pinned 16:9 inline player + single-column scroll
+/// - `< 840dp`: inline 16:9 player scrolling naturally inside single-column scroll
 /// - `>= 840dp`: 60% left column (player + info/actions) / 40% right column (comments + related)
-class VideoDetailPage extends ConsumerWidget {
+class VideoDetailPage extends ConsumerStatefulWidget {
   const VideoDetailPage({
     super.key,
     required this.videoId,
@@ -25,11 +28,36 @@ class VideoDetailPage extends ConsumerWidget {
   final String videoId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<VideoDetailPage> createState() => _VideoDetailPageState();
+}
+
+class _VideoDetailPageState extends ConsumerState<VideoDetailPage> {
+  late final PlatformWindowBridge _windowBridge;
+
+  @override
+  void initState() {
+    super.initState();
+    _windowBridge = ref.read(windowBridgeProvider);
+  }
+
+  @override
+  void dispose() {
+    if (_windowBridge.supportsScreenOrientation) {
+      unawaited(
+        _windowBridge.setPreferredScreenOrientation(
+          ScreenOrientationMode.systemDefault,
+        ),
+      );
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final tokens = AppTokens.of(context);
-    final video = ref.watch(videosByIdProvider)[videoId];
+    final video = ref.watch(videosByIdProvider)[widget.videoId];
     final (isLoadingDetail, detailError) = ref.watch(
-      videoDetailSessionProvider(videoId).select(
+      videoDetailSessionProvider(widget.videoId).select(
         (s) => (s.isLoadingDetail, s.detailError),
       ),
     );
@@ -45,7 +73,7 @@ class VideoDetailPage extends ConsumerWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      detailError ?? '未找到对应视频 ($videoId)',
+                      detailError ?? '未找到对应视频 (${widget.videoId})',
                       style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                         color: Theme.of(context).colorScheme.onSurfaceVariant,
                       ),
@@ -55,7 +83,9 @@ class VideoDetailPage extends ConsumerWidget {
                       ZakoButton(
                         label: '重新加载',
                         onPressed: () => ref
-                            .read(videoDetailSessionProvider(videoId).notifier)
+                            .read(
+                              videoDetailSessionProvider(widget.videoId).notifier,
+                            )
                             .refreshRemoteDetail(),
                       ),
                     ],
@@ -76,95 +106,63 @@ class VideoDetailPage extends ConsumerWidget {
             final layout = AppLayoutSpec.fromSize(constraints.biggest);
 
             if (!layout.isSplitDetail) {
+              final Widget playerSliverChild;
               if (layout.isShortViewport) {
                 final maxPlayerHeight = math.min(
                   constraints.maxWidth / tokens.cardThumbAspectRatio,
                   constraints.maxHeight * 0.55,
                 );
-                return CustomScrollView(
-                  scrollCacheExtent: ScrollCacheExtent.pixels(
-                    tokens.scrollCacheExtent,
+                playerSliverChild = SizedBox(
+                  height: maxPlayerHeight,
+                  child: ColoredBox(
+                    color: tokens.badgeBgColor.withValues(alpha: 1.0),
+                    child: Center(
+                      child: DetailInlinePlayerSection(video: video),
+                    ),
                   ),
-                  slivers: [
-                    SliverToBoxAdapter(
-                      child: SizedBox(
-                        height: maxPlayerHeight,
-                        child: ColoredBox(
-                          color: tokens.badgeBgColor.withValues(alpha: 1.0),
-                          child: Center(
-                            child: DetailInlinePlayerSection(video: video),
-                          ),
-                        ),
-                      ),
-                    ),
-                    SliverToBoxAdapter(
-                      child: DetailInfoAndActionsSection(video: video),
-                    ),
-                    SliverToBoxAdapter(
-                      child: DetailCommentsSection(
-                        videoId: video.id,
-                        comments: video.comments,
-                      ),
-                    ),
-                    DetailRelatedSliverSection(
-                      relatedVideos: relatedVideos,
-                      isLoading: isLoadingDetail,
-                    ),
-                    if (trendingVideos.isNotEmpty)
-                      DetailTrendingSliverSection(
-                        trendingVideos: trendingVideos,
-                      ),
-                    SliverPadding(padding: EdgeInsets.only(bottom: tokens.xl)),
-                  ],
                 );
+              } else {
+                playerSliverChild = DetailInlinePlayerSection(video: video);
               }
-              return Column(
-                children: [
-                  DetailInlinePlayerSection(video: video),
-                  Expanded(
-                    child: CustomScrollView(
-                      scrollCacheExtent: ScrollCacheExtent.pixels(
-                        tokens.scrollCacheExtent,
-                      ),
-                      slivers: [
-                        SliverToBoxAdapter(
-                          child: DetailInfoAndActionsSection(video: video),
-                        ),
-                        SliverToBoxAdapter(
-                          child: DetailCommentsSection(
-                            videoId: video.id,
-                            comments: video.comments,
-                          ),
-                        ),
-                        DetailRelatedSliverSection(
-                          relatedVideos: relatedVideos,
-                          isLoading: isLoadingDetail,
-                        ),
-                        if (trendingVideos.isNotEmpty)
-                          DetailTrendingSliverSection(
-                            trendingVideos: trendingVideos,
-                          ),
-                        SliverPadding(
-                          padding: EdgeInsets.only(bottom: tokens.xl),
-                        ),
-                      ],
+
+              return CustomScrollView(
+                scrollCacheExtent: ScrollCacheExtent.pixels(
+                  tokens.scrollCacheExtent,
+                ),
+                slivers: [
+                  SliverToBoxAdapter(child: playerSliverChild),
+                  SliverToBoxAdapter(
+                    child: DetailInfoAndActionsSection(video: video),
+                  ),
+                  SliverToBoxAdapter(
+                    child: DetailCommentsSection(
+                      videoId: video.id,
+                      comments: video.comments,
                     ),
                   ),
+                  DetailRelatedSliverSection(
+                    currentVideoId: video.id,
+                    relatedVideos: relatedVideos,
+                    isLoading: isLoadingDetail,
+                  ),
+                  if (trendingVideos.isNotEmpty)
+                    DetailTrendingSliverSection(
+                      currentVideoId: video.id,
+                      trendingVideos: trendingVideos,
+                    ),
+                  SliverPadding(padding: EdgeInsets.only(bottom: tokens.xl)),
                 ],
               );
             }
 
-            final leftPlayerHeight = (constraints.maxWidth * 0.6) / (16.0 / 9.0);
-            final pinLeftPlayer = constraints.maxHeight >= leftPlayerHeight + 140;
             final leftInfoScroll = CustomScrollView(
               scrollCacheExtent: ScrollCacheExtent.pixels(
                 tokens.scrollCacheExtent,
               ),
               slivers: [
-                if (!pinLeftPlayer)
-                  SliverToBoxAdapter(
-                    child: DetailInlinePlayerSection(video: video),
-                  ),
+                SliverToBoxAdapter(
+                  child: DetailInlinePlayerSection(video: video),
+                ),
                 SliverToBoxAdapter(
                   child: DetailInfoAndActionsSection(video: video),
                 ),
@@ -179,14 +177,7 @@ class VideoDetailPage extends ConsumerWidget {
               children: [
                 Expanded(
                   flex: 6,
-                  child: pinLeftPlayer
-                      ? Column(
-                          children: [
-                            DetailInlinePlayerSection(video: video),
-                            Expanded(child: leftInfoScroll),
-                          ],
-                        )
-                      : leftInfoScroll,
+                  child: leftInfoScroll,
                 ),
                 VerticalDivider(
                   width: tokens.borderWidth,
@@ -210,11 +201,13 @@ class VideoDetailPage extends ConsumerWidget {
                         ),
                       ),
                       DetailRelatedSliverSection(
+                        currentVideoId: video.id,
                         relatedVideos: relatedVideos,
                         isLoading: isLoadingDetail,
                       ),
                       if (trendingVideos.isNotEmpty)
                         DetailTrendingSliverSection(
+                          currentVideoId: video.id,
                           trendingVideos: trendingVideos,
                         ),
                       SliverPadding(

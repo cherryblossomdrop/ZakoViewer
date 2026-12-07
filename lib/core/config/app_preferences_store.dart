@@ -46,8 +46,7 @@ class AppPreferencesSnapshot {
       'coverBlurEnabled': settings.coverBlurEnabled,
       'incognitoMode': settings.incognitoMode,
       'longPressShareUnlocked': settings.longPressShareUnlocked,
-      'sfwCipherShare': settings.sfwCipherShare,
-      'shareIncludeTitle': settings.shareIncludeTitle,
+      'longPressShareEnabled': settings.longPressShareEnabled,
       'defaultEngine': settings.defaultEngine,
       'hwDecMode': settings.hwDecMode,
       'longPressSpeed': settings.longPressSpeed,
@@ -161,10 +160,19 @@ class AppPreferencesSnapshot {
       sanitizedBySource.putIfAbsent('javguru', () => normalizedCdnNode);
       normalizedCdnNode = '线路 1';
     }
-    if (!sanitizedBySource.containsKey(activeSourceId)) {
-      sanitizedBySource[activeSourceId] = normalizedCdnNode;
+    sanitizedBySource.removeWhere(
+      (k, v) => k != 'cosav' && RegExp(r'^线路\s*\d+$').hasMatch(v),
+    );
+    if (activeSourceId == 'cosav') {
+      sanitizedBySource.putIfAbsent('cosav', () => normalizedCdnNode);
+      normalizedCdnNode = sanitizedBySource['cosav']!;
     } else {
-      normalizedCdnNode = sanitizedBySource[activeSourceId]!;
+      if (!sanitizedBySource.containsKey(activeSourceId) &&
+          normalizedCdnNode.isNotEmpty &&
+          !RegExp(r'^线路\s*\d+$').hasMatch(normalizedCdnNode)) {
+        sanitizedBySource[activeSourceId] = normalizedCdnNode;
+      }
+      normalizedCdnNode = sanitizedBySource[activeSourceId] ?? '';
     }
 
     return AppPreferencesSnapshot(
@@ -178,8 +186,7 @@ class AppPreferencesSnapshot {
         coverBlurEnabled: boolOr('coverBlurEnabled', defaults.coverBlurEnabled),
         incognitoMode: boolOr('incognitoMode', defaults.incognitoMode),
         longPressShareUnlocked: boolOr('longPressShareUnlocked', defaults.longPressShareUnlocked),
-        sfwCipherShare: boolOr('sfwCipherShare', defaults.sfwCipherShare),
-        shareIncludeTitle: boolOr('shareIncludeTitle', defaults.shareIncludeTitle),
+        longPressShareEnabled: boolOr('longPressShareEnabled', defaults.longPressShareEnabled),
         defaultEngine: normalizedEngine,
         hwDecMode: normalizedHwDec,
         longPressSpeed: doubleOr('longPressSpeed', defaults.longPressSpeed),

@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/player/playback_queue_provider.dart';
 import '../../../core/theme/app_icons.dart';
 import '../../../data/models/library_models.dart';
 import '../../../data/models/video_models.dart';
@@ -36,6 +37,13 @@ abstract final class FavoritesBatchHelper {
           ZakoToast.show(context, '已加入稍后再看');
         }
       case BaseVideoMenuAction.videoDetail:
+        final visibleItems = ref.read(favoritesVisibleSliceProvider).items;
+        final completed = ref.read(completedDownloadsProvider);
+        ref.read(playbackQueueProvider.notifier).setVideoIds(
+          'favorites',
+          visibleItems.map((e) => e.videoId),
+          completedDownloads: completed,
+        );
         context.push('/video/${favItem.videoId}');
       case BaseVideoMenuAction.fileInfo:
         if (completedTask != null) {

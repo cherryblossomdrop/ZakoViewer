@@ -148,6 +148,24 @@ void main() {
       expect(single.isCompound, isFalse);
       expect(single.mainKeyword, 'libmpv');
 
+      final inlineAnd = SearchQueryParser.parse('巨乳+人妻');
+      expect(inlineAnd.isCompound, isTrue);
+      expect(inlineAnd.andTerms, ['巨乳', '人妻']);
+      expect(inlineAnd.matchesText('巨乳温柔人妻'), isTrue);
+      expect(inlineAnd.matchesText('巨乳少女'), isFalse);
+
+      final inlineNot = SearchQueryParser.parse('巨乳-人妻');
+      expect(inlineNot.isCompound, isTrue);
+      expect(inlineNot.andTerms, ['巨乳']);
+      expect(inlineNot.notTerms, ['人妻']);
+      expect(inlineNot.matchesText('巨乳少女'), isTrue);
+      expect(inlineNot.matchesText('巨乳人妻'), isFalse);
+
+      final barcodeQuery = SearchQueryParser.parse('IPX-456');
+      expect(barcodeQuery.isCompound, isFalse);
+      expect(barcodeQuery.orTerms, ['ipx-456']);
+      expect(barcodeQuery.notTerms, isEmpty);
+
       expect(SearchQueryParser.isDataSourceUnlockCipher(kAppVersionUnlockCipher), isTrue);
       expect(SearchQueryParser.isDataSourceUnlockCipher('Mi4wLjQ='), isFalse);
       expect(SearchQueryParser.isDataSourceUnlockCipher('unlock'), isFalse);
@@ -194,39 +212,15 @@ void main() {
       expect(failureReasons.length, 3);
       expect(failureReasons.last, contains('Invalid UTF-8'));
 
-      final sfwWithTitle = ShareCipherCodec.formatShareText(
-        videoId: 'v01',
-        title: '测试标题',
-        sfwCipherShare: true,
-        shareIncludeTitle: true,
-      );
-      expect(sfwWithTitle, startsWith('测试标题\n'));
-      expect(ShareCipherCodec.decode(sfwWithTitle), 'v01');
+      final pureSfw = ShareCipherCodec.encode('55519');
+      expect(pureSfw, startsWith('春水碧于天，画船听雨眠。'));
+      expect(pureSfw, endsWith('明月松间照，清泉石上流。'));
+      expect(pureSfw.contains('\n'), isFalse);
+      expect(ShareCipherCodec.decode(pureSfw), '55519');
+      expect(ShareCipherCodec.decode('前置杂文\n$pureSfw'), '55519');
 
-      final sfwWithoutTitle = ShareCipherCodec.formatShareText(
-        videoId: 'v01',
-        title: '测试标题',
-        sfwCipherShare: true,
-        shareIncludeTitle: false,
-      );
-      expect(sfwWithoutTitle, isNot(contains('测试标题')));
-      expect(ShareCipherCodec.decode(sfwWithoutTitle), 'v01');
-
-      final urlWithTitle = ShareCipherCodec.formatShareText(
-        videoId: 'v01',
-        title: '测试标题',
-        sfwCipherShare: false,
-        shareIncludeTitle: true,
-      );
-      expect(urlWithTitle, '测试标题\nhttps://zako.moe/v/v01');
-
-      final urlWithoutTitle = ShareCipherCodec.formatShareText(
-        videoId: 'v01',
-        title: '测试标题',
-        sfwCipherShare: false,
-        shareIncludeTitle: false,
-      );
-      expect(urlWithoutTitle, 'https://zako.moe/v/v01');
+      const jgId = 'jg_aHR0cHM6Ly9qYXYuZ3VydS92aWRlby8x';
+      expect(ShareCipherCodec.decode(ShareCipherCodec.encode(jgId)), jgId);
     });
   });
 

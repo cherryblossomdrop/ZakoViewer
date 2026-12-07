@@ -366,6 +366,7 @@ class PlayerHudState {
 @immutable
 class PlayerFullscreenReturnPayload {
   const PlayerFullscreenReturnPayload({
+    this.videoId,
     required this.seconds,
     required this.speed,
     required this.aspectIndex,
@@ -373,6 +374,7 @@ class PlayerFullscreenReturnPayload {
     this.isPlaying = false,
   });
 
+  final String? videoId;
   final double seconds;
   final double speed;
   final int aspectIndex;

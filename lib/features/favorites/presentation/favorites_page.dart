@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/config/app_settings_state.dart';
+import '../../../core/player/playback_queue_provider.dart';
 import '../../../core/theme/app_icons.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../data/models/library_models.dart';
@@ -80,6 +81,13 @@ class FavoritesPage extends ConsumerWidget {
     VideoItem? catalogVideo,
     DownloadTask? completedTask,
   ) {
+    final visibleItems = ref.read(favoritesVisibleSliceProvider).items;
+    final completed = ref.read(completedDownloadsProvider);
+    ref.read(playbackQueueProvider.notifier).setVideoIds(
+      'favorites',
+      visibleItems.map((e) => e.videoId),
+      completedDownloads: completed,
+    );
     if (catalogVideo != null) {
       ref.read(watchHistoryStoreProvider.notifier).recordWatch(catalogVideo);
     }

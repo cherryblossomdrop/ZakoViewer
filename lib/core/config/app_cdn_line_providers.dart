@@ -33,6 +33,7 @@ class ObservedCdnLineCountNotifier extends Notifier<int> {
     final targetSource = (sourceId != null && sourceId.trim().isNotEmpty)
         ? sourceId.trim()
         : ref.read(settingsProvider).activeSourceId;
+    if (targetSource != 'cosav') return;
     final current = ref.read(sourceLineCacheProvider)[targetSource] ?? const [];
     if (current.length != count) {
       ref.read(sourceLineCacheProvider.notifier).recordLines(
@@ -56,9 +57,10 @@ final sourceLinesForProvider = Provider.family<List<String>, String>((ref, sourc
   final preferred = ref.watch(
     settingsProvider.select((s) => s.preferredNodeForSource(normalized)),
   );
-  return preferred.isNotEmpty
-      ? List<String>.unmodifiable([preferred])
-      : const ['线路 1'];
+  if (preferred.isNotEmpty) {
+    return List<String>.unmodifiable([preferred]);
+  }
+  return normalized == 'cosav' ? const ['线路 1'] : const [];
 });
 
 /// Dynamically builds CDN line dropdown labels for the currently active data source.
@@ -66,3 +68,38 @@ final dynamicCdnLineOptionsProvider = Provider<List<String>>((ref) {
   final activeSource = ref.watch(settingsProvider.select((s) => s.activeSourceId));
   return ref.watch(sourceLinesForProvider(activeSource));
 });
+
+/// Convenience selector watched by privacy-aware video cards.
+final coverBlurEnabledProvider = Provider<bool>(
+  (ref) => ref.watch(settingsProvider.select((s) => s.coverBlurEnabled)),
+);
+
+/// Convenience selector indicating whether media unlock mode is active.
+final isAppUnlockedProvider = Provider<bool>(
+  (ref) => ref.watch(
+    settingsProvider.select((s) => s.cosAvUnlocked && !s.msnModeEnabled),
+  ),
+);
+
+/// Convenience selector indicating whether the user has ever unlocked media mode.
+final hasEverUnlockedProvider = Provider<bool>(
+  (ref) => ref.watch(settingsProvider.select((s) => s.cosAvUnlocked)),
+);
+
+/// Controls whether the player hides the desktop custom title bar in fullscreen.
+class FullscreenPlayerModeNotifier extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void setFullscreen(bool value) {
+    if (!ref.mounted) return;
+    if (state != value) {
+      state = value;
+    }
+  }
+}
+
+final fullscreenPlayerModeProvider =
+    NotifierProvider<FullscreenPlayerModeNotifier, bool>(
+      FullscreenPlayerModeNotifier.new,
+    );

@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/player/playback_queue_provider.dart';
 import '../../../core/theme/app_icons.dart';
 import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_tokens.dart';
@@ -24,6 +25,16 @@ import '../application/watch_later_view_notifier.dart';
 /// Watch later queue page with search, multi-select, and Zygote action menus.
 class WatchLaterPage extends ConsumerWidget {
   const WatchLaterPage({super.key});
+
+  void _syncWatchLaterQueue(WidgetRef ref) {
+    final filtered = ref.read(filteredWatchLaterVideosProvider);
+    final completed = ref.read(completedDownloadsProvider);
+    ref.read(playbackQueueProvider.notifier).setVideoIds(
+      'watch_later',
+      filtered.map((v) => v.id),
+      completedDownloads: completed,
+    );
+  }
 
   Future<void> _addVideosToFavorites(
     BuildContext context,
@@ -115,6 +126,7 @@ class WatchLaterPage extends ConsumerWidget {
         case BaseVideoMenuAction.watchLater:
           break;
         case BaseVideoMenuAction.videoDetail:
+          _syncWatchLaterQueue(ref);
           context.push('/video/${video.id}');
         case BaseVideoMenuAction.fileInfo:
           if (cachedTask != null) {
@@ -267,6 +279,7 @@ class WatchLaterPage extends ConsumerWidget {
                               if (viewState.isSelectionMode) {
                                 viewNotifier.toggleSelect(video.id);
                               } else {
+                                _syncWatchLaterQueue(ref);
                                 context.push('/video/${video.id}');
                               }
                             },

@@ -7,7 +7,7 @@ import 'package:zako_viewer/core/share/share_cipher_codec.dart';
 import 'package:zako_viewer/data/models/video_models.dart';
 import 'package:zako_viewer/data/repositories/catalog_repository.dart';
 import 'package:zako_viewer/data/repositories/library_notifiers.dart';
-import 'package:zako_viewer/features/detail/application/video_detail_notifier.dart';
+import 'package:zako_viewer/features/detail/detail_api.dart';
 import 'package:zako_viewer/features/downloads/application/downloads_view_notifier.dart';
 import 'package:zako_viewer/features/favorites/application/favorites_view_notifier.dart';
 import 'package:zako_viewer/features/history/application/watch_history_view_notifier.dart';

@@ -57,6 +57,7 @@ class _StubVideoDataSource implements VideoDataSource {
     int page = 1,
     String order = '',
     String keyword = '',
+    String channel = '',
     String tags = '',
     int limit = 20,
     CancelToken? cancelToken,

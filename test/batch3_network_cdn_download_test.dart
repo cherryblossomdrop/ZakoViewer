@@ -24,7 +24,7 @@ import 'package:zako_viewer/data/source/cosav/cos_api_client.dart';
 import 'package:zako_viewer/data/source/cosav/cos_crypto.dart';
 import 'package:zako_viewer/data/source/cosav/cos_models.dart';
 import 'package:zako_viewer/data/source/video_data_source.dart';
-import 'package:zako_viewer/features/detail/application/video_detail_notifier.dart';
+import 'package:zako_viewer/features/detail/detail_api.dart';
 import 'package:zako_viewer/features/home/application/home_feed_notifier.dart';
 import 'package:zako_viewer/features/player/presentation/player_dialogs.dart';
 
@@ -155,14 +155,25 @@ void main() {
       expect(capturedTokenParam, startsWith('CosAppMakeBigMoney,'));
       expect(capturedDeviceId?.length, 32);
 
+      final firstPage = await dataSource.getVideoLists(
+        page: 1,
+        keyword: 'ノエル',
+      );
+      expect(capturedListsQuery, contains('page=0'));
+      expect(capturedListsQuery, contains('limit=30'));
+      expect(firstPage.page, 1);
+      expect(firstPage.pageSize, 30);
+
       final listPage = await dataSource.getVideoLists(
         page: 2,
         order: 'mr',
         keyword: 'Cos',
       );
-      expect(capturedListsQuery, contains('page=2'));
+      expect(capturedListsQuery, contains('page=1'));
+      expect(capturedListsQuery, contains('limit=30'));
       expect(capturedListsQuery, contains('order=mr'));
       expect(capturedListsQuery, contains('kw=Cos'));
+      expect(listPage.page, 2);
       expect(listPage.totalCount, 42);
       expect(listPage.items.single.isVip, isTrue);
 

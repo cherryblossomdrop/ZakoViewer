@@ -1,9 +1,13 @@
+import 'dart:async' show unawaited;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/config/app_settings_state.dart';
 import '../../../core/platform/platform_providers.dart';
+import '../../../core/platform/platform_window_bridge.dart';
+import '../../../core/player/playback_queue_provider.dart';
 import '../../../core/player/playback_source_coordinator.dart';
 import '../../../core/theme/app_icons.dart';
 import '../../../core/theme/app_motion.dart';
@@ -48,17 +52,25 @@ class PlayerPage extends ConsumerStatefulWidget {
 
 class _PlayerPageState extends ConsumerState<PlayerPage> {
   late final FullscreenPlayerModeNotifier _fullscreenNotifier;
+  late final PlatformWindowBridge _windowBridge;
+  late String _activeVideoId;
+  late String _activeLocalPath;
+  late bool _activeForceOnline;
 
   PlayerSessionArgs get _sessionArgs => PlayerSessionArgs(
-    videoId: widget.videoId,
-    localPath: widget.localPath,
-    forceOnline: widget.forceOnline,
+    videoId: _activeVideoId,
+    localPath: _activeLocalPath,
+    forceOnline: _activeForceOnline,
   );
 
   @override
   void initState() {
     super.initState();
+    _activeVideoId = widget.videoId;
+    _activeLocalPath = widget.localPath;
+    _activeForceOnline = widget.forceOnline;
     _fullscreenNotifier = ref.read(fullscreenPlayerModeProvider.notifier);
+    _windowBridge = ref.read(windowBridgeProvider);
     final hasHandoff = widget.initialSeconds != null ||
         (widget.initialCdnNode?.trim().isNotEmpty ?? false) ||
         widget.initialSpeed != null ||
@@ -80,14 +92,34 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
   }
 
   @override
+  void didUpdateWidget(covariant PlayerPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.videoId != widget.videoId ||
+        oldWidget.localPath != widget.localPath ||
+        oldWidget.forceOnline != widget.forceOnline) {
+      _activeVideoId = widget.videoId;
+      _activeLocalPath = widget.localPath;
+      _activeForceOnline = widget.forceOnline;
+    }
+  }
+
+  @override
   void dispose() {
     Future.microtask(() => _fullscreenNotifier.setFullscreen(false));
+    if (_windowBridge.supportsScreenOrientation) {
+      unawaited(
+        _windowBridge.setPreferredScreenOrientation(
+          ScreenOrientationMode.systemDefault,
+        ),
+      );
+    }
     super.dispose();
   }
 
   void _exitPlayer() {
     final session = ref.read(playerSessionProvider(_sessionArgs));
     final payload = PlayerFullscreenReturnPayload(
+      videoId: _activeVideoId,
       seconds: session.currentSeconds,
       speed: session.playbackSpeed,
       aspectIndex: session.aspectIndex,
@@ -96,7 +128,55 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
     );
     context.canPop()
         ? context.pop<PlayerFullscreenReturnPayload>(payload)
-        : context.go('/video/${widget.videoId}');
+        : context.go('/video/$_activeVideoId');
+  }
+
+  Future<void> _toggleScreenOrientation() async {
+    final orientation = MediaQuery.orientationOf(context);
+    final nextMode = orientation == Orientation.portrait
+        ? ScreenOrientationMode.landscape
+        : ScreenOrientationMode.portrait;
+    await _windowBridge.setPreferredScreenOrientation(nextMode);
+    if (!mounted) return;
+    ZakoToast.show(
+      context,
+      nextMode == ScreenOrientationMode.landscape ? '已切换横屏' : '已切换竖屏',
+    );
+  }
+
+  void _switchToNeighbor(
+    PlaybackQueueItem target,
+    PlayerSessionState currentSession,
+  ) {
+    final related = ref.read(relatedVideosProvider(_activeVideoId));
+    final completed = ref.read(completedDownloadsProvider);
+    ref.read(playbackQueueProvider.notifier).activateRelatedFallbackIfNeeded(
+      _activeVideoId,
+      related,
+      completedDownloads: completed,
+    );
+    final catalogVideo = ref.read(videosByIdProvider)[target.videoId];
+    if (catalogVideo != null && !ref.read(settingsProvider).incognitoMode) {
+      ref.read(watchHistoryStoreProvider.notifier).recordWatch(catalogVideo);
+    }
+    final nextLocalPath = target.localPath.isNotEmpty
+        ? target.localPath
+        : (completed[target.videoId]?.savePath ?? '');
+    final savedSpeed = currentSession.playbackSpeed;
+    final savedAspect = currentSession.aspectIndex;
+    setState(() {
+      _activeVideoId = target.videoId;
+      _activeLocalPath = nextLocalPath;
+      _activeForceOnline = false;
+    });
+    Future.microtask(() {
+      if (!mounted) return;
+      ref.read(playerSessionProvider(_sessionArgs).notifier).applyInitialHandoff(
+        initialSpeed: savedSpeed,
+        initialAspectIndex: savedAspect,
+        initialPlaying: true,
+      );
+    });
   }
 
   Future<void> _openCdnDialog(
@@ -107,7 +187,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
     notifier.cancelControlsAutoHide();
     final sourceId = resolveVideoSourceId(
       video,
-      videoId: widget.videoId,
+      videoId: _activeVideoId,
       fallbackActiveSourceId: ref.read(settingsProvider).activeSourceId,
     );
     final selected = await showCdnNodeSelectorDialog(
@@ -163,7 +243,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
           if (folderId != null && mounted) {
             ref
                 .read(favoritesStoreProvider.notifier)
-                .addVideoToFolder(widget.videoId, folderId);
+                .addVideoToFolder(_activeVideoId, folderId);
             ZakoToast.show(context, '已加入收藏夹');
           }
         case 'watch_later':
@@ -172,22 +252,22 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
             ZakoToast.show(context, '已加入稍后再看');
           }
         case 'detail':
-          context.push('/video/${widget.videoId}');
+          context.push('/video/$_activeVideoId');
         case 'external':
           await launchExternalVideoPlayer(
             context: context,
             ref: ref,
-            videoId: widget.videoId,
+            videoId: _activeVideoId,
             video: video,
-            localPath: widget.localPath,
-            forceOnline: widget.forceOnline,
+            localPath: _activeLocalPath,
+            forceOnline: _activeForceOnline,
             selectedCdnNode: session.selectedCdnNode ?? session.activeNodeLabel,
           );
         case 'cdn_speed_test':
           final lines = PlaybackSourceCoordinator.collectCandidateLines(video);
           final sourceId = resolveVideoSourceId(
             video,
-            videoId: widget.videoId,
+            videoId: _activeVideoId,
             fallbackActiveSourceId: ref.read(settingsProvider).activeSourceId,
           );
           if (lines.isEmpty) {
@@ -235,11 +315,13 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
 
     final liveMode = ref.watch(liveNetworkModeProvider);
     final coverBlur = ref.watch(coverBlurEnabledProvider);
-    final video = ref.watch(videosByIdProvider)[widget.videoId] ??
+    final windowBridge = ref.watch(windowBridgeProvider);
+    final neighbors = ref.watch(playbackNeighborsProvider(_activeVideoId));
+    final video = ref.watch(videosByIdProvider)[_activeVideoId] ??
         (liveMode ? null : ref.watch(catalogVideosProvider).firstOrNull);
     final videoSourceId = resolveVideoSourceId(
       video,
-      videoId: widget.videoId,
+      videoId: _activeVideoId,
       fallbackActiveSourceId: ref.read(settingsProvider).activeSourceId,
     );
     final (defaultEngine, preferredCdnNode, hwDecMode, swipeBrightnessVolume) =
@@ -302,10 +384,10 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
               fillViewport: session.aspectIndex == 1,
               brightness: session.brightness,
               isPlaying: session.isPlaying,
-              videoId: widget.videoId,
+              videoId: _activeVideoId,
               video: video,
               isLocalPlayback: session.isLocalPlayback,
-              localPath: widget.localPath,
+              localPath: _activeLocalPath,
               opaqueBlack: opaqueBlack,
               softwareBrightnessVeil: session.softwareBrightnessVeil,
               videoController: notifier.videoController,
@@ -391,6 +473,22 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
                           onOpenSpeedDialog: () =>
                               _openSpeedDialog(notifier, session.playbackSpeed),
                           onToggleFullscreen: _exitPlayer,
+                          onSkipPrevious: neighbors.previous == null
+                              ? null
+                              : () => _switchToNeighbor(
+                                    neighbors.previous!,
+                                    session,
+                                  ),
+                          onSkipNext: neighbors.next == null
+                              ? null
+                              : () => _switchToNeighbor(
+                                    neighbors.next!,
+                                    session,
+                                  ),
+                          onRotateOrientation:
+                              windowBridge.supportsScreenOrientation
+                                  ? _toggleScreenOrientation
+                                  : null,
                         ),
                       ],
                     ),

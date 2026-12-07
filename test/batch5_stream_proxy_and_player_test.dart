@@ -15,7 +15,7 @@ import 'package:zako_viewer/data/models/library_models.dart';
 import 'package:zako_viewer/data/models/video_models.dart';
 import 'package:zako_viewer/data/repositories/catalog_repository.dart';
 import 'package:zako_viewer/data/repositories/library_repositories.dart';
-import 'package:zako_viewer/features/detail/application/video_detail_notifier.dart';
+import 'package:zako_viewer/features/detail/detail_api.dart';
 import 'package:zako_viewer/features/player/application/player_session_notifier.dart';
 
 class _FakePlayerKernel implements PlayerKernel {

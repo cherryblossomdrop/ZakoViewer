@@ -3,21 +3,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/config/app_settings_state.dart';
-import '../../../core/platform/platform_providers.dart';
-import '../../../core/player/playback_source_coordinator.dart';
-import '../../../core/share/share_cipher_codec.dart';
-import '../../../core/theme/app_icons.dart';
-import '../../../core/theme/app_tokens.dart';
-import '../../../data/models/video_models.dart';
-import '../../../data/repositories/library_notifiers.dart';
-import '../../../shared/widgets/folder_tree_dialog.dart';
-import '../../../shared/widgets/zako_adaptive_overlay.dart';
-import '../../../shared/widgets/zako_button.dart';
-import '../../../shared/widgets/zako_card.dart';
-import '../../../shared/widgets/zako_controls.dart';
-import '../../../shared/widgets/zako_glass_surface.dart';
-import '../../../shared/widgets/zako_toast.dart';
+import '../../../../core/config/app_settings_state.dart';
+import '../../../../core/platform/platform_providers.dart';
+import '../../../../core/player/playback_source_coordinator.dart';
+import '../../../../core/share/share_cipher_codec.dart';
+import '../../../../core/theme/app_icons.dart';
+import '../../../../core/theme/app_tokens.dart';
+import '../../../../data/models/video_models.dart';
+import '../../../../data/repositories/library_notifiers.dart';
+import '../../../../shared/widgets/folder_tree_dialog.dart';
+import '../../../../shared/widgets/zako_card.dart';
+import '../../../../shared/widgets/zako_controls.dart';
+import '../../../../shared/widgets/zako_glass_surface.dart';
+import '../../../../shared/widgets/zako_toast.dart';
 
 /// Video title, VIP badge, 4-column core actions, and clickable metadata tags.
 class DetailInfoAndActionsSection extends ConsumerWidget {
@@ -65,74 +63,32 @@ class DetailInfoAndActionsSection extends ConsumerWidget {
     );
   }
 
-  Future<void> _showShareCipherDialog(
+  Future<void> _copyShareCipher(BuildContext context) async {
+    final cipher = ShareCipherCodec.encode(video.id);
+    await Clipboard.setData(ClipboardData(text: cipher));
+    if (context.mounted) {
+      ZakoToast.show(context, '已复制分享暗号');
+    }
+  }
+
+  Future<void> _copyFullLinkIfEnabled(
     BuildContext context,
     WidgetRef ref,
   ) async {
-    final tokens = AppTokens.of(context);
-    final icons = AppIcons.of(context);
-    final theme = Theme.of(context);
     final settings = ref.read(settingsProvider);
-    final cipher = ShareCipherCodec.formatShareText(
-      videoId: video.id,
-      title: video.title,
-      sfwCipherShare: settings.sfwCipherShare,
-      shareIncludeTitle: settings.shareIncludeTitle,
-    );
-
-    final copied = await showDialog<bool>(
-      context: context,
-      barrierColor: tokens.overlayScrimColor,
-      builder: (dialogContext) => ZakoDialogShell(
-        icon: icons.share,
-        title: '暗号分享',
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '已生成 SFW 汉字隐写暗号，在首页搜索框粘贴即可直达本视频：',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-            SizedBox(height: tokens.md),
-            ZakoGlassSurface(
-              padding: EdgeInsets.all(tokens.md),
-              borderRadius: BorderRadius.circular(tokens.cardInnerRadius),
-              colorOverride: tokens.controlFillColor,
-              child: SelectableText(
-                cipher,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  fontWeight: tokens.emphasisWeight,
-                ),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          ZakoButton(
-            label: '取消操作',
-            variant: ZakoButtonVariant.ghost,
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-          ),
-          ZakoButton(
-            label: '复制暗号',
-            icon: icons.copy,
-            variant: ZakoButtonVariant.filled,
-            onPressed: () async {
-              await Clipboard.setData(ClipboardData(text: cipher));
-              if (dialogContext.mounted) {
-                Navigator.of(dialogContext).pop(true);
-              }
-            },
-          ),
-        ],
-      ),
-    );
-
-    if (copied == true && context.mounted) {
-      ZakoToast.show(context, '已复制分享暗号');
+    if (!settings.longPressShareUnlocked || !settings.longPressShareEnabled) {
+      return;
+    }
+    final candidateUrl =
+        PlaybackSourceCoordinator.collectCandidateLines(video).firstOrNull?.url;
+    final fullLink = (candidateUrl != null && candidateUrl.trim().isNotEmpty)
+        ? candidateUrl.trim()
+        : (video.id.startsWith('jg_')
+              ? 'https://jav.guru/'
+              : 'https://cosav.net/video/${video.id}');
+    await Clipboard.setData(ClipboardData(text: fullLink));
+    if (context.mounted) {
+      ZakoToast.show(context, '已复制完整链接');
     }
   }
 
@@ -254,8 +210,8 @@ class DetailInfoAndActionsSection extends ConsumerWidget {
             children: [
               Expanded(
                 child: _CoreActionButton(
-                  icon: isFavorited ? icons.favoritesSelected : icons.addToFavorite,
-                  label: '加入收藏',
+                  icon: isFavorited ? icons.favoritesSelected : icons.favorites,
+                  label: isFavorited ? '已加收藏' : '加入收藏',
                   active: isFavorited,
                   onTap: () async {
                     final folderId = await showFolderTreeDialog(
@@ -279,8 +235,14 @@ class DetailInfoAndActionsSection extends ConsumerWidget {
               SizedBox(width: tokens.sm),
               Expanded(
                 child: _CoreActionButton(
-                  icon: icons.download,
-                  label: '离线下载',
+                  icon: downloadTask == null
+                      ? icons.download
+                      : (downloadTask.isCompleted
+                            ? icons.downloadDone
+                            : icons.downloading),
+                  label: downloadTask == null
+                      ? '离线下载'
+                      : (downloadTask.isCompleted ? '已经下载' : '正在下载'),
                   active: downloadTask != null,
                   onTap: () {
                     if (downloadTask != null) {
@@ -298,8 +260,10 @@ class DetailInfoAndActionsSection extends ConsumerWidget {
               SizedBox(width: tokens.sm),
               Expanded(
                 child: _CoreActionButton(
-                  icon: icons.watchLater,
-                  label: '稍后再看',
+                  icon: isInWatchLater
+                      ? icons.watchLaterSelected
+                      : icons.watchLater,
+                  label: isInWatchLater ? '已加待看' : '稍后再看',
                   active: isInWatchLater,
                   onTap: () {
                     if (isInWatchLater) {
@@ -320,7 +284,8 @@ class DetailInfoAndActionsSection extends ConsumerWidget {
                   icon: icons.share,
                   label: '暗号分享',
                   active: false,
-                  onTap: () => _showShareCipherDialog(context, ref),
+                  onTap: () => _copyShareCipher(context),
+                  onContextMenu: (_) => _copyFullLinkIfEnabled(context, ref),
                 ),
               ),
             ],
@@ -368,12 +333,14 @@ class _CoreActionButton extends StatelessWidget {
     required this.label,
     required this.active,
     required this.onTap,
+    this.onContextMenu,
   });
 
   final IconData icon;
   final String label;
   final bool active;
   final VoidCallback onTap;
+  final ZakoContextMenuCallback? onContextMenu;
 
   @override
   Widget build(BuildContext context) {
@@ -382,25 +349,23 @@ class _CoreActionButton extends StatelessWidget {
     final colorScheme = theme.colorScheme;
 
     return ZakoCard(
-      selected: active,
-      backgroundColor:
-          active ? colorScheme.primaryContainer : tokens.controlFillColor,
-      borderColor: active ? colorScheme.primary : tokens.borderColor,
+      selected: false,
+      backgroundColor: tokens.controlFillColor,
+      borderColor: tokens.borderColor,
       borderWidth: tokens.borderWidth,
       padding: EdgeInsets.symmetric(
         horizontal: tokens.xs,
         vertical: tokens.intermediate,
       ),
       onTap: onTap,
+      onContextMenu: onContextMenu,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
             icon,
             size: tokens.iconMd,
-            color: active
-                ? colorScheme.onPrimaryContainer
-                : colorScheme.onSurfaceVariant,
+            color: active ? colorScheme.primary : colorScheme.onSurfaceVariant,
           ),
           SizedBox(height: tokens.xs),
           Text(
@@ -408,10 +373,8 @@ class _CoreActionButton extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: theme.textTheme.labelMedium?.copyWith(
-              color: active
-                  ? colorScheme.onPrimaryContainer
-                  : colorScheme.onSurface,
-              fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+              color: active ? colorScheme.primary : colorScheme.onSurface,
+              fontWeight: active ? tokens.headingWeight : tokens.emphasisWeight,
             ),
           ),
         ],

@@ -11,8 +11,7 @@ import 'package:zako_viewer/core/theme/app_theme.dart';
 import 'package:zako_viewer/core/theme/app_tokens.dart';
 import 'package:zako_viewer/core/theme/app_visual_style.dart';
 import 'package:zako_viewer/data/models/video_models.dart';
-import 'package:zako_viewer/features/detail/presentation/detail_info_and_related.dart';
-import 'package:zako_viewer/features/detail/presentation/detail_inline_player.dart';
+import 'package:zako_viewer/features/detail/detail_api.dart';
 import 'package:zako_viewer/features/player/presentation/player_page.dart';
 import 'package:zako_viewer/features/settings/presentation/appearance_settings_page.dart';
 import 'package:zako_viewer/features/settings/presentation/datasource_settings_page.dart';
@@ -338,7 +337,7 @@ void main() {
       await tester.pumpAndSettle();
 
       final actionRow = find
-          .ancestor(of: find.text('加入收藏'), matching: find.byType(Row))
+          .ancestor(of: find.text('已加收藏'), matching: find.byType(Row))
           .first;
       final qualityCard = find
           .ancestor(

@@ -226,6 +226,7 @@ class _PlayerGestureSurfaceState extends State<PlayerGestureSurface> {
   PointerDeviceKind _lastPointerKind = PointerDeviceKind.touch;
   Offset? _lastDownLocalPosition;
   Offset? _lastDoubleTapPosition;
+  double? _verticalDragOriginDx;
   bool _touchLongPressActive = false;
   bool _rightArrowDown = false;
   bool _rightArrowBoostActive = false;
@@ -374,6 +375,7 @@ class _PlayerGestureSurfaceState extends State<PlayerGestureSurface> {
         builder: (context, constraints) {
           final width = constraints.maxWidth > 0 ? constraints.maxWidth : 1.0;
           final height = constraints.maxHeight > 0 ? constraints.maxHeight : 1.0;
+          final gestureSettings = MediaQuery.maybeGestureSettingsOf(context);
 
           return MouseRegion(
             onHover: (_) {
@@ -388,7 +390,9 @@ class _PlayerGestureSurfaceState extends State<PlayerGestureSurface> {
                 _requestSafeFocus();
               },
               onPointerSignal: (signal) {
-                if (signal is PointerScrollEvent) {
+                if (signal is PointerScrollEvent &&
+                    !widget.isLocked &&
+                    widget.swipeBrightnessVolumeEnabled) {
                   GestureBinding.instance.pointerSignalResolver.register(
                     signal,
                     (resolved) {
@@ -403,24 +407,38 @@ class _PlayerGestureSurfaceState extends State<PlayerGestureSurface> {
                   if (!widget.isLocked && widget.swipeBrightnessVolumeEnabled)
                     VerticalDragGestureRecognizer:
                         GestureRecognizerFactoryWithHandlers<VerticalDragGestureRecognizer>(
-                      () => VerticalDragGestureRecognizer(supportedDevices: _kTouchDragDevices),
+                      () => VerticalDragGestureRecognizer(supportedDevices: _kTouchDragDevices)
+                        ..gestureSettings = gestureSettings,
                       (inst) => inst
+                        ..gestureSettings = gestureSettings
+                        ..onDown = ((d) {
+                          _verticalDragOriginDx = d.localPosition.dx;
+                        })
                         ..onStart = ((d) {
                           if (!widget.isLocked) {
-                            widget.onVerticalDragStart?.call(d.localPosition.dx < width / 2);
+                            final originDx = _verticalDragOriginDx ?? d.localPosition.dx;
+                            widget.onVerticalDragStart?.call(originDx < width / 2);
                           }
                         })
                         ..onUpdate = ((d) {
                           if (!widget.isLocked) {
                             widget.onVerticalDragUpdate?.call(d.delta.dy, height);
                           }
+                        })
+                        ..onEnd = ((_) {
+                          _verticalDragOriginDx = null;
+                        })
+                        ..onCancel = (() {
+                          _verticalDragOriginDx = null;
                         }),
                     ),
                   if (!widget.isLocked)
                     HorizontalDragGestureRecognizer:
                         GestureRecognizerFactoryWithHandlers<HorizontalDragGestureRecognizer>(
-                      () => HorizontalDragGestureRecognizer(supportedDevices: _kTouchDragDevices),
+                      () => HorizontalDragGestureRecognizer(supportedDevices: _kTouchDragDevices)
+                        ..gestureSettings = gestureSettings,
                       (inst) => inst
+                        ..gestureSettings = gestureSettings
                         ..onStart = ((_) { if (!widget.isLocked) widget.onHorizontalDragStart?.call(); })
                         ..onUpdate = ((d) {
                           if (!widget.isLocked) widget.onHorizontalDragUpdate?.call(d.delta.dx, width);

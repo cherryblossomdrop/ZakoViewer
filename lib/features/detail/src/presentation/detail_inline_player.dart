@@ -4,19 +4,23 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/config/app_settings_state.dart';
-import '../../../core/player/playback_source_coordinator.dart';
-import '../../../core/theme/app_icons.dart';
-import '../../../core/theme/app_motion.dart';
-import '../../../core/theme/app_tokens.dart';
-import '../../../data/models/video_models.dart';
-import '../../../data/repositories/library_notifiers.dart';
-import '../../../shared/widgets/folder_tree_dialog.dart';
-import '../../../shared/widgets/player_gesture_surface.dart';
-import '../../../shared/widgets/zako_toast.dart';
-import '../../player/presentation/player_controls_and_hud.dart';
-import '../../player/presentation/player_dialogs.dart';
-import '../../player/presentation/player_viewport.dart';
+import '../../../../core/config/app_settings_state.dart';
+import '../../../../core/platform/platform_providers.dart';
+import '../../../../core/platform/platform_window_bridge.dart';
+import '../../../../core/player/playback_queue_provider.dart';
+import '../../../../core/player/playback_source_coordinator.dart';
+import '../../../../core/theme/app_icons.dart';
+import '../../../../core/theme/app_motion.dart';
+import '../../../../core/theme/app_tokens.dart';
+import '../../../../data/models/video_models.dart';
+import '../../../../data/repositories/catalog_repository.dart';
+import '../../../../data/repositories/library_notifiers.dart';
+import '../../../../shared/widgets/folder_tree_dialog.dart';
+import '../../../../shared/widgets/player_gesture_surface.dart';
+import '../../../../shared/widgets/zako_toast.dart';
+import '../../../player/presentation/player_controls_and_hud.dart';
+import '../../../player/presentation/player_dialogs.dart';
+import '../../../player/presentation/player_viewport.dart';
 import '../application/video_detail_notifier.dart';
 
 /// 16:9 inline player viewport for [VideoDetailPage] backed by [videoDetailSessionProvider].
@@ -51,9 +55,51 @@ class DetailInlinePlayerSection extends ConsumerWidget {
       queryParameters: queryParams,
     ).toString();
     final returned = await context.push<Object?>(target);
-    if (returned != null && context.mounted) {
+    if (!context.mounted) return;
+    if (returned is PlayerFullscreenReturnPayload &&
+        returned.videoId != null &&
+        returned.videoId != video.id) {
+      context.pushReplacement('/video/${returned.videoId}');
+      return;
+    }
+    if (returned != null) {
       notifier.syncFromFullscreen(returned);
     }
+  }
+
+  Future<void> _toggleScreenOrientation(
+    BuildContext context,
+    PlatformWindowBridge windowBridge,
+  ) async {
+    final orientation = MediaQuery.orientationOf(context);
+    final nextMode = orientation == Orientation.portrait
+        ? ScreenOrientationMode.landscape
+        : ScreenOrientationMode.portrait;
+    await windowBridge.setPreferredScreenOrientation(nextMode);
+    if (!context.mounted) return;
+    ZakoToast.show(
+      context,
+      nextMode == ScreenOrientationMode.landscape ? '已切换横屏' : '已切换竖屏',
+    );
+  }
+
+  void _switchToNeighbor(
+    BuildContext context,
+    WidgetRef ref,
+    PlaybackQueueItem target,
+  ) {
+    final related = ref.read(relatedVideosProvider(video.id));
+    final completed = ref.read(completedDownloadsProvider);
+    ref.read(playbackQueueProvider.notifier).activateRelatedFallbackIfNeeded(
+      video.id,
+      related,
+      completedDownloads: completed,
+    );
+    final nextVideo = ref.read(videosByIdProvider)[target.videoId];
+    if (nextVideo != null && !ref.read(settingsProvider).incognitoMode) {
+      ref.read(watchHistoryStoreProvider.notifier).recordWatch(nextVideo);
+    }
+    context.pushReplacement('/video/${target.videoId}');
   }
 
   Future<void> _handleMoreAction(
@@ -148,6 +194,8 @@ class DetailInlinePlayerSection extends ConsumerWidget {
     final tokens = AppTokens.of(context);
     final icons = AppIcons.of(context);
     final coverBlur = ref.watch(coverBlurEnabledProvider);
+    final windowBridge = ref.watch(windowBridgeProvider);
+    final neighbors = ref.watch(playbackNeighborsProvider(video.id));
     final session = ref.watch(videoDetailSessionProvider(video.id));
     final notifier = ref.read(videoDetailSessionProvider(video.id).notifier);
     final videoSourceId = resolveVideoSourceId(
@@ -315,6 +363,27 @@ class DetailInlinePlayerSection extends ConsumerWidget {
                         },
                         onToggleFullscreen: () =>
                             _openFullscreenPlayer(context, ref),
+                        onSkipPrevious: neighbors.previous == null
+                            ? null
+                            : () => _switchToNeighbor(
+                                  context,
+                                  ref,
+                                  neighbors.previous!,
+                                ),
+                        onSkipNext: neighbors.next == null
+                            ? null
+                            : () => _switchToNeighbor(
+                                  context,
+                                  ref,
+                                  neighbors.next!,
+                                ),
+                        onRotateOrientation:
+                            windowBridge.supportsScreenOrientation
+                                ? () => _toggleScreenOrientation(
+                                      context,
+                                      windowBridge,
+                                    )
+                                : null,
                       ),
                     ],
                   ),

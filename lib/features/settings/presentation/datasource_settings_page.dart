@@ -50,6 +50,11 @@ class _DataSourceSettingsPageState
     );
     if (!context.mounted) return;
     if (result != null && result.hasClearance) {
+      unawaited(
+        ref
+            .read(sourceLineLoaderProvider)
+            .ensureLinesLoaded(JavGuruParser.sourceId, forceRetry: true),
+      );
       ZakoToast.show(context, '验证凭证已保存');
     }
   }
@@ -125,14 +130,32 @@ class _DataSourceSettingsPageState
                 subtitle: '提供在线推荐、搜索与视频详情解析',
                 value: settings.cosAvEnabled,
                 borderRadius: segmentedSettingsRadius(tokens, 1, 4),
-                onChanged: notifier.setCosAvEnabled,
+                onChanged: (enabled) {
+                  notifier.setCosAvEnabled(enabled);
+                  if (enabled && settings.activeSourceId == 'cosav') {
+                    unawaited(
+                      ref
+                          .read(sourceLineLoaderProvider)
+                          .ensureLinesLoaded('cosav', forceRetry: true),
+                    );
+                  }
+                },
               ),
               SettingsSwitchTile(
                 title: 'JavGuru 数据源',
                 subtitle: '解析 JavGuru 站点目录、详情元数据与播放线路',
                 value: settings.javGuruEnabled,
                 borderRadius: segmentedSettingsRadius(tokens, 2, 4),
-                onChanged: notifier.setJavGuruEnabled,
+                onChanged: (enabled) {
+                  notifier.setJavGuruEnabled(enabled);
+                  if (enabled && settings.activeSourceId == 'javguru') {
+                    unawaited(
+                      ref
+                          .read(sourceLineLoaderProvider)
+                          .ensureLinesLoaded('javguru', forceRetry: true),
+                    );
+                  }
+                },
               ),
               SettingsSegmentedCard(
                 borderRadius: segmentedSettingsRadius(tokens, 3, 4),
@@ -214,19 +237,30 @@ class _DataSourceSettingsPageState
                   title: '默认优先节点',
                   subtitle: isFetchingLines
                       ? '正在从当前数据源获取可用线路并写入缓存…'
-                      : '关闭自动选优后优先使用的流媒体线路（随数据源缓存自动切换）',
+                      : (lineOptions.isNotEmpty
+                            ? '关闭自动选优后优先使用的流媒体线路（随数据源缓存自动切换）'
+                            : '暂未获取到该源线路，请检查网络或完成上方人机验证'),
                   borderRadius: segmentedSettingsRadius(tokens, 1, 2),
-                  selectedValue: lineOptions.contains(preferredNode)
-                      ? preferredNode
-                      : lineOptions.first,
-                  options: [
-                    for (final line in lineOptions)
-                      SettingsChoiceOption(value: line, label: line),
-                  ],
-                  onSelected: (val) => notifier.setPreferredCdnNode(
-                    val,
-                    sourceId: settings.activeSourceId,
-                  ),
+                  selectedValue: lineOptions.isNotEmpty
+                      ? (lineOptions.contains(preferredNode)
+                            ? preferredNode
+                            : lineOptions.first)
+                      : '',
+                  options: lineOptions.isNotEmpty
+                      ? [
+                          for (final line in lineOptions)
+                            SettingsChoiceOption(value: line, label: line),
+                        ]
+                      : const [
+                          SettingsChoiceOption(value: '', label: '暂无缓存线路'),
+                        ],
+                  onSelected: (val) {
+                    if (val.isEmpty) return;
+                    notifier.setPreferredCdnNode(
+                      val,
+                      sourceId: settings.activeSourceId,
+                    );
+                  },
                 ),
             ],
           ),

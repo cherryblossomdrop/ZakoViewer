@@ -9,6 +9,7 @@ import '../../core/platform/platform_providers.dart';
 import '../models/video_models.dart';
 import 'cosav/cos_api_client.dart';
 import 'javguru/jav_guru_data_source.dart';
+import 'source_filter_catalog.dart';
 
 /// Paginated domain video list returned by a [VideoDataSource].
 @immutable
@@ -17,11 +18,13 @@ class VideoPageResult {
     required this.items,
     required this.totalCount,
     required this.page,
+    this.pageSize = 20,
   });
 
   final List<VideoItem> items;
   final int totalCount;
   final int page;
+  final int pageSize;
 }
 
 /// Abstract plugin interface for remote video catalog & detail sources.
@@ -36,6 +39,7 @@ abstract interface class VideoDataSource {
     int page = 1,
     String order = '',
     String keyword = '',
+    String channel = '',
     String tags = '',
     int limit = 20,
     CancelToken? cancelToken,
@@ -73,14 +77,17 @@ class CosAvDataSource implements VideoDataSource {
     int page = 1,
     String order = '',
     String keyword = '',
+    String channel = '',
     String tags = '',
-    int limit = 20,
+    int limit = CosApiClient.defaultPageSize,
     CancelToken? cancelToken,
   }) async {
+    final safePage = page < 1 ? 1 : page;
     final resp = await _apiClient.getVideoLists(
-      page: page,
+      page: safePage,
       order: order,
       keyword: keyword,
+      channel: channel,
       tags: tags,
       limit: limit,
       cancelToken: cancelToken,
@@ -88,7 +95,8 @@ class CosAvDataSource implements VideoDataSource {
     return VideoPageResult(
       items: [for (final item in resp.items) item.toVideoItem()],
       totalCount: resp.totalCount,
-      page: resp.page,
+      page: safePage,
+      pageSize: limit,
     );
   }
 
@@ -109,8 +117,8 @@ class CosAvDataSource implements VideoDataSource {
   }) {
     return getVideoLists(
       page: page,
-      order: 'mv',
       keyword: keyword,
+      limit: CosApiClient.defaultPageSize,
       cancelToken: cancelToken,
     );
   }
@@ -176,6 +184,11 @@ final javGuruDataSourceProvider = Provider<JavGuruDataSource>((ref) {
       );
     },
     onLog: _logForwarder(ref),
+    onTaxonomiesDiscovered: (categories, tags) {
+      ref
+          .read(sourceFilterCatalogStoreProvider.notifier)
+          .mergeJavGuruTaxonomies(categories: categories, tags: tags);
+    },
   );
 });
 

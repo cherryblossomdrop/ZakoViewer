@@ -1,6 +1,6 @@
 ﻿# CODEBASE_INDEX.md (Symbolic Architecture DSL)
 
-`VERSION=2.0.14+94 | LAST_INDEXED_COMMIT=25f1b99 | TOTAL_FILES=215 | TOTAL_LOC=61247 | ALL_DART_FILES<=700_LOC=TRUE | MODULES_ENCAPSULATED=9/28(32.1%)`
+`VERSION=2.0.14+94 | LAST_INDEXED_COMMIT=7b591eb | TOTAL_FILES=215 | TOTAL_LOC=61247 | ALL_DART_FILES<=700_LOC=TRUE | MODULES_ENCAPSULATED=9/28(32.1%)`
 `SUBTOTALS: @SEC1_ENTRY_HOST=13/1842 | @SEC2_CORE=45/11645 | @SEC3_DATA_SHARED=63/18556 | @SEC4_FEATURES=62/17529 | @SEC5_TESTS_SCRIPTS=32/11675`
 *(Note: `lib/main.dart` & `lib/app.dart` are listed under `@SEC1 ENTRY_HOST`, giving 172 `lib/` files = 48,154 LOC, 26 `test/` files = 10,694 LOC, 17 host/config/script files = 2,399 LOC; sum = 215 files / 61,247 LOC; `ic_launcher_fg.xml` deleted in favor of original PNG foreground + 8 Monet foregrounds.)*
 

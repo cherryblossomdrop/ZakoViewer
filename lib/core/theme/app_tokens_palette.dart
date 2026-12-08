@@ -124,6 +124,15 @@ class AppTokensPalette {
     final fluentFlyoutBorder = isDark
         ? const Color(0xFFFFFFFF).withValues(alpha: 0.12)
         : const Color(0xFF000000).withValues(alpha: 0.09);
+    final acrylicBorder = isDark
+        ? const Color(0xFFFFFFFF).withValues(alpha: 0.14)
+        : const Color(0xFF000000).withValues(alpha: 0.10);
+    final acrylicSpecular = isDark
+        ? const Color(0xFFFFFFFF).withValues(alpha: 0.26)
+        : const Color(0xFF000000).withValues(alpha: 0.18);
+    final acrylicFlyoutBorder = isDark
+        ? const Color(0xFFFFFFFF).withValues(alpha: 0.22)
+        : const Color(0xFF000000).withValues(alpha: 0.16);
     const fluentCloseBg = Color(0xFFC42B1C);
     const fluentCloseFg = Color(0xFFFFFFFF);
 
@@ -264,27 +273,27 @@ class AppTokensPalette {
         );
       case AppVisualStyle.fluentAcrylic:
         final cardColor = isDark
-            ? const Color(0xFFFFFFFF).withValues(alpha: 0.065)
-            : const Color(0xFFFFFFFF).withValues(alpha: 0.78);
+            ? const Color(0xFFFFFFFF).withValues(alpha: 0.08)
+            : const Color(0xFFFFFFFF).withValues(alpha: 0.62);
         final heroCardColor = isDark
-            ? const Color(0xFFFFFFFF).withValues(alpha: 0.085)
-            : const Color(0xFFFFFFFF).withValues(alpha: 0.88);
+            ? const Color(0xFFFFFFFF).withValues(alpha: 0.11)
+            : const Color(0xFFFFFFFF).withValues(alpha: 0.72);
         final navSurfaceColor = isDark
-            ? const Color(0xFF1E1E1E).withValues(alpha: 0.64)
-            : const Color(0xFFF3F3F3).withValues(alpha: 0.72);
+            ? const Color(0xFF1E1E1E).withValues(alpha: 0.50)
+            : const Color(0xFFF5F5F5).withValues(alpha: 0.58);
         final menuSurfaceColor = isDark
-            ? const Color(0xFF2C2C2C).withValues(alpha: 0.92)
-            : const Color(0xFFFCFCFC).withValues(alpha: 0.92);
+            ? const Color(0xFF282828).withValues(alpha: 0.68)
+            : const Color(0xFFFAFAFA).withValues(alpha: 0.72);
         final controlFillColor = isDark
-            ? const Color(0xFFFFFFFF).withValues(alpha: 0.07)
-            : const Color(0xFFFFFFFF).withValues(alpha: 0.82);
+            ? const Color(0xFFFFFFFF).withValues(alpha: 0.09)
+            : const Color(0xFFFFFFFF).withValues(alpha: 0.68);
         final layer1Surface = supportsNativeWindowEffects
             ? (isDark
-                ? const Color(0xFF292929).withValues(alpha: 0.48)
-                : const Color(0xFFFCFCFC).withValues(alpha: 0.58))
+                ? const Color(0xFF242424).withValues(alpha: 0.36)
+                : const Color(0xFFFCFCFC).withValues(alpha: 0.42))
             : (isDark
-                ? const Color(0xFF1E1E1E).withValues(alpha: 0.80)
-                : const Color(0xFFFCFCFC).withValues(alpha: 0.84));
+                ? const Color(0xFF222222).withValues(alpha: 0.66)
+                : const Color(0xFFFCFCFC).withValues(alpha: 0.70));
         return AppTokensPalette(
           surfaceColor: layer1Surface,
           layer1SurfaceColor: layer1Surface,
@@ -293,36 +302,36 @@ class AppTokensPalette {
           navSurfaceColor: navSurfaceColor,
           navItemSelectedFillColor: winUiSelectedFill,
           controlFillColor: controlFillColor,
-          borderColor: fluentBorder,
-          specularHighlightColor: fluentSpecular,
+          borderColor: acrylicBorder,
+          specularHighlightColor: acrylicSpecular,
           chromeBarColor: navSurfaceColor,
           searchFillColor: controlFillColor,
-          searchBorderColor: fluentBorder,
+          searchBorderColor: acrylicBorder,
           filterTonalBgColor: controlFillColor,
           filterTonalFgColor: colorScheme.onSurface,
           menuSurfaceColor: menuSurfaceColor,
           toastBgColor: menuSurfaceColor,
           toastFgColor: colorScheme.onSurface,
-          toastBorderColor: fluentFlyoutBorder,
+          toastBorderColor: acrylicFlyoutBorder,
           sectionTitleColor: colorScheme.onSurface,
           settingsIconColor: colorScheme.onSurface,
-          flyoutBorderColor: fluentFlyoutBorder,
-          dividerColor: fluentBorder,
+          flyoutBorderColor: acrylicFlyoutBorder,
+          dividerColor: acrylicBorder,
           cardShadows: const <BoxShadow>[],
           floatingShadows: <BoxShadow>[
             BoxShadow(
-              color: const Color(0xFF000000).withValues(alpha: 0.22),
+              color: const Color(0xFF000000).withValues(alpha: 0.26),
               blurRadius: 24.0,
               blurStyle: BlurStyle.outer,
               offset: Offset.zero,
             ),
           ],
           ambientStartColor:
-              isDark ? const Color(0xFF1E1E1E) : const Color(0xFFF0F0F0),
+              isDark ? const Color(0xFF141414) : const Color(0xFFE2E2E2),
           ambientMidColor:
-              isDark ? const Color(0xFF232323) : const Color(0xFFF5F5F5),
+              isDark ? const Color(0xFF292929) : const Color(0xFFF8F8F8),
           ambientEndColor:
-              isDark ? const Color(0xFF1A1A1A) : const Color(0xFFECECEC),
+              isDark ? const Color(0xFF101010) : const Color(0xFFDCDCDC),
           logInfoColor: logInfoColor,
           logWarnColor: logWarnColor,
           logErrorColor: logErrorColor,
@@ -330,12 +339,12 @@ class AppTokensPalette {
           vipBadgeFg: vipBadgeFg,
           windowBaseVeilColor: supportsNativeWindowEffects
               ? (isDark
-                  ? const Color(0xFF1C1C1C).withValues(alpha: 0.72)
-                  : const Color(0xFFF0F0F0).withValues(alpha: 0.80))
+                  ? const Color(0xFF1C1C1C).withValues(alpha: 0.20)
+                  : const Color(0xFFF2F2F2).withValues(alpha: 0.22))
               : const Color(0x00000000),
           dialogSurfaceColor: isDark
-              ? const Color(0xFF2B2B2B).withValues(alpha: 0.94)
-              : const Color(0xFFF9F9F9).withValues(alpha: 0.94),
+              ? const Color(0xFF282828).withValues(alpha: 0.70)
+              : const Color(0xFFFAFAFA).withValues(alpha: 0.74),
           controlStrongBorderColor: fluentControlStrongBorder,
           selectedBorderColor: fluentSelectedBorder,
           hoverOverlayColor: fluentHoverOverlay,

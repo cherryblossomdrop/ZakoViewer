@@ -73,6 +73,8 @@ class FavoriteItemEntity {
     required this.title,
     this.coverUrl = '',
     this.duration = '',
+    this.author = '',
+    this.viewsLabel = '',
     this.isVip = false,
     required this.addedAt,
   });
@@ -84,6 +86,8 @@ class FavoriteItemEntity {
     title: row.read<String>('title'),
     coverUrl: row.read<String>('coverUrl'),
     duration: row.read<String>('duration'),
+    author: _readOptionalString(row, 'author'),
+    viewsLabel: _readOptionalString(row, 'viewsLabel'),
     isVip: row.read<int>('isVip') != 0,
     addedAt: row.read<int>('addedAt'),
   );
@@ -96,6 +100,8 @@ class FavoriteItemEntity {
         title: (json['title'] as String?) ?? '',
         coverUrl: (json['coverUrl'] as String?) ?? '',
         duration: (json['duration'] as String?) ?? '',
+        author: (json['author'] as String?) ?? '',
+        viewsLabel: (json['viewsLabel'] as String?) ?? '',
         isVip: _asBool(json['isVip']),
         addedAt: _asInt(
           json['addedAt'],
@@ -109,6 +115,8 @@ class FavoriteItemEntity {
   final String title;
   final String coverUrl;
   final String duration;
+  final String author;
+  final String viewsLabel;
   final bool isVip;
   final int addedAt;
 
@@ -119,21 +127,31 @@ class FavoriteItemEntity {
     'title': title,
     'coverUrl': coverUrl,
     'duration': duration,
+    'author': author,
+    'viewsLabel': viewsLabel,
     'isVip': isVip,
     'addedAt': addedAt,
   };
 
-  FavoriteItemEntity copyWith({int? id, int? folderId, String? coverUrl, String? duration}) =>
-      FavoriteItemEntity(
-        id: id ?? this.id,
-        folderId: folderId ?? this.folderId,
-        videoId: videoId,
-        title: title,
-        coverUrl: coverUrl ?? this.coverUrl,
-        duration: duration ?? this.duration,
-        isVip: isVip,
-        addedAt: addedAt,
-      );
+  FavoriteItemEntity copyWith({
+    int? id,
+    int? folderId,
+    String? coverUrl,
+    String? duration,
+    String? author,
+    String? viewsLabel,
+  }) => FavoriteItemEntity(
+    id: id ?? this.id,
+    folderId: folderId ?? this.folderId,
+    videoId: videoId,
+    title: title,
+    coverUrl: coverUrl ?? this.coverUrl,
+    duration: duration ?? this.duration,
+    author: author ?? this.author,
+    viewsLabel: viewsLabel ?? this.viewsLabel,
+    isVip: isVip,
+    addedAt: addedAt,
+  );
 }
 
 /// Room v4 compatible entity for `watch_history`.
@@ -144,6 +162,8 @@ class WatchHistoryEntity {
     required this.title,
     this.coverUrl = '',
     this.duration = '',
+    this.author = '',
+    this.viewsLabel = '',
     this.isVip = false,
     required this.watchedAt,
     this.playbackPositionMs = 0,
@@ -155,6 +175,8 @@ class WatchHistoryEntity {
     title: row.read<String>('title'),
     coverUrl: row.read<String>('coverUrl'),
     duration: row.read<String>('duration'),
+    author: _readOptionalString(row, 'author'),
+    viewsLabel: _readOptionalString(row, 'viewsLabel'),
     isVip: row.read<int>('isVip') != 0,
     watchedAt: row.read<int>('watchedAt'),
     playbackPositionMs: row.read<int>('playbackPositionMs'),
@@ -167,6 +189,8 @@ class WatchHistoryEntity {
         title: (json['title'] as String?) ?? '',
         coverUrl: (json['coverUrl'] as String?) ?? '',
         duration: (json['duration'] as String?) ?? '',
+        author: (json['author'] as String?) ?? '',
+        viewsLabel: (json['viewsLabel'] as String?) ?? '',
         isVip: _asBool(json['isVip']),
         watchedAt: _asInt(
           json['watchedAt'],
@@ -180,6 +204,8 @@ class WatchHistoryEntity {
   final String title;
   final String coverUrl;
   final String duration;
+  final String author;
+  final String viewsLabel;
   final bool isVip;
   final int watchedAt;
   final int playbackPositionMs;
@@ -190,23 +216,31 @@ class WatchHistoryEntity {
     'title': title,
     'coverUrl': coverUrl,
     'duration': duration,
+    'author': author,
+    'viewsLabel': viewsLabel,
     'isVip': isVip,
     'watchedAt': watchedAt,
     'playbackPositionMs': playbackPositionMs,
     'totalDurationMs': totalDurationMs,
   };
 
-  WatchHistoryEntity copyWith({String? coverUrl, String? duration}) =>
-      WatchHistoryEntity(
-        videoId: videoId,
-        title: title,
-        coverUrl: coverUrl ?? this.coverUrl,
-        duration: duration ?? this.duration,
-        isVip: isVip,
-        watchedAt: watchedAt,
-        playbackPositionMs: playbackPositionMs,
-        totalDurationMs: totalDurationMs,
-      );
+  WatchHistoryEntity copyWith({
+    String? coverUrl,
+    String? duration,
+    String? author,
+    String? viewsLabel,
+  }) => WatchHistoryEntity(
+    videoId: videoId,
+    title: title,
+    coverUrl: coverUrl ?? this.coverUrl,
+    duration: duration ?? this.duration,
+    author: author ?? this.author,
+    viewsLabel: viewsLabel ?? this.viewsLabel,
+    isVip: isVip,
+    watchedAt: watchedAt,
+    playbackPositionMs: playbackPositionMs,
+    totalDurationMs: totalDurationMs,
+  );
 }
 
 /// Room v4 compatible entity for `watch_later`.
@@ -217,6 +251,8 @@ class WatchLaterEntity {
     required this.title,
     this.coverUrl = '',
     this.duration = '',
+    this.author = '',
+    this.viewsLabel = '',
     this.isVip = false,
     required this.addedAt,
   });
@@ -226,6 +262,8 @@ class WatchLaterEntity {
     title: row.read<String>('title'),
     coverUrl: row.read<String>('coverUrl'),
     duration: row.read<String>('duration'),
+    author: _readOptionalString(row, 'author'),
+    viewsLabel: _readOptionalString(row, 'viewsLabel'),
     isVip: row.read<int>('isVip') != 0,
     addedAt: row.read<int>('addedAt'),
   );
@@ -236,6 +274,8 @@ class WatchLaterEntity {
         title: (json['title'] as String?) ?? '',
         coverUrl: (json['coverUrl'] as String?) ?? '',
         duration: (json['duration'] as String?) ?? '',
+        author: (json['author'] as String?) ?? '',
+        viewsLabel: (json['viewsLabel'] as String?) ?? '',
         isVip: _asBool(json['isVip']),
         addedAt: _asInt(
           json['addedAt'],
@@ -247,6 +287,8 @@ class WatchLaterEntity {
   final String title;
   final String coverUrl;
   final String duration;
+  final String author;
+  final String viewsLabel;
   final bool isVip;
   final int addedAt;
 
@@ -255,6 +297,8 @@ class WatchLaterEntity {
     'title': title,
     'coverUrl': coverUrl,
     'duration': duration,
+    'author': author,
+    'viewsLabel': viewsLabel,
     'isVip': isVip,
     'addedAt': addedAt,
   };
@@ -263,9 +307,9 @@ class WatchLaterEntity {
     id: videoId,
     title: title,
     barcode: videoId,
-    author: '',
+    author: author,
     viewsCount: 0,
-    viewsLabel: '',
+    viewsLabel: viewsLabel,
     publishDate: '',
     timestampDaysAgo: 0,
     duration: duration,
@@ -280,15 +324,21 @@ class WatchLaterEntity {
     coverUrl: coverUrl,
   );
 
-  WatchLaterEntity copyWith({String? coverUrl, String? duration}) =>
-      WatchLaterEntity(
-        videoId: videoId,
-        title: title,
-        coverUrl: coverUrl ?? this.coverUrl,
-        duration: duration ?? this.duration,
-        isVip: isVip,
-        addedAt: addedAt,
-      );
+  WatchLaterEntity copyWith({
+    String? coverUrl,
+    String? duration,
+    String? author,
+    String? viewsLabel,
+  }) => WatchLaterEntity(
+    videoId: videoId,
+    title: title,
+    coverUrl: coverUrl ?? this.coverUrl,
+    duration: duration ?? this.duration,
+    author: author ?? this.author,
+    viewsLabel: viewsLabel ?? this.viewsLabel,
+    isVip: isVip,
+    addedAt: addedAt,
+  );
 }
 
 /// Room v4 compatible entity for `downloads`.
@@ -309,6 +359,8 @@ class DownloadEntity {
     this.completedAt,
     this.cdnUrlsJson = '',
     this.duration = '',
+    this.author = '',
+    this.viewsLabel = '',
   });
 
   static const String statusPending = 'PENDING';
@@ -332,6 +384,8 @@ class DownloadEntity {
     completedAt: row.readNullable<int>('completedAt'),
     cdnUrlsJson: row.read<String>('cdnUrlsJson'),
     duration: row.read<String>('duration'),
+    author: _readOptionalString(row, 'author'),
+    viewsLabel: _readOptionalString(row, 'viewsLabel'),
   );
 
   factory DownloadEntity.fromJson(Map<String, dynamic> json) => DownloadEntity(
@@ -353,6 +407,8 @@ class DownloadEntity {
         json['completedAt'] == null ? null : _asInt(json['completedAt']),
     cdnUrlsJson: (json['cdnUrlsJson'] as String?) ?? '',
     duration: (json['duration'] as String?) ?? '',
+    author: (json['author'] as String?) ?? '',
+    viewsLabel: (json['viewsLabel'] as String?) ?? '',
   );
 
   final String videoId;
@@ -369,6 +425,8 @@ class DownloadEntity {
   final int? completedAt;
   final String cdnUrlsJson;
   final String duration;
+  final String author;
+  final String viewsLabel;
 
   double get progress =>
       totalBytes > 0 ? (downloadedBytes / totalBytes).clamp(0.0, 1.0) : 0.0;
@@ -388,6 +446,8 @@ class DownloadEntity {
     'completedAt': completedAt,
     'cdnUrlsJson': cdnUrlsJson,
     'duration': duration,
+    'author': author,
+    'viewsLabel': viewsLabel,
   };
 
   DownloadEntity copyWith({
@@ -398,6 +458,8 @@ class DownloadEntity {
     String? status,
     int? completedAt,
     String? duration,
+    String? author,
+    String? viewsLabel,
   }) => DownloadEntity(
     videoId: videoId,
     title: title,
@@ -413,6 +475,8 @@ class DownloadEntity {
     completedAt: completedAt ?? this.completedAt,
     cdnUrlsJson: cdnUrlsJson,
     duration: duration ?? this.duration,
+    author: author ?? this.author,
+    viewsLabel: viewsLabel ?? this.viewsLabel,
   );
 }
 
@@ -439,6 +503,11 @@ class SearchHistoryEntity {
   final int searchedAt;
 
   Map<String, dynamic> toJson() => {'query': query, 'searchedAt': searchedAt};
+}
+
+String _readOptionalString(QueryRow row, String key) {
+  if (!row.data.containsKey(key)) return '';
+  return row.readNullable<String>(key) ?? '';
 }
 
 int _asInt(Object? raw, {int fallback = 0}) {

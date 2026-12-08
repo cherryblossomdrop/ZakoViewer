@@ -1,8 +1,38 @@
+import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_tokens.dart';
+
+/// Subtle neutral luminosity sheen overlaid on blurred Fluent Acrylic surfaces.
+class ZakoAcrylicGlassSheen extends StatelessWidget {
+  const ZakoAcrylicGlassSheen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
+    if (!tokens.usesAcrylicBlur || tokens.blurSigma <= 0.15) {
+      return const SizedBox.shrink();
+    }
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return IgnorePointer(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Color.fromRGBO(255, 255, 255, isDark ? 0.07 : 0.28),
+              const Color(0x00FFFFFF),
+            ],
+          ),
+        ),
+        child: const SizedBox.expand(),
+      ),
+    );
+  }
+}
 
 /// Adaptive surface container respecting MD3, WinUI Mica, and WinUI Acrylic.
 ///
@@ -33,6 +63,11 @@ class ZakoGlassSurface extends StatelessWidget {
     final resolvedColor = colorOverride ?? tokens.cardColor;
     final hasBorder = showBorder ?? (tokens.cardBorderWidth > 0);
     final applyBlur = enableBackdropBlur && tokens.blurSigma > 0.15;
+    final innerRadius = hasBorder
+        ? _deflateGlassRadius(resolvedRadius, tokens.borderWidth)
+        : resolvedRadius;
+    final paddedChild =
+        padding != null ? Padding(padding: padding!, child: child) : child;
 
     final box = DecoratedBox(
       decoration: BoxDecoration(
@@ -40,12 +75,15 @@ class ZakoGlassSurface extends StatelessWidget {
         borderRadius: resolvedRadius,
         border: hasBorder
             ? Border.all(
-                color: tokens.borderColor,
+                color: applyBlur ? tokens.flyoutBorderColor : tokens.borderColor,
                 width: tokens.borderWidth,
               )
             : null,
       ),
-      child: padding != null ? Padding(padding: padding!, child: child) : child,
+      child: ClipRRect(
+        borderRadius: innerRadius,
+        child: paddedChild,
+      ),
     );
 
     if (!enableBackdropBlur) {
@@ -67,6 +105,7 @@ class ZakoGlassSurface extends StatelessWidget {
                 child: const SizedBox.expand(),
               ),
             ),
+          if (applyBlur) const Positioned.fill(child: ZakoAcrylicGlassSheen()),
           box,
         ],
       ),
@@ -131,9 +170,25 @@ class ZakoChromeBarSurface extends StatelessWidget {
                 child: const SizedBox.expand(),
               ),
             ),
+          if (tokens.blurSigma > 0.15)
+            const Positioned.fill(child: ZakoAcrylicGlassSheen()),
           decorated,
         ],
       ),
     );
   }
+}
+
+BorderRadius _deflateGlassRadius(BorderRadius source, double delta) {
+  if (delta <= 0) return source;
+  Radius deflate(Radius r) => Radius.elliptical(
+    math.max(0.0, r.x - delta),
+    math.max(0.0, r.y - delta),
+  );
+  return BorderRadius.only(
+    topLeft: deflate(source.topLeft),
+    topRight: deflate(source.topRight),
+    bottomLeft: deflate(source.bottomLeft),
+    bottomRight: deflate(source.bottomRight),
+  );
 }

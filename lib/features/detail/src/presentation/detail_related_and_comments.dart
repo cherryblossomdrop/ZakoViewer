@@ -9,6 +9,7 @@ import '../../../../core/theme/app_tokens.dart';
 import '../../../../data/models/library_models.dart';
 import '../../../../data/models/video_models.dart';
 import '../../../../data/repositories/library_notifiers.dart';
+import '../../../../data/repositories/video_metadata_resolver.dart';
 import '../../../../shared/widgets/folder_tree_dialog.dart';
 import '../../../../shared/widgets/local_file_info_dialog.dart';
 import '../../../../shared/widgets/video_action_menu.dart';
@@ -242,10 +243,12 @@ class _DetailVideoListSliver extends ConsumerWidget {
             data: LocalFileInfoData(
               title: item.title,
               filePath: completedTask.savePath,
-              sizeLabel: completedTask.sizeLabel,
+              sizeLabel: VideoMetadataResolver.resolveCompletedDownloadSize(
+                completedTask,
+              ),
               resolution: completedTask.resolution,
               duration: completedTask.duration,
-              statusLabel: '本地已缓存',
+              statusLabel: '已下载',
             ),
           );
         }
@@ -343,18 +346,31 @@ class _DetailVideoListSliver extends ConsumerWidget {
                   BaseVideoMenuAction.batchSelect,
                   if (!isCached) BaseVideoMenuAction.fileInfo,
                 };
-                final viewsLabel = (prefixPlayViews && item.viewsLabel.isNotEmpty)
+                final viewsLabel = (prefixPlayViews &&
+                        VideoMetadataResolver.sanitizeViews(item.viewsLabel)
+                            .isNotEmpty)
                     ? '播放 ${item.viewsLabel}'
-                    : item.viewsLabel;
+                    : VideoMetadataResolver.sanitizeViews(item.viewsLabel);
+                final sizeLabel = VideoMetadataResolver.resolveVideoSizeLabel(
+                  completedTask: completedTask,
+                  catalogSizeLabel: item.sizeLabel,
+                );
+                final cleanAuthor = VideoMetadataResolver.sanitizeAuthor(
+                  item.author,
+                );
+                final menuSubtitleParts = [
+                  if (cleanAuthor.isNotEmpty) cleanAuthor,
+                  if (sizeLabel.isNotEmpty) sizeLabel,
+                ];
                 return ZakoVideoCard(
                   data: ZakoVideoCardData(
                     id: item.id,
                     title: item.title,
-                    author: item.author,
+                    author: cleanAuthor,
                     viewsLabel: viewsLabel,
                     dateLabel: item.publishDate,
                     duration: item.duration,
-                    sizeLabel: item.sizeLabel,
+                    sizeLabel: sizeLabel,
                     category: item.category,
                     isLocalCached: isCached,
                     isVipEarlyAccess: item.isVip,
@@ -368,7 +384,9 @@ class _DetailVideoListSliver extends ConsumerWidget {
                     context: context,
                     globalPosition: globalPosition,
                     title: item.title,
-                    subtitle: '${item.author} · ${item.sizeLabel}',
+                    subtitle: menuSubtitleParts.isEmpty
+                        ? null
+                        : menuSubtitleParts.join(' · '),
                     excluded: excluded,
                     onBaseAction: (action) => _handleBaseAction(
                       context,

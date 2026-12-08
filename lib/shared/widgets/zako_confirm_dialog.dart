@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/theme/app_icons.dart';
 import '../../core/theme/app_tokens.dart';
 import 'zako_button.dart';
+import 'zako_glass_surface.dart';
 
 /// Dual-style two-button confirmation dialog (MD3 AlertDialog vs WinUI ContentDialog).
 Future<bool> showZakoConfirmDialog({
@@ -92,16 +93,13 @@ class _ZakoConfirmDialog extends StatelessWidget {
     }
 
     final radius = BorderRadius.circular(tokens.dialogRadius);
-    final content = DecoratedBox(
-      decoration: BoxDecoration(
-        color: tokens.dialogSurfaceColor,
-        borderRadius: radius,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
+    final content = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        DecoratedBox(
+          decoration: BoxDecoration(color: tokens.dialogSurfaceColor),
+          child: Padding(
             padding: EdgeInsets.all(tokens.xl),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -137,48 +135,48 @@ class _ZakoConfirmDialog extends StatelessWidget {
               ],
             ),
           ),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: tokens.navSurfaceColor,
-              border: Border(
-                top: BorderSide(
-                  color: tokens.borderColor,
-                  width: tokens.borderWidth,
-                ),
-              ),
-            ),
-            child: Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: tokens.xl,
-                vertical: tokens.lg,
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: ZakoButton(
-                      label: confirmLabel,
-                      variant: isDestructive
-                          ? ZakoButtonVariant.danger
-                          : ZakoButtonVariant.filled,
-                      expand: true,
-                      onPressed: () => Navigator.of(context).pop(true),
-                    ),
-                  ),
-                  SizedBox(width: tokens.sm),
-                  Expanded(
-                    child: ZakoButton(
-                      label: cancelLabel,
-                      variant: ZakoButtonVariant.outlined,
-                      expand: true,
-                      onPressed: () => Navigator.of(context).pop(false),
-                    ),
-                  ),
-                ],
+        ),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: tokens.navSurfaceColor,
+            border: Border(
+              top: BorderSide(
+                color: tokens.borderColor,
+                width: tokens.borderWidth,
               ),
             ),
           ),
-        ],
-      ),
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: tokens.xl,
+              vertical: tokens.lg,
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: ZakoButton(
+                    label: confirmLabel,
+                    variant: isDestructive
+                        ? ZakoButtonVariant.danger
+                        : ZakoButtonVariant.filled,
+                    expand: true,
+                    onPressed: () => Navigator.of(context).pop(true),
+                  ),
+                ),
+                SizedBox(width: tokens.sm),
+                Expanded(
+                  child: ZakoButton(
+                    label: cancelLabel,
+                    variant: ZakoButtonVariant.outlined,
+                    expand: true,
+                    onPressed: () => Navigator.of(context).pop(false),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
     );
 
     return Dialog(
@@ -204,12 +202,21 @@ class _ZakoConfirmDialog extends StatelessWidget {
             child: ClipRRect(
               borderRadius: radius,
               child: tokens.blurSigma > 0.15
-                  ? BackdropFilter(
-                      filter: ImageFilter.blur(
-                        sigmaX: tokens.blurSigma,
-                        sigmaY: tokens.blurSigma,
-                      ),
-                      child: content,
+                  ? Stack(
+                      fit: StackFit.passthrough,
+                      children: [
+                        Positioned.fill(
+                          child: BackdropFilter(
+                            filter: ImageFilter.blur(
+                              sigmaX: tokens.blurSigma,
+                              sigmaY: tokens.blurSigma,
+                            ),
+                            child: const SizedBox.expand(),
+                          ),
+                        ),
+                        const Positioned.fill(child: ZakoAcrylicGlassSheen()),
+                        content,
+                      ],
                     )
                   : content,
             ),

@@ -118,7 +118,7 @@ void main() {
     );
 
     expect(md3.layer1Radius, 16.0);
-    expect(mica.layer1Radius, 8.0);
+    expect(mica.layer1Radius, 10.0);
     expect(
       resolveDefaultVisualStyle(TargetPlatform.windows),
       AppVisualStyle.fluentMica,
@@ -130,7 +130,7 @@ void main() {
     expect(WindowsWindowBridge().defaultVisualStyle, AppVisualStyle.fluentMica);
     expect(AndroidWindowBridge().defaultVisualStyle, AppVisualStyle.material3);
     expect(md3.toastRadius, 999.0);
-    expect(acrylic.toastRadius, 8.0);
+    expect(acrylic.toastRadius, 10.0);
     expect(md3.chromeBorderWidth, 0.0);
     expect(mica.chromeBorderWidth, 1.0);
     expect(md3.cardShadows, isEmpty);
@@ -147,15 +147,15 @@ void main() {
     expect(acrylic.floatingShadows.single.offset, Offset.zero);
     expect(md3.cardOpacity, 1.0);
     expect(mica.cardOpacity, 0.74);
-    expect(acrylic.cardOpacity, 0.64);
+    expect(acrylic.cardOpacity, 0.54);
     expect(md3.inkSplashOpacity, 0.10);
     expect(mica.inkSplashOpacity, 0.04);
     expect(md3.groupOuterRadius, 20.0);
-    expect(mica.groupOuterRadius, 4.0);
-    expect(acrylic.groupOuterRadius, 4.0);
+    expect(mica.groupOuterRadius, 8.0);
+    expect(acrylic.groupOuterRadius, 8.0);
     expect(md3.inputRadius, 12.0);
-    expect(mica.inputRadius, 4.0);
-    expect(acrylic.inputRadius, 4.0);
+    expect(mica.inputRadius, 6.0);
+    expect(acrylic.inputRadius, 6.0);
     expect(acrylic.surfaceColor.a, greaterThan(0.0));
     expect(acrylic.surfaceColor.computeLuminance(), greaterThan(0.7));
     expect(acrylic.cardColor.computeLuminance(), greaterThan(0.7));

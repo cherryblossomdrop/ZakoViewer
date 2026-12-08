@@ -132,6 +132,15 @@ class _ZakoViewerAppState extends ConsumerState<ZakoViewerApp> {
             return MaterialApp.router(
               title: 'ZakoViewer',
               debugShowCheckedModeBanner: false,
+              locale: const Locale('zh', 'CN'),
+              supportedLocales: const [
+                Locale('zh', 'CN'),
+                Locale('en', 'US'),
+              ],
+              localizationsDelegates: const [
+                ...GlobalMaterialLocalizations.delegates,
+                fluent.FluentLocalizations.delegate,
+              ],
               routerConfig: router,
               themeMode: themeMode,
               theme: lightMaterialTheme,

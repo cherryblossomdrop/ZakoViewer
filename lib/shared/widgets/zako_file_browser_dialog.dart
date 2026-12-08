@@ -78,10 +78,12 @@ class _ZakoFileBrowserDialog extends ConsumerStatefulWidget {
 class _ZakoFileBrowserDialogState extends ConsumerState<_ZakoFileBrowserDialog>
     with WidgetsBindingObserver {
   List<String> _roots = const [];
+  List<StorageQuickPath> _quickPaths = const [];
   Directory? _currentDir;
   bool _showingRootList = false;
   bool _hasStoragePermission = true;
   bool _loading = true;
+  int _loadEpoch = 0;
   List<Directory> _subFolders = const [];
   List<BrowserFileEntry> _matchingFiles = const [];
   BrowserFileEntry? _selectedFile;
@@ -109,11 +111,17 @@ class _ZakoFileBrowserDialogState extends ConsumerState<_ZakoFileBrowserDialog>
   Future<void> _initializeBrowser() async {
     final paths = ref.read(storagePathsProvider);
     final bridge = ref.read(platformCapabilitiesBridgeProvider);
-    final roots = await bridge.listBrowsableRoots(paths);
-    final granted = await bridge.checkStoragePermission();
+    final storageBridge = ref.read(storageBridgeProvider);
+    final rootsFuture = bridge.listBrowsableRoots(paths);
+    final quickPathsFuture = storageBridge.resolveQuickPaths(paths);
+    final grantedFuture = bridge.checkStoragePermission();
+    final roots = await rootsFuture;
+    final quickPaths = await quickPathsFuture;
+    final granted = await grantedFuture;
     final startDir = await _resolveInitialDir(roots, paths);
     if (!mounted) return;
     _roots = roots;
+    _quickPaths = quickPaths;
     _hasStoragePermission = granted;
     _currentDir = startDir;
     _showingRootList = startDir == null;
@@ -154,6 +162,7 @@ class _ZakoFileBrowserDialogState extends ConsumerState<_ZakoFileBrowserDialog>
   }
 
   Future<void> _loadCurrentEntries() async {
+    final epoch = ++_loadEpoch;
     final dir = _currentDir;
     if (_showingRootList || dir == null) {
       if (!mounted) return;
@@ -173,6 +182,7 @@ class _ZakoFileBrowserDialogState extends ConsumerState<_ZakoFileBrowserDialog>
 
     try {
       await for (final entity in dir.list(followLinks: false)) {
+        if (epoch != _loadEpoch) return;
         final name = path.basename(entity.path);
         if (name.startsWith('.')) continue;
         if (entity is Directory) {
@@ -202,7 +212,7 @@ class _ZakoFileBrowserDialogState extends ConsumerState<_ZakoFileBrowserDialog>
       // Directory unreadable without permission; keep lists empty.
     }
 
-    if (!mounted) return;
+    if (!mounted || epoch != _loadEpoch) return;
     setState(() {
       _loading = false;
       _subFolders = List<Directory>.unmodifiable(dirs);
@@ -256,6 +266,41 @@ class _ZakoFileBrowserDialogState extends ConsumerState<_ZakoFileBrowserDialog>
     _currentDir = dir;
     _showingRootList = false;
     await _loadCurrentEntries();
+  }
+
+  Future<String?> _jumpToPath(String rawInput) async {
+    var trimmed = rawInput.trim();
+    if ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+        (trimmed.startsWith('\'') && trimmed.endsWith('\''))) {
+      if (trimmed.length >= 2) {
+        trimmed = trimmed.substring(1, trimmed.length - 1).trim();
+      }
+    }
+    if (trimmed.isEmpty) {
+      return '请输入有效目录路径';
+    }
+    final normalized = path.normalize(trimmed);
+    final targetDir = Directory(normalized);
+    try {
+      final entityType = await FileSystemEntity.type(
+        normalized,
+        followLinks: true,
+      );
+      if (entityType == FileSystemEntityType.notFound) {
+        return '目标路径不存在';
+      }
+      if (entityType != FileSystemEntityType.directory) {
+        return '目标路径不是文件夹';
+      }
+      await targetDir.list(followLinks: false).take(1).toList();
+    } on FileSystemException {
+      return '无法读取该目录，请检查访问权限';
+    } catch (_) {
+      return '目录路径无效或不可访问';
+    }
+    if (!mounted) return null;
+    await _openDirectory(targetDir);
+    return null;
   }
 
   Future<void> _requestPermission() async {
@@ -322,84 +367,93 @@ class _ZakoFileBrowserDialogState extends ConsumerState<_ZakoFileBrowserDialog>
               displayPath: showRootChoices
                   ? '选择存储根目录 / 磁盘分区'
                   : (_currentDir?.path ?? ''),
+              editablePath: showRootChoices ? '' : (_currentDir?.path ?? ''),
+              onSubmitPath: _jumpToPath,
+            ),
+            BrowserQuickPathsBar(
+              quickPaths: _quickPaths,
+              currentPath: showRootChoices ? '' : (_currentDir?.path ?? ''),
+              onSelectPath: (p) => unawaited(_openDirectory(Directory(p))),
             ),
             if (!_hasStoragePermission)
               BrowserPermissionBanner(onRequestPermission: _requestPermission),
             SizedBox(height: tokens.sm),
-            ConstrainedBox(
-              constraints: BoxConstraints(
-                minHeight: tokens.heroCardHeight * 1.4,
-                maxHeight: tokens.dialogMaxWidth * 0.85,
-              ),
-              child: _loading
-                  ? const Center(child: CircularProgressIndicator())
-                  : ListView.builder(
-                      shrinkWrap: true,
-                      scrollCacheExtent: ScrollCacheExtent.pixels(
-                        tokens.scrollCacheExtent,
-                      ),
-                      itemCount: totalRows,
-                      itemBuilder: (context, index) {
-                        var cursor = index;
-                        if (_canGoUp) {
-                          if (cursor == 0) {
-                            return Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                BrowserParentRow(onTap: _goUp),
-                                Divider(
-                                  height: tokens.xs,
-                                  color: tokens.dividerColor,
-                                ),
-                              ],
+            Flexible(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight: tokens.heroCardHeight * 0.9,
+                  maxHeight: tokens.dialogMaxWidth * 0.78,
+                ),
+                child: _loading
+                    ? const Center(child: CircularProgressIndicator())
+                    : ListView.builder(
+                        shrinkWrap: true,
+                        scrollCacheExtent: ScrollCacheExtent.pixels(
+                          tokens.scrollCacheExtent,
+                        ),
+                        itemCount: totalRows,
+                        itemBuilder: (context, index) {
+                          var cursor = index;
+                          if (_canGoUp) {
+                            if (cursor == 0) {
+                              return Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  BrowserParentRow(onTap: _goUp),
+                                  Divider(
+                                    height: tokens.xs,
+                                    color: tokens.dividerColor,
+                                  ),
+                                ],
+                              );
+                            }
+                            cursor -= 1;
+                          }
+                          if (showRootChoices) {
+                            final root = _roots[cursor];
+                            return BrowserFolderRow(
+                              name: root,
+                              onTap: () => _openDirectory(Directory(root)),
                             );
                           }
-                          cursor -= 1;
-                        }
-                        if (showRootChoices) {
-                          final root = _roots[cursor];
-                          return BrowserFolderRow(
-                            name: root,
-                            onTap: () => _openDirectory(Directory(root)),
-                          );
-                        }
-                        if (!hasItems) {
-                          return Padding(
-                            padding: EdgeInsets.symmetric(
-                              vertical: tokens.xl,
-                              horizontal: tokens.md,
-                            ),
-                            child: Center(
-                              child: Text(
-                                isFolderMode
-                                    ? '当前目录下无子文件夹，可点击右上角新建'
-                                    : '当前目录下暂无 .zip / .json 备份文件',
-                                textAlign: TextAlign.center,
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: colorScheme.onSurfaceVariant,
+                          if (!hasItems) {
+                            return Padding(
+                              padding: EdgeInsets.symmetric(
+                                vertical: tokens.xl,
+                                horizontal: tokens.md,
+                              ),
+                              child: Center(
+                                child: Text(
+                                  isFolderMode
+                                      ? '当前目录下无子文件夹，可点击右上角新建'
+                                      : '当前目录下暂无 .zip / .json 备份文件',
+                                  textAlign: TextAlign.center,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: colorScheme.onSurfaceVariant,
+                                  ),
                                 ),
                               ),
-                            ),
+                            );
+                          }
+                          if (cursor < _subFolders.length) {
+                            final folder = _subFolders[cursor];
+                            return BrowserFolderRow(
+                              name: path.basename(folder.path),
+                              onTap: () => _openDirectory(folder),
+                            );
+                          }
+                          final fileEntry =
+                              _matchingFiles[cursor - _subFolders.length];
+                          return BrowserFileRow(
+                            entry: fileEntry,
+                            selected:
+                                _selectedFile?.file.path == fileEntry.file.path,
+                            onTap: () =>
+                                setState(() => _selectedFile = fileEntry),
                           );
-                        }
-                        if (cursor < _subFolders.length) {
-                          final folder = _subFolders[cursor];
-                          return BrowserFolderRow(
-                            name: path.basename(folder.path),
-                            onTap: () => _openDirectory(folder),
-                          );
-                        }
-                        final fileEntry =
-                            _matchingFiles[cursor - _subFolders.length];
-                        return BrowserFileRow(
-                          entry: fileEntry,
-                          selected:
-                              _selectedFile?.file.path == fileEntry.file.path,
-                          onTap: () =>
-                              setState(() => _selectedFile = fileEntry),
-                        );
-                      },
-                    ),
+                        },
+                      ),
+              ),
             ),
           ],
         ),

@@ -45,6 +45,7 @@ class PlatformCapabilitiesHandler(
             METHOD_HAS_STORAGE_PERMISSION -> result.success(hasStoragePermission())
             METHOD_OPEN_MANAGE_STORAGE -> result.success(openManageStorageSettings())
             METHOD_GET_WEBVIEW_CLEARANCE -> handleGetWebViewClearance(call, result)
+            METHOD_OPEN_EXTERNAL_URL -> handleOpenExternalUrl(call, result)
             else -> result.notImplemented()
         }
     }
@@ -410,6 +411,26 @@ class PlatformCapabilitiesHandler(
         }
     }
 
+    private fun handleOpenExternalUrl(call: MethodCall, result: MethodChannel.Result) {
+        val rawUrl = call.argument<String>("url")?.trim().orEmpty()
+        if (!rawUrl.startsWith("http://", ignoreCase = true) &&
+            !rawUrl.startsWith("https://", ignoreCase = true)
+        ) {
+            result.success(false)
+            return
+        }
+        try {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(rawUrl)).apply {
+                addCategory(Intent.CATEGORY_BROWSABLE)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            result.success(true)
+        } catch (_: Throwable) {
+            result.success(false)
+        }
+    }
+
     companion object {
         const val CHANNEL_NAME = "moe.zako.viewer/platform_capabilities"
         private const val METHOD_GET_VIDEO_PLAYERS = "getVideoPlayers"
@@ -421,6 +442,7 @@ class PlatformCapabilitiesHandler(
         private const val METHOD_HAS_STORAGE_PERMISSION = "hasStoragePermission"
         private const val METHOD_OPEN_MANAGE_STORAGE = "openManageStorageSettings"
         private const val METHOD_GET_WEBVIEW_CLEARANCE = "getWebViewClearance"
+        private const val METHOD_OPEN_EXTERNAL_URL = "openExternalUrl"
 
         private const val DEFAULT_ALIAS = ".MainActivityAliasDefault"
 

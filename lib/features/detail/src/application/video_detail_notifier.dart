@@ -17,6 +17,7 @@ import '../../../../data/repositories/library_notifiers.dart';
 import '../../../../data/repositories/library_repositories.dart';
 import '../../../../data/source/video_data_source.dart';
 import '../../../../shared/widgets/player_gesture_surface.dart';
+import '../../../player/player_api.dart' show isVideoVipEarlyAccessLocked;
 import 'video_detail_session_state.dart';
 
 export 'video_detail_session_state.dart';
@@ -114,7 +115,7 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState> {
         },
       );
       _timers.armOverlayAutoHide(() { if (ref.mounted && state.isPlaying) state = state.copyWith(showOverlay: false); });
-      Future.microtask(() => _openResolvedSource(deferIfEmpty: !hasStreams));
+      Future.microtask(() => _openResolvedSource(deferIfEmpty: !hasStreams && needsRemoteDetail));
     }
 
     return VideoDetailSessionState(
@@ -140,14 +141,27 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState> {
     final video = _activeVideo ?? ref.read(videosByIdProvider)[videoId];
     _activeVideo = video;
     final isLive = ref.read(liveNetworkModeProvider);
-    state = state.copyWith(isBuffering: isLive, clearPlaybackError: true);
+    state = state.copyWith(isBuffering: isLive, isVipLocked: false, clearPlaybackError: true);
     final source = await ref.read(playbackSourceCoordinatorProvider).resolve(
       videoId: videoId, forceOnline: false, video: video, overrideCdnNode: state.selectedCdnNode,
     );
     if (!ref.mounted || !identical(_kernelController, controller)) return;
     if (source == null) {
       if (!deferIfEmpty) {
-        state = state.copyWith(isBuffering: false, playbackError: '当前线路解析失败，请切换节点或重试');
+        if (isVideoVipEarlyAccessLocked(video)) {
+          state = state.copyWith(
+            isBuffering: false,
+            isPlaying: false,
+            isVipLocked: true,
+            clearPlaybackError: true,
+          );
+        } else {
+          state = state.copyWith(
+            isBuffering: false,
+            isVipLocked: false,
+            playbackError: '当前线路解析失败，请切换节点或重试',
+          );
+        }
       } else if (isLive) {
         state = state.copyWith(isBuffering: false);
       }
@@ -158,7 +172,8 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState> {
     final effectiveResume = resumeSeconds ??
         ((_hasUserInteracted && state.currentSeconds > 0) ? state.currentSeconds : null);
     state = state.copyWith(
-      hasKernel: true, isBuffering: false, clearPlaybackError: true, isLocalFileOverride: source.isLocalFile,
+      hasKernel: true, isBuffering: false, isVipLocked: false, clearPlaybackError: true,
+      isLocalFileOverride: source.isLocalFile,
       activeNodeLabel: source.selectedNode?.name, clearActiveNodeLabel: source.selectedNode == null,
     );
     await controller.openResolvedSource(
@@ -169,9 +184,16 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState> {
   }
 
   Future<void> retryPlayback() async {
-    state = state.copyWith(clearPlaybackError: true);
+    state = state.copyWith(isVipLocked: false, clearPlaybackError: true);
     _kernelController?.resetOpenedFlag();
-    await _openResolvedSource();
+    final liveMode = ref.read(liveNetworkModeProvider);
+    final v = _activeVideo ?? ref.read(videosByIdProvider)[videoId];
+    final hasStreams = v != null && (v.videoLines.isNotEmpty || v.mp4Lines.isNotEmpty || v.namedLines.isNotEmpty);
+    if (liveMode && !state.isLocalPlayback && !hasStreams && ref.read(activeDataSourceProvider) != null) {
+      await refreshRemoteDetail();
+    } else {
+      await _openResolvedSource();
+    }
   }
 
   void _cleanup() {
@@ -214,7 +236,19 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState> {
     if (!ref.mounted || token.isCancelled) return;
     final normalized = res.video;
     if (normalized == null) {
-      state = state.copyWith(isLoadingDetail: false, detailError: res.errorMessage);
+      final hasExistingStreams = existing != null &&
+          (existing.videoLines.isNotEmpty || existing.mp4Lines.isNotEmpty || existing.namedLines.isNotEmpty);
+      final shouldSurfacePlaybackError =
+          !hasExistingStreams && _kernelController != null && !_kernelController!.hasOpened;
+      state = state.copyWith(
+        isLoadingDetail: false,
+        isBuffering: shouldSurfacePlaybackError ? false : null,
+        isVipLocked: shouldSurfacePlaybackError ? false : null,
+        detailError: res.errorMessage,
+        playbackError: shouldSurfacePlaybackError
+            ? (res.errorMessage ?? '当前线路解析失败，请切换节点或重试')
+            : null,
+      );
       return;
     }
 
@@ -439,7 +473,7 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState> {
   }
 
   void selectCdnNode(String node) {
-    state = state.copyWith(selectedCdnNode: node, activeNodeLabel: node, clearPlaybackError: true);
+    state = state.copyWith(selectedCdnNode: node, activeNodeLabel: node, isVipLocked: false, clearPlaybackError: true);
     final controller = _kernelController;
     if (controller != null && controller.hasOpened) {
       controller.resetOpenedFlag();

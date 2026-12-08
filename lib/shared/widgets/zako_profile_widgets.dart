@@ -29,6 +29,7 @@ class ZakoSettingsItem {
     this.subtitle,
     this.trailingText,
     this.onTap,
+    this.onLongPress,
   });
 
   final IconData icon;
@@ -36,6 +37,7 @@ class ZakoSettingsItem {
   final String? subtitle;
   final String? trailingText;
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
 }
 
 /// Hero quick-access row backed by [ZakoCard].
@@ -222,6 +224,8 @@ class _SettingsRowCard extends StatelessWidget {
         vertical: tokens.md,
       ),
       onTap: item.onTap,
+      onContextMenu:
+          item.onLongPress != null ? (_) => item.onLongPress!() : null,
       child: LayoutBuilder(
         builder: (context, constraints) {
           final maxTrailingWidth = constraints.maxWidth.isFinite

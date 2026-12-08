@@ -133,6 +133,11 @@ class CosVideoItem {
     this.tags,
     this.isExclusive,
     this.isVip,
+    this.isVipLimitedTime,
+    this.vipLimitedTimeStart,
+    this.vipLimitedTimeEnd,
+    this.unlockDays,
+    this.unlockTime,
     this.canPlay,
     this.canPlayStatus,
     this.canPlayMsg,
@@ -173,6 +178,16 @@ class CosVideoItem {
       tags: json['tags'],
       isExclusive: json['is_exclusive'],
       isVip: json['is_vip'],
+      isVipLimitedTime: json['is_vip_limited_time'],
+      vipLimitedTimeStart: json['vip_limited_time_start'],
+      vipLimitedTimeEnd: json['vip_limited_time_end'],
+      unlockDays:
+          json['unlock_days'] ??
+          json['vip_unlock_days'] ??
+          json['free_days'] ??
+          json['remaining_days'],
+      unlockTime:
+          json['unlock_time'] ?? json['unlock_date'] ?? json['free_time'],
       canPlay: json['can_play'],
       canPlayStatus: json['can_play_status'],
       canPlayMsg: nonEmptyCosStr(json['can_play_msg']),
@@ -212,6 +227,11 @@ class CosVideoItem {
   final dynamic tags;
   final dynamic isExclusive;
   final dynamic isVip;
+  final dynamic isVipLimitedTime;
+  final dynamic vipLimitedTimeStart;
+  final dynamic vipLimitedTimeEnd;
+  final dynamic unlockDays;
+  final dynamic unlockTime;
   final dynamic canPlay;
   final dynamic canPlayStatus;
   final String? canPlayMsg;
@@ -243,6 +263,16 @@ class CosVideoItem {
           (exclusive && cantPlay);
     }
     return exclusive;
+  }
+
+  /// Resolves remaining unlock days (`> 0`) for VIP early-access items, or `null`.
+  int? resolveVipUnlockDays({DateTime? now}) {
+    return parseCosVipUnlockDays(
+      canPlayMsg: canPlayMsg,
+      unlockDaysRaw: unlockDays,
+      unlockTimeRaw: unlockTime ?? vipLimitedTimeEnd,
+      now: now,
+    );
   }
 
   List<String> get tagList {
@@ -331,6 +361,8 @@ class CosVideoItem {
       series: series ?? cosWorks ?? '',
       isVip: isVipEarlyAccess,
       posterSeed: id.hashCode.abs() % 5,
+      vipUnlockDays: isVipEarlyAccess ? resolveVipUnlockDays() : null,
+      vipUnlockMessage: canPlayMsg,
       comments: [for (final c in comments) c.toCommentItem()],
       coverUrl: displayCover,
       videoLines: allVideoLines,
@@ -417,4 +449,76 @@ class CosVideoListResponse {
 
   int get totalCount =>
       lenientCosInt(totalCnt) ?? lenientCosInt(total) ?? items.length;
+}
+
+/// Extracts strictly positive remaining unlock days from CosAV fields or `null`.
+int? parseCosVipUnlockDays({
+  String? canPlayMsg,
+  dynamic unlockDaysRaw,
+  dynamic unlockTimeRaw,
+  DateTime? now,
+}) {
+  final explicitDays = lenientCosInt(unlockDaysRaw);
+  if (explicitDays != null && explicitDays > 0) {
+    return explicitDays;
+  }
+
+  final msg = (canPlayMsg ?? '').trim();
+  if (msg.isNotEmpty) {
+    final daysMatch = RegExp(
+      r'(\d+)\s*(?:天(?:后|内|解锁|免费)?|日后|days?)',
+      caseSensitive: false,
+    ).firstMatch(msg);
+    if (daysMatch != null) {
+      final parsedDays = int.tryParse(daysMatch.group(1)!);
+      if (parsedDays != null && parsedDays > 0) {
+        return parsedDays;
+      }
+      return null;
+    }
+  }
+
+  final referenceNow = now ?? DateTime.now();
+  final target = _parseCosUnlockDateTime(unlockTimeRaw) ??
+      _parseEmbeddedUnlockDate(msg);
+  if (target != null) {
+    final diffSeconds = target.difference(referenceNow).inSeconds;
+    if (diffSeconds > 0) {
+      return (diffSeconds / Duration.secondsPerDay).ceil();
+    }
+  }
+  return null;
+}
+
+DateTime? _parseCosUnlockDateTime(dynamic raw) {
+  if (raw == null) return null;
+  final numVal = lenientCosInt(raw);
+  if (numVal != null) {
+    if (numVal >= 100000000000) {
+      return DateTime.fromMillisecondsSinceEpoch(numVal);
+    }
+    if (numVal > 1000000000) {
+      return DateTime.fromMillisecondsSinceEpoch(numVal * 1000);
+    }
+    return null;
+  }
+  final str = raw.toString().trim();
+  if (str.isEmpty) return null;
+  final isoParsed = DateTime.tryParse(str.replaceAll('/', '-'));
+  if (isoParsed != null) return isoParsed;
+  return _parseEmbeddedUnlockDate(str);
+}
+
+DateTime? _parseEmbeddedUnlockDate(String text) {
+  if (text.isEmpty) return null;
+  final match = RegExp(
+    r'(\d{4})[-/年](\d{1,2})[-/月](\d{1,2})日?',
+  ).firstMatch(text);
+  if (match == null) return null;
+  final year = int.tryParse(match.group(1)!);
+  final month = int.tryParse(match.group(2)!);
+  final day = int.tryParse(match.group(3)!);
+  if (year == null || month == null || day == null) return null;
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  return DateTime(year, month, day);
 }

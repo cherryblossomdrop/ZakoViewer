@@ -3,10 +3,12 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart';
 
+import '../../core/cover/cover_api.dart';
 import '../../core/duration/video_duration_manager.dart';
 import '../local/zako_database.dart';
 import '../local/zako_db_models.dart';
 import '../models/library_models.dart';
+import '../models/video_models.dart';
 import 'library_repositories.dart';
 
 /// Reactive Drift-backed favorites repository mapping Room v4 integer IDs to
@@ -69,6 +71,8 @@ class DriftFavoritesRepository implements FavoritesRepository {
         addedAt: _formatDate(r.addedAt),
         coverUrl: r.coverUrl,
         duration: DurationFormatter.format(r.duration),
+        author: r.author,
+        viewsLabel: r.viewsLabel,
         isVip: r.isVip,
       ),
   ];
@@ -151,13 +155,23 @@ class DriftFavoritesRepository implements FavoritesRepository {
         desiredKeys.add('${folderDbId}_${item.videoId}');
         final match = existing.where((e) => e.folderId == folderDbId && e.videoId == item.videoId).firstOrNull;
         if (match != null) {
-          if (match.title != item.customTitle || match.coverUrl != item.coverUrl || match.duration != item.duration) {
+          final nextCover = item.coverUrl.isNotEmpty ? item.coverUrl : match.coverUrl;
+          final nextDuration = item.duration.isNotEmpty ? item.duration : match.duration;
+          final nextAuthor = item.author.isNotEmpty ? item.author : match.author;
+          final nextViews = item.viewsLabel.isNotEmpty ? item.viewsLabel : match.viewsLabel;
+          if (match.title != item.customTitle ||
+              match.coverUrl != nextCover ||
+              match.duration != nextDuration ||
+              match.author != nextAuthor ||
+              match.viewsLabel != nextViews) {
             await _db.customUpdate(
-              'UPDATE favorite_items SET title = ?, coverUrl = ?, duration = ?, isVip = ? WHERE id = ?',
+              'UPDATE favorite_items SET title = ?, coverUrl = ?, duration = ?, author = ?, viewsLabel = ?, isVip = ? WHERE id = ?',
               variables: [
                 Variable.withString(item.customTitle),
-                Variable.withString(item.coverUrl),
-                Variable.withString(item.duration),
+                Variable.withString(nextCover),
+                Variable.withString(nextDuration),
+                Variable.withString(nextAuthor),
+                Variable.withString(nextViews),
                 Variable.withInt(item.isVip ? 1 : 0),
                 Variable.withInt(match.id),
               ],
@@ -165,13 +179,15 @@ class DriftFavoritesRepository implements FavoritesRepository {
           }
         } else {
           await _db.customInsert(
-            'INSERT OR REPLACE INTO favorite_items (folderId, videoId, title, coverUrl, duration, isVip, addedAt) VALUES (?, ?, ?, ?, ?, ?, ?)',
+            'INSERT OR REPLACE INTO favorite_items (folderId, videoId, title, coverUrl, duration, author, viewsLabel, isVip, addedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
             variables: [
               Variable.withInt(folderDbId),
               Variable.withString(item.videoId),
               Variable.withString(item.customTitle),
               Variable.withString(item.coverUrl),
               Variable.withString(item.duration),
+              Variable.withString(item.author),
+              Variable.withString(item.viewsLabel),
               Variable.withInt(item.isVip ? 1 : 0),
               Variable.withInt(now),
             ],
@@ -210,8 +226,11 @@ class DriftDownloadsRepository implements DownloadsRepository {
   DownloadTask _mapDownloadEntity(DownloadEntity e) {
     final completed = e.status == DownloadEntity.statusCompleted;
     final paused = e.status == DownloadEntity.statusPaused;
-    final totalMb = e.totalBytes > 0 ? '${(e.totalBytes / (1024 * 1024)).toStringAsFixed(0)} MB' : '--';
-    final doneMb = e.downloadedBytes > 0 ? '${(e.downloadedBytes / (1024 * 1024)).toStringAsFixed(0)} MB' : '0 MB';
+    final totalSize = e.totalBytes > 0 ? StorageByteFormatter.formatBytes(e.totalBytes) : '';
+    final doneSize = e.downloadedBytes > 0 ? StorageByteFormatter.formatBytes(e.downloadedBytes) : '0 B';
+    final sizeLabel = completed
+        ? totalSize
+        : (totalSize.isNotEmpty ? '$doneSize / $totalSize' : doneSize);
     final speed = completed
         ? '已完成'
         : (paused ? '已暂停' : (e.speedBps > 0 ? '${(e.speedBps / (1024 * 1024)).toStringAsFixed(1)} MB/s' : '等待中'));
@@ -219,7 +238,7 @@ class DriftDownloadsRepository implements DownloadsRepository {
       videoId: e.videoId,
       title: e.title,
       duration: DurationFormatter.format(e.duration),
-      sizeLabel: completed ? totalMb : '$doneMb / $totalMb',
+      sizeLabel: sizeLabel,
       savePath: e.savePath,
       resolution: '1080P',
       progress: completed ? 1.0 : e.progress,
@@ -228,6 +247,8 @@ class DriftDownloadsRepository implements DownloadsRepository {
       isPaused: paused,
       posterSeed: e.videoId.hashCode.abs() % 5,
       coverUrl: e.coverUrl,
+      author: e.author,
+      viewsLabel: e.viewsLabel,
       totalBytes: e.totalBytes,
       downloadedBytes: e.downloadedBytes,
       status: e.status,
@@ -269,6 +290,8 @@ class DriftDownloadsRepository implements DownloadsRepository {
             completedAt: task.isCompleted ? (prev?.completedAt ?? now) : null,
             cdnUrlsJson: task.cdnUrls.isNotEmpty ? jsonEncode(task.cdnUrls) : (prev?.cdnUrlsJson ?? ''),
             duration: task.duration.isNotEmpty ? task.duration : (prev?.duration ?? ''),
+            author: task.author.isNotEmpty ? task.author : (prev?.author ?? ''),
+            viewsLabel: task.viewsLabel.isNotEmpty ? task.viewsLabel : (prev?.viewsLabel ?? ''),
           ),
         );
       }
@@ -323,6 +346,10 @@ class DriftHistoryRepository implements HistoryRepository {
       _writeChain = _writeChain.then((_) => _syncWatchLater(videoIds));
 
   @override
+  Future<void> saveWatchLaterItems(List<VideoItem> items) =>
+      _writeChain = _writeChain.then((_) => _syncWatchLaterItems(items));
+
+  @override
   List<String> loadSearchHistory() => const [];
 
   @override
@@ -348,6 +375,8 @@ class DriftHistoryRepository implements HistoryRepository {
       watchedAt: _formatTimestamp(e.watchedAt),
       posterSeed: e.videoId.hashCode.abs() % 5,
       coverUrl: e.coverUrl,
+      author: e.author,
+      viewsLabel: e.viewsLabel,
       isVip: e.isVip,
       playbackPositionMs: e.playbackPositionMs,
       totalDurationMs: e.totalDurationMs,
@@ -370,6 +399,8 @@ class DriftHistoryRepository implements HistoryRepository {
             title: e.title,
             coverUrl: e.coverUrl.isNotEmpty ? e.coverUrl : (prev?.coverUrl ?? ''),
             duration: e.duration.isNotEmpty ? e.duration : (prev?.duration ?? ''),
+            author: e.author.isNotEmpty ? e.author : (prev?.author ?? ''),
+            viewsLabel: e.viewsLabel.isNotEmpty ? e.viewsLabel : (prev?.viewsLabel ?? ''),
             isVip: e.isVip || (prev?.isVip ?? false),
             watchedAt: prev?.watchedAt ?? (baseTime - i * 1000),
             playbackPositionMs: e.playbackPositionMs < 0 ? (prev?.playbackPositionMs ?? 0) : e.playbackPositionMs,
@@ -395,6 +426,35 @@ class DriftHistoryRepository implements HistoryRepository {
         if (!existingById.containsKey(id)) {
           await _db.watchLaterDao.insert(WatchLaterEntity(videoId: id, title: id, addedAt: baseTime - i * 1000));
         }
+      }
+
+      final deletedIds = [for (final p in existing) if (!desiredIds.contains(p.videoId)) p.videoId];
+      if (deletedIds.isNotEmpty) await _db.watchLaterDao.deleteByVideoIds(deletedIds);
+    });
+  }
+
+  Future<void> _syncWatchLaterItems(List<VideoItem> items) async {
+    await _db.transaction(() async {
+      final existing = await _db.watchLaterDao.getAll();
+      final existingById = {for (final w in existing) w.videoId: w};
+      final desiredIds = {for (final v in items) v.id};
+      final baseTime = DateTime.now().millisecondsSinceEpoch;
+
+      for (var i = 0; i < items.length; i++) {
+        final v = items[i];
+        final prev = existingById[v.id];
+        await _db.watchLaterDao.insert(
+          WatchLaterEntity(
+            videoId: v.id,
+            title: v.title.isNotEmpty ? v.title : (prev?.title ?? v.id),
+            coverUrl: v.coverUrl.isNotEmpty ? v.coverUrl : (prev?.coverUrl ?? ''),
+            duration: v.duration.isNotEmpty ? v.duration : (prev?.duration ?? ''),
+            author: v.author.isNotEmpty ? v.author : (prev?.author ?? ''),
+            viewsLabel: v.viewsLabel.isNotEmpty ? v.viewsLabel : (prev?.viewsLabel ?? ''),
+            isVip: v.isVip || (prev?.isVip ?? false),
+            addedAt: prev?.addedAt ?? (baseTime - i * 1000),
+          ),
+        );
       }
 
       final deletedIds = [for (final p in existing) if (!desiredIds.contains(p.videoId)) p.videoId];

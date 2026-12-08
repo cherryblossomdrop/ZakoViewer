@@ -12,7 +12,7 @@ import 'package:zako_viewer/core/theme/app_icons.dart';
 import 'package:zako_viewer/core/theme/app_tokens.dart';
 import 'package:zako_viewer/core/theme/app_visual_style.dart';
 import 'package:zako_viewer/features/home/presentation/home_page.dart';
-import 'package:zako_viewer/features/settings/presentation/appearance_settings_page.dart';
+import 'package:zako_viewer/features/settings/settings_api.dart';
 import 'package:zako_viewer/shared/widgets/zako_button.dart';
 import 'package:zako_viewer/shared/widgets/zako_shell_nav.dart';
 
@@ -193,7 +193,7 @@ void main() {
         tester.element(find.byType(AppearanceSettingsPage)),
       );
       expect(tokens.isFluent, isTrue);
-      expect(tokens.blurSigma, 24.0);
+      expect(tokens.blurSigma, 32.0);
       expect(find.byType(BackdropFilter), findsWidgets);
 
       await tester.tap(find.text('Material 3'));

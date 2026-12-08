@@ -132,7 +132,7 @@ class ZakoPageTopBar extends StatelessWidget implements PreferredSizeWidget {
       ),
     );
 
-    if (!showBackButton) {
+    if (!showBackButton && !tokens.usesAcrylicBlur) {
       return barBody;
     }
 

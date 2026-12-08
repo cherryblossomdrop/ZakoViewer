@@ -331,7 +331,7 @@ class _WinUiSliderThumbShape extends SliderComponentShape {
   }
 }
 
-/// Style-aware chip backed by [ZakoCard] (999dp pill in MD3 vs 4dp tag in Fluent).
+/// Style-aware chip backed by [ZakoCard] (999dp pill in MD3 vs rounded control tag in Fluent).
 class ZakoChip extends StatelessWidget {
   const ZakoChip({
     super.key,
@@ -417,7 +417,7 @@ class ZakoProgressBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = AppTokens.of(context);
     final colorScheme = Theme.of(context).colorScheme;
-    const pillRadius = BorderRadius.all(Radius.circular(999.0));
+    final pillRadius = BorderRadius.circular(tokens.pillRadius);
 
     if (tokens.isFluent && value != null) {
       final clamped = value!.clamp(0.0, 1.0);

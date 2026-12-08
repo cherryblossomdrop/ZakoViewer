@@ -8,15 +8,13 @@ import 'package:zako_viewer/data/models/video_models.dart';
 import 'package:zako_viewer/data/repositories/catalog_repository.dart';
 import 'package:zako_viewer/data/repositories/library_notifiers.dart';
 import 'package:zako_viewer/features/detail/detail_api.dart';
-import 'package:zako_viewer/features/downloads/application/downloads_view_notifier.dart';
-import 'package:zako_viewer/features/favorites/application/favorites_view_notifier.dart';
-import 'package:zako_viewer/features/history/application/watch_history_view_notifier.dart';
+import 'package:zako_viewer/features/downloads/downloads_api.dart';
+import 'package:zako_viewer/features/favorites/favorites_api.dart';
+import 'package:zako_viewer/features/history/history_api.dart';
 import 'package:zako_viewer/features/home/application/home_feed_notifier.dart';
-import 'package:zako_viewer/features/player/application/player_session_notifier.dart';
-import 'package:zako_viewer/features/player/presentation/player_dialogs.dart';
-import 'package:zako_viewer/features/settings/application/backup_restore_notifier.dart';
-import 'package:zako_viewer/features/settings/application/diagnostics_and_unlock_notifier.dart';
-import 'package:zako_viewer/features/watchlater/application/watch_later_view_notifier.dart';
+import 'package:zako_viewer/features/player/player_api.dart';
+import 'package:zako_viewer/features/settings/settings_api.dart';
+import 'package:zako_viewer/features/watchlater/watchlater_api.dart';
 
 void main() {
   group('HomeFeedNotifier', () {

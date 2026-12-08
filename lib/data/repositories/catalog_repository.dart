@@ -69,6 +69,9 @@ class RemoteVideosCacheNotifier extends Notifier<Map<String, VideoItem>> {
           trendingVideos: video.trendingVideos.isNotEmpty
               ? video.trendingVideos
               : existing.trendingVideos,
+          isVip: video.isVip || existing.isVip,
+          vipUnlockDays: video.vipUnlockDays ?? existing.vipUnlockDays,
+          vipUnlockMessage: video.vipUnlockMessage ?? existing.vipUnlockMessage,
           viewsCount: video.viewsCount > 0
               ? video.viewsCount
               : existing.viewsCount,

@@ -201,6 +201,17 @@ fetchAndCacheRemoteVideoDetail({
     );
   }
   cacheNormalizedVideoWithCollections(ref, normalized);
+  final db = ref.read(zakoDatabaseProvider);
+  if (db != null) {
+    unawaited(
+      db.backfillVideoMetadata(
+        videoId: normalized.id,
+        author: normalized.author,
+        viewsLabel: normalized.viewsLabel,
+        coverUrl: normalized.coverUrl,
+      ),
+    );
+  }
   final lines = PlaybackSourceCoordinator.collectCandidateLines(normalized);
   final resolvedSourceId = resolveVideoSourceId(
     normalized,
@@ -251,6 +262,7 @@ class VideoDetailSessionState {
     this.activeNodeLabel,
     this.isLoadingDetail = false,
     this.detailError,
+    this.isVipLocked = false,
     this.playbackError,
   });
 
@@ -278,6 +290,7 @@ class VideoDetailSessionState {
   final String? activeNodeLabel;
   final bool isLoadingDetail;
   final String? detailError;
+  final bool isVipLocked;
   final String? playbackError;
 
   bool get isLocalPlayback => isLocalFileOverride ?? false;
@@ -330,6 +343,7 @@ class VideoDetailSessionState {
     bool? isLoadingDetail,
     String? detailError,
     bool clearDetailError = false,
+    bool? isVipLocked,
     String? playbackError,
     bool clearPlaybackError = false,
   }) {
@@ -361,6 +375,7 @@ class VideoDetailSessionState {
           : (activeNodeLabel ?? this.activeNodeLabel),
       isLoadingDetail: isLoadingDetail ?? this.isLoadingDetail,
       detailError: clearDetailError ? null : (detailError ?? this.detailError),
+      isVipLocked: isVipLocked ?? this.isVipLocked,
       playbackError:
           clearPlaybackError ? null : (playbackError ?? this.playbackError),
     );

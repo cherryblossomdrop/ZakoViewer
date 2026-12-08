@@ -25,8 +25,7 @@ import 'package:zako_viewer/data/models/video_models.dart';
 import 'package:zako_viewer/data/repositories/catalog_repository.dart';
 import 'package:zako_viewer/data/repositories/library_repositories.dart';
 import 'package:zako_viewer/features/detail/detail_api.dart';
-import 'package:zako_viewer/features/player/presentation/player_page.dart';
-import 'package:zako_viewer/features/player/presentation/player_viewport.dart';
+import 'package:zako_viewer/features/player/player_api.dart';
 import 'package:zako_viewer/shared/widgets/player_gesture_surface.dart';
 import 'package:zako_viewer/shared/widgets/zako_card.dart';
 
@@ -526,8 +525,9 @@ void main() {
           expect(find.text('稍后再看'), findsOneWidget);
           expect(find.text('暗号分享'), findsOneWidget);
           expect(find.byIcon(icons.favorites), findsOneWidget);
-          expect(find.byIcon(icons.download), findsOneWidget);
+          expect(find.byIcon(icons.downloadOffline), findsOneWidget);
           expect(find.byIcon(icons.watchLater), findsOneWidget);
+          expect(icons.downloadOffline, isNot(icons.downloadDone));
 
           final tokens = AppTokens.of(tester.element(find.text('加入收藏')));
           expectCleanContainer('加入收藏', tokens);

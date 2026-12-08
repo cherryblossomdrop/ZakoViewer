@@ -24,8 +24,7 @@ import 'package:zako_viewer/core/webview/web_challenge_models.dart';
 import 'package:zako_viewer/data/local/zako_database.dart';
 import 'package:zako_viewer/data/models/video_models.dart';
 import 'package:zako_viewer/data/source/video_data_source.dart';
-import 'package:zako_viewer/features/settings/application/backup_restore_notifier.dart';
-import 'package:zako_viewer/features/settings/presentation/datasource_settings_page.dart';
+import 'package:zako_viewer/features/settings/settings_api.dart';
 import 'package:zako_viewer/shared/widgets/zako_button.dart';
 import 'package:zako_viewer/shared/widgets/zako_dropdown.dart';
 import 'package:zako_viewer/shared/widgets/zako_file_browser_dialog.dart';
@@ -473,7 +472,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('/storage/emulated/0/Download/ZakoViewer/Logs/zako.txt'), findsOneWidget);
     expect(find.textContaining('content://'), findsNothing);
-    await tester.tap(find.text('确认关闭'));
+    expect(find.text('确认关闭'), findsNothing);
+    await tester.tap(find.byTooltip('关闭弹窗'));
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('OpenChallenge'));

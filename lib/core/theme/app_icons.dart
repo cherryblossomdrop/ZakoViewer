@@ -92,6 +92,7 @@ class AppIconSet {
     required this.screenRotate,
     required this.skipPrevious,
     required this.skipNext,
+    required this.downloadOffline,
     required this.downloading,
     required this.downloadDone,
     required this.watchLaterSelected,
@@ -181,6 +182,7 @@ class AppIconSet {
   final IconData screenRotate;
   final IconData skipPrevious;
   final IconData skipNext;
+  final IconData downloadOffline;
   final IconData downloading;
   final IconData downloadDone;
   final IconData watchLaterSelected;
@@ -290,8 +292,9 @@ abstract final class AppIcons {
     screenRotate: Icons.screen_rotation_rounded,
     skipPrevious: Icons.skip_previous_rounded,
     skipNext: Icons.skip_next_rounded,
+    downloadOffline: Icons.download_for_offline_outlined,
     downloading: Icons.downloading_rounded,
-    downloadDone: Icons.check_circle_rounded,
+    downloadDone: Icons.download_for_offline,
     watchLaterSelected: Icons.watch_later_rounded,
   );
 
@@ -380,8 +383,9 @@ abstract final class AppIcons {
     screenRotate: fluent_ui.FluentIcons.orientation,
     skipPrevious: fluent_ui.FluentIcons.previous,
     skipNext: fluent_ui.FluentIcons.next,
+    downloadOffline: fluent_ui.FluentIcons.offline_storage,
     downloading: fluent_ui.FluentIcons.sync,
-    downloadDone: fluent_ui.FluentIcons.completed_solid,
+    downloadDone: fluent_ui.FluentIcons.offline_storage_solid,
     watchLaterSelected: fluent_ui.FluentIcons.skype_circle_clock,
   );
 

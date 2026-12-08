@@ -98,6 +98,14 @@ Future<void> showLogExportResultDialog({
     builder: (dialogContext) => ZakoDialogShell(
       icon: icons.exportFile,
       title: '日志导出成功',
+      titleTrailing: ZakoIconButton(
+        icon: icons.close,
+        tooltip: '关闭弹窗',
+        iconSize: tokens.iconMd,
+        iconColor: colorScheme.onSurfaceVariant,
+        buttonSize: tokens.filterButtonSize,
+        onPressed: () => Navigator.of(dialogContext).pop(),
+      ),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -146,15 +154,10 @@ Future<void> showLogExportResultDialog({
       ),
       actions: [
         ZakoButton(
-          label: '确认关闭',
-          variant: ZakoButtonVariant.ghost,
-          compact: true,
-          onPressed: () => Navigator.of(dialogContext).pop(),
-        ),
-        ZakoButton(
           label: '复制路径',
-          variant: ZakoButtonVariant.outlined,
+          variant: ZakoButtonVariant.tonal,
           compact: true,
+          expand: true,
           onPressed: () async {
             await Clipboard.setData(ClipboardData(text: result.displayPath));
             if (dialogContext.mounted) {
@@ -164,9 +167,9 @@ Future<void> showLogExportResultDialog({
         ),
         ZakoButton(
           label: shareLabel,
-          icon: bridge.supportsSystemShareSheet ? icons.share : icons.folderOpen,
           variant: ZakoButtonVariant.filled,
           compact: true,
+          expand: true,
           onPressed: () async {
             Navigator.of(dialogContext).pop();
             final ok = await bridge.shareExportedFile(
@@ -180,6 +183,7 @@ Future<void> showLogExportResultDialog({
           },
         ),
       ],
+      singleRowActions: true,
     ),
   );
 }

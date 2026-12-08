@@ -304,7 +304,7 @@ class ZakoAdaptiveSideNav extends ConsumerWidget {
             key: const ValueKey<bool>(true),
             child: useFrostedPane
                 ? ZakoChromeBarSurface(
-                    showRightBorder: false,
+                    showRightBorder: true,
                     child: winUiPaneContent,
                   )
                 : DecoratedBox(

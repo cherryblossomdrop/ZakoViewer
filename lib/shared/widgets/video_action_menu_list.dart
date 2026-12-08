@@ -32,12 +32,21 @@ class _WinUiFlyoutContainer extends StatelessWidget {
     final clipped = ClipRRect(
       borderRadius: borderRadius,
       child: tokens.blurSigma > 0.15
-          ? BackdropFilter(
-              filter: ImageFilter.blur(
-                sigmaX: tokens.blurSigma,
-                sigmaY: tokens.blurSigma,
-              ),
-              child: box,
+          ? Stack(
+              fit: StackFit.passthrough,
+              children: [
+                Positioned.fill(
+                  child: BackdropFilter(
+                    filter: ImageFilter.blur(
+                      sigmaX: tokens.blurSigma,
+                      sigmaY: tokens.blurSigma,
+                    ),
+                    child: const SizedBox.expand(),
+                  ),
+                ),
+                const Positioned.fill(child: ZakoAcrylicGlassSheen()),
+                box,
+              ],
             )
           : box,
     );
@@ -154,66 +163,77 @@ class _MenuActionTile extends StatelessWidget {
     final foregroundColor =
         action.isDestructive ? tokens.dangerColor : colorScheme.onSurface;
     final horizontalInset = tokens.isFluent ? tokens.xs : tokens.sm;
-    final itemRadius = BorderRadius.circular(
-      tokens.isFluent ? tokens.controlRadius : tokens.cardInnerRadius,
-    );
+    final itemRadius = BorderRadius.circular(tokens.cardInnerRadius);
+    final enabled = action.enabled;
 
-    return Padding(
+    Widget row = Padding(
       padding: EdgeInsets.symmetric(horizontal: horizontalInset),
-      child: InkWell(
-        onTap: onTap,
+      child: ClipRRect(
         borderRadius: itemRadius,
-        splashColor:
-            foregroundColor.withValues(alpha: tokens.inkSplashOpacity),
-        hoverColor: action.isDestructive
-            ? tokens.dangerColor.withValues(alpha: 0.10)
-            : tokens.hoverOverlayColor,
-        child: Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: tokens.md,
-            vertical: compact ? tokens.sm : tokens.md,
-          ),
-          child: Row(
-            children: [
-              Icon(
-                action.icon,
-                size: compact ? tokens.iconSm : tokens.iconMd,
-                color: foregroundColor,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: enabled ? onTap : null,
+            borderRadius: itemRadius,
+            splashColor:
+                foregroundColor.withValues(alpha: tokens.inkSplashOpacity),
+            hoverColor: enabled
+                ? (action.isDestructive
+                    ? tokens.dangerColor.withValues(alpha: 0.10)
+                    : tokens.hoverOverlayColor)
+                : tokens.transparent,
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: tokens.md,
+                vertical: compact ? tokens.sm : tokens.md,
               ),
-              SizedBox(width: tokens.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      action.label,
-                      style: (compact
-                              ? theme.textTheme.bodyMedium
-                              : theme.textTheme.bodyLarge)
-                          ?.copyWith(
-                        color: foregroundColor,
-                        fontWeight: action.isDestructive
-                            ? FontWeight.w600
-                            : FontWeight.w500,
-                      ),
-                    ),
-                    if (action.supportingText != null) ...[
-                      SizedBox(height: tokens.xs),
-                      Text(
-                        action.supportingText!,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
+              child: Row(
+                children: [
+                  Icon(
+                    action.icon,
+                    size: compact ? tokens.iconSm : tokens.iconMd,
+                    color: foregroundColor,
+                  ),
+                  SizedBox(width: tokens.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          action.label,
+                          style: (compact
+                                  ? theme.textTheme.bodyMedium
+                                  : theme.textTheme.bodyLarge)
+                              ?.copyWith(
+                            color: foregroundColor,
+                            fontWeight: action.isDestructive
+                                ? FontWeight.w600
+                                : FontWeight.w500,
+                          ),
                         ),
-                      ),
-                    ],
-                  ],
-                ),
+                        if (action.supportingText != null) ...[
+                          SizedBox(height: tokens.xs),
+                          Text(
+                            action.supportingText!,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),
     );
+    if (!enabled) {
+      row = Opacity(opacity: 0.42, child: row);
+    }
+    return row;
   }
 }

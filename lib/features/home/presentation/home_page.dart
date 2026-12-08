@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -242,6 +243,7 @@ class _HomePageState extends ConsumerState<HomePage> {
                             data: HomeFeedHelpers.toVideoCardData(
                               item,
                               completedTask != null,
+                              completedTask: completedTask,
                             ),
                             variant: ZakoVideoCardVariant.grid,
                             onTap: () => _openVideoDetail(item, displayVideos),
@@ -314,6 +316,9 @@ class _HomePageState extends ConsumerState<HomePage> {
       child: NotificationListener<ScrollNotification>(
         onNotification: (notification) {
           if (notification is UserScrollNotification &&
+              notification.direction != ScrollDirection.idle &&
+              notification.context?.findAncestorWidgetOfExactType<EditableText>() ==
+                  null &&
               ref.read(homeFeedProvider).showHistoryPanel) {
             feedNotifier.setShowHistoryPanel(false);
           }

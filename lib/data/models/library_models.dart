@@ -41,6 +41,8 @@ class FavoriteVideo {
     required this.addedAt,
     this.coverUrl = '',
     this.duration = '',
+    this.author = '',
+    this.viewsLabel = '',
     this.isVip = false,
   });
 
@@ -51,6 +53,8 @@ class FavoriteVideo {
   final String addedAt;
   final String coverUrl;
   final String duration;
+  final String author;
+  final String viewsLabel;
   final bool isVip;
 
   FavoriteVideo copyWith({
@@ -61,6 +65,8 @@ class FavoriteVideo {
     String? addedAt,
     String? coverUrl,
     String? duration,
+    String? author,
+    String? viewsLabel,
     bool? isVip,
   }) {
     return FavoriteVideo(
@@ -71,6 +77,8 @@ class FavoriteVideo {
       addedAt: addedAt ?? this.addedAt,
       coverUrl: coverUrl ?? this.coverUrl,
       duration: duration ?? this.duration,
+      author: author ?? this.author,
+      viewsLabel: viewsLabel ?? this.viewsLabel,
       isVip: isVip ?? this.isVip,
     );
   }
@@ -92,6 +100,8 @@ class DownloadTask {
     required this.isPaused,
     required this.posterSeed,
     this.coverUrl = '',
+    this.author = '',
+    this.viewsLabel = '',
     this.totalBytes = 0,
     this.downloadedBytes = 0,
     this.status = 'PENDING',
@@ -111,6 +121,8 @@ class DownloadTask {
   final bool isPaused;
   final int posterSeed;
   final String coverUrl;
+  final String author;
+  final String viewsLabel;
   final int totalBytes;
   final int downloadedBytes;
   final String status;
@@ -130,6 +142,8 @@ class DownloadTask {
     bool? isPaused,
     int? posterSeed,
     String? coverUrl,
+    String? author,
+    String? viewsLabel,
     int? totalBytes,
     int? downloadedBytes,
     String? status,
@@ -149,6 +163,8 @@ class DownloadTask {
       isPaused: isPaused ?? this.isPaused,
       posterSeed: posterSeed ?? this.posterSeed,
       coverUrl: coverUrl ?? this.coverUrl,
+      author: author ?? this.author,
+      viewsLabel: viewsLabel ?? this.viewsLabel,
       totalBytes: totalBytes ?? this.totalBytes,
       downloadedBytes: downloadedBytes ?? this.downloadedBytes,
       status: status ?? this.status,
@@ -182,6 +198,10 @@ class CompletedDownloadsIndex {
       if (t.videoId != otherTask.videoId ||
           t.savePath != otherTask.savePath ||
           t.sizeLabel != otherTask.sizeLabel ||
+          t.totalBytes != otherTask.totalBytes ||
+          t.coverUrl != otherTask.coverUrl ||
+          t.author != otherTask.author ||
+          t.viewsLabel != otherTask.viewsLabel ||
           t.resolution != otherTask.resolution ||
           t.duration != otherTask.duration ||
           t.title != otherTask.title ||
@@ -201,6 +221,10 @@ class CompletedDownloadsIndex {
           t.videoId,
           t.savePath,
           t.sizeLabel,
+          t.totalBytes,
+          t.coverUrl,
+          t.author,
+          t.viewsLabel,
           t.resolution,
           t.duration,
           t.title,
@@ -222,6 +246,8 @@ class WatchHistoryEntry {
     required this.watchedAt,
     required this.posterSeed,
     this.coverUrl = '',
+    this.author = '',
+    this.viewsLabel = '',
     this.isVip = false,
     this.playbackPositionMs = 0,
     this.totalDurationMs = 0,
@@ -235,6 +261,8 @@ class WatchHistoryEntry {
   final String watchedAt;
   final int posterSeed;
   final String coverUrl;
+  final String author;
+  final String viewsLabel;
   final bool isVip;
   final int playbackPositionMs;
   final int totalDurationMs;
@@ -248,6 +276,8 @@ class WatchHistoryEntry {
     String? watchedAt,
     int? posterSeed,
     String? coverUrl,
+    String? author,
+    String? viewsLabel,
     bool? isVip,
     int? playbackPositionMs,
     int? totalDurationMs,
@@ -261,6 +291,8 @@ class WatchHistoryEntry {
       watchedAt: watchedAt ?? this.watchedAt,
       posterSeed: posterSeed ?? this.posterSeed,
       coverUrl: coverUrl ?? this.coverUrl,
+      author: author ?? this.author,
+      viewsLabel: viewsLabel ?? this.viewsLabel,
       isVip: isVip ?? this.isVip,
       playbackPositionMs: playbackPositionMs ?? this.playbackPositionMs,
       totalDurationMs: totalDurationMs ?? this.totalDurationMs,

@@ -33,6 +33,10 @@ AppTokens _buildAppTokensFromScheme({
   final navBarHeight = rawNavHeight.clamp(isFluent ? 54.0 : 56.0, 78.0);
   final gridCardFooterExtent =
       (104.0 * v).roundToDouble().clamp(88.0, 114.0);
+  final fluentControlRadius =
+      (6.0 * s).roundToDouble().clamp(4.0, 6.0);
+  final fluentInnerRadius =
+      (5.0 * s).roundToDouble().clamp(4.0, 5.0);
 
   return AppTokens(
     visualStyle: style,
@@ -50,19 +54,19 @@ AppTokens _buildAppTokensFromScheme({
     sectionGap: (16.0 * v).roundToDouble(),
     groupItemGap: isFluent ? 3.0 : 2.0,
     cardRadius: isFluent ? 8.0 : 16.0,
-    cardInnerRadius: isFluent ? 4.0 : 12.0,
-    controlRadius: isFluent ? 4.0 : 999.0,
-    navItemRadius: isFluent ? 4.0 : 999.0,
-    searchRadius: isFluent ? 4.0 : 999.0,
-    inputRadius: isFluent ? 4.0 : 12.0,
-    heroCardRadius: isFluent ? 8.0 : 24.0,
-    groupOuterRadius: isFluent ? 4.0 : 20.0,
+    cardInnerRadius: isFluent ? fluentInnerRadius : 12.0,
+    controlRadius: isFluent ? fluentControlRadius : 999.0,
+    navItemRadius: isFluent ? fluentControlRadius : 999.0,
+    searchRadius: isFluent ? fluentControlRadius : 999.0,
+    inputRadius: isFluent ? fluentControlRadius : 12.0,
+    heroCardRadius: isFluent ? 10.0 : 24.0,
+    groupOuterRadius: isFluent ? 8.0 : 20.0,
     groupInnerRadius: 4.0,
     menuRadius: isFluent ? 8.0 : 16.0,
-    sheetRadius: isFluent ? 8.0 : 28.0,
-    dialogRadius: isFluent ? 8.0 : 28.0,
-    layer1Radius: isFluent ? 8.0 : 16.0,
-    toastRadius: isFluent ? 8.0 : 999.0,
+    sheetRadius: isFluent ? 12.0 : 28.0,
+    dialogRadius: isFluent ? 12.0 : 28.0,
+    layer1Radius: isFluent ? 10.0 : 16.0,
+    toastRadius: isFluent ? 10.0 : 999.0,
     pillRadius: 999.0,
     iconXs: (14.0 * iScale).roundToDouble(),
     iconChevron: (15.0 * iScale).roundToDouble(),
@@ -104,17 +108,17 @@ AppTokens _buildAppTokensFromScheme({
     chromeBorderWidth: isFluent ? 1.0 : 0.0,
     controlBorderWidth: isFluent ? 1.0 : 0.0,
     focusUnderlineWidth: 2.0,
-    blurSigma: usesAcrylicBlur ? 24.0 : 0.0,
+    blurSigma: usesAcrylicBlur ? 32.0 : 0.0,
     coverBlurSigma: 18.0,
     cardOpacity: switch (style) {
       AppVisualStyle.material3 => 1.0,
       AppVisualStyle.fluentMica => supportsNativeWindowEffects ? 0.74 : 0.86,
-      AppVisualStyle.fluentAcrylic => 0.64,
+      AppVisualStyle.fluentAcrylic => 0.54,
     },
     chromeOpacity: switch (style) {
       AppVisualStyle.material3 => 1.0,
       AppVisualStyle.fluentMica => 0.68,
-      AppVisualStyle.fluentAcrylic => 0.62,
+      AppVisualStyle.fluentAcrylic => 0.52,
     },
     inkSplashOpacity: isFluent ? 0.04 : 0.10,
     cardThumbAspectRatio: 16.0 / 9.0,

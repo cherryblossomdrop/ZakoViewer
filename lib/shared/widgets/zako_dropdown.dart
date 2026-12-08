@@ -8,6 +8,7 @@ import '../../core/theme/app_icons.dart';
 import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_tokens.dart';
 import 'zako_card.dart';
+import 'zako_glass_surface.dart';
 
 /// Option descriptor for [ZakoDropdown].
 @immutable
@@ -256,12 +257,21 @@ class _DropdownFlyoutContainer extends StatelessWidget {
     final clipped = ClipRRect(
       borderRadius: radius,
       child: tokens.blurSigma > 0.15
-          ? BackdropFilter(
-              filter: ImageFilter.blur(
-                sigmaX: tokens.blurSigma,
-                sigmaY: tokens.blurSigma,
-              ),
-              child: surface,
+          ? Stack(
+              fit: StackFit.passthrough,
+              children: [
+                Positioned.fill(
+                  child: BackdropFilter(
+                    filter: ImageFilter.blur(
+                      sigmaX: tokens.blurSigma,
+                      sigmaY: tokens.blurSigma,
+                    ),
+                    child: const SizedBox.expand(),
+                  ),
+                ),
+                const Positioned.fill(child: ZakoAcrylicGlassSheen()),
+                surface,
+              ],
             )
           : surface,
     );
@@ -309,6 +319,8 @@ class _DropdownMenuItemRowState<T> extends State<_DropdownMenuItemRow<T>> {
         ? Color.alphaBlend(tokens.hoverOverlayColor, baseBg)
         : baseBg;
 
+    final itemRadius = BorderRadius.circular(tokens.cardInnerRadius);
+
     return Padding(
       padding: EdgeInsets.symmetric(
         horizontal: tokens.xs,
@@ -323,12 +335,16 @@ class _DropdownMenuItemRowState<T> extends State<_DropdownMenuItemRow<T>> {
           curve: AppMotion.standard,
           decoration: BoxDecoration(
             color: resolvedBg,
-            borderRadius: BorderRadius.circular(tokens.cardInnerRadius),
+            borderRadius: itemRadius,
           ),
-          child: InkWell(
-            onTap: widget.onTap,
-            borderRadius: BorderRadius.circular(tokens.cardInnerRadius),
-            hoverColor: tokens.transparent,
+          child: ClipRRect(
+            borderRadius: itemRadius,
+            child: Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                onTap: widget.onTap,
+                borderRadius: itemRadius,
+                hoverColor: tokens.transparent,
             child: Padding(
               padding: EdgeInsets.symmetric(
                 horizontal: tokens.sm,
@@ -389,7 +405,9 @@ class _DropdownMenuItemRowState<T> extends State<_DropdownMenuItemRow<T>> {
                       color: colorScheme.primary,
                     ),
                   ],
-                ],
+                    ],
+                  ),
+                ),
               ),
             ),
           ),

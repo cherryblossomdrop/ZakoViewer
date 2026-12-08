@@ -8,6 +8,7 @@ import '../local/zako_db_models.dart';
 import '../models/library_models.dart';
 import '../models/video_models.dart';
 import 'catalog_repository.dart';
+import 'downloads_store_notifier.dart';
 import 'library_repositories.dart';
 
 export 'downloads_store_notifier.dart';
@@ -225,16 +226,31 @@ class FavoritesStoreNotifier extends Notifier<FavoritesStoreState> {
   void addVideoToFolder(String videoId, String folderId, {String? customTitle}) {
     if (state.items.any((i) => i.folderId == folderId && i.videoId == videoId)) return;
     final video = ref.read(videosByIdProvider)[videoId];
+    final dl = ref.read(downloadsStoreProvider).tasks.where((t) => t.videoId == videoId).firstOrNull;
+    final hist = ref.read(watchHistoryStoreProvider).where((h) => h.videoId == videoId).firstOrNull;
+    final later = ref.read(watchLaterStoreProvider).where((v) => v.id == videoId).firstOrNull;
+    String pick(Iterable<String?> candidates) {
+      for (final c in candidates) {
+        if (c != null && c.trim().isNotEmpty) return c.trim();
+      }
+      return '';
+    }
+
     _counter++;
     final item = FavoriteVideo(
       id: 'fav_$_counter',
       folderId: folderId,
       videoId: videoId,
-      customTitle: customTitle ?? video?.title ?? videoId,
+      customTitle: customTitle ??
+          (pick([video?.title, dl?.title, hist?.title, later?.title]).isNotEmpty
+              ? pick([video?.title, dl?.title, hist?.title, later?.title])
+              : videoId),
       addedAt: '2026-11-26',
-      coverUrl: video?.coverUrl ?? '',
-      duration: video?.duration ?? '',
-      isVip: video?.isVip ?? false,
+      coverUrl: pick([video?.coverUrl, dl?.coverUrl, hist?.coverUrl, later?.coverUrl]),
+      duration: pick([video?.duration, dl?.duration, hist?.duration, later?.duration]),
+      author: pick([video?.author, dl?.author, hist?.author, later?.author]),
+      viewsLabel: pick([video?.viewsLabel, dl?.viewsLabel, hist?.viewsLabel, later?.viewsLabel]),
+      isVip: video?.isVip ?? hist?.isVip ?? later?.isVip ?? false,
     );
     state = state.copyWith(items: [item, ...state.items]);
     _persist(saveItems: true);
@@ -279,16 +295,19 @@ class WatchHistoryStoreNotifier extends Notifier<List<WatchHistoryEntry>> {
     int totalDurationMs = 0,
   }) {
     if (ref.read(settingsProvider).incognitoMode) return;
+    final prev = state.where((e) => e.videoId == video.id).firstOrNull;
     final entry = WatchHistoryEntry(
       videoId: video.id,
-      title: video.title,
-      duration: video.duration,
+      title: video.title.isNotEmpty ? video.title : (prev?.title ?? video.id),
+      duration: video.duration.isNotEmpty ? video.duration : (prev?.duration ?? ''),
       progressLabel: progressLabel,
       dayBucket: '今天',
       watchedAt: '刚刚',
       posterSeed: video.posterSeed,
-      coverUrl: video.coverUrl,
-      isVip: video.isVip,
+      coverUrl: video.coverUrl.isNotEmpty ? video.coverUrl : (prev?.coverUrl ?? ''),
+      author: video.author.isNotEmpty ? video.author : (prev?.author ?? ''),
+      viewsLabel: video.viewsLabel.isNotEmpty ? video.viewsLabel : (prev?.viewsLabel ?? ''),
+      isVip: video.isVip || (prev?.isVip ?? false),
       playbackPositionMs: playbackPositionMs,
       totalDurationMs: totalDurationMs,
     );
@@ -312,7 +331,21 @@ class WatchLaterStoreNotifier extends Notifier<List<VideoItem>> {
     if (entityStream != null) {
       _bindStream<List<WatchLaterEntity>>(ref, entityStream, (entities) {
         final lookup = ref.read(videosByIdProvider);
-        state = List<VideoItem>.unmodifiable([for (final e in entities) lookup[e.videoId] ?? e.toVideoItem()]);
+        state = List<VideoItem>.unmodifiable([
+          for (final e in entities)
+            if (lookup[e.videoId] case final catalogVideo?)
+              catalogVideo.copyWith(
+                author: catalogVideo.author.isNotEmpty ? catalogVideo.author : e.author,
+                viewsLabel: catalogVideo.viewsLabel.isNotEmpty
+                    ? catalogVideo.viewsLabel
+                    : e.viewsLabel,
+                duration: catalogVideo.duration.isNotEmpty
+                    ? catalogVideo.duration
+                    : e.duration,
+              )
+            else
+              e.toVideoItem(),
+        ]);
       });
     } else {
       _bindStream<List<String>>(ref, repo.watchWatchLaterIds(), (nextIds) {
@@ -325,7 +358,7 @@ class WatchLaterStoreNotifier extends Notifier<List<VideoItem>> {
 
   void _commit(List<VideoItem> next) {
     state = List<VideoItem>.unmodifiable(next);
-    unawaited(ref.read(historyRepositoryProvider).saveWatchLaterIds([for (final v in state) v.id]));
+    unawaited(ref.read(historyRepositoryProvider).saveWatchLaterItems(state));
   }
 
   void add(VideoItem video) {

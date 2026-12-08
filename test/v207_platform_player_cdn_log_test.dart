@@ -19,11 +19,8 @@ import 'package:zako_viewer/data/models/video_models.dart';
 import 'package:zako_viewer/data/repositories/catalog_repository.dart';
 import 'package:zako_viewer/data/source/cosav/cos_models.dart';
 import 'package:zako_viewer/features/detail/detail_api.dart';
-import 'package:zako_viewer/features/player/application/player_session_notifier.dart';
-import 'package:zako_viewer/features/player/presentation/player_dialogs.dart';
-import 'package:zako_viewer/features/player/presentation/player_page.dart';
-import 'package:zako_viewer/features/settings/presentation/playback_settings_page.dart';
-import 'package:zako_viewer/features/settings/presentation/settings_hub_page.dart';
+import 'package:zako_viewer/features/player/player_api.dart';
+import 'package:zako_viewer/features/settings/settings_api.dart';
 
 const _kTestPaths = AppStoragePaths(
   rootDir: '/tmp/zako/data',

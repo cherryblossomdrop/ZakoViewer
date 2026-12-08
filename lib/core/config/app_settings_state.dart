@@ -2,9 +2,11 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as path;
 
 import '../cdn/source_line_cache.dart';
-import '../cover/cover_cache_manager.dart';
+import '../cover/cover_api.dart';
+import '../download/download_api.dart';
 import '../logger/zako_logger.dart';
 import '../platform/platform_capabilities_bridge.dart';
 import '../platform/platform_providers.dart';
@@ -37,6 +39,7 @@ class AppSettingsState {
     this.appIconStyle = 'color',
     this.appIconFollowTheme = false,
     this.coverBlurEnabled = false,
+    this.autoCreateNomedia = false,
     this.incognitoMode = false,
     this.longPressShareUnlocked = false,
     this.longPressShareEnabled = false,
@@ -69,6 +72,7 @@ class AppSettingsState {
   final String appIconStyle;
   final bool appIconFollowTheme;
   final bool coverBlurEnabled;
+  final bool autoCreateNomedia;
   final bool incognitoMode;
   final bool longPressShareUnlocked;
   final bool longPressShareEnabled;
@@ -121,6 +125,7 @@ class AppSettingsState {
     String? appIconStyle,
     bool? appIconFollowTheme,
     bool? coverBlurEnabled,
+    bool? autoCreateNomedia,
     bool? incognitoMode,
     bool? longPressShareUnlocked,
     bool? longPressShareEnabled,
@@ -155,6 +160,7 @@ class AppSettingsState {
       appIconStyle: appIconStyle ?? this.appIconStyle,
       appIconFollowTheme: appIconFollowTheme ?? this.appIconFollowTheme,
       coverBlurEnabled: coverBlurEnabled ?? this.coverBlurEnabled,
+      autoCreateNomedia: autoCreateNomedia ?? this.autoCreateNomedia,
       incognitoMode: incognitoMode ?? this.incognitoMode,
       longPressShareUnlocked:
           longPressShareUnlocked ?? this.longPressShareUnlocked,
@@ -268,6 +274,12 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
 
   void setCoverBlurEnabled(bool value) =>
       _commit(state.copyWith(coverBlurEnabled: value));
+
+  Future<bool> setAutoCreateNomedia(bool value) async {
+    _commit(state.copyWith(autoCreateNomedia: value));
+    if (!value) return true;
+    return _ensureNomediaInCurrentDir();
+  }
 
   void setIncognitoMode(bool value) =>
       _commit(state.copyWith(incognitoMode: value));
@@ -432,8 +444,35 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
   void setDownloadThreads(int value) =>
       _commit(state.copyWith(downloadThreads: value));
 
-  void setCustomDownloadDir(String value) =>
-      _commit(state.copyWith(customDownloadDir: value));
+  Future<bool> setCustomDownloadDir(String value) async {
+    _commit(state.copyWith(customDownloadDir: value));
+    if (!state.autoCreateNomedia) return true;
+    return _ensureNomediaInCurrentDir(overrideCustomDir: value);
+  }
+
+  Future<bool> _ensureNomediaInCurrentDir({String? overrideCustomDir}) async {
+    final logs = ref.read(logsProvider.notifier);
+    final customDir = (overrideCustomDir ?? state.customDownloadDir).trim();
+    final paths = ref.read(storagePathsProvider);
+    final targetDir = customDir.isNotEmpty
+        ? customDir
+        : (paths.defaultDownloadsDir.trim().isNotEmpty
+              ? paths.defaultDownloadsDir.trim()
+              : (paths.cacheDir.trim().isNotEmpty
+                    ? path.join(paths.cacheDir.trim(), 'downloads')
+                    : ''));
+    if (targetDir.isEmpty) {
+      logs.warn(
+        'NomediaGuard',
+        'Skipped creating .nomedia because no active download directory is configured',
+      );
+      return false;
+    }
+    return ensureNomediaFile(
+      targetDir,
+      onLog: (level, tag, message) => logs.appendLog(level.label, tag, message),
+    );
+  }
 
   void clearCache() {
     _commit(state.copyWith(cacheSizeLabel: '0 B'));

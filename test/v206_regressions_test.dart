@@ -12,10 +12,8 @@ import 'package:zako_viewer/core/theme/app_tokens.dart';
 import 'package:zako_viewer/core/theme/app_visual_style.dart';
 import 'package:zako_viewer/data/models/video_models.dart';
 import 'package:zako_viewer/features/detail/detail_api.dart';
-import 'package:zako_viewer/features/player/presentation/player_page.dart';
-import 'package:zako_viewer/features/settings/presentation/appearance_settings_page.dart';
-import 'package:zako_viewer/features/settings/presentation/datasource_settings_page.dart';
-import 'package:zako_viewer/features/settings/presentation/settings_tile_widgets.dart';
+import 'package:zako_viewer/features/player/player_api.dart';
+import 'package:zako_viewer/features/settings/settings_api.dart';
 import 'package:zako_viewer/shared/widgets/zako_glass_surface.dart';
 import 'package:zako_viewer/shared/widgets/zako_toast.dart';
 

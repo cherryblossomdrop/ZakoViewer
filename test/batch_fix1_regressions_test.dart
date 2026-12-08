@@ -23,7 +23,7 @@ import 'package:zako_viewer/data/source/cosav/cos_crypto.dart';
 import 'package:zako_viewer/data/source/video_data_source.dart';
 import 'package:zako_viewer/features/detail/detail_api.dart';
 import 'package:zako_viewer/features/home/application/home_feed_notifier.dart';
-import 'package:zako_viewer/features/settings/presentation/datasource_settings_page.dart';
+import 'package:zako_viewer/features/settings/settings_api.dart';
 import 'package:zako_viewer/shared/widgets/zako_toast.dart';
 
 class _DirectHttpOverrides extends HttpOverrides {}

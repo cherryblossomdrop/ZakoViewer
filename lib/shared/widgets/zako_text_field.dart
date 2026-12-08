@@ -98,6 +98,12 @@ class _ZakoTextFieldState extends State<ZakoTextField> {
         textInputAction: widget.textInputAction,
         onChanged: widget.onChanged,
         onSubmitted: widget.onSubmitted,
+        onTapOutside: (_) {},
+        onTapUpOutside: (_) {
+          if (_effectiveFocusNode.hasFocus) {
+            _effectiveFocusNode.unfocus();
+          }
+        },
         style: theme.textTheme.bodyMedium,
         decoration: InputDecoration(
           labelText: widget.labelText,
@@ -156,6 +162,12 @@ class _ZakoTextFieldState extends State<ZakoTextField> {
                   textInputAction: widget.textInputAction,
                   onChanged: widget.onChanged,
                   onSubmitted: widget.onSubmitted,
+                  onTapOutside: (_) {},
+                  onTapUpOutside: (_) {
+                    if (_effectiveFocusNode.hasFocus) {
+                      _effectiveFocusNode.unfocus();
+                    }
+                  },
                   style: theme.textTheme.bodyMedium,
                   decoration: InputDecoration(
                     hintText: widget.hintText,

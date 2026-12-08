@@ -1,29 +1,29 @@
 ﻿# CODEBASE_INDEX.md (Symbolic Architecture DSL)
 
-`VERSION=2.0.10+90 | LAST_INDEXED_COMMIT=04127cf | TOTAL_FILES=198 | TOTAL_LOC=56135 | ALL_DART_FILES<=700_LOC=TRUE | MODULES_ENCAPSULATED=1/28(3.6%)`
-`SUBTOTALS: @SEC1_ENTRY_HOST=13/1794 | @SEC2_CORE=42/10827 | @SEC3_DATA_SHARED=60/16953 | @SEC4_FEATURES=56/17105 | @SEC5_TESTS_SCRIPTS=27/9456`
-*(Note: `lib/main.dart` & `lib/app.dart` are listed under `@SEC1 ENTRY_HOST`, giving 160 `lib/` files = 45,300 LOC, 21 `test/` files = 8,475 LOC, 17 host/config/script files = 2,360 LOC; sum = 198 files / 56,135 LOC; `ic_launcher_fg.xml` deleted in favor of original PNG foreground + 8 Monet foregrounds.)*
+`VERSION=2.0.14+94 | LAST_INDEXED_COMMIT=25f1b99 | TOTAL_FILES=215 | TOTAL_LOC=61247 | ALL_DART_FILES<=700_LOC=TRUE | MODULES_ENCAPSULATED=9/28(32.1%)`
+`SUBTOTALS: @SEC1_ENTRY_HOST=13/1842 | @SEC2_CORE=45/11645 | @SEC3_DATA_SHARED=63/18556 | @SEC4_FEATURES=62/17529 | @SEC5_TESTS_SCRIPTS=32/11675`
+*(Note: `lib/main.dart` & `lib/app.dart` are listed under `@SEC1 ENTRY_HOST`, giving 172 `lib/` files = 48,154 LOC, 26 `test/` files = 10,694 LOC, 17 host/config/script files = 2,399 LOC; sum = 215 files / 61,247 LOC; `ic_launcher_fg.xml` deleted in favor of original PNG foreground + 8 Monet foregrounds.)*
 
 ---
 
 ## @SEC0 DECOUPLING_PROGRESS
-- `已封口: 1 / 总模块: 28 (3.6%) | 待封口: 27`
-- `Encapsulated` (1): `features/detail`
-- `Remaining` (27):
-  - `core` (14): `cdn`, `config`, `cover`, `download`, `duration`, `logger`, `network`, `platform`, `player`, `router`, `search`, `share`, `theme`, `webview`
+- `已封口: 9 / 总模块: 28 (32.1%) | 待封口: 19`
+- `Encapsulated` (9): `core/cover`, `core/download`, `features/detail`, `features/downloads`, `features/favorites`, `features/history`, `features/player`, `features/settings`, `features/watchlater`
+- `Remaining` (19):
+  - `core` (12): `cdn`, `config`, `duration`, `logger`, `network`, `platform`, `player`, `router`, `search`, `share`, `theme`, `webview`
   - `data` (5): `backup`, `local`, `models`, `repositories`, `source`
-  - `features` (8): `downloads`, `favorites`, `history`, `home`, `news`, `player`, `settings`, `watchlater`
+  - `features` (2): `home`, `news`
 
 ## @SEC1 ENTRY_HOST
-- `pubspec.yaml` | 89 | Deps[flutter_riverpod,go_router,fluent_ui,dynamic_color,flutter_acrylic,window_manager,drift,sqlite3,dio,media_kit,webview_flutter,webview_windows,archive,pointycastle,html] => Version[2.0.10+90]
-- `analysis_options.yaml` | 34 | FlutterLints => Excludes[native_build_dirs]
-- `lib/main.dart` | 118 | main => Init[StorageBridge,FileLogSink(v2.0.10+90),FileAppPreferencesStore,SourceLineCacheStore,WindowBridge]>>ProviderScope[Overrides]>>ZakoViewerApp
-- `lib/app.dart` | 296 | ZakoViewerApp,_RootBackdropHost => SingleRoot[MaterialApp.router+FluentTheme]>>Orthogonal[ThemeMode*AppVisualStyle]>>WinNoAccent
+- `pubspec.yaml` | 91 | Deps[flutter_localizations,flutter_riverpod,go_router,fluent_ui,dynamic_color,flutter_acrylic,window_manager,drift,sqlite3,dio,media_kit,webview_flutter,webview_windows,archive,pointycastle,html] => Version[2.0.14+94]
+- `analysis_options.yaml` | 49 | FlutterLints+DeadCode/NullCheckRules => Excludes[native_build_dirs]
+- `lib/main.dart` | 118 | main => Init[StorageBridge,FileLogSink(v2.0.14+94),FileAppPreferencesStore,SourceLineCacheStore,WindowBridge]>>ProviderScope[Overrides]>>ZakoViewerApp
+- `lib/app.dart` | 305 | ZakoViewerApp,_RootBackdropHost => SingleRoot[MaterialApp.router+FluentTheme+zh_CNLocalizations]>>Orthogonal[ThemeMode*AppVisualStyle]>>WinNoAccent
 - `android/app/build.gradle.kts` | 110 | AndroidBuild => AppId[moe.zako.viewer],AbiFilter[arm64-v8a],JniExcludes[armeabi,x86,x86_64,riscv64]
 - `android/app/src/main/AndroidManifest.xml` | 179 | Manifest => Perms[Storage,Internet],Aliases[DefaultColor+8xMonetLineArt],FileProvider
 - `android/app/src/main/res/xml/file_paths.xml` | 7 | FileProviderPaths => External,Cache,Files
 - `android/app/src/main/kotlin/moe/zako/viewer/MainActivity.kt` | 38 | MainActivity => BindChannels[platform_storage,PlatformCapabilities]+KeepScreenOn
-- `android/app/src/main/kotlin/moe/zako/viewer/PlatformCapabilitiesHandler.kt` | 439 | PlatformCapabilitiesHandler => ExtOpen,MediaStorePublicExport[DisplayPath+ShareUri],ActionSendShare,KeepScreenOn,DynamicIconAlias[Default+8],StoragePerm,WebViewCookieUA
+- `android/app/src/main/kotlin/moe/zako/viewer/PlatformCapabilitiesHandler.kt` | 461 | PlatformCapabilitiesHandler => ExtOpen,OpenExternalUrl,MediaStorePublicExport[DisplayPath+ShareUri],ActionSendShare,KeepScreenOn,DynamicIconAlias[Default+8],StoragePerm,WebViewCookieUA
 - `windows/runner/CMakeLists.txt` | 40 | RunnerCMake => Link[dwmapi.lib,uxtheme.lib]
 - `windows/runner/main.cpp` | 43 | wWinMain => Title[ZakoViewer]>>FlutterViewController
 - `windows/runner/win32_window.cpp` | 279 | Win32Window => FramelessHost[StripWS_SYSMENU,WM_STYLECHANGING],ThemeNeutralBg
@@ -34,67 +34,71 @@
 - `lib/core/cdn/source_line_cache.dart` | 290 | SourceLineCacheStore,FileSourceLineCacheStore,SourceLineCacheNotifier => PersistentPerSourceLines[source_lines.json]
 - `lib/core/cdn/source_line_loader.dart` | 146 | SourceLineLoader => CacheFirstLineFetch[OnlyOnMiss]
 - `lib/core/config/app_cdn_line_providers.dart` | 68 | observedCdnLineNamesProvider,sourceLinesForProvider,dynamicCdnLineOptionsProvider => PerSourceIsolatedLines
-- `lib/core/config/app_preferences_store.dart` | 358 | AppPreferencesSnapshot,InMemoryAppPreferencesStore,FileAppPreferencesStore => AtomicJson[./data/config/preferences.json]+PerSourceNodes+LegacyMigrate
-- `lib/core/config/app_settings_state.dart` | 499 | AppSettingsState,AppSettingsNotifier,effectiveHwDecModesProvider,settingsProvider => StateCommit[PlatformHwDecNorm,PerSourcePreferredNode,FirstUnlockBlur]
-- `lib/core/config/app_version.dart` | 15 | kAppVersionName,kAppBuildNumber,kAppVersionUnlockCipher,isVersionUnlockCipher => B64VerGate[2.0.10+90]
-- `lib/core/cover/cover_cache_manager.dart` | 164 | CoverCacheManager,StorageByteFormatter => DiskCache[covers/]>>SafePurge
-- `lib/core/download/download_chunk_checkpoint.dart` | 368 | DownloadChunk,DownloadChunkCheckpoint => HeadOrRange0Probe+SerializedMetaChain[.meta.tmp>>rename|fallbackWrite]
-- `lib/core/download/download_migration_helper.dart` | 218 | DownloadMigrationHelper,resolveDownloadTargetPath => Stream64KBMigrate>>DbPathSync
-- `lib/core/download/download_work_stealer.dart` | 461 | DownloadWorkStealer,DownloadWaveCoordinator => TailSteal[1500msStall|SlowRatio0.4]>>RateBackoff[32->16->8->4->2->1]
-- `lib/core/download/multi_node_downloader.dart` | 450 | MultiNodeDownloader,multiNodeDownloaderProvider => RangePool[1..32]>>AppendRaf>>WaveCoordinator>>SingleStreamFallback
+- `lib/core/config/app_preferences_store.dart` | 367 | AppPreferencesSnapshot,InMemoryAppPreferencesStore,FileAppPreferencesStore => AtomicJson[./data/config/preferences.json]+PerSourceNodes+NomediaFlag+LegacyMigrate
+- `lib/core/config/app_settings_state.dart` | 508 | AppSettingsState,AppSettingsNotifier,effectiveHwDecModesProvider,settingsProvider => StateCommit[PlatformHwDecNorm,PerSourcePreferredNode,FirstUnlockBlur,NomediaSync]
+- `lib/core/config/app_version.dart` | 15 | kAppVersionName,kAppBuildNumber,kAppVersionUnlockCipher,isVersionUnlockCipher => B64VerGate[2.0.14+94]
+- `lib/core/cover/cover_api.dart` | 2 | CoverModuleFacade => WhitelistExports[CoverCacheManager,StorageByteFormatter,coverCacheManagerProvider]
+- `lib/core/cover/src/cover_cache_manager.dart` | 258 | CoverCacheManager,StorageByteFormatter => DiskCache[covers/]+InFlightDedup+RequestHeaders>>SafePurge
+- `lib/core/download/download_api.dart` | 18 | DownloadModuleFacade => WhitelistExports[MultiNodeDownloader,multiNodeDownloaderProvider,DownloadMigrationHelper,MigrationProgress,ensureNomediaFile,resolveDownloadDirectory,resolveDownloadTargetPath]
+- `lib/core/download/src/download_chunk_checkpoint.dart` | 368 | DownloadChunk,DownloadChunkCheckpoint => HeadOrRange0Probe+SerializedMetaChain[.meta.tmp>>rename|fallbackWrite]
+- `lib/core/download/src/download_migration_helper.dart` | 500 | DownloadMigrationHelper,MigrationProgress,ensureNomediaFile,resolveDownloadDirectory,resolveDownloadTargetPath => SameVolumeRename|2MiBIsolateFallback>>DbPathSync
+- `lib/core/download/src/download_migration_isolate.dart` | 138 | runStreamingCopyFileIsolate => BackgroundIsolate2MiBCopy+3PortGuard+ProgressThrottle
+- `lib/core/download/src/download_work_stealer.dart` | 461 | DownloadWorkStealer,DownloadWaveCoordinator => TailSteal[1500msStall|SlowRatio0.4]>>RateBackoff[32->16->8->4->2->1]
+- `lib/core/download/src/multi_node_downloader.dart` | 447 | MultiNodeDownloader,multiNodeDownloaderProvider => RangePool[1..32]>>AppendRaf>>WaveCoordinator>>SingleStreamFallback
 - `lib/core/duration/video_duration_manager.dart` | 295 | DurationFormatter,VideoDurationManager => TruncateFloatSec+3TierHeal[CrossTable->SemaphoreRemote]
-- `lib/core/logger/log_exporter.dart` | 185 | exportDiagnosticLogs,showLogExportResultDialog => Clipboard+PublicExport[Logs]+Copy/ShareDialog
+- `lib/core/logger/log_exporter.dart` | 189 | exportDiagnosticLogs,showLogExportResultDialog => Clipboard+PublicExport[Logs]+TopRightClose+2RowActions
 - `lib/core/logger/zako_logger.dart` | 429 | ZakoLogLevel,LogRecord,LogsNotifier,FileLogSink => RingBuffer[1000]>>VersionIsolatedLog[zako_vX+B.log]
 - `lib/core/network/network_client_provider.dart` | 87 | NetworkClientBundle,networkClientsProvider,isHttpUrl => 4xDioPools[api,probe,download,cover]
-- `lib/core/platform/android_capabilities_bridge.dart` | 295 | AndroidCapabilitiesBridge[part] => MethodChannel+PublicDisplayPath+IntentShare+KeepScreenOn
-- `lib/core/platform/platform_capabilities_bridge.dart` | 362 | PlatformCapabilitiesBridge,WindowsCapabilitiesBridge => HwDecFilter,WheelFlag,ExtDispatch,PublicExport,ExplorerSelect
+- `lib/core/platform/android_capabilities_bridge.dart` | 316 | AndroidCapabilitiesBridge[part] => MethodChannel+PublicDisplayPath+IntentShare+KeepScreenOn+OpenExternalUrl
+- `lib/core/platform/platform_capabilities_bridge.dart` | 401 | PlatformCapabilitiesBridge,WindowsCapabilitiesBridge => HwDecFilter,WheelFlag,ExtDispatch,PublicExport,ExplorerSelect,OpenExternalUrl
 - `lib/core/platform/platform_capability_models.dart` | 68 | ExternalPlayerApp,PublicExportResult => HwDecLists+HumanDisplayPathModel
 - `lib/core/platform/platform_media_control_bridge.dart` | 147 | PlatformMediaControlBridge => Brightness[BoolSupport],Volume
 - `lib/core/platform/platform_providers.dart` | 53 | platformProviders,liveNetworkModeProvider => DI[Storage,Window,Caps,Media,Db,Log]
-- `lib/core/platform/platform_storage_bridge.dart` | 165 | AppStoragePaths,WindowsPortableStorageBridge,AndroidStorageBridge => PortableDirs+PublicDisplayDirs
+- `lib/core/platform/platform_storage_bridge.dart` | 339 | StorageQuickPath,AppStoragePaths,WindowsPortableStorageBridge,AndroidStorageBridge => PortableDirs+PublicDisplayDirs+DynamicQuickPaths
 - `lib/core/platform/platform_window_bridge.dart` | 394 | PlatformWindowBridge,WindowsWindowBridge,AndroidWindowBridge => Acrylic/Mica,MinSize[360x540],CjkFontChain,ScreenOrientationMode
 - `lib/core/player/local_stream_proxy.dart` | 393 | LocalStreamProxy => LoopbackHttpRangeRelay+UpstreamCancelOnSeek
 - `lib/core/player/playback_queue_provider.dart` | 158 | PlaybackQueueItem,PlaybackQueueNotifier,playbackQueueProvider,playbackNeighborsProvider => CrossListDedupQueue+RelatedFallback
 - `lib/core/player/playback_source_coordinator.dart` | 415 | PlaybackSourceCoordinator => SourceIsolatedLines|LocalFirst|ForceOnline|StaggeredEmbedWaves|ResolvedDuration|ProxyUri
-- `lib/core/player/player_kernel_adapter.dart` | 453 | PlayerKernel,MediaKitPlayerKernel,PlayerKernelSessionController,PlayerFullscreenReturnPayload => LazyKernelInit+HwDec+PlaybackError+ZeroFallbackDuration+ReturnVideoId
-- `lib/core/router/app_router.dart` | 208 | appRouterProvider,_kLockedExactRoutes => StatefulShell[3Tabs]+PlayerHandoffParams[StartSec,Node,Speed,Aspect,Playing]+GateRedirect[/home]
+- `lib/core/player/player_kernel_adapter.dart` | 454 | PlayerKernel,MediaKitPlayerKernel,PlayerKernelSessionController,PlayerFullscreenReturnPayload => LazyKernelInit+HwDec+VipLockedState+PlaybackError+ZeroFallbackDuration+ReturnVideoId
+- `lib/core/router/app_router.dart` | 198 | appRouterProvider,_kLockedExactRoutes => StatefulShell[3Tabs]+SettingsApi+PlayerHandoffParams[StartSec,Node,Speed,Aspect,Playing]+GateRedirect[/home]
 - `lib/core/search/search_query_parser.dart` | 102 | ParsedSearchQuery,SearchQueryParser => BoolAST[+AND,-NOT,OR]+B64VerGateCheck
 - `lib/core/share/share_cipher_codec.dart` | 107 | ShareCipherCodec => StegoTextCodec
 - `lib/core/theme/app_density.dart` | 184 | AppDensityTier,AppDensitySpec => BoundedDensity[d(w,h),MinTap40,TextScalerCap]
-- `lib/core/theme/app_icons.dart` | 395 | AppIconSet,AppIcons => SemanticMap[material,fluent]+Rotate+Skip+ActionStates
+- `lib/core/theme/app_icons.dart` | 399 | AppIconSet,AppIcons => SemanticMap[material,fluent]+Rotate+Skip+ActionStates+OfflineDownloadPair
 - `lib/core/theme/app_layout.dart` | 57 | AppWidthTier,AppLayoutSpec => Breakpoints[g(w,h),ShortWideGuard]
 - `lib/core/theme/app_motion.dart` | 13 | AppMotion => Durations+Curves
 - `lib/core/theme/app_scroll_behavior.dart` | 59 | ZakoScrollBehavior => DragScroll+ScrollbarPolicy
 - `lib/core/theme/app_theme.dart` | 417 | AppThemeBuilder => MaterialTheme+FluentTheme+WinUINeutralGrayscale+CjkMetrics
 - `lib/core/theme/app_tokens.dart` | 258 | AppTokens => ThemeExt[f(x),d(w,h),pillRadius,scrollCacheExtent]
-- `lib/core/theme/app_tokens_lerp.dart` | 471 | AppTokensLerp => TokenFactory+CopyWith+Lerp
-- `lib/core/theme/app_tokens_palette.dart` | 347 | AppTokensPalette => NeutralFluentGrayscale/ZeroOffsetOuterShadow/Surface/Border/AcrylicVeil
+- `lib/core/theme/app_tokens_lerp.dart` | 475 | AppTokensLerp => TokenFactory[Win11FluentRadii:6/8/10/12]+BlurSigma32+CopyWith+Lerp
+- `lib/core/theme/app_tokens_palette.dart` | 356 | AppTokensPalette => NeutralFluentGrayscale/EnhancedAcrylicVeil+Borders/ZeroOffsetOuterShadow/Surface/Border
 - `lib/core/theme/app_visual_style.dart` | 72 | AppVisualStyle,ThemeModeNotifier => MD3|FluentMica|FluentAcrylic
 - `lib/core/webview/web_challenge_dialog.dart` | 498 | showWebChallengeDialog,_WebChallengeDialog => CompactMobileViewport+SingleRowActions+WebAuthBox
 - `lib/core/webview/web_challenge_models.dart` | 109 | CloudflareChallengeException,WebChallengeResult,webChallengeOverrideProvider => CfTurnstileHook+CookieMerger
 
 ## @SEC3 DATA_ADAPTERS_SHARED
-- `lib/data/backup/backup_merge_helper.dart` | 162 | _mergeBackupFolderTree,_mergeBackupFavoriteItems,_reconcileRestoredVideoFiles => TreeRemap+DurationNorm
+- `lib/data/backup/backup_merge_helper.dart` | 205 | _mergeBackupFolderTree,_mergeBackupFavoriteItems,_reconcileRestoredVideoFiles => TreeRemap+DurationNorm+Cover/MetaBackfill
 - `lib/data/backup/backup_models.dart` | 157 | RestoreStrategy,BackupProgress,BackupExportResult,BackupRestoreResult => ArchiveSchema[v4Compat+PublicExport]
-- `lib/data/backup/backup_restore_manager.dart` | 433 | BackupRestoreManager => StreamingIsolateZip[Export,Merge/OverwriteRestore]+PublicExportCleanup+FullLogs
+- `lib/data/backup/backup_restore_manager.dart` | 456 | BackupRestoreManager => StreamingIsolateZip[Export,Merge/OverwriteRestore]+CleanseAndCrossTableCoverFallback+FullLogs
 - `lib/data/backup/backup_zip_isolate.dart` | 436 | runStreamingPackZipIsolate,runStreamingUnpackArchiveIsolate => DiskStreamZip[Store0+DecodeStream+3PortGuard]
-- `lib/data/local/favorite_dao.dart` | 299 | FavoriteDao => ReactiveStreams[Folders,Items]+CascadeMove
-- `lib/data/local/library_daos.dart` | 347 | WatchHistoryDao,WatchLaterDao,DownloadDao,SearchHistoryDao => ReactiveStreams+BatchOps
+- `lib/data/local/favorite_dao.dart` | 303 | FavoriteDao => ReactiveStreams[Folders,Items]+CascadeMove+AuthorViews
+- `lib/data/local/library_daos.dart` | 353 | WatchHistoryDao,WatchLaterDao,DownloadDao,SearchHistoryDao => ReactiveStreams+BatchOps+AuthorViews
 - `lib/data/local/sqlite_loader.dart` | 25 | SqliteLoader => IdempotentDllPreload[sqlite3|winsqlite3]
-- `lib/data/local/zako_database.dart` | 293 | ZakoDatabase => LazyOpen[zakoviewer.db]+LegacyMigrate[neoviewer.db]
-- `lib/data/local/zako_db_models.dart` | 459 | DbEntityModels[6Tables] => RowMap+JsonMap
-- `lib/data/models/library_models.dart` | 269 | FavoriteFolder,FavoriteItem,DownloadTask,CompletedIndex,HistoryEntry => ImmutableModels
-- `lib/data/models/video_models.dart` | 185 | VideoStreamLine,MediaItem,CommentItem,FilterEnums => ImmutableModels+NamedLines+Related/Trending+SourceId
-- `lib/data/repositories/catalog_repository.dart` | 139 | CatalogRepository,videosByIdProvider,relatedVideosProvider,trendingVideosProvider => O(1)Index+MergeRemote+EmptyRemoteRelatedGuard
-- `lib/data/repositories/downloads_store_notifier.dart` | 280 | DownloadsStoreNotifier,completedDownloadsProvider => MultiNodeDownloaderBridge+Headers+OptimalHintPersist
-- `lib/data/repositories/drift_library_repositories.dart` | 437 | DriftLibraryRepositories => ReactiveDbStreams+NonBlockingWriteChain+NormalizedDurations
-- `lib/data/repositories/library_notifiers.dart` | 356 | LibraryNotifiers => SearchHistory,Favorites,History[PosMs],WatchLater
-- `lib/data/repositories/library_repositories.dart` | 180 | LibraryRepoInterfaces,InMemoryRepos => RepoContracts
+- `lib/data/local/zako_database.dart` | 406 | ZakoDatabase => LazyOpen[zakoviewer.db]+SchemaV5[Author,Views]+CrossTableBackfill
+- `lib/data/local/zako_db_models.dart` | 528 | DbEntityModels[6Tables] => RowMap+JsonMap+AuthorViews
+- `lib/data/models/library_models.dart` | 301 | FavoriteFolder,FavoriteItem,DownloadTask,CompletedIndex,HistoryEntry => ImmutableModels+AuthorViews
+- `lib/data/models/video_models.dart` | 198 | VideoStreamLine,VideoItem,CommentItem,FilterEnums => ImmutableModels+NamedLines+VipUnlockDays+Related/Trending+SourceId
+- `lib/data/repositories/catalog_repository.dart` | 142 | CatalogRepository,videosByIdProvider,relatedVideosProvider,trendingVideosProvider => O(1)Index+MergeRemote[PreserveVipUnlock]+EmptyRemoteRelatedGuard
+- `lib/data/repositories/downloads_store_notifier.dart` | 294 | DownloadsStoreNotifier,completedDownloadsProvider => MultiNodeDownloaderBridge+Headers+CoverPersist+OptimalHintPersist
+- `lib/data/repositories/drift_library_repositories.dart` | 497 | DriftLibraryRepositories => ReactiveDbStreams+NonBlockingWriteChain+NormalizedDurations+AuthorViews
+- `lib/data/repositories/library_notifiers.dart` | 389 | LibraryNotifiers => SearchHistory,Favorites,History[PosMs],WatchLater[FullItems]
+- `lib/data/repositories/library_repositories.dart` | 188 | LibraryRepoInterfaces,InMemoryRepos => RepoContracts+WatchLaterItems
 - `lib/data/repositories/seed_library_data.dart` | 208 | SeedLibraryData => OfflineFixtures
 - `lib/data/repositories/seed_videos_data.dart` | 251 | SeedCatalogData => OfflineFixtures
+- `lib/data/repositories/video_metadata_resolver.dart` | 177 | VideoMetadataResolver,videoCoverFallbackMapProvider => PlaceholderFilter+LocalSizeFirst+CoverFallbackIndex
 - `lib/data/source/cosav/cos_api_client.dart` | 256 | CosApiClient => SignedRest[1BasedPage,Tokenparam,429PassThrough]
 - `lib/data/source/cosav/cos_crypto.dart` | 184 | CosCrypto => Aes256Ecb[PointyCastle]+IsolateDecryptParse
-- `lib/data/source/cosav/cos_models.dart` | 470 | CosApiModels,CosApiException => EnvelopeDecode+PrimaryLineMap+DurationNorm
+- `lib/data/source/cosav/cos_models.dart` | 524 | CosApiModels,CosApiException,parseCosVipUnlockDays => EnvelopeDecode+PrimaryLineMap+DurationNorm+VipUnlockDaysParser
 - `lib/data/source/javguru/jav_guru_data_source.dart` | 205 | JavGuruDataSource => Adapter[jg]:ClearanceHeaders>>HtmlFetch>>CfTurnstileHook
 - `lib/data/source/javguru/jav_guru_dom_helpers.dart` | 393 | JavGuruDomHelpers => IsolateSafeDomHelpers[Related,TrendingWpp,Srcset@3x,Comments,Views]
 - `lib/data/source/javguru/jav_guru_embed_decoders.dart` | 312 | JavGuruEmbedDecoders => CfgDataKeys+VoeRot13Shift+Packer+Hls/DirectMatch
@@ -103,110 +107,123 @@
 - `lib/data/source/msn/msn_news_client.dart` | 226 | MsnNewsClient,msnNewsClientProvider => Feed[msn]:AutoDispose+IsolateJson+HtmlBodyParse+SeedFallback
 - `lib/data/source/msn/msn_news_models.dart` | 266 | kMsnCategories,MsnNewsArticle,kSeedMsnNewsArticles => Channels[4]+12SeedArticles
 - `lib/data/source/video_data_source.dart` | 216 | VideoDataSource,DataSourceRegistry,activeDataSourceProvider => AdapterRegistry[ca,jg]>>ActiveSwitch
+- `lib/shared/widgets/batch_action_menu.dart` | 242 | BatchMenuAction,BatchExtraAction,BatchDestructiveConfig,showZakoBatchActionMenu,ZakoSelectableListItem => UnifiedBatchZygote+4CharConfirm+SelectableRow
 - `lib/shared/widgets/folder_tree_dialog.dart` | 377 | showFolderTreeDialog => LazyListViewBuilderTreePicker
 - `lib/shared/widgets/local_file_info_dialog.dart` | 174 | showLocalFileInfoDialog => Path+Size+StatusDialog
 - `lib/shared/widgets/multi_select_top_bar.dart` | 184 | MultiSelectTopBar,ZakoSelectionEscapeScope => BatchTopBar+EscExit
 - `lib/shared/widgets/player_gesture_surface.dart` | 497 | PlayerGestureSurface,PlayerGestureMath,PlayerSessionTimers => ZonedTouchDoubleTap|ArenaSlopParity|OriginLockDrag|MouseIsolation|Keyboard|WheelResolver
-- `lib/shared/widgets/video_action_menu.dart` | 394 | BaseVideoMenuAction,showAdaptiveVideoActionMenu => ZygoteMenu[Dialog|Anchored|Sheet]
-- `lib/shared/widgets/video_action_menu_list.dart` | 219 | MenuActionList => OuterShadowUnclipped+TokenStyledMenuRows
+- `lib/shared/widgets/video_action_menu.dart` | 398 | BaseVideoMenuAction,VideoMenuAction[enabled],showAdaptiveVideoActionMenu => ZygoteMenu[Dialog|Anchored|Sheet]
+- `lib/shared/widgets/video_action_menu_list.dart` | 239 | MenuActionList => OuterShadowUnclipped+AcrylicSheen+ClippedMenuRows[DisabledState]
 - `lib/shared/widgets/wavy_progress_slider.dart` | 309 | WavyProgressSlider => MD3SineWave|WinUILinearTrack
-- `lib/shared/widgets/zako_adaptive_overlay.dart` | 312 | ZakoDialogShell[titleTrailing],ZakoAdaptiveSheet => MaxWidthCap+BlurOverlay
-- `lib/shared/widgets/zako_button.dart` | 303 | ZakoButton,ZakoIconButton => VariantMap+MinTapTarget
+- `lib/shared/widgets/zako_adaptive_overlay.dart` | 366 | ZakoDialogShell[titleTrailing,singleRowActions],ZakoAdaptiveSheet => MaxWidthCap+BlurOverlay+AcrylicSheen
+- `lib/shared/widgets/zako_button.dart` | 307 | ZakoButton[borderRadius],ZakoIconButton => VariantMap+EqualHeightVariants+MinTapTarget
 - `lib/shared/widgets/zako_card.dart` | 149 | ZakoCard => TokenSurface+ContextMenu+Hover
-- `lib/shared/widgets/zako_confirm_dialog.dart` | 221 | showZakoConfirmDialog => 4CharAlignedConfirmActions
+- `lib/shared/widgets/zako_confirm_dialog.dart` | 228 | showZakoConfirmDialog => 4CharAlignedConfirmActions+AcrylicSheen
 - `lib/shared/widgets/zako_controls.dart` | 465 | ZakoSwitch,ZakoCheckbox,ZakoSlider,ZakoChip,ZakoProgressBar => DualDesignControls+Win11PillSwitch
-- `lib/shared/widgets/zako_dropdown.dart` | 400 | ZakoDropdown,ZakoDropdownOption => UnifiedControlRadius+AnchoredNeutralFlyout
-- `lib/shared/widgets/zako_file_browser_dialog.dart` | 429 | showZakoFolderBrowserDialog,showZakoFileBrowserDialog => LazyListView+ParentUp+Roots+CreateFolder
-- `lib/shared/widgets/zako_file_browser_widgets.dart` | 415 | BrowserPathBanner,BrowserPermissionBanner,BrowserParentRow,BrowserFolderRow,BrowserFileRow,promptCreateSubFolder => SafeCreateFolderLifecycle
+- `lib/shared/widgets/zako_dropdown.dart` | 418 | ZakoDropdown,ZakoDropdownOption => UnifiedControlRadius+AnchoredAcrylicFlyout+ClippedRows
+- `lib/shared/widgets/zako_file_browser_dialog.dart` | 483 | showZakoFolderBrowserDialog,showZakoFileBrowserDialog => LazyListView+EditablePathJump+QuickPathChips+LoadEpochGuard+CreateFolder
+- `lib/shared/widgets/zako_file_browser_widgets.dart` | 594 | BrowserPathBanner,BrowserQuickPathsBar,BrowserPermissionBanner,BrowserParentRow,BrowserFolderRow,BrowserFileRow,promptCreateSubFolder => InlinePathEdit+QuickPathChips+SafeCreateFolderLifecycle
 - `lib/shared/widgets/zako_filter_bar.dart` | 163 | ZakoFilterBar => Filter,Sort,LayoutToggle,CategoryChips
-- `lib/shared/widgets/zako_glass_surface.dart` | 139 | ZakoGlassSurface,ZakoChromeBarSurface => AcrylicStack+Layer1Surface
-- `lib/shared/widgets/zako_page_topbar.dart` | 144 | ZakoPageTopBar => SubpageAppBar+FluentBorderless
-- `lib/shared/widgets/zako_profile_widgets.dart` | 291 | ZakoProfileHeroRow,ZakoSettingsGroup,ZakoSettingsItem => ProfileCards
-- `lib/shared/widgets/zako_search_bar.dart` | 233 | ZakoSearchBar,ZakoScrollUnfocusScope => FocusPreservingSearch+ScrollUnfocus
+- `lib/shared/widgets/zako_glass_surface.dart` | 194 | ZakoAcrylicGlassSheen,ZakoGlassSurface[DeflatedClip],ZakoChromeBarSurface => AcrylicStack+GlassSheen+Layer1Surface
+- `lib/shared/widgets/zako_page_topbar.dart` | 144 | ZakoPageTopBar => SubpageAppBar+FluentBorderless+AcrylicBar
+- `lib/shared/widgets/zako_profile_widgets.dart` | 295 | ZakoProfileHeroRow,ZakoSettingsGroup,ZakoSettingsItem[onLongPress] => ProfileCards
+- `lib/shared/widgets/zako_search_bar.dart` | 239 | ZakoSearchBar,ZakoScrollUnfocusScope => TextFieldTapRegion+OnTapUpOutside+EditableScrollGuard
 - `lib/shared/widgets/zako_select_tile.dart` | 130 | ZakoSelectTile => MD3Highlight|FluentLeftAccentBar
 - `lib/shared/widgets/zako_shell_nav.dart` | 336 | ZakoAdaptiveBottomNav,ZakoAdaptiveSideNav => AdaptiveNavChrome
 - `lib/shared/widgets/zako_shell_nav_items.dart` | 235 | NavItems => TokenStyledNavTiles
 - `lib/shared/widgets/zako_shell_scaffold.dart` | 223 | ZakoShellScaffold => Layer0/1Frame+Insets
 - `lib/shared/widgets/zako_style_selector_group.dart` | 346 | ZakoStyleSelectorGroup,ZakoThemeModeToggleButton => 2x3StyleControls
-- `lib/shared/widgets/zako_text_field.dart` | 200 | ZakoTextField => MD3Outlined|WinUITextBox
-- `lib/shared/widgets/zako_toast.dart` | 181 | ZakoToast => OuterShadowUnclipped+DebouncedOverlayPill
-- `lib/shared/widgets/zako_video_card.dart` | 405 | ZakoVideoCard,ZakoVideoCardData => Grid/ListCard+BlurGuard+NormalizedDurationBadge
+- `lib/shared/widgets/zako_text_field.dart` | 212 | ZakoTextField => MD3Outlined|WinUITextBox+OnTapUpOutside
+- `lib/shared/widgets/zako_toast.dart` | 191 | ZakoToast => OuterShadowUnclipped+AcrylicSheen+DebouncedOverlayPill
+- `lib/shared/widgets/zako_video_card.dart` | 353 | ZakoVideoCard,ZakoVideoCardData,ZakoVideoCardListConfig => UnifiedListZygote+InlineDownloaded+PlaceholderFilter+Slots
+- `lib/shared/widgets/zako_video_cover.dart` | 289 | ZakoVideoCover => DiskCacheFirst+SourceHeaders+BlurGuard+DurationBadge
 - `lib/shared/widgets/zako_window_title_bar.dart` | 268 | ZakoWindowTitleBar => FramelessDragBar+46x38CaptionSlots
 
 ## @SEC4 FEATURES
 - `lib/features/detail/detail_api.dart` | 23 | DetailModuleFacade => WhitelistExports[VideoDetailPage,DetailInlinePlayerSection,DetailInfoAndActionsSection,VideoDetailNotifier,SessionState]
-- `lib/features/detail/src/application/video_detail_notifier.dart` | 494 | VideoDetailNotifier,videoDetailSessionProvider => AutoPlayAt00:00+SelfHealDuration+Gestures+FullscreenPayloadSync+Retry
-- `lib/features/detail/src/application/video_detail_session_state.dart` | 368 | VideoDetailSessionState,healVideoDurationOnProbe,fetchAndCacheRemoteVideoDetail => State+SharedDurationHeal+SourceLineRecord+RemoteDetailFetch
-- `lib/features/detail/src/presentation/detail_info_and_related.dart` | 384 | DetailInfoSection => Metadata+4CharActionStates[CleanContainers]+FullWidthQualityCard+Tags
-- `lib/features/detail/src/presentation/detail_inline_player.dart` | 398 | DetailInlinePlayerSection => 16:9ViewportCanvas+PlayerGestureSurface+NeighborSwitch+Orientation+FullscreenSync
-- `lib/features/detail/src/presentation/detail_related_and_comments.dart` | 394 | DetailCommentsSection,DetailRelatedSliverSection,DetailTrendingSliverSection => LazySlivers[Comments,Related,WeeklyTrending]+QueueSync
+- `lib/features/detail/src/application/video_detail_notifier.dart` | 528 | VideoDetailNotifier,videoDetailSessionProvider => AutoPlayAt00:00+SelfHealDuration+VipLockClassify+Gestures+FullscreenPayloadSync+Retry
+- `lib/features/detail/src/application/video_detail_session_state.dart` | 383 | VideoDetailSessionState[isVipLocked],healVideoDurationOnProbe,fetchAndCacheRemoteVideoDetail => State+SharedDurationHeal+CrossTableBackfill+RemoteDetailFetch
+- `lib/features/detail/src/presentation/detail_info_and_related.dart` | 388 | DetailInfoSection => Metadata+4CharActionStates[CleanContainers+OutlinedFilledDownload]+RealLocalSizeCard+Tags
+- `lib/features/detail/src/presentation/detail_inline_player.dart` | 400 | DetailInlinePlayerSection => 16:9ViewportCanvas+VipLockOverlay+PlayerGestureSurface+NeighborSwitch+Orientation+FullscreenSync
+- `lib/features/detail/src/presentation/detail_related_and_comments.dart` | 412 | DetailCommentsSection,DetailRelatedSliverSection,DetailTrendingSliverSection => LazySlivers+UnifiedZakoVideoCard+QueueSync
 - `lib/features/detail/src/presentation/video_detail_page.dart` | 226 | VideoDetailPage => UnpinnedScroll[Single&Split]+OrientationReset+Comments+Related+WeeklyTrending
-- `lib/features/downloads/application/downloads_view_notifier.dart` | 158 | DownloadsViewNotifier,resolvedDownloadDirProvider => TabSwitch+BatchSelect+ExternalOrPortableDefaultDir
-- `lib/features/downloads/presentation/download_dir_picker_helper.dart` | 99 | pickAndMigrateDownloadDirectory => BuiltInFolderBrowser+Stream64KBMigrationModal
-- `lib/features/downloads/presentation/download_task_items.dart` | 443 | DownloadTaskCard,DownloadTabSwitcher => UnifiedTabRadius+NormalizedDurationBadge+PauseResume
-- `lib/features/downloads/presentation/downloads_page.dart` | 416 | DownloadsPage => CustomDirButton+Completed/ActiveTabs+ZygoteMenu+QueueSync
-- `lib/features/favorites/application/favorites_view_notifier.dart` | 287 | FavoritesViewNotifier,FavoriteSelectionKind => TreeFilter+3StateSelection
-- `lib/features/favorites/presentation/favorite_tree_items.dart` | 252 | FavoriteTreeItems => Breadcrumbs+Folder/ItemCards
-- `lib/features/favorites/presentation/favorites_batch_helper.dart` | 396 | FavoritesBatchHelper => 3StateBatchActions+QueueSync
-- `lib/features/favorites/presentation/favorites_dialogs.dart` | 222 | FavoritesDialogs => Create/Rename/MoveDialogs
-- `lib/features/favorites/presentation/favorites_page.dart` | 410 | FavoritesPage => GateSwitch[MsnBookmarks|TreeView]+LazySliver+QueueSync
-- `lib/features/history/application/watch_history_view_notifier.dart` | 189 | WatchHistoryViewNotifier => DayBuckets+Filter+Batch
-- `lib/features/history/presentation/watch_history_page.dart` | 492 | WatchHistoryPage => GateSwitch[MsnHistory|MediaHistory]+QueueSync
+- `lib/features/downloads/downloads_api.dart` | 11 | DownloadsModuleFacade => WhitelistExports[DownloadsViewNotifier,ViewState,TasksProviders,ResolvedDir,PickAndMigrate,DownloadsPage]
+- `lib/features/downloads/src/application/downloads_view_notifier.dart` | 158 | DownloadsViewNotifier,resolvedDownloadDirProvider => TabSwitch+BatchSelect+ExternalOrPortableDefaultDir
+- `lib/features/downloads/src/presentation/download_dir_picker_helper.dart` | 206 | pickAndMigrateDownloadDirectory,_DownloadMigrationProgressDialog => BuiltInFolderBrowser+NonDismissibleByteProgressModal+KeepScreenOn
+- `lib/features/downloads/src/presentation/download_task_items.dart` | 300 | CompletedDownloadItemCard,ActiveDownloadItemCard,DownloadTabSwitcher => UnifiedZakoVideoCard[Completed+ActiveSlots]+PauseResume
+- `lib/features/downloads/src/presentation/downloads_page.dart` | 433 | DownloadsPage => CustomDirButton+CoverFallback+RealSize+Completed/ActiveTabs+UnifiedBatchZygote+QueueSync
+- `lib/features/favorites/favorites_api.dart` | 10 | FavoritesModuleFacade => WhitelistExports[FavoriteSelectionKind,FavoritesViewNotifier,ViewState,SubtreeIds,DirectChildCounts,VisibleSlice,FavoritesPage]
+- `lib/features/favorites/src/application/favorites_view_notifier.dart` | 287 | FavoritesViewNotifier,FavoriteSelectionKind => TreeFilter+3StateSelection
+- `lib/features/favorites/src/presentation/favorite_tree_items.dart` | 245 | FavoriteTreeItems => Breadcrumbs+FolderTiles+ZakoSelectableVideoCard
+- `lib/features/favorites/src/presentation/favorites_actions.dart` | 453 | showFavoriteTextInputDialog,FavoritesActions => MergedDialogsAnd3StateBatchZygote[RecordSwitch]+Folder/ItemMenus
+- `lib/features/favorites/src/presentation/favorites_page.dart` | 436 | FavoritesPage => GateSwitch[MsnBookmarks|TreeView]+VideoMetadataResolver+LazySliver+UnifiedBatchZygote+QueueSync
+- `lib/features/history/history_api.dart` | 9 | HistoryModuleFacade => WhitelistExports[WatchHistoryDayGroup,ViewNotifier,ViewState,FilteredEntries,GroupedHistory,WatchHistoryPage]
+- `lib/features/history/src/application/watch_history_view_notifier.dart` | 189 | WatchHistoryViewNotifier => DayBuckets+Filter+Batch
+- `lib/features/history/src/presentation/watch_history_page.dart` | 452 | WatchHistoryPage => GateSwitch[MsnHistory|MediaHistory]+VideoMetadataResolver+UnifiedZakoVideoCard+QueueSync
 - `lib/features/home/application/home_feed_notifier.dart` | 496 | HomeFeedNotifier,HomeFeedState => ActiveSourceListen+SourceLineRecord+CfTurnstileBridge+B64VerGate+1BasedPage
 - `lib/features/home/presentation/adaptive_shell.dart` | 51 | AdaptiveShell => 3TabShellBinding
-- `lib/features/home/presentation/home_action_helper.dart` | 130 | HomeFeedHelpers => ZygoteMenuDispatch
+- `lib/features/home/presentation/home_action_helper.dart` | 265 | HomeFeedHelpers => MetadataSanitizer+ZygoteMenuDispatch
 - `lib/features/home/presentation/home_chrome_widgets.dart` | 310 | HomeSearchHistoryPanel,HomePaginationBar,HomeFeedStatusPlaceholder => ManualVerifyAction+Pagination
 - `lib/features/home/presentation/home_dialogs_and_sheets.dart` | 332 | HomeDialogs => Filter,Sort,PageJump,MsnFilter/Sort
-- `lib/features/home/presentation/home_page.dart` | 469 | HomePage => DualBody[LazyMsnNewsHome|MediaGrid]+WebChallengeDialogHook+QueueSync
+- `lib/features/home/presentation/home_page.dart` | 474 | HomePage => DualBody[LazyMsnNewsHome|MediaGrid]+EditableScrollGuard+WebChallengeDialogHook+QueueSync
 - `lib/features/news/application/msn_news_notifier.dart` | 229 | MsnNewsNotifier,msnNewsProvider,msnArticleDetailProvider => Feed[msn]:AutoDispose+ChannelFilter+DetailFetch
 - `lib/features/news/presentation/msn_bookmarks_and_history.dart` | 438 | MsnBookmarksView,MsnReadHistoryView => StealthFavorites+History
 - `lib/features/news/presentation/msn_news_detail_page.dart` | 353 | MsnNewsCover,MsnNewsDetailPage => ArticleReader+BookmarkToggle
 - `lib/features/news/presentation/msn_news_home_body.dart` | 401 | MsnNewsHomeBody => AdaptiveGrid/PaginatedNewsFeed
-- `lib/features/player/application/player_session_notifier.dart` | 495 | PlayerSessionNotifier => ZeroFallbackDuration+RemoteDetailFetch+SelfHealDuration+Handoff+Retry
-- `lib/features/player/presentation/cdn_node_selector_dialog.dart` | 450 | showCdnNodeSelectorDialog,CdnProbeNotifier => SourceIsolatedDynamicLineCdnRank
-- `lib/features/player/presentation/player_controls_and_hud.dart` | 470 | SpeedBadge,PlayerLockOverlayButton,PlayerTopBar,PlayerBottomControls,GestureHudOverlay => SharedBars[SkipPrevNext,Rotate,360dpGuard]+Hud
-- `lib/features/player/presentation/player_dialogs.dart` | 276 | PlayerDialogs,buildPlayerMoreMenuItems,launchExternalVideoPlayer => Speed,PlatformHwDec,KernelDialogs
-- `lib/features/player/presentation/player_more_menu.dart` | 292 | PlayerMoreMenuButton,PlayerMoreMenuItem => NeutralAnchoredFlyoutMenu
-- `lib/features/player/presentation/player_page.dart` | 504 | PlayerPage => FullscreenImmersive+InPlaceNeighborSwitch+Orientation+ReturnPayload+8ItemMoreMenu
-- `lib/features/player/presentation/player_viewport.dart` | 210 | PlayerViewportCanvas => ClearPausedVideoFrame+FallbackCoverBlur+PlaybackErrorRetry+4AspectModes+SoftwareBrightnessVeil
-- `lib/features/settings/application/backup_restore_notifier.dart` | 378 | BackupRestoreNotifier => StreamingProgress+KeepScreenOn+TryFinallyGuard+PublicExport+Logs
-- `lib/features/settings/application/diagnostics_and_unlock_notifier.dart` | 159 | LogViewerFilterNotifier,AboutUnlockNotifier => LogQuery+5TapShareGate[InertWhenLocked]
-- `lib/features/settings/presentation/about_page.dart` | 263 | AboutPage => ZakoViewerBrand+LogExporter+OverflowSafeLicenseDialog
-- `lib/features/settings/presentation/appearance_settings_page.dart` | 358 | AppearanceSettingsPage => 2x3Style+ConditionalIconDropdown+PlatformColorGuard
-- `lib/features/settings/presentation/backup_restore_dialogs.dart` | 397 | BackupProgressDialog,showRestoreStrategyDialog,showBackupExportResultDialog,showBackupRestoreResultDialog => NonDismissibleModal+Share/SummaryDialogs
-- `lib/features/settings/presentation/backup_restore_page.dart` | 402 | BackupRestorePage => StoragePermGuide+PublicDirBanner+BuiltInFileBrowser+NonDismissibleProgress
-- `lib/features/settings/presentation/custom_color_dialog.dart` | 231 | CustomColorDialog => HSVColorPicker
-- `lib/features/settings/presentation/datasource_settings_page.dart` | 237 | DataSourceSettingsPage => ActiveAdapterDropdown+SourceIsolatedCachedLineDropdown+CacheMissFetch
-- `lib/features/settings/presentation/download_settings_page.dart` | 265 | DownloadSettingsPage => BuiltInFolderBrowser+ThreadsDropdown[2..32]+IntegratedOptimalHints
-- `lib/features/settings/presentation/log_viewer_page.dart` | 290 | LogViewerPage => PublicLogDirBanner+LevelFilter+Search+VersionBadge+ShareExport
-- `lib/features/settings/presentation/playback_settings_page.dart` | 283 | PlaybackSettingsPage => PlatformHwDec/WheelCopy/ExternalDropdowns+Gestures
-- `lib/features/settings/presentation/privacy_settings_page.dart` | 105 | PrivacySettingsPage => StealthIncognito|Blur+ManualMsnModeSwitch
-- `lib/features/settings/presentation/profile_page.dart` | 209 | ProfilePage => ModeScopedHeroCards+GatedBackupEntry[4Char]
-- `lib/features/settings/presentation/settings_hub_page.dart` | 142 | SettingsHubPage => ModeScopedGroups+CacheClear+GatedBackupEntry[4Char]
-- `lib/features/settings/presentation/settings_tile_widgets.dart` | 288 | SettingsSegmentedCard,SettingsSwitchTile,SettingsOptionSelectorTile => FullWidthStretch+ZakoDropdown
-- `lib/features/settings/presentation/share_settings_page.dart` | 124 | ShareSettingsPage => StegoToggle+Preview
-- `lib/features/watchlater/application/watch_later_view_notifier.dart` | 128 | WatchLaterViewNotifier => QueueFilter+Batch
-- `lib/features/watchlater/presentation/watch_later_page.dart` | 386 | WatchLaterPage => LazyQueueList+QueueSync
+- `lib/features/player/player_api.dart` | 41 | PlayerModuleFacade => WhitelistExports[SessionNotifier,CdnProbe,Controls,GestureHud,Dialogs,MoreMenu,PlayerPage,ViewportCanvas]
+- `lib/features/player/src/application/player_session_notifier.dart` | 513 | PlayerSessionNotifier => ZeroFallbackDuration+VipLockClassify+RemoteDetailFetch+SelfHealDuration+Handoff+Retry
+- `lib/features/player/src/presentation/cdn_node_selector_dialog.dart` | 450 | showCdnNodeSelectorDialog,CdnProbeNotifier => SourceIsolatedDynamicLineCdnRank
+- `lib/features/player/src/presentation/player_controls_and_hud.dart` | 462 | SpeedBadge[Borderless],PlayerLockOverlayButton,PlayerTopBar,PlayerBottomControls => SharedBars[SkipPrevNext,Rotate,360dpGuard]
+- `lib/features/player/src/presentation/player_dialogs.dart` | 276 | PlayerDialogs,buildPlayerMoreMenuItems,launchExternalVideoPlayer => Speed,PlatformHwDec,KernelDialogs
+- `lib/features/player/src/presentation/player_gesture_hud.dart` | 233 | GestureHudOverlay => BorderlessLayeredHud[CirclePlayPause,TopCenterSpeedBoost,CompactCapsuleSeekBrightVol]
+- `lib/features/player/src/presentation/player_more_menu.dart` | 302 | PlayerMoreMenuButton,PlayerMoreMenuItem => NeutralAnchoredAcrylicFlyoutMenu
+- `lib/features/player/src/presentation/player_page.dart` | 509 | PlayerPage => FullscreenImmersive+VipLockOverlay+InPlaceNeighborSwitch+Orientation+ReturnPayload+8ItemMoreMenu
+- `lib/features/player/src/presentation/player_viewport.dart` | 365 | PlayerViewportCanvas,isVideoVipEarlyAccessLocked => FullBleedSoftScrim+VipEarlyAccessCountdown|ErrorRetry+4AspectModes
+- `lib/features/settings/settings_api.dart` | 40 | SettingsModuleFacade => WhitelistExports[Notifiers,Providers,SettingsPages,BackupDialogs,SettingsTiles]
+- `lib/features/settings/src/application/backup_restore_notifier.dart` | 378 | BackupRestoreNotifier => StreamingProgress+KeepScreenOn+TryFinallyGuard+PublicExport+Logs
+- `lib/features/settings/src/application/diagnostics_and_unlock_notifier.dart` | 159 | LogViewerFilterNotifier,AboutUnlockNotifier => LogQuery+5TapShareGate[InertWhenLocked]
+- `lib/features/settings/src/presentation/about_page.dart` | 277 | AboutPage => ZakoViewerBrand+LongPressOpenRepo+LogExporter+OverflowSafeLicenseDialog
+- `lib/features/settings/src/presentation/appearance_settings_page.dart` | 358 | AppearanceSettingsPage => 2x3Style+ConditionalIconDropdown+PlatformColorGuard
+- `lib/features/settings/src/presentation/backup_restore_dialogs.dart` | 401 | BackupProgressDialog,showRestoreStrategyDialog,showBackupExportResultDialog,showBackupRestoreResultDialog => NonDismissibleModal+TopRightClose+2RowActions+Share/SummaryDialogs
+- `lib/features/settings/src/presentation/backup_restore_page.dart` | 402 | BackupRestorePage => StoragePermGuide+PublicDirBanner+BuiltInFileBrowser+NonDismissibleProgress
+- `lib/features/settings/src/presentation/custom_color_dialog.dart` | 231 | CustomColorDialog => HSVColorPicker
+- `lib/features/settings/src/presentation/datasource_settings_page.dart` | 237 | DataSourceSettingsPage => ActiveAdapterDropdown+SourceIsolatedCachedLineDropdown+CacheMissFetch
+- `lib/features/settings/src/presentation/download_settings_page.dart` | 265 | DownloadSettingsPage => BuiltInFolderBrowser+ThreadsDropdown[2..32]+IntegratedOptimalHints
+- `lib/features/settings/src/presentation/log_viewer_page.dart` | 290 | LogViewerPage => PublicLogDirBanner+LevelFilter+Search+VersionBadge+ShareExport
+- `lib/features/settings/src/presentation/playback_settings_page.dart` | 283 | PlaybackSettingsPage => PlatformHwDec/WheelCopy/ExternalDropdowns+Gestures
+- `lib/features/settings/src/presentation/privacy_settings_page.dart` | 124 | PrivacySettingsPage => StealthIncognito|Blur|AutoNomedia+ManualMsnModeSwitch
+- `lib/features/settings/src/presentation/profile_page.dart` | 209 | ProfilePage => ModeScopedHeroCards+GatedBackupEntry[4Char]
+- `lib/features/settings/src/presentation/settings_hub_page.dart` | 142 | SettingsHubPage => ModeScopedGroups+CacheClear+GatedBackupEntry[4Char]
+- `lib/features/settings/src/presentation/settings_tile_widgets.dart` | 288 | SettingsSegmentedCard,SettingsSwitchTile,SettingsOptionSelectorTile => FullWidthStretch+ZakoDropdown
+- `lib/features/settings/src/presentation/share_settings_page.dart` | 124 | ShareSettingsPage => StegoToggle+Preview
+- `lib/features/watchlater/watchlater_api.dart` | 7 | WatchLaterModuleFacade => WhitelistExports[WatchLaterViewNotifier,WatchLaterViewState,FilteredVideos,WatchLaterPage]
+- `lib/features/watchlater/src/application/watch_later_view_notifier.dart` | 128 | WatchLaterViewNotifier => QueueFilter+Batch
+- `lib/features/watchlater/src/presentation/watch_later_page.dart` | 351 | WatchLaterPage => ZakoSelectableListItem+VideoMetadataResolver+UnifiedZakoVideoCard+QueueSync
 
 ## @SEC5 TESTS_SCRIPTS
 - `test/adaptive_and_style_test.dart` | 340 | LayoutBreakpoints+3StyleSwitch+ZygoteMenuTests
 - `test/batch1_core_and_repositories_test.dart` | 382 | Logger+SearchParser+B64VerGate+StegoCodec+ReposTests
-- `test/batch2_drift_and_backup_test.dart` | 352 | DriftDb+6Dao+IsolateZipBackupTests
-- `test/batch3_network_cdn_download_test.dart` | 454 | AdapterCrypto+CdnProbe+MultiNodeRangeDownloadTests
-- `test/batch4_feature_notifiers_test.dart` | 463 | 8ModuleNotifiers+DynamicCdnProbe+AboutUnlockGateTests
+- `test/batch2_drift_and_backup_test.dart` | 358 | DriftDb+6Dao+SchemaV5+IsolateZipBackupTests
+- `test/batch3_network_cdn_download_test.dart` | 453 | AdapterCrypto+CdnProbe+MultiNodeRangeDownloadTests
+- `test/batch4_feature_notifiers_test.dart` | 461 | 8ModuleNotifiers+DynamicCdnProbe+AboutUnlockGateTests
 - `test/batch5_stream_proxy_and_player_test.dart` | 487 | LoopbackRangeProxy+PlaybackCoordinator+PlayerSession+DetailAutoPlayTests
-- `test/batch6_stealth_downloader_javguru_test.dart` | 498 | StealthNewsFlow+AutoDispose+MsnSwitch+WorkStealing+429StepDown+AdapterJgCfBridgeTests
+- `test/batch6_stealth_downloader_javguru_test.dart` | 497 | StealthNewsFlow+AutoDispose+MsnSwitch+WorkStealing+429StepDown+AdapterJgCfBridgeTests
+- `test/batch_fix3_privacy_migration_browser_test.dart` | 430 | NomediaGuard+FastRenameAnd2MiBIsolateMigration+PlatformQuickPaths+EditableFileBrowserTests
 - `test/batch_fix2_regressions_test.dart` | 583 | ClearPausedFrame+UnpinnedScroll+GestureIsolation+RotatePrevNext+4CharActionStatesTests
-- `test/full_screens_smoke_test.dart` | 248 | FullScreensSmoke+5TapShareUnlockTests
+- `test/full_screens_smoke_test.dart` | 240 | FullScreensSmoke+5TapShareUnlockTests
 - `test/pass1_widgets_test.dart` | 316 | DesktopTitleBar+SeedColor+Blur+Pass1WidgetsTests
 - `test/phase1_final_foundation_test.dart` | 436 | 2x3HotSwitch+FluentColorGuard+EscOverlay+LazySliverTests
-- `test/portable_storage_test.dart` | 238 | Portable./data/+PrefsRestart+B64VerGateTests[2.0.10+90]
+- `test/portable_storage_test.dart` | 242 | Portable./data/+PrefsRestart+B64VerGateTests[2.0.14+94]
 - `test/ui_decoupling_architecture_test.dart` | 360 | OrthogonalTokens+ZeroOffsetShadow+LayoutSpec+HotSwitchFocus+PillSwitch+HsvIconTests
-- `test/v206_regressions_test.dart` | 441 | NeutralFluentGrayscale+WinDisable+AndroidIcon+FirstUnlockBlur+CardWidth+PlayerMoreMenuTests
-- `test/v207_platform_player_cdn_log_test.dart` | 398 | PlatformHwDec+PlayerGestures+DynamicCdn+VersionIsolatedLogTests
-- `test/v208_player_gestures_javguru_speed_test.dart` | 467 | NoCenterPlayBtn+SwappedHudIcons+ZonedTouch+MouseKeyboard+JavGuruResolver+HappyEyeballsTests
-- `test/v209_javguru_trending_inline_parity_test.dart` | 490 | JavGuruLiveHtml+StreamResolvers+HappyEyeballsWaves+SelfHealDuration+InlineSwipeParity+TrendingTests
-- `test/v210_fixes_regression_test.dart` | 486 | PerSourceLineCache+UnifiedControlRadius+FloatDurationNorm+FolderFileBrowsers+StreamingBackupErrorRecovery+CompactChallengeTests
+- `test/v206_regressions_test.dart` | 439 | NeutralFluentGrayscale+WinDisable+AndroidIcon+FirstUnlockBlur+CardWidth+PlayerMoreMenuTests
+- `test/v207_platform_player_cdn_log_test.dart` | 395 | PlatformHwDec+PlayerGestures+DynamicCdn+VersionIsolatedLogTests
+- `test/v208_player_gestures_javguru_speed_test.dart` | 464 | NoCenterPlayBtn+SwappedHudIcons+ZonedTouch+MouseKeyboard+JavGuruResolver+HappyEyeballsTests
+- `test/v209_javguru_trending_inline_parity_test.dart` | 489 | JavGuruLiveHtml+StreamResolvers+HappyEyeballsWaves+SelfHealDuration+InlineSwipeParity+TrendingTests
+- `test/v210_fixes_regression_test.dart` | 487 | PerSourceLineCache+UnifiedControlRadius+FloatDurationNorm+FolderFileBrowsers+StreamingBackupErrorRecovery+CompactChallengeTests
+- `test/v211_fixes_regression_test.dart` | 374 | TwoRowExportDialogWithTopClose+EnhancedAcrylicTexture+AboutPageLongPressOpenRepoTests
+- `test/v212_win11_radius_and_batch_menu_test.dart` | 285 | Win11FluentCornerRadii+ClippedGlassSurface+UnifiedBatchMenuZygote+Favorites3StateBatchTests
+- `test/v213_fixes_and_card_zygote_test.dart` | 570 | zhCNLocalization+ToolbarFocusGuard+UnifiedZakoVideoCardInlineDownloaded+MetadataFilter+DownloadCoverFallback+TopCloseExportDialogs+OfflineIconPairTests
+- `test/v214_player_hud_and_vip_overlay_test.dart` | 571 | BorderlessGestureHud+TopCenterSpeedPill+CosVipUnlockDays+FullBleedVipAndErrorOverlayTests
 - `test/window_resize_and_density_test.dart` | 291 | BoundedDensity+ShortWide+LiveDragResizeZeroOverflowTests
 - `scripts/build_all.ps1` | 111 | SerialPubGet>>StaggeredParallelJobs[Windows,Android,-NoPub]>>DistSummary
 - `scripts/create_desktop_shortcut.bat` | 39 | WindowsDesktopShortcut[ZakoViewer.lnk->zako_viewer.exe]

@@ -18,9 +18,7 @@ import '../../../../data/repositories/library_notifiers.dart';
 import '../../../../shared/widgets/folder_tree_dialog.dart';
 import '../../../../shared/widgets/player_gesture_surface.dart';
 import '../../../../shared/widgets/zako_toast.dart';
-import '../../../player/presentation/player_controls_and_hud.dart';
-import '../../../player/presentation/player_dialogs.dart';
-import '../../../player/presentation/player_viewport.dart';
+import '../../../player/player_api.dart';
 import '../application/video_detail_notifier.dart';
 
 /// 16:9 inline player viewport for [VideoDetailPage] backed by [videoDetailSessionProvider].
@@ -273,6 +271,8 @@ class DetailInlinePlayerSection extends ConsumerWidget {
             isBuffering: session.isBuffering,
             coverUrl: video.coverUrl,
             coverBlurEnabled: coverBlur,
+            isVipLocked: session.isVipLocked,
+            vipUnlockDays: video.vipUnlockDays,
             playbackError: session.playbackError,
             onRetry: notifier.retryPlayback,
           ),
@@ -288,6 +288,8 @@ class DetailInlinePlayerSection extends ConsumerWidget {
                   ),
                   label: session.hud!.label,
                   progress: session.hud!.progress,
+                  topBarVisible: session.showOverlay && !session.isLocked,
+                  useSafeArea: false,
                 ),
           overlayChild: Stack(
             fit: StackFit.expand,

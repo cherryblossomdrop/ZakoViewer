@@ -77,16 +77,22 @@ class BackupRestoreManager {
   }
 
   /// Strips dead Android sandbox paths (`/data/user/...`, `/data/data/...`, or
-  /// non-existent absolute `/` paths) from restored `coverUrl` values.
+  /// non-existent local file paths) from restored `coverUrl` values.
   static String cleanseCoverUrl(String url) {
     final trimmed = url.trim();
     if (trimmed.isEmpty) return '';
-    if (trimmed.startsWith('/data/user/') ||
-        trimmed.startsWith('/data/data/') ||
-        (trimmed.startsWith('/') && !File(trimmed).existsSync())) {
+    final lower = trimmed.toLowerCase();
+    if (lower.startsWith('http://') || lower.startsWith('https://')) {
+      return trimmed;
+    }
+    if (trimmed.startsWith('/data/user/') || trimmed.startsWith('/data/data/')) {
       return '';
     }
-    return trimmed;
+    try {
+      return File(trimmed).existsSync() ? trimmed : '';
+    } catch (_) {
+      return '';
+    }
   }
 
   static String _normalizeDuration(String raw, {int totalMs = 0}) {
@@ -341,9 +347,21 @@ class BackupRestoreManager {
           await _db.favoriteDao.ensureRootFolder();
         }
 
+        final fallbackCoversByVideoId = <String, String>{};
+        void recordFallbackCover(String videoId, String rawUrl) {
+          final id = videoId.trim();
+          if (id.isEmpty || fallbackCoversByVideoId.containsKey(id)) return;
+          final cleaned = cleanseCoverUrl(rawUrl);
+          if (cleaned.isNotEmpty) fallbackCoversByVideoId[id] = cleaned;
+        }
+
         final folderMap = await _mergeBackupFolderTree(_db, bundle.folders);
         await _mergeBackupFavoriteItems(_db, bundle.favoriteItems, folderMap);
+        for (final f in bundle.favoriteItems) {
+          recordFallbackCover(f.videoId, f.coverUrl);
+        }
         for (final h in bundle.watchHistory) {
+          recordFallbackCover(h.videoId, h.coverUrl);
           await _db.watchHistoryDao.insertOrUpdate(
             h.copyWith(
               coverUrl: cleanseCoverUrl(h.coverUrl),
@@ -352,6 +370,7 @@ class BackupRestoreManager {
           );
         }
         for (final w in bundle.watchLater) {
+          recordFallbackCover(w.videoId, w.coverUrl);
           await _db.watchLaterDao.insert(
             w.copyWith(
               coverUrl: cleanseCoverUrl(w.coverUrl),
@@ -360,9 +379,13 @@ class BackupRestoreManager {
           );
         }
         for (final d in bundle.downloads) {
+          final cleanedCover = cleanseCoverUrl(d.coverUrl);
+          final resolvedCover = cleanedCover.isNotEmpty
+              ? cleanedCover
+              : (fallbackCoversByVideoId[d.videoId.trim()] ?? '');
           await _db.downloadDao.insertOrUpdate(
             d.copyWith(
-              coverUrl: cleanseCoverUrl(d.coverUrl),
+              coverUrl: resolvedCover,
               duration: _normalizeDuration(d.duration),
             ),
           );

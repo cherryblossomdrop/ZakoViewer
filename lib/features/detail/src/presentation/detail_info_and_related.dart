@@ -11,6 +11,7 @@ import '../../../../core/theme/app_icons.dart';
 import '../../../../core/theme/app_tokens.dart';
 import '../../../../data/models/video_models.dart';
 import '../../../../data/repositories/library_notifiers.dart';
+import '../../../../data/repositories/video_metadata_resolver.dart';
 import '../../../../shared/widgets/folder_tree_dialog.dart';
 import '../../../../shared/widgets/zako_card.dart';
 import '../../../../shared/widgets/zako_controls.dart';
@@ -119,11 +120,14 @@ class DetailInfoAndActionsSection extends ConsumerWidget {
       video.series,
       ...video.tags,
     ].where((t) => t.trim().isNotEmpty).toSet().toList();
+    final resolvedSize = VideoMetadataResolver.resolveVideoSizeLabel(
+      completedTask: downloadTask?.isCompleted == true ? downloadTask : null,
+      catalogSizeLabel: video.sizeLabel,
+    );
     final qualitySummary = [
       if (video.resolution.trim().isNotEmpty) video.resolution.trim(),
-      if (video.sizeLabel.trim().isNotEmpty) video.sizeLabel.trim(),
-      if (video.resolution.trim().isEmpty && video.sizeLabel.trim().isEmpty)
-        '在线流媒体',
+      if (resolvedSize.isNotEmpty) resolvedSize,
+      if (video.resolution.trim().isEmpty && resolvedSize.isEmpty) '在线流媒体',
     ].join(' · ');
 
     return Padding(
@@ -236,7 +240,7 @@ class DetailInfoAndActionsSection extends ConsumerWidget {
               Expanded(
                 child: _CoreActionButton(
                   icon: downloadTask == null
-                      ? icons.download
+                      ? icons.downloadOffline
                       : (downloadTask.isCompleted
                             ? icons.downloadDone
                             : icons.downloading),

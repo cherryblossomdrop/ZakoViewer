@@ -271,6 +271,27 @@ class AndroidCapabilitiesBridge implements PlatformCapabilitiesBridge {
     }
   }
 
+  @override
+  Future<bool> openExternalUrl(String url) async {
+    final uri = Uri.tryParse(url.trim());
+    if (uri == null ||
+        (uri.scheme != 'http' && uri.scheme != 'https') ||
+        uri.host.isEmpty) {
+      return false;
+    }
+    try {
+      final ok = await _channel.invokeMethod<bool>('openExternalUrl', {
+        'url': uri.toString(),
+      });
+      return ok ?? false;
+    } on PlatformException catch (e) {
+      _log(ZakoLogLevel.warn, 'openExternalUrl failed: ${e.message}');
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
   @visibleForTesting
   static String resolveLauncherIconPreset(
     bool followTheme,

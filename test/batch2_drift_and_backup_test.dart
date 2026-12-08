@@ -16,7 +16,7 @@ import 'package:zako_viewer/data/local/zako_db_models.dart';
 import 'package:zako_viewer/data/repositories/drift_library_repositories.dart';
 import 'package:zako_viewer/data/repositories/library_notifiers.dart';
 import 'package:zako_viewer/data/repositories/library_repositories.dart';
-import 'package:zako_viewer/features/settings/application/backup_restore_notifier.dart';
+import 'package:zako_viewer/features/settings/settings_api.dart';
 
 Future<Directory> _makeTempDir(String prefix) async {
   final dir = await Directory.systemTemp.createTemp(prefix);
@@ -57,7 +57,7 @@ void main() {
       expect(await File(oldPath).exists(), isTrue);
       expect(await File(newPath).exists(), isFalse);
 
-      // First query triggers migration + schema upgrade v1 -> v4.
+      // First query triggers migration + schema upgrade v1 -> v5.
       final folders = await db.favoriteDao.getAllFolders();
       expect(folders.single.name, '根目录');
       expect(await File(newPath).exists(), isTrue);
@@ -73,11 +73,16 @@ void main() {
           createdAt: 1000,
           cdnUrlsJson: '["https://cdn.example/1.mp4"]',
           duration: '04:20',
+          author: '主演A',
+          viewsLabel: '2.3万',
         ),
       );
-      await db.searchHistoryDao.insertOrUpdate('v4 upgraded');
-      expect((await db.downloadDao.getByVideoId('v_mig'))?.duration, '04:20');
-      expect((await db.searchHistoryDao.getAll()).single.query, 'v4 upgraded');
+      await db.searchHistoryDao.insertOrUpdate('v5 upgraded');
+      final migDl = await db.downloadDao.getByVideoId('v_mig');
+      expect(migDl?.duration, '04:20');
+      expect(migDl?.author, '主演A');
+      expect(migDl?.viewsLabel, '2.3万');
+      expect((await db.searchHistoryDao.getAll()).single.query, 'v5 upgraded');
     });
   });
 
@@ -326,6 +331,7 @@ void main() {
       final reconciledDl = await db.downloadDao.getByVideoId('v_room');
       expect(reconciledDl?.status, DownloadEntity.statusCompleted);
       expect(reconciledDl?.duration, '12:34');
+      expect(reconciledDl?.coverUrl, 'https://cdn.example/ok.jpg');
 
       // Overwrite mode: clears prior v_exp and keeps single root + fixture tree.
       final overwriteRes = await manager.restoreBackup(filePath: fixturePath, strategy: RestoreStrategy.overwrite);

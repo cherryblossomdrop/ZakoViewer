@@ -1,25 +1,105 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as path;
 
-import '../../core/cover/cover_cache_manager.dart';
+import '../../core/cover/cover_api.dart';
+import '../../core/platform/platform_storage_bridge.dart';
 import '../../core/theme/app_icons.dart';
 import '../../core/theme/app_tokens.dart';
 import 'zako_adaptive_overlay.dart';
 import 'zako_button.dart';
 import 'zako_card.dart';
+import 'zako_controls.dart';
 import 'zako_text_field.dart';
 import 'zako_toast.dart';
 
 /// Current path banner inside [showZakoFolderBrowserDialog] / [showZakoFileBrowserDialog].
-class BrowserPathBanner extends StatelessWidget {
+///
+/// Tap to switch to an inline editable path field and press Enter (or confirm) to jump.
+class BrowserPathBanner extends StatefulWidget {
   const BrowserPathBanner({
     super.key,
     required this.displayPath,
+    this.editablePath = '',
+    this.onSubmitPath,
   });
 
   final String displayPath;
+  final String editablePath;
+  final Future<String?> Function(String inputPath)? onSubmitPath;
+
+  @override
+  State<BrowserPathBanner> createState() => _BrowserPathBannerState();
+}
+
+class _BrowserPathBannerState extends State<BrowserPathBanner> {
+  final TextEditingController _controller = TextEditingController();
+  bool _editing = false;
+  bool _submitting = false;
+  String? _errorText;
+
+  @override
+  void didUpdateWidget(covariant BrowserPathBanner oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_editing &&
+        !_submitting &&
+        (oldWidget.editablePath != widget.editablePath ||
+            oldWidget.displayPath != widget.displayPath)) {
+      _editing = false;
+      _errorText = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _enterEditMode() {
+    if (widget.onSubmitPath == null) return;
+    final seed = widget.editablePath.trim().isNotEmpty
+        ? widget.editablePath.trim()
+        : '';
+    _controller.value = TextEditingValue(
+      text: seed,
+      selection: TextSelection.collapsed(offset: seed.length),
+    );
+    setState(() {
+      _editing = true;
+      _errorText = null;
+    });
+  }
+
+  void _cancelEdit() {
+    if (!mounted) return;
+    setState(() {
+      _editing = false;
+      _errorText = null;
+    });
+  }
+
+  Future<void> _submit() async {
+    final handler = widget.onSubmitPath;
+    if (handler == null || _submitting) return;
+    setState(() {
+      _submitting = true;
+      _errorText = null;
+    });
+    final error = await handler(_controller.text);
+    if (!mounted) return;
+    setState(() {
+      _submitting = false;
+      if (error == null) {
+        _editing = false;
+        _errorText = null;
+      } else {
+        _errorText = error;
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -27,36 +107,150 @@ class BrowserPathBanner extends StatelessWidget {
     final icons = AppIcons.of(context);
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final canEdit = widget.onSubmitPath != null;
+
+    if (_editing) {
+      return Focus(
+        onKeyEvent: (_, event) {
+          if (event is KeyDownEvent &&
+              event.logicalKey == LogicalKeyboardKey.escape) {
+            _cancelEdit();
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: ZakoTextField(
+                controller: _controller,
+                autofocus: true,
+                textInputAction: TextInputAction.go,
+                hintText: '输入完整目录路径，按回车跳转',
+                errorText: _errorText,
+                onChanged: (_) {
+                  if (_errorText != null) setState(() => _errorText = null);
+                },
+                onSubmitted: (_) => _submit(),
+              ),
+            ),
+            SizedBox(width: tokens.xs),
+            Padding(
+              padding: EdgeInsets.only(top: tokens.xxs),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ZakoIconButton(
+                    icon: icons.check,
+                    tooltip: '跳转目录',
+                    tonal: true,
+                    iconColor: colorScheme.primary,
+                    buttonSize: tokens.compactControlHeight,
+                    iconSize: tokens.iconSm,
+                    onPressed: _submitting ? null : _submit,
+                  ),
+                  SizedBox(width: tokens.xxs),
+                  ZakoIconButton(
+                    icon: icons.close,
+                    tooltip: '取消编辑',
+                    buttonSize: tokens.compactControlHeight,
+                    iconSize: tokens.iconSm,
+                    onPressed: _submitting ? null : _cancelEdit,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
 
     return ZakoCard(
       borderRadius: BorderRadius.circular(tokens.cardInnerRadius),
       backgroundColor: tokens.controlFillColor,
-      padding: EdgeInsets.symmetric(
-        horizontal: tokens.sm,
-        vertical: tokens.compact,
-      ),
+      padding: EdgeInsets.symmetric(horizontal: tokens.sm, vertical: tokens.compact),
+      onTap: canEdit ? _enterEditMode : null,
       child: Row(
         children: [
-          Icon(
-            icons.folderOpen,
-            size: tokens.iconSm,
-            color: colorScheme.primary,
-          ),
+          Icon(icons.folderOpen, size: tokens.iconSm, color: colorScheme.primary),
           SizedBox(width: tokens.xs),
           Expanded(
             child: Text(
-              displayPath,
+              widget.displayPath,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: colorScheme.onSurfaceVariant,
-              ),
+              style: theme.textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
             ),
           ),
+          if (canEdit) ...[
+            SizedBox(width: tokens.xs),
+            Icon(icons.edit, size: tokens.iconSm, color: colorScheme.onSurfaceVariant),
+          ],
         ],
       ),
     );
   }
+}
+
+/// Horizontal quick-jump strip rendering platform-resolved [StorageQuickPath] chips.
+class BrowserQuickPathsBar extends StatelessWidget {
+  const BrowserQuickPathsBar({
+    super.key,
+    required this.quickPaths,
+    required this.currentPath,
+    required this.onSelectPath,
+  });
+
+  final List<StorageQuickPath> quickPaths;
+  final String currentPath;
+  final ValueChanged<String> onSelectPath;
+
+  @override
+  Widget build(BuildContext context) {
+    if (quickPaths.isEmpty) return const SizedBox.shrink();
+    final tokens = AppTokens.of(context);
+    final icons = AppIcons.of(context);
+    final normalizedCurrent = _trimTrailingSep(currentPath).toLowerCase();
+
+    return Padding(
+      padding: EdgeInsets.only(top: tokens.xs),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            for (var i = 0; i < quickPaths.length; i++) ...[
+              if (i > 0) SizedBox(width: tokens.xs),
+              ZakoChip(
+                label: quickPaths[i].label,
+                avatarIcon: _iconForQuickPath(icons, quickPaths[i].kind),
+                selected: normalizedCurrent.isNotEmpty &&
+                    _trimTrailingSep(quickPaths[i].path).toLowerCase() == normalizedCurrent,
+                onTap: () => onSelectPath(quickPaths[i].path),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  static String _trimTrailingSep(String raw) {
+    final normalized = path.normalize(raw.trim());
+    if (normalized.length > 3 && (normalized.endsWith('/') || normalized.endsWith('\\'))) {
+      return normalized.substring(0, normalized.length - 1);
+    }
+    return normalized;
+  }
+
+  static IconData _iconForQuickPath(AppIconSet icons, StorageQuickPathKind kind) => switch (kind) {
+    StorageQuickPathKind.appDownloads || StorageQuickPathKind.downloads => icons.download,
+    StorageQuickPathKind.desktop => icons.home,
+    StorageQuickPathKind.documents => icons.fileInfo,
+    StorageQuickPathKind.videos => icons.playCircle,
+    StorageQuickPathKind.externalRoot => icons.storage,
+    StorageQuickPathKind.folder => icons.folder,
+  };
 }
 
 /// Warning banner prompting the user to grant storage access when missing.
@@ -274,18 +468,11 @@ class BrowserFileRow extends StatelessWidget {
       backgroundColor: selected ? tokens.heroCardColor : tokens.transparent,
       borderColor: selected ? tokens.selectedBorderColor : tokens.transparent,
       borderWidth: selected ? tokens.borderWidth : 0.0,
-      padding: EdgeInsets.symmetric(
-        horizontal: tokens.sm,
-        vertical: tokens.compact,
-      ),
+      padding: EdgeInsets.symmetric(horizontal: tokens.sm, vertical: tokens.compact),
       onTap: onTap,
       child: Row(
         children: [
-          Icon(
-            icons.backup,
-            size: tokens.iconMd,
-            color: selected ? colorScheme.primary : colorScheme.onSurfaceVariant,
-          ),
+          Icon(icons.backup, size: tokens.iconMd, color: selected ? colorScheme.primary : colorScheme.onSurfaceVariant),
           SizedBox(width: tokens.sm),
           Expanded(
             child: Column(
@@ -297,27 +484,19 @@ class BrowserFileRow extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodyMedium?.copyWith(
-                    fontWeight:
-                        selected ? tokens.headingWeight : tokens.emphasisWeight,
+                    fontWeight: selected ? tokens.headingWeight : tokens.emphasisWeight,
                   ),
                 ),
                 Text(
                   '$sizeText · $dateText',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                  ),
+                  style: theme.textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
                 ),
               ],
             ),
           ),
-          if (selected)
-            Icon(
-              icons.check,
-              size: tokens.iconSm,
-              color: colorScheme.primary,
-            ),
+          if (selected) Icon(icons.check, size: tokens.iconSm, color: colorScheme.primary),
         ],
       ),
     );

@@ -1,18 +1,30 @@
-import 'dart:io';
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/config/app_settings_state.dart';
-import '../../core/duration/video_duration_manager.dart';
-import '../../core/network/network_client_provider.dart';
-import '../../core/theme/app_icons.dart';
 import '../../core/theme/app_tokens.dart';
 import 'zako_card.dart';
+import 'zako_video_cover.dart';
 
 enum ZakoVideoCardVariant { grid, list }
+
+/// Page-level trimming configuration for horizontal list [ZakoVideoCard] items.
+@immutable
+class ZakoVideoCardListConfig {
+  const ZakoVideoCardListConfig({
+    this.showDownloadedTag = true,
+    this.showAuthor = true,
+    this.showViews = true,
+    this.showSize = true,
+    this.titleMaxLines = 2,
+  });
+
+  final bool showDownloadedTag;
+  final bool showAuthor;
+  final bool showViews;
+  final bool showSize;
+  final int titleMaxLines;
+}
 
 /// Immutable presentation payload for [ZakoVideoCard].
 @immutable
@@ -31,6 +43,7 @@ class ZakoVideoCardData {
     this.posterSeed = 0,
     this.coverUrl = '',
     this.localCoverPath = '',
+    this.extraMetaSegments = const [],
   });
 
   final String id;
@@ -46,9 +59,11 @@ class ZakoVideoCardData {
   final int posterSeed;
   final String coverUrl;
   final String localCoverPath;
+  final List<String> extraMetaSegments;
 }
 
-/// Atomic video card backed by [ZakoCard] and unified [onContextMenu].
+/// Unified Zygote video card backed by [ZakoCard] and [ZakoVideoCover].
+/// Supports grid and horizontal list layouts with per-page trimming via [listConfig].
 /// Never uses `BackdropFilter` inside scrolling items.
 class ZakoVideoCard extends StatelessWidget {
   const ZakoVideoCard({
@@ -57,12 +72,61 @@ class ZakoVideoCard extends StatelessWidget {
     required this.variant,
     required this.onTap,
     this.onContextMenu,
+    this.listConfig = const ZakoVideoCardListConfig(),
+    this.trailing,
+    this.bottomSlot,
+    this.fallbackCoverIcon,
   });
 
   final ZakoVideoCardData data;
   final ZakoVideoCardVariant variant;
   final VoidCallback onTap;
   final ZakoContextMenuCallback? onContextMenu;
+  final ZakoVideoCardListConfig listConfig;
+  final Widget? trailing;
+  final Widget? bottomSlot;
+  final IconData? fallbackCoverIcon;
+
+  static String _cleanAuthor(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '';
+    final lower = trimmed.toLowerCase();
+    if (lower == 'zakoviewer' ||
+        trimmed == '未知' ||
+        trimmed == '未知主演' ||
+        trimmed == '--') {
+      return '';
+    }
+    return trimmed;
+  }
+
+  static String _cleanViews(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '';
+    if (trimmed == '0' ||
+        trimmed == '0次' ||
+        trimmed == '0次播放' ||
+        trimmed == '播放 0' ||
+        trimmed == '播放: 0' ||
+        trimmed == '--') {
+      return '';
+    }
+    return trimmed;
+  }
+
+  static String _cleanSize(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '';
+    if (trimmed == '未知大小' ||
+        trimmed == '在线流媒体' ||
+        trimmed == '未知' ||
+        trimmed == '--' ||
+        trimmed == '0 B' ||
+        trimmed == '0 MB') {
+      return '';
+    }
+    return trimmed;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -87,6 +151,10 @@ class ZakoVideoCard extends StatelessWidget {
     ThemeData theme,
     ColorScheme colorScheme,
   ) {
+    final views = _cleanViews(data.viewsLabel);
+    final leftLabel = views.isEmpty ? data.category.trim() : '播放: $views';
+    final dateLabel = data.dateLabel.trim();
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -98,7 +166,15 @@ class ZakoVideoCard extends StatelessWidget {
                 math.max(0.0, tokens.cardRadius - tokens.cardBorderWidth),
               ),
             ),
-            child: _VideoPosterCover(data: data),
+            child: ZakoVideoCover(
+              videoId: data.id,
+              coverUrl: data.coverUrl,
+              localCoverPath: data.localCoverPath,
+              posterSeed: data.posterSeed,
+              duration: data.duration,
+              isVipEarlyAccess: data.isVipEarlyAccess,
+              fallbackIcon: fallbackCoverIcon,
+            ),
           ),
         ),
         Expanded(
@@ -128,9 +204,7 @@ class ZakoVideoCard extends StatelessWidget {
                   children: [
                     Flexible(
                       child: Text(
-                        data.viewsLabel.trim().isEmpty
-                            ? data.category
-                            : '播放: ${data.viewsLabel}',
+                        leftLabel,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.bodySmall?.copyWith(
@@ -138,15 +212,17 @@ class ZakoVideoCard extends StatelessWidget {
                         ),
                       ),
                     ),
-                    SizedBox(width: tokens.xs),
-                    Text(
-                      data.dateLabel,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
+                    if (dateLabel.isNotEmpty) ...[
+                      SizedBox(width: tokens.xs),
+                      Text(
+                        dateLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ],
@@ -163,11 +239,22 @@ class ZakoVideoCard extends StatelessWidget {
     ThemeData theme,
     ColorScheme colorScheme,
   ) {
-    final metaLine = [
-      data.author,
-      data.viewsLabel,
-      data.sizeLabel,
-    ].map((s) => s.trim()).where((s) => s.isNotEmpty).join(' · ');
+    final segments = <String>[
+      if (listConfig.showAuthor && _cleanAuthor(data.author).isNotEmpty)
+        _cleanAuthor(data.author),
+      if (listConfig.showViews && _cleanViews(data.viewsLabel).isNotEmpty)
+        _cleanViews(data.viewsLabel),
+      if (listConfig.showSize && _cleanSize(data.sizeLabel).isNotEmpty)
+        _cleanSize(data.sizeLabel),
+      for (final extra in data.extraMetaSegments)
+        if (extra.trim().isNotEmpty) extra.trim(),
+    ];
+    final showDownloadedPrefix =
+        listConfig.showDownloadedTag && data.isLocalCached;
+    final hasMeta = showDownloadedPrefix || segments.isNotEmpty;
+    final baseMetaStyle = theme.textTheme.bodySmall?.copyWith(
+      color: colorScheme.onSurfaceVariant,
+    );
 
     return Padding(
       padding: EdgeInsets.all(tokens.sm),
@@ -179,7 +266,8 @@ class ZakoVideoCard extends StatelessWidget {
           final thumbWidth = math
               .min(tokens.compactThumbWidth, maxW * 0.36)
               .clamp(64.0, tokens.compactThumbWidth);
-          return Row(
+
+          final row = Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               SizedBox(
@@ -187,9 +275,16 @@ class ZakoVideoCard extends StatelessWidget {
                 child: AspectRatio(
                   aspectRatio: tokens.cardThumbAspectRatio,
                   child: ClipRRect(
-                    borderRadius:
-                        BorderRadius.circular(tokens.cardInnerRadius),
-                    child: _VideoPosterCover(data: data),
+                    borderRadius: BorderRadius.circular(tokens.cardInnerRadius),
+                    child: ZakoVideoCover(
+                      videoId: data.id,
+                      coverUrl: data.coverUrl,
+                      localCoverPath: data.localCoverPath,
+                      posterSeed: data.posterSeed,
+                      duration: data.duration,
+                      isVipEarlyAccess: data.isVipEarlyAccess,
+                      fallbackIcon: fallbackCoverIcon,
+                    ),
                   ),
                 ),
               ),
@@ -201,205 +296,58 @@ class ZakoVideoCard extends StatelessWidget {
                   children: [
                     Text(
                       data.title,
-                      maxLines: 2,
+                      maxLines: listConfig.titleMaxLines,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodyMedium?.copyWith(
                         fontWeight: tokens.emphasisWeight,
                       ),
                     ),
-                    if (metaLine.isNotEmpty) ...[
+                    if (hasMeta) ...[
                       SizedBox(height: tokens.xs),
-                      Text(
-                        metaLine,
+                      Text.rich(
+                        TextSpan(
+                          style: baseMetaStyle,
+                          children: [
+                            if (showDownloadedPrefix)
+                              TextSpan(
+                                text: '已下载',
+                                style: baseMetaStyle?.copyWith(
+                                  color: colorScheme.primary,
+                                  fontWeight: tokens.emphasisWeight,
+                                ),
+                              ),
+                            if (showDownloadedPrefix && segments.isNotEmpty)
+                              const TextSpan(text: ' · '),
+                            if (segments.isNotEmpty)
+                              TextSpan(text: segments.join(' · ')),
+                          ],
+                        ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                    if (data.isLocalCached) ...[
-                      SizedBox(height: tokens.xxs),
-                      Text(
-                        '本地已缓存',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colorScheme.primary,
-                          fontWeight: tokens.emphasisWeight,
-                        ),
                       ),
                     ],
                   ],
                 ),
               ),
+              if (trailing != null) ...[
+                SizedBox(width: tokens.xs),
+                trailing!,
+              ],
+            ],
+          );
+
+          if (bottomSlot == null) return row;
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              row,
+              SizedBox(height: tokens.sm),
+              bottomSlot!,
             ],
           );
         },
       ),
-    );
-  }
-}
-
-class _VideoPosterCover extends ConsumerWidget {
-  const _VideoPosterCover({required this.data});
-
-  final ZakoVideoCardData data;
-
-  List<Color> _paletteFor(ColorScheme scheme, int seed) {
-    final palettes = [
-      [scheme.primary, scheme.tertiary],
-      [scheme.secondary, scheme.primary],
-      [scheme.tertiary, scheme.secondary],
-      [scheme.primaryContainer, scheme.tertiaryContainer],
-      [scheme.secondaryContainer, scheme.primary],
-    ];
-    return palettes[seed % palettes.length];
-  }
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final tokens = AppTokens.of(context);
-    final icons = AppIcons.of(context);
-    final colorScheme = Theme.of(context).colorScheme;
-    final coverBlurEnabled = ref.watch(coverBlurEnabledProvider);
-    final pair = _paletteFor(colorScheme, data.posterSeed);
-
-    final fallbackArtwork = Stack(
-      fit: StackFit.expand,
-      children: [
-        DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                pair[0].withValues(alpha: 0.82),
-                pair[1].withValues(alpha: 0.90),
-              ],
-            ),
-          ),
-        ),
-        Positioned(
-          right: -tokens.lg,
-          top: -tokens.lg,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: tokens.badgeFgColor.withValues(alpha: 0.14),
-            ),
-            child: SizedBox(
-              width: tokens.compactThumbHeight * 1.15,
-              height: tokens.compactThumbHeight * 1.15,
-            ),
-          ),
-        ),
-        Center(
-          child: Icon(
-            icons.playOverlay,
-            size: tokens.iconLg,
-            color: tokens.badgeFgColor.withValues(alpha: 0.82),
-          ),
-        ),
-      ],
-    );
-
-    final Widget artwork;
-    if (data.localCoverPath.isNotEmpty) {
-      artwork = Image.file(
-        File(data.localCoverPath),
-        fit: BoxFit.cover,
-        errorBuilder: (_, _, _) => fallbackArtwork,
-      );
-    } else if (isHttpUrl(data.coverUrl)) {
-      artwork = Image.network(
-        data.coverUrl,
-        fit: BoxFit.cover,
-        loadingBuilder: (_, child, progress) =>
-            progress == null ? child : fallbackArtwork,
-        errorBuilder: (_, _, _) => fallbackArtwork,
-      );
-    } else {
-      artwork = fallbackArtwork;
-    }
-
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        if (coverBlurEnabled)
-          ClipRect(
-            child: ImageFiltered(
-              imageFilter: ImageFilter.blur(
-                sigmaX: tokens.coverBlurSigma,
-                sigmaY: tokens.coverBlurSigma,
-              ),
-              child: artwork,
-            ),
-          )
-        else
-          artwork,
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: 0,
-          height: tokens.scrimHeight,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  tokens.badgeBgColor.withValues(alpha: 0),
-                  tokens.badgeBgColor,
-                ],
-              ),
-            ),
-          ),
-        ),
-        if (data.isVipEarlyAccess)
-          Positioned(
-            left: tokens.compact,
-            bottom: tokens.compact,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: tokens.vipBadgeBg,
-                borderRadius: BorderRadius.circular(tokens.cardInnerRadius),
-              ),
-              child: Padding(
-                padding: EdgeInsets.all(tokens.xs),
-                child: Icon(
-                  icons.vip,
-                  size: tokens.iconXs,
-                  color: tokens.vipBadgeFg,
-                ),
-              ),
-            ),
-          ),
-        if (DurationFormatter.format(data.duration).isNotEmpty)
-          Positioned(
-            right: tokens.xs,
-            bottom: tokens.xs,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: tokens.badgeBgColor,
-                borderRadius: BorderRadius.circular(tokens.cardInnerRadius),
-              ),
-              child: Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: tokens.xs,
-                  vertical: tokens.xxs,
-                ),
-                child: Text(
-                  DurationFormatter.format(data.duration),
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: tokens.badgeFgColor,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ),
-          ),
-      ],
     );
   }
 }

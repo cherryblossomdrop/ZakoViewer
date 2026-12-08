@@ -9,20 +9,12 @@ import 'package:zako_viewer/core/platform/platform_providers.dart';
 import 'package:zako_viewer/core/platform/platform_storage_bridge.dart';
 import 'package:zako_viewer/core/platform/platform_window_bridge.dart';
 import 'package:zako_viewer/features/detail/detail_api.dart';
-import 'package:zako_viewer/features/downloads/presentation/downloads_page.dart';
-import 'package:zako_viewer/features/favorites/presentation/favorites_page.dart';
-import 'package:zako_viewer/features/history/presentation/watch_history_page.dart';
-import 'package:zako_viewer/features/player/presentation/player_page.dart';
-import 'package:zako_viewer/features/settings/presentation/about_page.dart';
-import 'package:zako_viewer/features/settings/presentation/backup_restore_page.dart';
-import 'package:zako_viewer/features/settings/presentation/datasource_settings_page.dart';
-import 'package:zako_viewer/features/settings/presentation/download_settings_page.dart';
-import 'package:zako_viewer/features/settings/presentation/log_viewer_page.dart';
-import 'package:zako_viewer/features/settings/presentation/playback_settings_page.dart';
-import 'package:zako_viewer/features/settings/presentation/privacy_settings_page.dart';
-import 'package:zako_viewer/features/settings/presentation/settings_hub_page.dart';
-import 'package:zako_viewer/features/settings/presentation/share_settings_page.dart';
-import 'package:zako_viewer/features/watchlater/presentation/watch_later_page.dart';
+import 'package:zako_viewer/features/downloads/downloads_api.dart';
+import 'package:zako_viewer/features/favorites/favorites_api.dart';
+import 'package:zako_viewer/features/history/history_api.dart';
+import 'package:zako_viewer/features/player/player_api.dart';
+import 'package:zako_viewer/features/settings/settings_api.dart';
+import 'package:zako_viewer/features/watchlater/watchlater_api.dart';
 import 'package:zako_viewer/shared/widgets/zako_toast.dart';
 
 ProviderContainer _createTestContainer({bool longPressShareUnlocked = true}) {

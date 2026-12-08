@@ -14,6 +14,15 @@ analyzer:
     - build/**
     - android/**
     - windows/**
+  errors:
+    dead_code: warning
+    unused_element: warning
+    unused_field: warning
+    unused_local_variable: warning
+    unused_import: warning
+    unnecessary_null_comparison: warning
+    unnecessary_non_null_assertion: warning
+    dead_null_aware_expression: warning
 
 linter:
   # The lint rules applied to this project can be customized in the
@@ -29,6 +38,12 @@ linter:
   rules:
     # avoid_print: false  # Uncomment to disable the `avoid_print` rule
     # prefer_single_quotes: true  # Uncomment to enable the `prefer_single_quotes` rule
+    unnecessary_null_checks: true
+    unnecessary_nullable_for_final_variable_declarations: true
+    unnecessary_late: true
+    unreachable_from_main: true
+    unnecessary_statements: true
+    no_duplicate_case_values: true
 
 # Additional information about this file can be found at
 # https://dart.dev/guides/language/analysis-options

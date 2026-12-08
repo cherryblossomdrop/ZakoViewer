@@ -75,6 +75,7 @@ abstract interface class PlatformCapabilitiesBridge {
   Future<bool> checkStoragePermission();
   Future<bool> requestStoragePermission();
   Future<({String cookie, String userAgent})> readWebViewClearance(String url);
+  Future<bool> openExternalUrl(String url);
 }
 
 /// Factory returning the active platform's [PlatformCapabilitiesBridge].
@@ -110,6 +111,10 @@ class NoopCapabilitiesBridge implements PlatformCapabilitiesBridge {
   final List<String> supportedHwDecModes;
   @override
   final bool usesDesktopMouseWheelControls;
+  String? lastOpenedUrl;
+  int openUrlCallCount = 0;
+  bool openUrlSuccess = true;
+
   @override
   bool get supportsSystemShareSheet => false;
 
@@ -172,6 +177,19 @@ class NoopCapabilitiesBridge implements PlatformCapabilitiesBridge {
   @override
   Future<({String cookie, String userAgent})> readWebViewClearance(String url) async =>
       (cookie: '', userAgent: '');
+
+  @override
+  Future<bool> openExternalUrl(String url) async {
+    final uri = Uri.tryParse(url.trim());
+    if (uri == null ||
+        (uri.scheme != 'http' && uri.scheme != 'https') ||
+        uri.host.isEmpty) {
+      return false;
+    }
+    lastOpenedUrl = uri.toString();
+    openUrlCallCount += 1;
+    return openUrlSuccess;
+  }
 }
 
 /// Portable Windows implementation: discovers players on disk without Registry
@@ -359,4 +377,25 @@ class WindowsCapabilitiesBridge implements PlatformCapabilitiesBridge {
   Future<bool> requestStoragePermission() async => true;
   @override
   Future<({String cookie, String userAgent})> readWebViewClearance(String url) async => (cookie: '', userAgent: '');
+
+  @override
+  Future<bool> openExternalUrl(String url) async {
+    final uri = Uri.tryParse(url.trim());
+    if (uri == null ||
+        (uri.scheme != 'http' && uri.scheme != 'https') ||
+        uri.host.isEmpty) {
+      return false;
+    }
+    try {
+      await Process.start(
+        'explorer.exe',
+        [uri.toString()],
+        mode: ProcessStartMode.detached,
+      );
+      return true;
+    } catch (error) {
+      _log(ZakoLogLevel.warn, 'Failed opening external URL $uri: $error');
+      return false;
+    }
+  }
 }

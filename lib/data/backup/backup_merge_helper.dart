@@ -83,6 +83,15 @@ Future<void> _mergeBackupFavoriteItems(
   }
 }
 
+String _firstNonEmpty(Iterable<String?> candidates) {
+  for (final candidate in candidates) {
+    if (candidate != null && candidate.trim().isNotEmpty) {
+      return candidate.trim();
+    }
+  }
+  return '';
+}
+
 Future<void> _reconcileRestoredVideoFiles(
   ZakoDatabase db,
   BackupBundle bundle,
@@ -113,6 +122,44 @@ Future<void> _reconcileRestoredVideoFiles(
         .firstOrNull;
     final fileLen = await outFile.length();
 
+    final bundleDl = bundle.downloads
+        .where((d) => d.videoId == idCandidate || path.basename(d.savePath) == fileName)
+        .firstOrNull;
+    final fav = allFavorites.where((f) => f.videoId == idCandidate).firstOrNull;
+    final hist = allHistory.where((h) => h.videoId == idCandidate).firstOrNull;
+    final later = allWatchLater.where((w) => w.videoId == idCandidate).firstOrNull;
+
+    final resolvedCover = _firstNonEmpty([
+      BackupRestoreManager.cleanseCoverUrl(matched?.coverUrl ?? ''),
+      BackupRestoreManager.cleanseCoverUrl(bundleDl?.coverUrl ?? ''),
+      BackupRestoreManager.cleanseCoverUrl(fav?.coverUrl ?? ''),
+      BackupRestoreManager.cleanseCoverUrl(hist?.coverUrl ?? ''),
+      BackupRestoreManager.cleanseCoverUrl(later?.coverUrl ?? ''),
+    ]);
+    final resolvedAuthor = _firstNonEmpty([
+      matched?.author,
+      bundleDl?.author,
+      fav?.author,
+      hist?.author,
+      later?.author,
+    ]);
+    final resolvedViews = _firstNonEmpty([
+      matched?.viewsLabel,
+      bundleDl?.viewsLabel,
+      fav?.viewsLabel,
+      hist?.viewsLabel,
+      later?.viewsLabel,
+    ]);
+    final resolvedDuration = BackupRestoreManager._normalizeDuration(
+      _firstNonEmpty([
+        matched?.duration,
+        bundleDl?.duration,
+        fav?.duration,
+        hist?.duration,
+        later?.duration,
+      ]),
+    );
+
     if (matched != null) {
       await db.downloadDao.insertOrUpdate(
         matched.copyWith(
@@ -121,41 +168,37 @@ Future<void> _reconcileRestoredVideoFiles(
           totalBytes: fileLen,
           downloadedBytes: fileLen,
           completedAt: matched.completedAt ?? now,
+          coverUrl: resolvedCover,
+          duration: resolvedDuration,
+          author: resolvedAuthor,
+          viewsLabel: resolvedViews,
         ),
       );
       continue;
     }
 
-    final bundleDl = bundle.downloads
-        .where((d) => d.videoId == idCandidate || path.basename(d.savePath) == fileName)
-        .firstOrNull;
-    final fav = allFavorites.where((f) => f.videoId == idCandidate).firstOrNull;
-    final hist = allHistory.where((h) => h.videoId == idCandidate).firstOrNull;
-    final later = allWatchLater.where((w) => w.videoId == idCandidate).firstOrNull;
-
-    final title =
-        bundleDl?.title ??
-        fav?.title ??
-        hist?.title ??
-        later?.title ??
-        (base.contains('-') ? base.substring(0, base.lastIndexOf('-')).trim() : base);
-    final cover =
-        bundleDl?.coverUrl ?? fav?.coverUrl ?? hist?.coverUrl ?? later?.coverUrl ?? '';
-    final rawDuration =
-        bundleDl?.duration ?? fav?.duration ?? hist?.duration ?? later?.duration ?? '';
+    final title = _firstNonEmpty([
+      bundleDl?.title,
+      fav?.title,
+      hist?.title,
+      later?.title,
+      base.contains('-') ? base.substring(0, base.lastIndexOf('-')).trim() : base,
+    ]);
 
     await db.downloadDao.insertOrUpdate(
       DownloadEntity(
         videoId: idCandidate.isNotEmpty ? idCandidate : base,
         title: title.isNotEmpty ? title : '视频 $idCandidate',
-        coverUrl: BackupRestoreManager.cleanseCoverUrl(cover),
+        coverUrl: resolvedCover,
         savePath: outFile.absolute.path,
         totalBytes: fileLen,
         downloadedBytes: fileLen,
         status: DownloadEntity.statusCompleted,
         createdAt: now,
         completedAt: now,
-        duration: BackupRestoreManager._normalizeDuration(rawDuration),
+        duration: resolvedDuration,
+        author: resolvedAuthor,
+        viewsLabel: resolvedViews,
       ),
     );
   }

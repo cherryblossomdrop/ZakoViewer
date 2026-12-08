@@ -9,9 +9,8 @@ import 'package:path/path.dart' as path;
 import 'package:zako_viewer/core/cdn/cdn_smart_router.dart';
 import 'package:zako_viewer/core/config/app_settings_state.dart';
 import 'package:zako_viewer/core/config/app_version.dart';
-import 'package:zako_viewer/core/cover/cover_cache_manager.dart';
-import 'package:zako_viewer/core/download/download_migration_helper.dart';
-import 'package:zako_viewer/core/download/multi_node_downloader.dart';
+import 'package:zako_viewer/core/cover/cover_api.dart';
+import 'package:zako_viewer/core/download/download_api.dart';
 import 'package:zako_viewer/core/network/network_client_provider.dart';
 import 'package:zako_viewer/core/platform/platform_providers.dart';
 import 'package:zako_viewer/core/platform/platform_storage_bridge.dart';
@@ -26,7 +25,7 @@ import 'package:zako_viewer/data/source/cosav/cos_models.dart';
 import 'package:zako_viewer/data/source/video_data_source.dart';
 import 'package:zako_viewer/features/detail/detail_api.dart';
 import 'package:zako_viewer/features/home/application/home_feed_notifier.dart';
-import 'package:zako_viewer/features/player/presentation/player_dialogs.dart';
+import 'package:zako_viewer/features/player/player_api.dart';
 
 String _encryptPayload(Object payload) {
   final cipher = CosCrypto.encrypt(jsonEncode(payload));

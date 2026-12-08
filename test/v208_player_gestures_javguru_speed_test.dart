@@ -27,10 +27,7 @@ import 'package:zako_viewer/data/repositories/library_repositories.dart';
 import 'package:zako_viewer/data/source/javguru/jav_guru_parser.dart';
 import 'package:zako_viewer/data/source/javguru/jav_guru_stream_resolver.dart';
 import 'package:zako_viewer/features/detail/detail_api.dart';
-import 'package:zako_viewer/features/player/application/player_session_notifier.dart';
-import 'package:zako_viewer/features/player/presentation/player_controls_and_hud.dart';
-import 'package:zako_viewer/features/player/presentation/player_dialogs.dart';
-import 'package:zako_viewer/features/player/presentation/player_more_menu.dart';
+import 'package:zako_viewer/features/player/player_api.dart';
 import 'package:zako_viewer/shared/widgets/player_gesture_surface.dart';
 import 'package:zako_viewer/shared/widgets/wavy_progress_slider.dart';
 

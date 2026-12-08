@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../local/zako_db_models.dart';
 import '../models/library_models.dart';
+import '../models/video_models.dart';
 import 'seed_library_data.dart';
 
 /// Persistence contract for hierarchical favorite folders and video references.
@@ -111,6 +112,8 @@ abstract interface class HistoryRepository {
 
   Future<void> saveWatchLaterIds(List<String> videoIds);
 
+  Future<void> saveWatchLaterItems(List<VideoItem> items);
+
   List<String> loadSearchHistory();
 
   Stream<List<String>>? watchSearchHistory() => null;
@@ -161,6 +164,11 @@ class InMemoryHistoryRepository implements HistoryRepository {
   @override
   Future<void> saveWatchLaterIds(List<String> videoIds) async {
     _watchLaterIds = List<String>.unmodifiable(videoIds);
+  }
+
+  @override
+  Future<void> saveWatchLaterItems(List<VideoItem> items) async {
+    _watchLaterIds = List<String>.unmodifiable([for (final v in items) v.id]);
   }
 
   @override

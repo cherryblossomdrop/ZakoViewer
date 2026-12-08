@@ -19,6 +19,7 @@ class ZakoButton extends StatefulWidget {
     this.expand = false,
     this.foregroundColor,
     this.backgroundColor,
+    this.borderRadius,
   });
 
   final String label;
@@ -30,6 +31,7 @@ class ZakoButton extends StatefulWidget {
   final bool expand;
   final Color? foregroundColor;
   final Color? backgroundColor;
+  final BorderRadius? borderRadius;
 
   @override
   State<ZakoButton> createState() => _ZakoButtonState();
@@ -44,7 +46,7 @@ class _ZakoButtonState extends State<ZakoButton> {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final enabled = widget.onPressed != null;
-    final radius = BorderRadius.circular(tokens.controlRadius);
+    final radius = widget.borderRadius ?? BorderRadius.circular(tokens.controlRadius);
 
     final Color defaultBgColor;
     final Color defaultFgColor;
@@ -122,18 +124,19 @@ class _ZakoButtonState extends State<ZakoButton> {
     final minHeight =
         widget.compact ? tokens.compactControlHeight : tokens.minTapTarget;
 
-    final inner = ConstrainedBox(
-      constraints: BoxConstraints(minHeight: minHeight),
-      child: Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: widget.compact ? tokens.md : tokens.lg,
-          vertical: widget.compact ? tokens.xxs : tokens.xs,
-        ),
-        child: Row(
-          mainAxisSize: widget.expand ? MainAxisSize.max : MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: children,
-        ),
+    final horizontalPadding = (widget.compact && widget.expand)
+        ? tokens.sm
+        : (widget.compact ? tokens.md : tokens.lg);
+
+    final inner = Padding(
+      padding: EdgeInsets.symmetric(
+        horizontal: horizontalPadding,
+        vertical: widget.compact ? tokens.xxs : tokens.xs,
+      ),
+      child: Row(
+        mainAxisSize: widget.expand ? MainAxisSize.max : MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: children,
       ),
     );
 
@@ -144,6 +147,7 @@ class _ZakoButtonState extends State<ZakoButton> {
       child: AnimatedContainer(
         duration: AppMotion.fast,
         curve: AppMotion.standard,
+        constraints: BoxConstraints(minHeight: minHeight),
         decoration: BoxDecoration(
           color: resolvedBg,
           borderRadius: radius,
@@ -162,7 +166,7 @@ class _ZakoButtonState extends State<ZakoButton> {
               highlightColor:
                   fgColor.withValues(alpha: tokens.inkSplashOpacity * 0.6),
               hoverColor: colorScheme.surface.withValues(alpha: 0),
-              child: inner,
+              child: Center(widthFactor: widget.expand ? null : 1.0, child: inner),
             ),
           ),
         ),
@@ -289,10 +293,10 @@ class _ZakoIconButtonState extends State<ZakoIconButton> {
     }
     if (widget.tooltip != null) {
       if (Overlay.maybeOf(context) != null) {
-        button = Tooltip(message: widget.tooltip!, child: button);
+        button = Tooltip(message: widget.tooltip, child: button);
       } else {
         button = Semantics(
-          label: widget.tooltip!,
+          label: widget.tooltip,
           button: true,
           child: button,
         );

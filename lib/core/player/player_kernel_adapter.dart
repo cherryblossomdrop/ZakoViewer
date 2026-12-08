@@ -394,12 +394,12 @@ class PlayerSessionState {
     this.bufferedSeconds = 0.0, this.hasKernel = false, this.isLocalFileOverride,
     this.scrubSeconds, this.isHorizontalSeeking = false, this.hud,
     this.selectedCdnNode, this.activeNodeLabel, this.softwareBrightnessVeil = false,
-    this.playbackError,
+    this.isVipLocked = false, this.playbackError,
   });
 
   final PlayerSessionArgs args;
   final bool isPlaying, isBuffering, isLocked, showControls, isLongPressSpeeding,
-      hasKernel, isHorizontalSeeking, softwareBrightnessVeil;
+      hasKernel, isHorizontalSeeking, softwareBrightnessVeil, isVipLocked;
   final int aspectIndex;
   final double playbackSpeed, brightness, volume, totalSeconds, currentSeconds,
       bufferedSeconds;
@@ -427,7 +427,7 @@ class PlayerSessionState {
     bool? isLocalFileOverride, double? scrubSeconds, bool clearScrub = false,
     bool? isHorizontalSeeking, PlayerHudState? hud, bool clearHud = false,
     String? selectedCdnNode, String? activeNodeLabel, bool clearActiveNodeLabel = false,
-    bool? softwareBrightnessVeil, String? playbackError, bool clearPlaybackError = false,
+    bool? softwareBrightnessVeil, bool? isVipLocked, String? playbackError, bool clearPlaybackError = false,
   }) {
     return PlayerSessionState(
       args: args, isPlaying: isPlaying ?? this.isPlaying,
@@ -447,6 +447,7 @@ class PlayerSessionState {
       selectedCdnNode: selectedCdnNode ?? this.selectedCdnNode,
       activeNodeLabel: clearActiveNodeLabel ? null : (activeNodeLabel ?? this.activeNodeLabel),
       softwareBrightnessVeil: softwareBrightnessVeil ?? this.softwareBrightnessVeil,
+      isVipLocked: isVipLocked ?? this.isVipLocked,
       playbackError: clearPlaybackError ? null : (playbackError ?? this.playbackError),
     );
   }

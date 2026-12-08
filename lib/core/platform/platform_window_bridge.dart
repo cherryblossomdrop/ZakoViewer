@@ -178,7 +178,7 @@ class WindowsWindowBridge implements PlatformWindowBridge {
       case AppVisualStyle.fluentAcrylic:
         final appliedAcrylic = await _trySetEffect(
           effect: acrylic.WindowEffect.acrylic,
-          color: isDark ? const Color(0x99202020) : const Color(0x99F9F9F9),
+          color: isDark ? const Color(0x73202020) : const Color(0x78F5F5F5),
           dark: isDark,
         );
         if (!appliedAcrylic) {

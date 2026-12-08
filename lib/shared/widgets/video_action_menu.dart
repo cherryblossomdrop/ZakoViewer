@@ -8,6 +8,7 @@ import '../../core/theme/app_icons.dart';
 import '../../core/theme/app_layout.dart';
 import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_tokens.dart';
+import 'zako_glass_surface.dart';
 
 part 'video_action_menu_list.dart';
 
@@ -51,6 +52,7 @@ class VideoMenuAction {
     required this.onSelected,
     this.supportingText,
     this.isDestructive = false,
+    this.enabled = true,
   });
 
   final String id;
@@ -58,6 +60,7 @@ class VideoMenuAction {
   final IconData icon;
   final String? supportingText;
   final bool isDestructive;
+  final bool enabled;
   final VoidCallback onSelected;
 }
 
@@ -93,6 +96,7 @@ List<VideoMenuAction> _buildVideoMenuActions({
         icon: destructiveAction.icon,
         supportingText: destructiveAction.supportingText,
         isDestructive: true,
+        enabled: destructiveAction.enabled,
         onSelected: destructiveAction.onSelected,
       ),
     );

@@ -5,9 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/config/app_settings_state.dart';
-import '../../core/cover/cover_cache_manager.dart';
-import '../../core/download/download_migration_helper.dart';
-import '../../core/download/multi_node_downloader.dart';
+import '../../core/cover/cover_api.dart';
+import '../../core/download/download_api.dart';
 import '../../core/network/network_client_provider.dart';
 import '../../core/platform/platform_providers.dart';
 import '../../core/player/playback_source_coordinator.dart';
@@ -256,6 +255,8 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
       isPaused: false,
       posterSeed: video.posterSeed,
       coverUrl: video.coverUrl,
+      author: video.author,
+      viewsLabel: video.viewsLabel,
       status: liveDownload ? 'DOWNLOADING' : 'PENDING',
       cdnUrls: cdnUrls,
       sourceId: video.sourceId,
@@ -263,7 +264,20 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
     _commit([task, ...state.tasks]);
     if (liveDownload) {
       if (isHttpUrl(video.coverUrl)) {
-        unawaited(ref.read(coverCacheManagerProvider).ensureCoverPersisted(video.id, video.coverUrl));
+        final settings = ref.read(settingsProvider);
+        final coverHeaders = CoverCacheManager.buildRequestHeaders(
+          videoId: video.id,
+          coverUrl: video.coverUrl,
+          sourceCookies: settings.sourceCookies,
+          sourceUserAgents: settings.sourceUserAgents,
+        );
+        unawaited(
+          ref.read(coverCacheManagerProvider).ensureCoverPersisted(
+            video.id,
+            video.coverUrl,
+            headers: coverHeaders,
+          ),
+        );
       }
       _launchLiveDownload(task, File(targetPath));
     }

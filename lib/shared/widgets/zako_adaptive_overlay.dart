@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_layout.dart';
 import '../../core/theme/app_tokens.dart';
+import 'zako_glass_surface.dart';
 
 /// Style-aware dialog shell: Material 3 `AlertDialog` vs WinUI 3 `ContentDialog`.
 class ZakoDialogShell extends StatelessWidget {
@@ -16,6 +17,7 @@ class ZakoDialogShell extends StatelessWidget {
     required this.content,
     required this.actions,
     this.maxWidth,
+    this.singleRowActions = false,
   });
 
   final IconData? icon;
@@ -25,6 +27,7 @@ class ZakoDialogShell extends StatelessWidget {
   final Widget content;
   final List<Widget> actions;
   final double? maxWidth;
+  final bool singleRowActions;
 
   @override
   Widget build(BuildContext context) {
@@ -33,13 +36,25 @@ class ZakoDialogShell extends StatelessWidget {
     final colorScheme = theme.colorScheme;
     final resolvedMaxWidth = maxWidth ?? tokens.dialogMaxWidth;
 
+    final singleRowWidget = singleRowActions && actions.isNotEmpty
+        ? Row(
+            children: [
+              for (var i = 0; i < actions.length; i++) ...[
+                if (i > 0) SizedBox(width: tokens.sm),
+                Expanded(child: actions[i]),
+              ],
+            ],
+          )
+        : null;
+
     if (!tokens.isFluent) {
       return Center(
         child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: resolvedMaxWidth),
           child: AlertDialog(
+            insetPadding: EdgeInsets.all(tokens.lg),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(tokens.dialogRadius)),
-            icon: icon != null
+            icon: titleTrailing == null && icon != null
                 ? Icon(icon, size: tokens.iconLg, color: iconColor ?? colorScheme.primary)
                 : null,
             title: titleTrailing == null
@@ -48,7 +63,12 @@ class ZakoDialogShell extends StatelessWidget {
                     style: theme.textTheme.titleLarge?.copyWith(fontWeight: tokens.headingWeight),
                   )
                 : Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
+                      if (icon != null) ...[
+                        Icon(icon, size: tokens.iconLg, color: iconColor ?? colorScheme.primary),
+                        SizedBox(width: tokens.sm),
+                      ],
                       Expanded(
                         child: Text(
                           title,
@@ -60,50 +80,53 @@ class ZakoDialogShell extends StatelessWidget {
                     ],
                   ),
             content: content,
-            actions: actions,
+            actionsPadding: singleRowWidget != null
+                ? EdgeInsets.fromLTRB(tokens.lg, 0, tokens.lg, tokens.lg)
+                : null,
+            actions: singleRowWidget != null ? [singleRowWidget] : actions,
           ),
         ),
       );
     }
 
     final radius = BorderRadius.circular(tokens.dialogRadius);
-    final surface = DecoratedBox(
-      decoration: BoxDecoration(
-        color: tokens.dialogSurfaceColor,
-        borderRadius: radius,
-      ),
+    final surface = ClipRRect(
+      borderRadius: radius,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Flexible(
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(tokens.xl, tokens.xl, tokens.xl, tokens.lg),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      if (icon != null) ...[
-                        Icon(icon, size: tokens.iconLg, color: iconColor ?? colorScheme.primary),
-                        SizedBox(width: tokens.sm),
-                      ],
-                      Expanded(
-                        child: Text(
-                          title,
-                          style: theme.textTheme.titleMedium?.copyWith(fontWeight: tokens.headingWeight),
+            child: DecoratedBox(
+              decoration: BoxDecoration(color: tokens.dialogSurfaceColor),
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(tokens.xl, tokens.xl, tokens.xl, tokens.lg),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        if (icon != null) ...[
+                          Icon(icon, size: tokens.iconLg, color: iconColor ?? colorScheme.primary),
+                          SizedBox(width: tokens.sm),
+                        ],
+                        Expanded(
+                          child: Text(
+                            title,
+                            style: theme.textTheme.titleMedium?.copyWith(fontWeight: tokens.headingWeight),
+                          ),
                         ),
-                      ),
-                      if (titleTrailing != null) ...[
-                        SizedBox(width: tokens.xs),
-                        titleTrailing!,
+                        if (titleTrailing != null) ...[
+                          SizedBox(width: tokens.xs),
+                          titleTrailing!,
+                        ],
                       ],
-                    ],
-                  ),
-                  SizedBox(height: tokens.md),
-                  Flexible(child: content),
-                ],
+                    ),
+                    SizedBox(height: tokens.md),
+                    Flexible(child: content),
+                  ],
+                ),
               ),
             ),
           ),
@@ -113,13 +136,17 @@ class ZakoDialogShell extends StatelessWidget {
               border: Border(top: BorderSide(color: tokens.borderColor, width: tokens.borderWidth)),
             ),
             child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: tokens.xl, vertical: tokens.md),
-              child: Wrap(
-                alignment: WrapAlignment.end,
-                spacing: tokens.sm,
-                runSpacing: tokens.sm,
-                children: actions,
+              padding: EdgeInsets.symmetric(
+                horizontal: singleRowWidget != null ? tokens.lg : tokens.xl,
+                vertical: tokens.md,
               ),
+              child: singleRowWidget ??
+                  Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: tokens.sm,
+                    runSpacing: tokens.sm,
+                    children: actions,
+                  ),
             ),
           ),
         ],
@@ -129,12 +156,21 @@ class ZakoDialogShell extends StatelessWidget {
     final clipped = ClipRRect(
       borderRadius: radius,
       child: tokens.blurSigma > 0.15
-          ? BackdropFilter(
-              filter: ImageFilter.blur(
-                sigmaX: tokens.blurSigma,
-                sigmaY: tokens.blurSigma,
-              ),
-              child: surface,
+          ? Stack(
+              fit: StackFit.passthrough,
+              children: [
+                Positioned.fill(
+                  child: BackdropFilter(
+                    filter: ImageFilter.blur(
+                      sigmaX: tokens.blurSigma,
+                      sigmaY: tokens.blurSigma,
+                    ),
+                    child: const SizedBox.expand(),
+                  ),
+                ),
+                const Positioned.fill(child: ZakoAcrylicGlassSheen()),
+                surface,
+              ],
             )
           : surface,
     );
@@ -224,12 +260,21 @@ Future<T?> showZakoAdaptiveOverlay<T>({
         final clipped = ClipRRect(
           borderRadius: radius,
           child: (tokens.isFluent && tokens.blurSigma > 0.15)
-              ? BackdropFilter(
-                  filter: ImageFilter.blur(
-                    sigmaX: tokens.blurSigma,
-                    sigmaY: tokens.blurSigma,
-                  ),
-                  child: box,
+              ? Stack(
+                  fit: StackFit.passthrough,
+                  children: [
+                    Positioned.fill(
+                      child: BackdropFilter(
+                        filter: ImageFilter.blur(
+                          sigmaX: tokens.blurSigma,
+                          sigmaY: tokens.blurSigma,
+                        ),
+                        child: const SizedBox.expand(),
+                      ),
+                    ),
+                    const Positioned.fill(child: ZakoAcrylicGlassSheen()),
+                    box,
+                  ],
                 )
               : box,
         );
@@ -297,12 +342,21 @@ Future<T?> showZakoAdaptiveOverlay<T>({
         child: ClipRRect(
           borderRadius: sheetRadius,
           child: tokens.blurSigma > 0.15
-              ? BackdropFilter(
-                  filter: ImageFilter.blur(
-                    sigmaX: tokens.blurSigma,
-                    sigmaY: tokens.blurSigma,
-                  ),
-                  child: box,
+              ? Stack(
+                  fit: StackFit.passthrough,
+                  children: [
+                    Positioned.fill(
+                      child: BackdropFilter(
+                        filter: ImageFilter.blur(
+                          sigmaX: tokens.blurSigma,
+                          sigmaY: tokens.blurSigma,
+                        ),
+                        child: const SizedBox.expand(),
+                      ),
+                    ),
+                    const Positioned.fill(child: ZakoAcrylicGlassSheen()),
+                    box,
+                  ],
                 )
               : box,
         ),

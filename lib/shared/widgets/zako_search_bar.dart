@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_icons.dart';
@@ -17,8 +18,12 @@ class ZakoScrollUnfocusScope extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return NotificationListener<UserScrollNotification>(
-      onNotification: (_) {
-        FocusManager.instance.primaryFocus?.unfocus();
+      onNotification: (notification) {
+        if (notification.direction != ScrollDirection.idle &&
+            notification.context?.findAncestorWidgetOfExactType<EditableText>() ==
+                null) {
+          FocusManager.instance.primaryFocus?.unfocus();
+        }
         return false;
       },
       child: child,
@@ -164,6 +169,7 @@ class _ZakoSearchBarState extends State<ZakoSearchBar> {
             controller: _controller,
             focusNode: _focusNode,
             onChanged: widget.onChanged,
+            onTapOutside: (_) {},
             textInputAction: TextInputAction.search,
             onSubmitted: (value) {
               _unfocus();
@@ -199,8 +205,8 @@ class _ZakoSearchBarState extends State<ZakoSearchBar> {
       ),
     );
 
-    return TapRegion(
-      onTapOutside: (_) => _unfocus(),
+    return TextFieldTapRegion(
+      onTapUpOutside: (_) => _unfocus(),
       child: field,
     );
   }

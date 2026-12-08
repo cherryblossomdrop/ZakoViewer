@@ -112,7 +112,7 @@ class ZakoDatabase extends GeneratedDatabase {
   late final SearchHistoryDao searchHistoryDao = SearchHistoryDao(this);
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   @override
   Iterable<TableInfo<Table, dynamic>> get allTables => [
@@ -147,6 +147,21 @@ class ZakoDatabase extends GeneratedDatabase {
         await customStatement(
           "ALTER TABLE downloads ADD COLUMN duration TEXT NOT NULL DEFAULT ''",
         );
+      }
+      if (from < 5) {
+        for (final table in const [
+          'favorite_items',
+          'watch_history',
+          'watch_later',
+          'downloads',
+        ]) {
+          await customStatement(
+            "ALTER TABLE $table ADD COLUMN author TEXT NOT NULL DEFAULT ''",
+          );
+          await customStatement(
+            "ALTER TABLE $table ADD COLUMN viewsLabel TEXT NOT NULL DEFAULT ''",
+          );
+        }
       }
     },
     beforeOpen: (details) async {
@@ -192,6 +207,8 @@ class ZakoDatabase extends GeneratedDatabase {
       'title TEXT NOT NULL, '
       "coverUrl TEXT NOT NULL DEFAULT '', "
       "duration TEXT NOT NULL DEFAULT '', "
+      "author TEXT NOT NULL DEFAULT '', "
+      "viewsLabel TEXT NOT NULL DEFAULT '', "
       'isVip INTEGER NOT NULL DEFAULT 0, '
       'addedAt INTEGER NOT NULL)',
     );
@@ -214,6 +231,8 @@ class ZakoDatabase extends GeneratedDatabase {
       'title TEXT NOT NULL, '
       "coverUrl TEXT NOT NULL DEFAULT '', "
       "duration TEXT NOT NULL DEFAULT '', "
+      "author TEXT NOT NULL DEFAULT '', "
+      "viewsLabel TEXT NOT NULL DEFAULT '', "
       'isVip INTEGER NOT NULL DEFAULT 0, '
       'watchedAt INTEGER NOT NULL, '
       'playbackPositionMs INTEGER NOT NULL DEFAULT 0, '
@@ -226,6 +245,8 @@ class ZakoDatabase extends GeneratedDatabase {
       'title TEXT NOT NULL, '
       "coverUrl TEXT NOT NULL DEFAULT '', "
       "duration TEXT NOT NULL DEFAULT '', "
+      "author TEXT NOT NULL DEFAULT '', "
+      "viewsLabel TEXT NOT NULL DEFAULT '', "
       'isVip INTEGER NOT NULL DEFAULT 0, '
       'addedAt INTEGER NOT NULL)',
     );
@@ -245,7 +266,9 @@ class ZakoDatabase extends GeneratedDatabase {
       'createdAt INTEGER NOT NULL, '
       'completedAt INTEGER, '
       "cdnUrlsJson TEXT NOT NULL DEFAULT '', "
-      "duration TEXT NOT NULL DEFAULT '')",
+      "duration TEXT NOT NULL DEFAULT '', "
+      "author TEXT NOT NULL DEFAULT '', "
+      "viewsLabel TEXT NOT NULL DEFAULT '')",
     );
 
     await customStatement(
@@ -253,6 +276,96 @@ class ZakoDatabase extends GeneratedDatabase {
       'query TEXT PRIMARY KEY NOT NULL, '
       'searchedAt INTEGER NOT NULL)',
     );
+  }
+
+  /// Backfills missing/placeholder metadata (`author`, `viewsLabel`, `coverUrl`)
+  /// for [videoId] across all 4 library tables when detail metadata is refreshed.
+  Future<void> backfillVideoMetadata({
+    required String videoId,
+    String author = '',
+    String viewsLabel = '',
+    String coverUrl = '',
+  }) async {
+    final trimmedId = videoId.trim();
+    if (trimmedId.isEmpty) return;
+    final cleanAuthor = _sanitizeAuthorForBackfill(author);
+    final cleanViews = _sanitizeViewsForBackfill(viewsLabel);
+    final cleanCover = coverUrl.trim();
+    if (cleanAuthor.isEmpty && cleanViews.isEmpty && cleanCover.isEmpty) return;
+
+    await transaction(() async {
+      const tables = [
+        'favorite_items',
+        'watch_history',
+        'watch_later',
+        'downloads',
+      ];
+      for (final table in tables) {
+        if (cleanAuthor.isNotEmpty) {
+          await customUpdate(
+            "UPDATE $table SET author = ? WHERE videoId = ? AND "
+            "(TRIM(author) = '' OR LOWER(TRIM(author)) = 'zakoviewer' "
+            "OR TRIM(author) IN ('未知', '未知主演', '--'))",
+            variables: [
+              Variable.withString(cleanAuthor),
+              Variable.withString(trimmedId),
+            ],
+          );
+        }
+        if (cleanViews.isNotEmpty) {
+          await customUpdate(
+            "UPDATE $table SET viewsLabel = ? WHERE videoId = ? AND "
+            "(TRIM(viewsLabel) = '' OR TRIM(viewsLabel) IN ('0', '0次', '0次播放', '播放 0', '播放: 0', '--'))",
+            variables: [
+              Variable.withString(cleanViews),
+              Variable.withString(trimmedId),
+            ],
+          );
+        }
+        if (cleanCover.isNotEmpty) {
+          await customUpdate(
+            "UPDATE $table SET coverUrl = ? WHERE videoId = ? AND TRIM(coverUrl) = ''",
+            variables: [
+              Variable.withString(cleanCover),
+              Variable.withString(trimmedId),
+            ],
+          );
+        }
+      }
+    });
+    markTablesUpdated({
+      favoriteItemsTable,
+      watchHistoryTable,
+      watchLaterTable,
+      downloadsTable,
+    });
+  }
+
+  static String _sanitizeAuthorForBackfill(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '';
+    final lower = trimmed.toLowerCase();
+    if (lower == 'zakoviewer' ||
+        trimmed == '未知' ||
+        trimmed == '未知主演' ||
+        trimmed == '--') {
+      return '';
+    }
+    return trimmed;
+  }
+
+  static String _sanitizeViewsForBackfill(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '';
+    if (trimmed == '0' ||
+        trimmed == '0次' ||
+        trimmed == '0次播放' ||
+        trimmed == '播放 0' ||
+        trimmed == '播放: 0' ||
+        trimmed == '--') {
+      return '';
+    }
+    return trimmed;
   }
 
   Future<void> _ensureDefaultRootFolder() async {

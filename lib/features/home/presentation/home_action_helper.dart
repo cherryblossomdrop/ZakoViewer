@@ -6,6 +6,7 @@ import '../../../core/webview/web_challenge_dialog.dart';
 import '../../../data/models/library_models.dart';
 import '../../../data/models/video_models.dart';
 import '../../../data/repositories/library_notifiers.dart';
+import '../../../data/repositories/video_metadata_resolver.dart';
 import '../../../data/source/source_filter_catalog.dart';
 import '../../../shared/widgets/folder_tree_dialog.dart';
 import '../../../shared/widgets/local_file_info_dialog.dart';
@@ -31,17 +32,24 @@ abstract final class HomeFeedHelpers {
     return parts.length == 3 ? '${parts[1]}-${parts[2]}' : publishDate;
   }
 
-  static ZakoVideoCardData toVideoCardData(VideoItem item, bool isLocalCached) {
+  static ZakoVideoCardData toVideoCardData(
+    VideoItem item,
+    bool isLocalCached, {
+    DownloadTask? completedTask,
+  }) {
     return ZakoVideoCardData(
       id: item.id,
       title: item.title,
-      author: item.author,
-      viewsLabel: item.viewsLabel,
+      author: VideoMetadataResolver.sanitizeAuthor(item.author),
+      viewsLabel: VideoMetadataResolver.sanitizeViews(item.viewsLabel),
       dateLabel: shortPublishDate(item.publishDate),
       duration: item.duration,
-      sizeLabel: item.sizeLabel,
+      sizeLabel: VideoMetadataResolver.resolveVideoSizeLabel(
+        completedTask: completedTask,
+        catalogSizeLabel: item.sizeLabel,
+      ),
       category: item.category,
-      isLocalCached: isLocalCached,
+      isLocalCached: isLocalCached || completedTask != null,
       isVipEarlyAccess: item.isVip,
       posterSeed: item.posterSeed,
       coverUrl: item.coverUrl,
@@ -224,20 +232,31 @@ abstract final class HomeFeedHelpers {
             data: LocalFileInfoData(
               title: item.title,
               filePath: completedTask!.savePath,
-              sizeLabel: completedTask.sizeLabel,
+              sizeLabel: VideoMetadataResolver.resolveCompletedDownloadSize(
+                completedTask,
+              ),
               resolution: completedTask.resolution,
               duration: completedTask.duration,
-              statusLabel: '本地已缓存',
+              statusLabel: '已下载',
             ),
           );
       }
     }
 
+    final cleanAuthor = VideoMetadataResolver.sanitizeAuthor(item.author);
+    final cleanSize = VideoMetadataResolver.resolveVideoSizeLabel(
+      completedTask: completedTask,
+      catalogSizeLabel: item.sizeLabel,
+    );
+    final subtitleParts = [
+      if (cleanAuthor.isNotEmpty) cleanAuthor,
+      if (cleanSize.isNotEmpty) cleanSize,
+    ];
     return showAdaptiveVideoActionMenu(
       context: context,
       globalPosition: globalPosition,
       title: item.title,
-      subtitle: '${item.author} · ${item.sizeLabel}',
+      subtitle: subtitleParts.isEmpty ? null : subtitleParts.join(' · '),
       excluded: excluded,
       onBaseAction: onBaseAction,
       destructiveAction: deleteAction,

@@ -1,0 +1,300 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../../../core/theme/app_icons.dart';
+import '../../../../core/theme/app_motion.dart';
+import '../../../../core/theme/app_tokens.dart';
+import '../../../../data/models/library_models.dart';
+import '../../../../shared/widgets/batch_action_menu.dart';
+import '../../../../shared/widgets/zako_button.dart';
+import '../../../../shared/widgets/zako_card.dart';
+import '../../../../shared/widgets/zako_controls.dart';
+import '../../../../shared/widgets/zako_glass_surface.dart';
+import '../../../../shared/widgets/zako_video_card.dart';
+
+/// Selectable wrapper around [ZakoVideoCard] for completed offline downloads.
+/// Strictly omits any right-side delete or `⋮` buttons.
+class CompletedDownloadItemCard extends StatelessWidget {
+  const CompletedDownloadItemCard({
+    super.key,
+    required this.task,
+    this.author = '',
+    this.sizeLabel = '',
+    this.coverUrl = '',
+    this.localCoverPath = '',
+    required this.isSelectionMode,
+    required this.isSelected,
+    required this.onTap,
+    this.onContextMenu,
+  });
+
+  final DownloadTask task;
+  final String author;
+  final String sizeLabel;
+  final String coverUrl;
+  final String localCoverPath;
+  final bool isSelectionMode;
+  final bool isSelected;
+  final VoidCallback onTap;
+  final ZakoContextMenuCallback? onContextMenu;
+
+  @override
+  Widget build(BuildContext context) {
+    final resolvedCoverUrl = coverUrl.isNotEmpty ? coverUrl : task.coverUrl;
+    final resolvedSize = sizeLabel.isNotEmpty ? sizeLabel : task.sizeLabel;
+    final resolvedAuthor = author.isNotEmpty ? author : task.author;
+    return ZakoSelectableListItem(
+      isSelectionMode: isSelectionMode,
+      isSelected: isSelected,
+      onToggleSelect: onTap,
+      child: ZakoVideoCard(
+        data: ZakoVideoCardData(
+          id: task.videoId,
+          title: task.title,
+          author: resolvedAuthor,
+          viewsLabel: '',
+          dateLabel: task.resolution,
+          duration: task.duration,
+          sizeLabel: resolvedSize,
+          category: '离线',
+          isLocalCached: true,
+          posterSeed: task.posterSeed,
+          coverUrl: resolvedCoverUrl,
+          localCoverPath: localCoverPath,
+          extraMetaSegments: [
+            if (task.resolution.trim().isNotEmpty) task.resolution.trim(),
+          ],
+        ),
+        variant: ZakoVideoCardVariant.list,
+        listConfig: const ZakoVideoCardListConfig(
+          showDownloadedTag: false,
+          showViews: false,
+        ),
+        onTap: onTap,
+        onContextMenu: onContextMenu,
+      ),
+    );
+  }
+}
+
+/// Active download task card unified onto [ZakoVideoCard] with progress bar,
+/// speed/size stats, and ONLY the right-side Pause/Resume button.
+class ActiveDownloadItemCard extends StatelessWidget {
+  const ActiveDownloadItemCard({
+    super.key,
+    required this.task,
+    this.coverUrl = '',
+    this.localCoverPath = '',
+    required this.isSelectionMode,
+    required this.isSelected,
+    required this.onTap,
+    required this.onTogglePause,
+    this.onContextMenu,
+  });
+
+  final DownloadTask task;
+  final String coverUrl;
+  final String localCoverPath;
+  final bool isSelectionMode;
+  final bool isSelected;
+  final VoidCallback onTap;
+  final VoidCallback onTogglePause;
+  final ZakoContextMenuCallback? onContextMenu;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
+    final icons = AppIcons.of(context);
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final percent = (task.progress * 100).round();
+    final resolvedCoverUrl = coverUrl.isNotEmpty ? coverUrl : task.coverUrl;
+
+    return ZakoSelectableListItem(
+      isSelectionMode: isSelectionMode,
+      isSelected: isSelected,
+      onToggleSelect: onTap,
+      child: ZakoVideoCard(
+        data: ZakoVideoCardData(
+          id: task.videoId,
+          title: task.title,
+          author: '',
+          viewsLabel: '',
+          dateLabel: task.resolution,
+          duration: task.duration,
+          sizeLabel: '',
+          category: '下载中',
+          isLocalCached: false,
+          posterSeed: task.posterSeed,
+          coverUrl: resolvedCoverUrl,
+          localCoverPath: localCoverPath,
+          extraMetaSegments: [
+            task.isPaused ? '已暂停 · 点击右侧继续' : '并发拉取中 · ${task.resolution}',
+          ],
+        ),
+        variant: ZakoVideoCardVariant.list,
+        listConfig: const ZakoVideoCardListConfig(
+          showDownloadedTag: false,
+          showAuthor: false,
+          showViews: false,
+          showSize: false,
+          titleMaxLines: 1,
+        ),
+        fallbackCoverIcon: icons.download,
+        trailing: ZakoIconButton(
+          tooltip: task.isPaused ? '继续下载' : '暂停下载',
+          onPressed: onTogglePause,
+          icon: task.isPaused ? icons.playCircle : icons.pauseCircle,
+          iconSize: tokens.iconLg,
+          iconColor: colorScheme.primary,
+        ),
+        bottomSlot: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ZakoProgressBar(
+              value: task.progress.clamp(0.0, 1.0),
+            ),
+            SizedBox(height: tokens.xs),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '${task.sizeLabel} · ${task.speedLabel}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+                SizedBox(width: tokens.sm),
+                Text(
+                  '$percent%',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: colorScheme.primary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+        onTap: onTap,
+        onContextMenu: onContextMenu,
+      ),
+    );
+  }
+}
+
+/// Two-tab segmented switcher for Completed vs Active downloads.
+class DownloadTabSwitcher extends StatelessWidget {
+  const DownloadTabSwitcher({
+    super.key,
+    required this.selectedIndex,
+    required this.completedCount,
+    required this.activeCount,
+    required this.onSelect,
+  });
+
+  final int selectedIndex;
+  final int completedCount;
+  final int activeCount;
+  final ValueChanged<int> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
+    final labels = ['已完成 ($completedCount)', '下载中 ($activeCount)'];
+
+    return ZakoGlassSurface(
+      borderRadius: BorderRadius.circular(tokens.cardRadius),
+      padding: EdgeInsets.all(tokens.xs),
+      child: Row(
+        children: [
+          for (var i = 0; i < labels.length; i++) ...[
+            if (i > 0) SizedBox(width: tokens.xs),
+            Expanded(
+              child: _SegmentTabButton(
+                label: labels[i],
+                selected: selectedIndex == i,
+                onTap: () => onSelect(i),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _SegmentTabButton extends StatelessWidget {
+  const _SegmentTabButton({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final radius = BorderRadius.circular(tokens.cardInnerRadius);
+    final bgColor = selected
+        ? (tokens.isFluent
+            ? tokens.controlFillColor
+            : colorScheme.secondaryContainer)
+        : tokens.transparent;
+    final fgColor = selected
+        ? (tokens.isFluent
+            ? colorScheme.onSurface
+            : colorScheme.onSecondaryContainer)
+        : colorScheme.onSurfaceVariant;
+
+    return ZakoCard(
+      selected: selected,
+      borderRadius: radius,
+      backgroundColor: bgColor,
+      borderColor: tokens.isFluent && selected
+          ? tokens.borderColor
+          : tokens.transparent,
+      borderWidth: tokens.isFluent && selected ? tokens.borderWidth : 0.0,
+      shadows: const [],
+      padding: EdgeInsets.symmetric(
+        horizontal: tokens.md,
+        vertical: tokens.sm,
+      ),
+      onTap: onTap,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.labelLarge?.copyWith(
+              color: fgColor,
+              fontWeight: selected ? tokens.headingWeight : tokens.emphasisWeight,
+            ),
+          ),
+          if (tokens.isFluent) ...[
+            SizedBox(height: tokens.xxs),
+            AnimatedContainer(
+              duration: AppMotion.fast,
+              curve: AppMotion.standard,
+              width: selected ? tokens.pillIndicatorLength : 0.0,
+              height: tokens.pillIndicatorThickness,
+              decoration: BoxDecoration(
+                color: selected ? colorScheme.primary : tokens.transparent,
+                borderRadius: BorderRadius.circular(tokens.controlRadius),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}

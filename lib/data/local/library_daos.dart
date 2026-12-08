@@ -29,14 +29,16 @@ class WatchHistoryDao {
   Future<void> insertOrUpdate(WatchHistoryEntity entry) async {
     await _db.customInsert(
       'INSERT OR REPLACE INTO watch_history '
-      '(videoId, title, coverUrl, duration, isVip, watchedAt, '
+      '(videoId, title, coverUrl, duration, author, viewsLabel, isVip, watchedAt, '
       'playbackPositionMs, totalDurationMs) '
-      'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       variables: [
         Variable.withString(entry.videoId),
         Variable.withString(entry.title),
         Variable.withString(entry.coverUrl),
         Variable.withString(entry.duration),
+        Variable.withString(entry.author),
+        Variable.withString(entry.viewsLabel),
         Variable.withInt(entry.isVip ? 1 : 0),
         Variable.withInt(entry.watchedAt),
         Variable.withInt(entry.playbackPositionMs),
@@ -104,13 +106,15 @@ class WatchLaterDao {
   Future<void> insert(WatchLaterEntity entry) async {
     await _db.customInsert(
       'INSERT OR REPLACE INTO watch_later '
-      '(videoId, title, coverUrl, duration, isVip, addedAt) '
-      'VALUES (?, ?, ?, ?, ?, ?)',
+      '(videoId, title, coverUrl, duration, author, viewsLabel, isVip, addedAt) '
+      'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
       variables: [
         Variable.withString(entry.videoId),
         Variable.withString(entry.title),
         Variable.withString(entry.coverUrl),
         Variable.withString(entry.duration),
+        Variable.withString(entry.author),
+        Variable.withString(entry.viewsLabel),
         Variable.withInt(entry.isVip ? 1 : 0),
         Variable.withInt(entry.addedAt),
       ],
@@ -189,8 +193,8 @@ class DownloadDao {
       'INSERT OR REPLACE INTO downloads '
       '(videoId, title, coverUrl, savePath, totalBytes, downloadedBytes, '
       'status, errorMessage, speedBps, activeNodesCount, createdAt, '
-      'completedAt, cdnUrlsJson, duration) '
-      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      'completedAt, cdnUrlsJson, duration, author, viewsLabel) '
+      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       variables: [
         Variable.withString(task.videoId),
         Variable.withString(task.title),
@@ -210,6 +214,8 @@ class DownloadDao {
             : Variable.withInt(task.completedAt!),
         Variable.withString(task.cdnUrlsJson),
         Variable.withString(task.duration),
+        Variable.withString(task.author),
+        Variable.withString(task.viewsLabel),
       ],
     );
     _db.markTablesUpdated({_db.downloadsTable});

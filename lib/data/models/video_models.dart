@@ -84,6 +84,8 @@ class VideoItem {
     required this.series,
     required this.isVip,
     required this.posterSeed,
+    this.vipUnlockDays,
+    this.vipUnlockMessage,
     this.comments = const [],
     this.coverUrl = '',
     this.videoLines = const [],
@@ -111,6 +113,8 @@ class VideoItem {
   final String series;
   final bool isVip;
   final int posterSeed;
+  final int? vipUnlockDays;
+  final String? vipUnlockMessage;
   final List<CommentItem> comments;
   final String coverUrl;
   final List<String> videoLines;
@@ -138,6 +142,8 @@ class VideoItem {
     String? series,
     bool? isVip,
     int? posterSeed,
+    int? vipUnlockDays,
+    String? vipUnlockMessage,
     List<CommentItem>? comments,
     String? coverUrl,
     List<String>? videoLines,
@@ -165,6 +171,8 @@ class VideoItem {
       series: series ?? this.series,
       isVip: isVip ?? this.isVip,
       posterSeed: posterSeed ?? this.posterSeed,
+      vipUnlockDays: vipUnlockDays ?? this.vipUnlockDays,
+      vipUnlockMessage: vipUnlockMessage ?? this.vipUnlockMessage,
       comments: comments ?? this.comments,
       coverUrl: coverUrl ?? this.coverUrl,
       videoLines: videoLines ?? this.videoLines,

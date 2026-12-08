@@ -225,7 +225,15 @@ class DriftDownloadsRepository implements DownloadsRepository {
 
   DownloadTask _mapDownloadEntity(DownloadEntity e) {
     final completed = e.status == DownloadEntity.statusCompleted;
-    final paused = e.status == DownloadEntity.statusPaused;
+    final failed =
+        !completed &&
+        (e.status == DownloadEntity.statusFailed || e.status == 'ERROR');
+    final paused = !completed && !failed && e.status == DownloadEntity.statusPaused;
+    final errorReason = failed
+        ? ((e.errorMessage ?? '').trim().isNotEmpty
+              ? e.errorMessage!.trim()
+              : '下载失败')
+        : '';
     final totalSize = e.totalBytes > 0 ? StorageByteFormatter.formatBytes(e.totalBytes) : '';
     final doneSize = e.downloadedBytes > 0 ? StorageByteFormatter.formatBytes(e.downloadedBytes) : '0 B';
     final sizeLabel = completed
@@ -233,7 +241,13 @@ class DriftDownloadsRepository implements DownloadsRepository {
         : (totalSize.isNotEmpty ? '$doneSize / $totalSize' : doneSize);
     final speed = completed
         ? '已完成'
-        : (paused ? '已暂停' : (e.speedBps > 0 ? '${(e.speedBps / (1024 * 1024)).toStringAsFixed(1)} MB/s' : '等待中'));
+        : (failed
+              ? errorReason
+              : (paused
+                    ? '已暂停'
+                    : (e.speedBps > 0
+                          ? '${(e.speedBps / (1024 * 1024)).toStringAsFixed(1)} MB/s'
+                          : '等待中')));
     return DownloadTask(
       videoId: e.videoId,
       title: e.title,
@@ -252,6 +266,7 @@ class DriftDownloadsRepository implements DownloadsRepository {
       totalBytes: e.totalBytes,
       downloadedBytes: e.downloadedBytes,
       status: e.status,
+      errorMessage: errorReason,
       cdnUrls: _decodeCdnUrls(e.cdnUrlsJson),
     );
   }
@@ -267,9 +282,13 @@ class DriftDownloadsRepository implements DownloadsRepository {
         final prev = existingById[task.videoId];
         final status = task.isCompleted
             ? DownloadEntity.statusCompleted
-            : (task.isPaused
-                  ? DownloadEntity.statusPaused
-                  : (task.status == 'PENDING' && task.progress > 0 ? DownloadEntity.statusDownloading : task.status));
+            : (task.isError
+                  ? DownloadEntity.statusFailed
+                  : (task.isPaused
+                        ? DownloadEntity.statusPaused
+                        : (task.status == 'PENDING' && task.progress > 0
+                              ? DownloadEntity.statusDownloading
+                              : task.status)));
         final totalBytes = task.totalBytes > 0 ? task.totalBytes : (prev?.totalBytes ?? 0);
         final downloadedBytes = task.downloadedBytes > 0
             ? task.downloadedBytes
@@ -283,7 +302,9 @@ class DriftDownloadsRepository implements DownloadsRepository {
             totalBytes: totalBytes,
             downloadedBytes: downloadedBytes,
             status: status,
-            errorMessage: prev?.errorMessage,
+            errorMessage: task.isError
+                ? (task.errorMessage.isNotEmpty ? task.errorMessage : '下载失败')
+                : null,
             speedBps: prev?.speedBps ?? 0,
             activeNodesCount: prev?.activeNodesCount ?? 0,
             createdAt: prev?.createdAt ?? now,

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -26,21 +27,55 @@ class DownloadWorkStealer {
   const DownloadWorkStealer._();
 
   static const int stallThresholdMs = 1500;
+  static const int initialTtfbGraceMs = 10000;
   static const int speedWindowMs = 250;
   static const double slowSpeedRatio = 0.4;
   static const double remainingDisparityRatio = 0.15;
 
-  /// Returns `true` when [error] represents server concurrency throttling or
-  /// connection refusal/reset eligible for adaptive thread step-down.
+  /// Returns `true` when [error] is a timeout or stalled-stream failure.
+  static bool isTimeoutOrStallError(Object error) {
+    if (error is TimeoutException) return true;
+    if (error is DioException) {
+      if (CancelToken.isCancel(error)) return false;
+      if (error.type == DioExceptionType.receiveTimeout ||
+          error.type == DioExceptionType.connectionTimeout ||
+          error.type == DioExceptionType.sendTimeout) {
+        return true;
+      }
+      return error.error is TimeoutException;
+    }
+    return false;
+  }
+
+  /// Returns `true` when [error] represents server concurrency throttling,
+  /// silent timeout/tarpitting, or connection refusal/reset eligible for
+  /// adaptive thread step-down.
   static bool isConcurrencyRejection(Object error) {
+    if (isTimeoutOrStallError(error)) return true;
     if (error is DioException) {
       if (CancelToken.isCancel(error)) return false;
       final status = error.response?.statusCode;
       if (status == 429 || status == 503 || status == 403) return true;
-      if (error.type == DioExceptionType.connectionError ||
-          error.type == DioExceptionType.connectionTimeout) {
+      if (error.type == DioExceptionType.connectionError) return true;
+      final inner = error.error;
+      return inner is SocketException || inner is HttpException;
+    }
+    return error is SocketException || error is HttpException;
+  }
+
+  /// Returns `true` when a failed chunk can be retried after isolating the error.
+  static bool isRetryableChunkError(Object error) {
+    if (isTimeoutOrStallError(error)) return true;
+    if (error is DioException) {
+      if (CancelToken.isCancel(error)) return false;
+      final status = error.response?.statusCode;
+      if (status == 408 || status == 429 || status == 502 || status == 503 || status == 504) {
         return true;
       }
+      if (status != null && status >= 400 && status < 500) {
+        return false;
+      }
+      if (error.type == DioExceptionType.connectionError) return true;
       final inner = error.error;
       return inner is SocketException || inner is HttpException;
     }
@@ -53,6 +88,7 @@ class DownloadWorkStealer {
 
   /// Updates [chunk]'s windowed speed estimate after flushing [count] bytes.
   static double recordChunkBytes(DownloadChunk chunk, int count, int nowMs) {
+    chunk.attemptReceivedBytes += count;
     chunk.windowBytes += count;
     if (chunk.lastWindowMs <= 0) {
       chunk.lastWindowMs = nowMs;
@@ -92,17 +128,21 @@ class DownloadWorkStealer {
     }
   }
 
-  /// Returns `true` when [chunk] has produced zero bytes for over 1500ms.
+  /// Returns `true` when [chunk] has stalled beyond the TTFB grace or mid-stream threshold.
   static bool isChunkStalled(DownloadChunk chunk, int nowMs) {
-    return !chunk.isCompleted &&
-        chunk.lastWindowMs > 0 &&
-        chunk.currentSpeedBps <= 1 &&
+    if (chunk.isCompleted || chunk.lastWindowMs <= 0) return false;
+    if (chunk.attemptReceivedBytes <= 0) {
+      return chunk.launchedAtMs > 0 &&
+          (nowMs - chunk.launchedAtMs) > initialTtfbGraceMs;
+    }
+    return chunk.currentSpeedBps <= 1 &&
         (nowMs - chunk.lastWindowMs) > stallThresholdMs;
   }
 
-  /// Evaluates whether idle workers should steal bytes from slow/stalled chunks.
+  /// Evaluates whether idle workers should steal bytes from active slow/stalled chunks.
   static bool shouldReallocate({
     required List<DownloadChunk> chunks,
+    required Set<DownloadChunk> activeChunks,
     required int effectiveThreads,
     required int activeWorkers,
     required int totalLength,
@@ -118,7 +158,7 @@ class DownloadWorkStealer {
     }
 
     final splittable = [
-      for (final c in chunks)
+      for (final c in activeChunks)
         if (!c.isCompleted && c.remainingBytes >= minSplitBytes) c,
     ];
     if (splittable.isEmpty) return false;
@@ -142,9 +182,11 @@ class DownloadWorkStealer {
         splittable.any((c) => isChunkStalled(c, nowMs));
   }
 
-  /// Splits slow/stalled chunks in-place and returns newly appended slices.
+  /// Splits active slow/stalled chunks in-place, compacts completed/ghost spans,
+  /// and returns newly appended slices bounded by available worker slots.
   static WorkStealResult stealSlowAndStalledChunks({
     required List<DownloadChunk> chunks,
+    required Set<DownloadChunk> activeChunks,
     required int effectiveThreads,
     required int activeWorkers,
     required int minSplitBytes,
@@ -153,7 +195,7 @@ class DownloadWorkStealer {
     required List<String> fallbackUrls,
   }) {
     final splittable = [
-      for (final c in chunks)
+      for (final c in activeChunks)
         if (!c.isCompleted && c.remainingBytes >= minSplitBytes) c,
     ];
     if (splittable.isEmpty) {
@@ -220,11 +262,13 @@ class DownloadWorkStealer {
       fallbackUrls: fallbackUrls,
     );
     chunks.addAll(newChunks);
+    DownloadChunkCheckpoint.compactInPlace(chunks, activeChunks: activeChunks);
     return WorkStealResult(newChunks: newChunks, stolenBytes: stolenBytes);
   }
 }
 
-/// Coordinates chunk worker waves with work-stealing and adaptive step-down.
+/// Coordinates chunk worker pool with isolated per-chunk retries, timeout
+/// step-down, strict in-flight concurrency capping, and work-stealing.
 class DownloadWaveCoordinator {
   DownloadWaveCoordinator({
     required this.chunks,
@@ -238,6 +282,9 @@ class DownloadWaveCoordinator {
     required this.isCancelled,
     required this.launchChunk,
     required this.onLog,
+    this.maxChunkRetries = 4,
+    this.retryBaseDelay = const Duration(milliseconds: 300),
+    this.maxRetryDelay = const Duration(seconds: 8),
   }) : effectiveThreads = initialThreads.clamp(1, 32);
 
   final List<DownloadChunk> chunks;
@@ -251,210 +298,280 @@ class DownloadWaveCoordinator {
   final bool Function() isCancelled;
   final Future<void> Function(DownloadChunk chunk) launchChunk;
   final void Function(ZakoLogLevel level, String message) onLog;
+  final int maxChunkRetries;
+  final Duration retryBaseDelay;
+  final Duration maxRetryDelay;
 
   int effectiveThreads;
   int activeWorkers = 0;
   double fastestSpeedBps = 0.0;
   int _lastReallocMs = 0;
+  int _concurrencyEpoch = 0;
+  int _singleThreadConsecutiveFailures = 0;
 
   void noteSpeed(double speedBps) {
     if (speedBps > fastestSpeedBps) fastestSpeedBps = speedBps;
   }
 
   Future<int> run() async {
-    while (!isCancelled()) {
-      final queue = [for (final c in chunks) if (!c.isCompleted) c];
-      if (queue.isEmpty) break;
+    final pendingQueue = Queue<DownloadChunk>.from([
+      for (final c in chunks)
+        if (!c.isCompleted) c,
+    ]);
+    if (pendingQueue.isEmpty || isCancelled()) return effectiveThreads;
 
-      final waveDone = Completer<void>();
-      final activeInFlight = <DownloadChunk>{};
-      final launched = <DownloadChunk>{};
-      Object? waveFatalError;
-      Object? waveRejectionError;
-      var isReallocating = false;
-      var waveAborting = false;
+    final done = Completer<void>();
+    final activeInFlight = <DownloadChunk>{};
+    final retryTimers = <DownloadChunk, Timer>{};
+    Object? fatalError;
+    var isReallocating = false;
+    var aborted = false;
 
-      void cancelWaveWorkers(String reason) {
-        waveAborting = true;
-        for (final c in List<DownloadChunk>.of(activeInFlight)) {
-          final token = c.workerCancelToken;
-          if (token != null && !token.isCancelled) token.cancel(reason);
-        }
+    void abortPool(String reason) {
+      if (aborted) return;
+      aborted = true;
+      for (final t in retryTimers.values) {
+        t.cancel();
+      }
+      retryTimers.clear();
+      pendingQueue.clear();
+      for (final c in List<DownloadChunk>.of(activeInFlight)) {
+        final token = c.workerCancelToken;
+        if (token != null && !token.isCancelled) token.cancel(reason);
+      }
+    }
+
+    void checkCompletion() {
+      if (done.isCompleted || activeInFlight.isNotEmpty) return;
+      if (aborted || isCancelled()) {
+        done.complete();
+        return;
+      }
+      if (!isReallocating && pendingQueue.isEmpty && retryTimers.isEmpty) {
+        done.complete();
+      }
+    }
+
+    late void Function() pumpWorkers;
+
+    Future<void> maybeStealWork({bool force = false}) async {
+      if (isCancelled()) {
+        abortPool('Cancelled');
+        checkCompletion();
+        return;
+      }
+      if (aborted || isReallocating || done.isCompleted) return;
+      if (pendingQueue.isNotEmpty || retryTimers.isNotEmpty) return;
+
+      final nowMs = speedWatch.elapsedMilliseconds;
+      DownloadWorkStealer.refreshActiveSpeeds(chunks, nowMs);
+      for (final c in chunks) {
+        noteSpeed(c.currentSpeedBps);
+      }
+      if (!force && nowMs - _lastReallocMs < 250) return;
+      if (!DownloadWorkStealer.shouldReallocate(
+        chunks: chunks,
+        activeChunks: activeInFlight,
+        effectiveThreads: effectiveThreads,
+        activeWorkers: activeInFlight.length,
+        totalLength: totalLength,
+        minSplitBytes: minSplitBytes,
+        nowMs: nowMs,
+        fastestSpeedBps: fastestSpeedBps,
+      )) {
+        return;
       }
 
-      void checkWaveCompletion() {
-        if (waveDone.isCompleted || isReallocating || activeInFlight.isNotEmpty) {
-          return;
-        }
-        final hasPending = !waveAborting &&
-            !isCancelled() &&
-            queue.any((c) => !c.isCompleted && !launched.contains(c));
-        if (!hasPending) waveDone.complete();
-      }
+      isReallocating = true;
+      try {
+        await waitForWriteLock();
+        if (aborted || isCancelled()) return;
+        await DownloadChunkCheckpoint.saveMeta(metaFile, totalLength, chunks);
 
-      late void Function() pumpWorkers;
-
-      Future<void> maybeStealWork({bool force = false}) async {
-        if (waveAborting || isReallocating || isCancelled() || waveDone.isCompleted) {
-          return;
-        }
-        final nowMs = speedWatch.elapsedMilliseconds;
-        DownloadWorkStealer.refreshActiveSpeeds(chunks, nowMs);
-        for (final c in chunks) {
-          noteSpeed(c.currentSpeedBps);
-        }
-        if (!force && nowMs - _lastReallocMs < 250) return;
+        final checkMs = speedWatch.elapsedMilliseconds;
+        DownloadWorkStealer.refreshActiveSpeeds(chunks, checkMs);
         if (!DownloadWorkStealer.shouldReallocate(
           chunks: chunks,
+          activeChunks: activeInFlight,
           effectiveThreads: effectiveThreads,
           activeWorkers: activeInFlight.length,
           totalLength: totalLength,
           minSplitBytes: minSplitBytes,
-          nowMs: nowMs,
+          nowMs: checkMs,
           fastestSpeedBps: fastestSpeedBps,
         )) {
           return;
         }
 
-        isReallocating = true;
-        try {
-          await waitForWriteLock();
-          if (waveAborting || isCancelled()) return;
-          await DownloadChunkCheckpoint.saveMeta(metaFile, totalLength, chunks);
-
-          final checkMs = speedWatch.elapsedMilliseconds;
-          DownloadWorkStealer.refreshActiveSpeeds(chunks, checkMs);
-          if (!DownloadWorkStealer.shouldReallocate(
-            chunks: chunks,
-            effectiveThreads: effectiveThreads,
-            activeWorkers: activeInFlight.length,
-            totalLength: totalLength,
-            minSplitBytes: minSplitBytes,
-            nowMs: checkMs,
-            fastestSpeedBps: fastestSpeedBps,
-          )) {
-            return;
-          }
-
-          final steal = DownloadWorkStealer.stealSlowAndStalledChunks(
-            chunks: chunks,
-            effectiveThreads: effectiveThreads,
-            activeWorkers: activeInFlight.length,
-            minSplitBytes: minSplitBytes,
-            nowMs: checkMs,
-            fastestSpeedBps: fastestSpeedBps,
-            fallbackUrls: fallbackUrls,
-          );
-          if (!steal.hasChanges) return;
-
-          _lastReallocMs = checkMs;
-          await DownloadChunkCheckpoint.saveMeta(metaFile, totalLength, chunks);
-          onLog(
-            ZakoLogLevel.info,
-            'Reallocated remaining ${steal.stolenBytes} bytes '
-            'across ${steal.newChunks.length} threads',
-          );
-          queue.addAll(steal.newChunks);
-          pumpWorkers();
-        } finally {
-          isReallocating = false;
-          checkWaveCompletion();
-        }
-      }
-
-      pumpWorkers = () {
-        while (!waveAborting &&
-            !isCancelled() &&
-            activeInFlight.length < effectiveThreads) {
-          DownloadChunk? nextChunk;
-          for (final c in queue) {
-            if (!c.isCompleted && !launched.contains(c)) {
-              nextChunk = c;
-              break;
-            }
-          }
-          if (nextChunk == null) break;
-
-          final chunk = nextChunk;
-          launched.add(chunk);
-          activeInFlight.add(chunk);
-          activeWorkers = activeInFlight.length;
-          chunk.windowBytes = 0;
-          chunk.lastWindowMs = speedWatch.elapsedMilliseconds;
-
-          unawaited(
-            launchChunk(chunk).then(
-              (_) {
-                DownloadWorkStealer.finalizeChunkSpeed(
-                  chunk,
-                  speedWatch.elapsedMilliseconds,
-                );
-                noteSpeed(chunk.currentSpeedBps);
-              },
-              onError: (Object error) {
-                if (isCancelled()) return;
-                if (error is DioException &&
-                    CancelToken.isCancel(error) &&
-                    (chunk.workerCancelToken?.isCancelled ?? false)) {
-                  return;
-                }
-                if (effectiveThreads > 1 &&
-                    DownloadWorkStealer.isConcurrencyRejection(error)) {
-                  waveRejectionError ??= error;
-                  cancelWaveWorkers('Concurrency rejection step-down');
-                  return;
-                }
-                waveFatalError ??= error;
-                cancelWaveWorkers('Chunk error');
-              },
-            ).whenComplete(() {
-              activeInFlight.remove(chunk);
-              activeWorkers = activeInFlight.length;
-              if (!waveAborting && !isCancelled()) {
-                pumpWorkers();
-                unawaited(maybeStealWork(force: true));
-              }
-              checkWaveCompletion();
-            }),
-          );
-        }
-      };
-
-      final timer = Timer.periodic(
-        const Duration(milliseconds: 250),
-        (_) => unawaited(maybeStealWork()),
-      );
-      try {
-        pumpWorkers();
-        checkWaveCompletion();
-        await waveDone.future;
-      } finally {
-        timer.cancel();
-      }
-
-      if (isCancelled()) break;
-
-      if (waveRejectionError != null && effectiveThreads > 1) {
-        await waitForWriteLock();
-        await DownloadChunkCheckpoint.saveMeta(metaFile, totalLength, chunks);
-        final prevThreads = effectiveThreads;
-        final nextThreads = DownloadWorkStealer.stepDownThreads(prevThreads);
-        DownloadChunkCheckpoint.coalesceAndResliceIncomplete(
+        final steal = DownloadWorkStealer.stealSlowAndStalledChunks(
           chunks: chunks,
-          nextThreads: nextThreads,
+          activeChunks: activeInFlight,
+          effectiveThreads: effectiveThreads,
+          activeWorkers: activeInFlight.length,
+          minSplitBytes: minSplitBytes,
+          nowMs: checkMs,
+          fastestSpeedBps: fastestSpeedBps,
           fallbackUrls: fallbackUrls,
         );
-        effectiveThreads = nextThreads;
+        if (!steal.hasChanges) return;
+
+        _lastReallocMs = checkMs;
         await DownloadChunkCheckpoint.saveMeta(metaFile, totalLength, chunks);
         onLog(
-          ZakoLogLevel.warn,
-          'Server rejected $prevThreads threads; stepping down to $nextThreads',
+          ZakoLogLevel.info,
+          'Reallocated remaining ${steal.stolenBytes} bytes '
+          'across ${steal.newChunks.length} threads',
         );
-        await Future<void>.delayed(const Duration(milliseconds: 120));
-        continue;
+        pendingQueue.addAll(steal.newChunks);
+        pumpWorkers();
+      } finally {
+        isReallocating = false;
+        checkCompletion();
+      }
+    }
+
+    void handleChunkError(DownloadChunk chunk, Object error, int launchEpoch) {
+      if (aborted || isCancelled()) return;
+      if (error is DioException && CancelToken.isCancel(error)) return;
+
+      unawaited(DownloadChunkCheckpoint.saveMeta(metaFile, totalLength, chunks));
+      final canStepDown =
+          effectiveThreads > 1 && DownloadWorkStealer.isConcurrencyRejection(error);
+      final retryable =
+          DownloadWorkStealer.isRetryableChunkError(error) || canStepDown;
+      if (!retryable) {
+        fatalError ??= error;
+        abortPool('Fatal chunk error');
+        return;
       }
 
-      if (waveFatalError != null) throw waveFatalError!;
+      if (chunk.attemptReceivedBytes > 0) {
+        chunk.consecutiveRetries = 0;
+        _singleThreadConsecutiveFailures = 0;
+      }
+      chunk.consecutiveRetries++;
+      if (effectiveThreads == 1) {
+        _singleThreadConsecutiveFailures++;
+      }
+
+      if (canStepDown && launchEpoch == _concurrencyEpoch) {
+        final prevThreads = effectiveThreads;
+        effectiveThreads = DownloadWorkStealer.stepDownThreads(prevThreads);
+        _concurrencyEpoch++;
+        _singleThreadConsecutiveFailures = 0;
+        onLog(
+          ZakoLogLevel.warn,
+          'Server rejected $prevThreads threads; stepping down to $effectiveThreads',
+        );
+      }
+
+      final exhausted =
+          (effectiveThreads == 1 &&
+              _singleThreadConsecutiveFailures > maxChunkRetries) ||
+          chunk.consecutiveRetries > maxChunkRetries + 8;
+      if (exhausted) {
+        fatalError ??= error;
+        abortPool('Chunk retries exhausted');
+        return;
+      }
+
+      if (fallbackUrls.length > 1) {
+        final cur = fallbackUrls.indexOf(chunk.assignedCdnUrl);
+        chunk.assignedCdnUrl =
+            fallbackUrls[cur >= 0 ? (cur + 1) % fallbackUrls.length : 1];
+      }
+
+      final exp = math.min(6, math.max(0, chunk.consecutiveRetries - 1));
+      final delayMs = math.min(
+        maxRetryDelay.inMilliseconds,
+        retryBaseDelay.inMilliseconds * (1 << exp),
+      );
+      onLog(
+        ZakoLogLevel.warn,
+        'Chunk ${chunk.chunkIndex} interrupted (${error is DioException ? error.type.name : error.runtimeType}), '
+        'retrying in ${delayMs}ms (attempt ${chunk.consecutiveRetries}, threads=$effectiveThreads)',
+      );
+
+      retryTimers[chunk]?.cancel();
+      late final Timer timer;
+      timer = Timer(Duration(milliseconds: delayMs), () {
+        if (identical(retryTimers[chunk], timer)) {
+          retryTimers.remove(chunk);
+        }
+        if (!aborted && !isCancelled() && !chunk.isCompleted) {
+          pendingQueue.addLast(chunk);
+          pumpWorkers();
+        }
+        checkCompletion();
+      });
+      retryTimers[chunk] = timer;
+    }
+
+    pumpWorkers = () {
+      while (!aborted &&
+          !isCancelled() &&
+          activeInFlight.length < effectiveThreads &&
+          pendingQueue.isNotEmpty) {
+        final chunk = pendingQueue.removeFirst();
+        if (chunk.isCompleted) continue;
+
+        final launchEpoch = _concurrencyEpoch;
+        final nowMs = speedWatch.elapsedMilliseconds;
+        chunk.attemptReceivedBytes = 0;
+        chunk.launchedAtMs = nowMs;
+        chunk.windowBytes = 0;
+        chunk.lastWindowMs = nowMs;
+
+        activeInFlight.add(chunk);
+        activeWorkers = activeInFlight.length;
+
+        unawaited(
+          launchChunk(chunk).then(
+            (_) {
+              DownloadWorkStealer.finalizeChunkSpeed(
+                chunk,
+                speedWatch.elapsedMilliseconds,
+              );
+              noteSpeed(chunk.currentSpeedBps);
+              if (chunk.isCompleted) {
+                chunk.consecutiveRetries = 0;
+                _singleThreadConsecutiveFailures = 0;
+              }
+            },
+            onError: (Object error) => handleChunkError(chunk, error, launchEpoch),
+          ).whenComplete(() {
+            activeInFlight.remove(chunk);
+            activeWorkers = activeInFlight.length;
+            if (!aborted && !isCancelled()) {
+              pumpWorkers();
+              if (pendingQueue.isEmpty && retryTimers.isEmpty) {
+                unawaited(maybeStealWork(force: true));
+              }
+            }
+            checkCompletion();
+          }),
+        );
+      }
+    };
+
+    final timer = Timer.periodic(
+      const Duration(milliseconds: 250),
+      (_) => unawaited(maybeStealWork()),
+    );
+    try {
+      pumpWorkers();
+      checkCompletion();
+      await done.future;
+    } finally {
+      timer.cancel();
+      for (final t in retryTimers.values) {
+        t.cancel();
+      }
+      retryTimers.clear();
+    }
+
+    if (!isCancelled() && fatalError != null) {
+      throw fatalError!;
     }
     return effectiveThreads;
   }

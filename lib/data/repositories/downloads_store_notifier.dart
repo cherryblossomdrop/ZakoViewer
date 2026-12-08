@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -14,6 +15,41 @@ import '../models/library_models.dart';
 import '../models/video_models.dart';
 import '../source/javguru/jav_guru_stream_resolver.dart';
 import 'library_repositories.dart';
+
+/// Maps a download exception to a concise, human-readable Chinese interruption reason.
+String formatDownloadErrorReason(Object error) {
+  if (error is TimeoutException) return '连接超时';
+  if (error is DioException) {
+    final status = error.response?.statusCode;
+    if (status == 401 || status == 403 || status == 404 || status == 410) {
+      return '链接已失效';
+    }
+    if (status == 429 || status == 503) return '服务器限流';
+    if (status != null && status >= 500) return '服务器异常';
+    switch (error.type) {
+      case DioExceptionType.connectionTimeout:
+      case DioExceptionType.receiveTimeout:
+      case DioExceptionType.sendTimeout:
+      case DioExceptionType.transformTimeout:
+        return '连接超时';
+      case DioExceptionType.connectionError:
+        return '网络中断';
+      case DioExceptionType.badCertificate:
+        return '证书异常';
+      case DioExceptionType.badResponse:
+        return '服务器异常';
+      case DioExceptionType.cancel:
+      case DioExceptionType.unknown:
+        if (error.error is TimeoutException) return '连接超时';
+        if (error.error is SocketException || error.error is HttpException) {
+          return '网络中断';
+        }
+        return '下载失败';
+    }
+  }
+  if (error is SocketException || error is HttpException) return '网络中断';
+  return '下载失败';
+}
 
 /// Interactive download queue state.
 @immutable
@@ -101,7 +137,12 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
         if (resolvedUrls.isEmpty) {
           _updateTask(
             task.videoId,
-            (t) => t.copyWith(isPaused: true, speedLabel: '解析失败', status: 'ERROR'),
+            (t) => t.copyWith(
+              isPaused: false,
+              speedLabel: '解析失败',
+              status: 'FAILED',
+              errorMessage: '解析失败',
+            ),
           );
           return;
         }
@@ -141,7 +182,9 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
             downloadedBytes: downloaded,
             sizeLabel: sizeLabel,
             speedLabel: '${StorageByteFormatter.formatBytes(speedBps)}/s',
+            isPaused: false,
             status: 'DOWNLOADING',
+            errorMessage: '',
           ),
           persist: persistNow,
         );
@@ -160,15 +203,22 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
             isCompleted: true,
             isPaused: false,
             status: 'COMPLETED',
+            errorMessage: '',
             savePath: file.path,
           ),
         );
       },
-      onError: (_) {
+      onError: (error) {
         if (!ref.mounted) return;
+        final reason = formatDownloadErrorReason(error);
         _updateTask(
           task.videoId,
-          (t) => t.copyWith(isPaused: true, speedLabel: '下载失败', status: 'ERROR'),
+          (t) => t.copyWith(
+            isPaused: false,
+            speedLabel: reason,
+            status: 'FAILED',
+            errorMessage: reason,
+          ),
         );
       },
     );
@@ -177,14 +227,27 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
   void togglePause(String videoId) {
     final target = state.tasks.where((t) => t.videoId == videoId).firstOrNull;
     if (target == null || target.isCompleted) return;
-    final nextPaused = !target.isPaused;
+    final shouldResume = target.isPaused || target.isError;
     final isLive = ref.read(liveNetworkModeProvider) && target.cdnUrls.any(isHttpUrl);
     if (isLive) {
-      if (nextPaused) {
+      if (!shouldResume) {
         ref.read(multiNodeDownloaderProvider).pauseDownload(videoId);
-        _updateTask(videoId, (t) => t.copyWith(isPaused: true, speedLabel: '已暂停', status: 'PAUSED'));
+        _updateTask(
+          videoId,
+          (t) => t.copyWith(
+            isPaused: true,
+            speedLabel: '已暂停',
+            status: 'PAUSED',
+            errorMessage: '',
+          ),
+        );
       } else {
-        final resumed = target.copyWith(isPaused: false, speedLabel: '恢复中...', status: 'DOWNLOADING');
+        final resumed = target.copyWith(
+          isPaused: false,
+          speedLabel: '恢复中...',
+          status: 'DOWNLOADING',
+          errorMessage: '',
+        );
         _updateTask(videoId, (_) => resumed);
         _launchLiveDownload(resumed, File(target.savePath.replaceFirst(RegExp(r'\.part$'), '')));
       }
@@ -192,7 +255,12 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
     }
     _updateTask(
       videoId,
-      (t) => t.copyWith(isPaused: nextPaused, speedLabel: nextPaused ? '已暂停' : '7.2 MB/s'),
+      (t) => t.copyWith(
+        isPaused: !shouldResume,
+        speedLabel: !shouldResume ? '已暂停' : '7.2 MB/s',
+        status: !shouldResume ? 'PAUSED' : 'DOWNLOADING',
+        errorMessage: '',
+      ),
     );
   }
 

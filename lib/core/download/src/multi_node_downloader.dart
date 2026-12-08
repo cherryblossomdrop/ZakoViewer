@@ -36,6 +36,9 @@ class MultiNodeDownloader {
   MultiNodeDownloader({
     required Dio downloadDio,
     this.onLog,
+    this.streamIdleTimeout = const Duration(seconds: 25),
+    this.retryBaseDelay = const Duration(milliseconds: 300),
+    this.maxChunkRetries = 4,
   }) : _dio = downloadDio;
 
   static const String _tag = 'MultiNodeDownloader';
@@ -43,6 +46,9 @@ class MultiNodeDownloader {
 
   final Dio _dio;
   final DownloaderDiagnosticLogger? onLog;
+  final Duration streamIdleTimeout;
+  final Duration retryBaseDelay;
+  final int maxChunkRetries;
   final Map<String, _ActiveDownloadControl> _active = {};
 
   void _log(ZakoLogLevel level, String message) {
@@ -198,6 +204,8 @@ class MultiNodeDownloader {
         speedWatch: speedWatch,
         waitForWriteLock: () => writeLock,
         isCancelled: () => control.isPaused || control.cancelToken.isCancelled,
+        maxChunkRetries: maxChunkRetries,
+        retryBaseDelay: retryBaseDelay,
         onLog: _log,
         launchChunk: (chunk) => _downloadChunk(
           chunk: chunk,
@@ -225,10 +233,16 @@ class MultiNodeDownloader {
       );
 
       emitProgress(force: true);
-      final finalThreads = await coordinator.run();
-
-      await writeLock;
-      await DownloadChunkCheckpoint.saveMeta(metaFile, totalLength, chunks);
+      final int finalThreads;
+      try {
+        finalThreads = await coordinator.run();
+      } finally {
+        await writeLock;
+        chunks.removeWhere((c) => c.totalBytes <= 0);
+        try {
+          await DownloadChunkCheckpoint.saveMeta(metaFile, totalLength, chunks);
+        } catch (_) {}
+      }
 
       if (control.isPaused || control.cancelToken.isCancelled) {
         return;
@@ -259,6 +273,10 @@ class MultiNodeDownloader {
       _log(ZakoLogLevel.info, 'Completed download: ${outputFile.path}');
       onComplete(outputFile);
     } on DioException catch (e) {
+      try {
+        await raf?.close();
+      } catch (_) {}
+      raf = null;
       if (control.isPaused || CancelToken.isCancel(e)) {
         _log(ZakoLogLevel.info, 'Paused download: $videoId');
         return;
@@ -266,6 +284,10 @@ class MultiNodeDownloader {
       _log(ZakoLogLevel.error, 'Download failed ($videoId): ${e.message}');
       onError(e);
     } catch (e) {
+      try {
+        await raf?.close();
+      } catch (_) {}
+      raf = null;
       if (control.isPaused) return;
       _log(ZakoLogLevel.error, 'Download error ($videoId): $e');
       onError(e);
@@ -329,41 +351,80 @@ class MultiNodeDownloader {
       final flushWatch = Stopwatch()..start();
       var lastFlushMs = 0;
 
-      await for (final packet in body.stream) {
-        if (control.isPaused ||
-            control.cancelToken.isCancelled ||
-            workerToken.isCancelled) {
-          break;
+      Future<bool> flushPendingBuffer() async {
+        if (buffer.isEmpty) return chunk.isCompleted;
+        final bytes = buffer.takeBytes();
+        final (written, completed) = await flushChunkSlice(chunk, bytes);
+        if (written > 0) {
+          await onBytesFlushed(written);
         }
-        buffer.add(packet);
-        final nowMs = flushWatch.elapsedMilliseconds;
-        if (buffer.length >= ioChunkSize ||
-            (buffer.isNotEmpty && nowMs - lastFlushMs >= 200)) {
-          lastFlushMs = nowMs;
-          final bytes = buffer.takeBytes();
-          final (written, completed) = await flushChunkSlice(chunk, bytes);
-          if (written > 0) {
-            await onBytesFlushed(written);
-          }
-          if (completed) {
-            if (!workerToken.isCancelled) {
-              workerToken.cancel('Chunk range completed');
-            }
+        return completed;
+      }
+
+      try {
+        await for (final packet in body.stream.timeout(streamIdleTimeout)) {
+          if (control.isPaused ||
+              control.cancelToken.isCancelled ||
+              workerToken.isCancelled) {
             break;
           }
+          buffer.add(packet);
+          final nowMs = flushWatch.elapsedMilliseconds;
+          if (buffer.length >= ioChunkSize ||
+              (buffer.isNotEmpty && nowMs - lastFlushMs >= 200)) {
+            lastFlushMs = nowMs;
+            final completed = await flushPendingBuffer();
+            if (completed) {
+              if (!workerToken.isCancelled) {
+                workerToken.cancel('Chunk range completed');
+              }
+              break;
+            }
+          }
         }
+      } on TimeoutException {
+        if (!control.isPaused && !control.cancelToken.isCancelled) {
+          await flushPendingBuffer();
+        }
+        if (!workerToken.isCancelled) {
+          workerToken.cancel('Chunk stream idle timeout');
+        }
+        throw DioException.receiveTimeout(
+          timeout: streamIdleTimeout,
+          requestOptions: resp.requestOptions,
+        );
+      } catch (e) {
+        if (!control.isPaused && !control.cancelToken.isCancelled) {
+          await flushPendingBuffer();
+        }
+        if (e is DioException &&
+            CancelToken.isCancel(e) &&
+            workerToken.isCancelled &&
+            !control.isPaused &&
+            !control.cancelToken.isCancelled) {
+          return;
+        }
+        rethrow;
       }
 
       if (!control.isPaused &&
           !control.cancelToken.isCancelled &&
-          !workerToken.isCancelled &&
-          buffer.isNotEmpty) {
-        final bytes = buffer.takeBytes();
-        final (written, _) = await flushChunkSlice(chunk, bytes);
-        if (written > 0) {
-          await onBytesFlushed(written);
+          !workerToken.isCancelled) {
+        await flushPendingBuffer();
+        if (!chunk.isCompleted) {
+          throw HttpException(
+            'Stream closed prematurely (${chunk.remainingBytes} bytes left)',
+          );
         }
       }
+    } on DioException catch (e) {
+      if (CancelToken.isCancel(e) &&
+          workerToken.isCancelled &&
+          !control.isPaused &&
+          !control.cancelToken.isCancelled) {
+        return;
+      }
+      rethrow;
     } finally {
       control.workerTokens.remove(workerToken);
       if (identical(chunk.workerCancelToken, workerToken)) {
@@ -402,12 +463,19 @@ class MultiNodeDownloader {
     final watch = Stopwatch()..start();
 
     try {
-      await for (final packet in body.stream) {
-        if (control.isPaused || control.cancelToken.isCancelled) break;
-        sink.add(packet);
-        downloaded += packet.length;
-        final elapsedSec = math.max(1, watch.elapsedMilliseconds) / 1000.0;
-        onProgress(downloaded, total, (downloaded / elapsedSec).round(), 1);
+      try {
+        await for (final packet in body.stream.timeout(streamIdleTimeout)) {
+          if (control.isPaused || control.cancelToken.isCancelled) break;
+          sink.add(packet);
+          downloaded += packet.length;
+          final elapsedSec = math.max(1, watch.elapsedMilliseconds) / 1000.0;
+          onProgress(downloaded, total, (downloaded / elapsedSec).round(), 1);
+        }
+      } on TimeoutException {
+        throw DioException.receiveTimeout(
+          timeout: streamIdleTimeout,
+          requestOptions: resp.requestOptions,
+        );
       }
       await sink.flush();
     } finally {

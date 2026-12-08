@@ -16,6 +16,9 @@ class DownloadChunk {
     this.windowBytes = 0,
     this.lastWindowMs = 0,
     this.currentSpeedBps = 0,
+    this.attemptReceivedBytes = 0,
+    this.launchedAtMs = 0,
+    this.consecutiveRetries = 0,
     this.workerCancelToken,
   });
 
@@ -27,6 +30,9 @@ class DownloadChunk {
   int windowBytes;
   int lastWindowMs;
   double currentSpeedBps;
+  int attemptReceivedBytes;
+  int launchedAtMs;
+  int consecutiveRetries;
   CancelToken? workerCancelToken;
 
   int get totalBytes => (endByte - startByte + 1).clamp(0, 1 << 62);
@@ -137,8 +143,28 @@ class DownloadChunkCheckpoint {
     if (await partFile.exists() && await metaFile.exists()) {
       final resumed = await readMeta(metaFile, totalLength);
       if (resumed != null && resumed.isNotEmpty) {
-        onInfoLog?.call('Resuming ${resumed.length} chunks from ${metaFile.path}');
-        return resumed;
+        final compacted = compactOnResume(
+          rawChunks: resumed,
+          totalLength: totalLength,
+          threadCount: threadCount,
+          fallbackUrls: cdnUrls,
+        );
+        final incompleteCount = compacted.where((c) => !c.isCompleted).length;
+        final completedCount = compacted.length - incompleteCount;
+        final changed = compacted.length != resumed.length ||
+            resumed.any((c) => c.totalBytes <= 0);
+        if (changed) {
+          await saveMeta(metaFile, totalLength, compacted);
+          onInfoLog?.call(
+            'Resuming $incompleteCount chunks ($completedCount completed spans, '
+            'compacted from ${resumed.length}) from ${metaFile.path}',
+          );
+        } else {
+          onInfoLog?.call(
+            'Resuming ${compacted.length} chunks from ${metaFile.path}',
+          );
+        }
+        return compacted;
       }
     }
 
@@ -242,6 +268,156 @@ class DownloadChunkCheckpoint {
     });
   }
 
+  static List<(int, int)> _mergeIntervals(List<(int, int)> intervals) {
+    if (intervals.isEmpty) return const [];
+    final sorted = List<(int, int)>.of(intervals)
+      ..sort((a, b) => a.$1.compareTo(b.$1));
+    final merged = <(int, int)>[];
+    for (final interval in sorted) {
+      if (interval.$1 > interval.$2) continue;
+      if (merged.isEmpty || merged.last.$2 + 1 < interval.$1) {
+        merged.add(interval);
+      } else {
+        final prev = merged.last;
+        merged[merged.length - 1] = (prev.$1, math.max(prev.$2, interval.$2));
+      }
+    }
+    return merged;
+  }
+
+  /// Compacts loaded `.meta` chunks by dropping 0-byte ghosts, merging adjacent
+  /// completed spans, coalescing unstarted intervals, and partitioning into at
+  /// most [threadCount] chunks (preserving disjoint completed gaps).
+  static List<DownloadChunk> compactOnResume({
+    required List<DownloadChunk> rawChunks,
+    required int totalLength,
+    required int threadCount,
+    required List<String> fallbackUrls,
+  }) {
+    final completedIntervals = <(int, int)>[];
+    final incompleteIntervals = <(int, int)>[];
+    final clampedMaxEnd = totalLength - 1;
+
+    for (final chunk in rawChunks) {
+      if (chunk.totalBytes <= 0 ||
+          chunk.startByte < 0 ||
+          chunk.startByte > clampedMaxEnd) {
+        continue;
+      }
+      final validEnd = math.min(chunk.endByte, clampedMaxEnd);
+      if (chunk.startByte > validEnd) continue;
+      final validTotal = validEnd - chunk.startByte + 1;
+      final downloaded = chunk.downloadedBytes.clamp(0, validTotal);
+      if (downloaded > 0) {
+        completedIntervals.add((chunk.startByte, chunk.startByte + downloaded - 1));
+      }
+      final nextByte = chunk.startByte + downloaded;
+      if (nextByte <= validEnd) {
+        incompleteIntervals.add((nextByte, validEnd));
+      }
+    }
+
+    final mergedCompleted = _mergeIntervals(completedIntervals);
+    final mergedIncomplete = _mergeIntervals(incompleteIntervals);
+
+    final result = <DownloadChunk>[];
+    var idx = 0;
+    for (final span in mergedCompleted) {
+      final len = span.$2 - span.$1 + 1;
+      result.add(
+        DownloadChunk(
+          chunkIndex: idx,
+          startByte: span.$1,
+          endByte: span.$2,
+          downloadedBytes: len,
+          assignedCdnUrl: fallbackUrls.isEmpty
+              ? ''
+              : fallbackUrls[idx % fallbackUrls.length],
+        ),
+      );
+      idx++;
+    }
+
+    if (mergedIncomplete.isEmpty) {
+      return result;
+    }
+
+    final totalRemaining = mergedIncomplete.fold<int>(
+      0,
+      (s, r) => s + (r.$2 - r.$1 + 1),
+    );
+    final clampedThreads = math.max(1, threadCount);
+    final ceilSlices = (totalRemaining + (256 * 1024) - 1) ~/ (256 * 1024);
+    final targetSlices = mergedIncomplete.length >= clampedThreads
+        ? mergedIncomplete.length
+        : math
+              .min(
+                clampedThreads,
+                math.max(mergedIncomplete.length, ceilSlices),
+              )
+              .clamp(mergedIncomplete.length, totalRemaining);
+
+    result.addAll(
+      partitionByteRanges(
+        ranges: mergedIncomplete,
+        targetSlices: targetSlices,
+        startChunkIndex: idx,
+        fallbackUrls: fallbackUrls,
+      ),
+    );
+    return result;
+  }
+
+  /// Removes 0-byte ghosts and merges non-active completed spans in-place
+  /// without mutating object identities in [activeChunks].
+  static void compactInPlace(
+    List<DownloadChunk> chunks, {
+    required Set<DownloadChunk> activeChunks,
+  }) {
+    final completedIntervals = <(int, int)>[];
+    final retained = <DownloadChunk>[];
+
+    for (final chunk in chunks) {
+      if (activeChunks.contains(chunk)) {
+        retained.add(chunk);
+        continue;
+      }
+      if (chunk.totalBytes <= 0) {
+        continue;
+      }
+      if (chunk.isCompleted) {
+        completedIntervals.add((chunk.startByte, chunk.endByte));
+        continue;
+      }
+      retained.add(chunk);
+    }
+
+    final mergedCompleted = _mergeIntervals(completedIntervals);
+    if (mergedCompleted.isEmpty) {
+      chunks
+        ..clear()
+        ..addAll(retained);
+      return;
+    }
+
+    var nextIdx =
+        retained.fold<int>(-1, (m, c) => math.max(m, c.chunkIndex)) + 1;
+    final compactedCompleted = <DownloadChunk>[
+      for (final span in mergedCompleted)
+        DownloadChunk(
+          chunkIndex: nextIdx++,
+          startByte: span.$1,
+          endByte: span.$2,
+          downloadedBytes: span.$2 - span.$1 + 1,
+        ),
+    ];
+
+    chunks
+      ..clear()
+      ..addAll(compactedCompleted)
+      ..addAll(retained);
+  }
+
   /// Preserves completed chunks (and completed prefixes of partial chunks),
   /// coalesces adjacent incomplete intervals, and re-slices them into up to
   /// [nextThreads] chunks after a server concurrency rejection.
@@ -250,30 +426,37 @@ class DownloadChunkCheckpoint {
     required int nextThreads,
     required List<String> fallbackUrls,
   }) {
-    final completed = <DownloadChunk>[];
+    final completedIntervals = <(int, int)>[];
     final rawIntervals = <(int, int)>[];
 
     for (final chunk in chunks) {
+      if (chunk.totalBytes <= 0) continue;
       if (chunk.isCompleted) {
-        completed.add(chunk);
+        completedIntervals.add((chunk.startByte, chunk.endByte));
         continue;
       }
       if (chunk.downloadedBytes > 0) {
-        completed.add(
-          DownloadChunk(
-            chunkIndex: chunk.chunkIndex,
-            startByte: chunk.startByte,
-            endByte: chunk.nextByte - 1,
-            downloadedBytes: chunk.downloadedBytes,
-            assignedCdnUrl: chunk.assignedCdnUrl,
-            currentSpeedBps: chunk.currentSpeedBps,
-          ),
-        );
+        completedIntervals.add((chunk.startByte, chunk.nextByte - 1));
       }
       if (chunk.nextByte <= chunk.endByte) {
         rawIntervals.add((chunk.nextByte, chunk.endByte));
       }
     }
+
+    final mergedCompleted = _mergeIntervals(completedIntervals);
+    var idx = 0;
+    final completed = <DownloadChunk>[
+      for (final span in mergedCompleted)
+        DownloadChunk(
+          chunkIndex: idx++,
+          startByte: span.$1,
+          endByte: span.$2,
+          downloadedBytes: span.$2 - span.$1 + 1,
+          assignedCdnUrl: fallbackUrls.isEmpty
+              ? ''
+              : fallbackUrls[idx % fallbackUrls.length],
+        ),
+    ];
 
     if (rawIntervals.isEmpty) {
       chunks
@@ -282,24 +465,12 @@ class DownloadChunkCheckpoint {
       return const [];
     }
 
-    rawIntervals.sort((a, b) => a.$1.compareTo(b.$1));
-    final merged = <(int, int)>[];
-    for (final interval in rawIntervals) {
-      if (merged.isEmpty || merged.last.$2 + 1 < interval.$1) {
-        merged.add(interval);
-      } else {
-        final prev = merged.last;
-        merged[merged.length - 1] = (prev.$1, math.max(prev.$2, interval.$2));
-      }
-    }
-
+    final merged = _mergeIntervals(rawIntervals);
     final totalRemaining = merged.fold<int>(0, (s, r) => s + (r.$2 - r.$1 + 1));
-    final nextIndexStart =
-        completed.fold<int>(-1, (m, c) => math.max(m, c.chunkIndex)) + 1;
     final newIncomplete = partitionByteRanges(
       ranges: merged,
       targetSlices: math.min(math.max(1, nextThreads), totalRemaining),
-      startChunkIndex: nextIndexStart,
+      startChunkIndex: idx,
       fallbackUrls: fallbackUrls,
     );
 

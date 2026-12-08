@@ -36,8 +36,8 @@ class NetworkClientBundle {
        downloadDio =
            downloadDio ??
            _createDio(
-             connectTimeout: const Duration(seconds: 15),
-             receiveTimeout: const Duration(seconds: 30),
+             connectTimeout: const Duration(seconds: 20),
+             receiveTimeout: const Duration(seconds: 45),
              sendTimeout: const Duration(seconds: 15),
            ),
        coverDio =

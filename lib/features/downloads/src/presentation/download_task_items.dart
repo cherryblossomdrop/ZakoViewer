@@ -108,6 +108,13 @@ class ActiveDownloadItemCard extends StatelessWidget {
     final colorScheme = theme.colorScheme;
     final percent = (task.progress * 100).round();
     final resolvedCoverUrl = coverUrl.isNotEmpty ? coverUrl : task.coverUrl;
+    final isError = task.isError;
+    final errorReason = task.errorMessage.isNotEmpty
+        ? task.errorMessage
+        : (task.speedLabel.isNotEmpty ? task.speedLabel : '下载失败');
+    final metaStatus = isError
+        ? '$errorReason · 点击右侧重试'
+        : (task.isPaused ? '已暂停 · 点击右侧继续' : '并发拉取中 · ${task.resolution}');
 
     return ZakoSelectableListItem(
       isSelectionMode: isSelectionMode,
@@ -122,14 +129,12 @@ class ActiveDownloadItemCard extends StatelessWidget {
           dateLabel: task.resolution,
           duration: task.duration,
           sizeLabel: '',
-          category: '下载中',
+          category: isError ? '异常中断' : '下载中',
           isLocalCached: false,
           posterSeed: task.posterSeed,
           coverUrl: resolvedCoverUrl,
           localCoverPath: localCoverPath,
-          extraMetaSegments: [
-            task.isPaused ? '已暂停 · 点击右侧继续' : '并发拉取中 · ${task.resolution}',
-          ],
+          extraMetaSegments: [metaStatus],
         ),
         variant: ZakoVideoCardVariant.list,
         listConfig: const ZakoVideoCardListConfig(
@@ -141,11 +146,13 @@ class ActiveDownloadItemCard extends StatelessWidget {
         ),
         fallbackCoverIcon: icons.download,
         trailing: ZakoIconButton(
-          tooltip: task.isPaused ? '继续下载' : '暂停下载',
+          tooltip: isError ? '重试下载' : (task.isPaused ? '继续下载' : '暂停下载'),
           onPressed: onTogglePause,
-          icon: task.isPaused ? icons.playCircle : icons.pauseCircle,
+          icon: isError
+              ? icons.refresh
+              : (task.isPaused ? icons.playCircle : icons.pauseCircle),
           iconSize: tokens.iconLg,
-          iconColor: colorScheme.primary,
+          iconColor: isError ? colorScheme.error : colorScheme.primary,
         ),
         bottomSlot: Column(
           mainAxisSize: MainAxisSize.min,
@@ -162,7 +169,9 @@ class ActiveDownloadItemCard extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
+                      color: isError
+                          ? colorScheme.error
+                          : colorScheme.onSurfaceVariant,
                     ),
                   ),
                 ),

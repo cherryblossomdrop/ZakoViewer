@@ -105,6 +105,7 @@ class DownloadTask {
     this.totalBytes = 0,
     this.downloadedBytes = 0,
     this.status = 'PENDING',
+    this.errorMessage = '',
     this.cdnUrls = const [],
     this.sourceId = 'cosav',
   });
@@ -126,8 +127,15 @@ class DownloadTask {
   final int totalBytes;
   final int downloadedBytes;
   final String status;
+  final String errorMessage;
   final List<String> cdnUrls;
   final String sourceId;
+
+  bool get isError =>
+      !isCompleted &&
+      (status == 'FAILED' || status == 'ERROR' || errorMessage.isNotEmpty);
+
+  bool get isStopped => isPaused || isError;
 
   DownloadTask copyWith({
     String? videoId,
@@ -147,6 +155,7 @@ class DownloadTask {
     int? totalBytes,
     int? downloadedBytes,
     String? status,
+    String? errorMessage,
     List<String>? cdnUrls,
     String? sourceId,
   }) {
@@ -168,6 +177,7 @@ class DownloadTask {
       totalBytes: totalBytes ?? this.totalBytes,
       downloadedBytes: downloadedBytes ?? this.downloadedBytes,
       status: status ?? this.status,
+      errorMessage: errorMessage ?? this.errorMessage,
       cdnUrls: cdnUrls ?? this.cdnUrls,
       sourceId: sourceId ?? this.sourceId,
     );

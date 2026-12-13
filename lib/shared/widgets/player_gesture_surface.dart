@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/player/player_api.dart'
     show PlayerHudKind, PlayerHudState, formatPlaybackTimestamp;
-import '../../core/theme/app_motion.dart';
+import 'package:zako_viewer/core/theme/theme_api.dart';
 
 /// Shared timer coordinator for playback ticker, overlay auto-hide, and HUD.
 class PlayerSessionTimers {

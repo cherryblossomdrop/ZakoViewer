@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as path;
 import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
-import 'package:zako_viewer/core/theme/app_visual_style.dart';
+import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import 'package:zako_viewer/features/home/home_api.dart';

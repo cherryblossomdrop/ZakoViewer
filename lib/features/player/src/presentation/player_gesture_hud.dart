@@ -3,8 +3,7 @@ import 'dart:ui' show ImageFilter;
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/player/player_api.dart' show PlayerHudKind;
-import '../../../../core/theme/app_motion.dart';
-import '../../../../core/theme/app_tokens.dart';
+import 'package:zako_viewer/core/theme/theme_api.dart';
 import '../../../../shared/widgets/zako_controls.dart';
 
 /// Borderless lightweight transient gesture HUD layered by feedback type.

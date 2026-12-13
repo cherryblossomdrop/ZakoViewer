@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/theme/app_motion.dart';
-import '../../core/theme/app_tokens.dart';
+import 'package:zako_viewer/core/theme/theme_api.dart';
 
 enum ZakoButtonVariant { filled, tonal, outlined, ghost, danger }
 

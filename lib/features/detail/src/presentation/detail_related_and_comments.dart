@@ -3,9 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/player/player_api.dart';
-import '../../../../core/theme/app_icons.dart';
-import '../../../../core/theme/app_motion.dart';
-import '../../../../core/theme/app_tokens.dart';
+import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import '../../../../shared/widgets/folder_tree_dialog.dart';

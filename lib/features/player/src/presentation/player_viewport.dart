@@ -6,8 +6,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 
 import 'package:zako_viewer/core/network/network_api.dart';
 import '../../../../core/player/player_api.dart';
-import '../../../../core/theme/app_icons.dart';
-import '../../../../core/theme/app_tokens.dart';
+import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import '../../../../shared/widgets/zako_button.dart';
 

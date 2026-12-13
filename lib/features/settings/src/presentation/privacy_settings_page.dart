@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:zako_viewer/core/config/config_api.dart';
-import '../../../../core/theme/app_tokens.dart';
+import 'package:zako_viewer/core/theme/theme_api.dart';
 import '../../../../shared/widgets/zako_page_topbar.dart';
 import '../../../../shared/widgets/zako_shell_scaffold.dart';
 import '../../../../shared/widgets/zako_toast.dart';

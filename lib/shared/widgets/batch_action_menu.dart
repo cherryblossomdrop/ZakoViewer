@@ -2,9 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/theme/app_icons.dart';
-import '../../core/theme/app_motion.dart';
-import '../../core/theme/app_tokens.dart';
+import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'video_action_menu.dart';
 import 'zako_confirm_dialog.dart';
 

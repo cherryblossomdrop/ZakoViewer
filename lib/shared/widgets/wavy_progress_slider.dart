@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/theme/app_tokens.dart';
+import 'package:zako_viewer/core/theme/theme_api.dart';
 
 /// Dual-style video scrubber: animated MD3E wavy track vs crisp WinUI 3 slider.
 class WavyProgressSlider extends StatefulWidget {

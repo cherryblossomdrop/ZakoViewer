@@ -11,8 +11,7 @@ import '../../../shared/widgets/zako_card.dart';
 import '../../../shared/widgets/zako_toast.dart';
 import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
-import '../../theme/app_icons.dart';
-import '../../theme/app_tokens.dart';
+import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'zako_logger.dart';
 
 /// Builds diagnostic export text with version/platform header and log lines.

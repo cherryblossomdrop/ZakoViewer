@@ -1,7 +1,7 @@
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../../core/theme/app_icons.dart';
+import 'package:zako_viewer/core/theme/theme_api.dart';
 import '../../../../shared/widgets/zako_shell_scaffold.dart';
 
 /// Thin feature wrapper delegating responsive chrome to [ZakoShellScaffold].

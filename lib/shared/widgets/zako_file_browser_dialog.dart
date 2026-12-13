@@ -6,8 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as path;
 
 import 'package:zako_viewer/core/platform/platform_api.dart';
-import '../../core/theme/app_icons.dart';
-import '../../core/theme/app_tokens.dart';
+import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'zako_adaptive_overlay.dart';
 import 'zako_button.dart';
 import 'zako_file_browser_widgets.dart';

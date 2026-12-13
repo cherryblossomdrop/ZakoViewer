@@ -1,9 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/theme/app_motion.dart';
-import '../../core/theme/app_tokens.dart';
-import '../../core/theme/app_visual_style.dart';
+import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'zako_glass_surface.dart';
 import 'zako_shell_scaffold.dart';
 

@@ -9,13 +9,7 @@ import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'core/player/player_api.dart';
 import 'core/router/router_api.dart';
-import 'core/theme/app_density.dart';
-import 'core/theme/app_layout.dart';
-import 'core/theme/app_motion.dart';
-import 'core/theme/app_scroll_behavior.dart';
-import 'core/theme/app_theme.dart';
-import 'core/theme/app_tokens.dart';
-import 'core/theme/app_visual_style.dart';
+import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'shared/widgets/zako_window_title_bar.dart';
 
 /// Single-root application shell keeping MaterialApp.router intact across style,

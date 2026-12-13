@@ -17,8 +17,7 @@ import '../../../shared/widgets/zako_text_field.dart';
 import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/network/network_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
-import '../../theme/app_icons.dart';
-import '../../theme/app_tokens.dart';
+import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'web_challenge_models.dart';
 
 /// Opens a visible in-app WebView dialog (or test override) for manual human

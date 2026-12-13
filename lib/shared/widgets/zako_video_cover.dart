@@ -10,8 +10,7 @@ import '../../core/cover/cover_api.dart';
 import 'package:zako_viewer/core/duration/duration_api.dart';
 import 'package:zako_viewer/core/network/network_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
-import '../../core/theme/app_icons.dart';
-import '../../core/theme/app_tokens.dart';
+import 'package:zako_viewer/core/theme/theme_api.dart';
 
 /// Shared video thumbnail with disk-cache lookup, source-aware HTTP headers,
 /// optional cover-blur privacy guard, VIP badge, and normalized duration pill.

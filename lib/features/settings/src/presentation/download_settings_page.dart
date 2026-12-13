@@ -7,7 +7,7 @@ import '../../../../core/config/app_settings_state.dart';
 import '../../../../core/platform/platform_providers.dart';
 import '../../../../core/theme/app_icons.dart';
 import '../../../../core/theme/app_tokens.dart';
-import '../../../../data/source/video_data_source.dart';
+import 'package:zako_viewer/data/source/source_api.dart';
 import '../../../../shared/widgets/zako_button.dart';
 import '../../../../shared/widgets/zako_page_topbar.dart';
 import '../../../../shared/widgets/zako_shell_scaffold.dart';

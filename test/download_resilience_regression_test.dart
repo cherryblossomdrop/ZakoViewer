@@ -14,11 +14,9 @@ import 'package:zako_viewer/core/platform/platform_storage_bridge.dart';
 import 'package:zako_viewer/core/platform/platform_window_bridge.dart';
 import 'package:zako_viewer/core/theme/app_theme.dart';
 import 'package:zako_viewer/core/theme/app_visual_style.dart';
-import 'package:zako_viewer/data/local/zako_database.dart';
+import 'package:zako_viewer/data/local/local_api.dart';
 import 'package:zako_viewer/data/models/library_models.dart';
-import 'package:zako_viewer/data/repositories/drift_library_repositories.dart';
-import 'package:zako_viewer/data/repositories/library_notifiers.dart';
-import 'package:zako_viewer/data/repositories/library_repositories.dart';
+import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import 'package:zako_viewer/features/downloads/downloads_api.dart';
 
 class _DirectHttpOverrides extends HttpOverrides {}
@@ -156,7 +154,7 @@ void main() {
         expect(stalledChunk0Once, isTrue);
         expect(healthyRequests, greaterThanOrEqualTo(7));
         expect(optimalThreads, lessThanOrEqualTo(4));
-        expect(logs.any((m) => m.contains('stepping down to 4')), isTrue);
+        expect(logs.any((m) => m.contains('stepping down to 1')), isTrue);
       },
     );
 

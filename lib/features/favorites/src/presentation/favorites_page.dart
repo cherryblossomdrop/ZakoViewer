@@ -3,14 +3,12 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/config/app_settings_state.dart';
-import '../../../../core/player/playback_queue_provider.dart';
+import '../../../../core/player/player_api.dart';
 import '../../../../core/theme/app_icons.dart';
 import '../../../../core/theme/app_tokens.dart';
 import '../../../../data/models/library_models.dart';
 import '../../../../data/models/video_models.dart';
-import '../../../../data/repositories/catalog_repository.dart';
-import '../../../../data/repositories/library_notifiers.dart';
-import '../../../../data/repositories/video_metadata_resolver.dart';
+import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import '../../../../shared/widgets/multi_select_top_bar.dart';
 import '../../../../shared/widgets/zako_button.dart';
 import '../../../../shared/widgets/zako_glass_surface.dart';
@@ -18,7 +16,7 @@ import '../../../../shared/widgets/zako_search_bar.dart';
 import '../../../../shared/widgets/zako_shell_scaffold.dart';
 import '../../../../shared/widgets/zako_toast.dart';
 import '../../../../shared/widgets/zako_video_card.dart';
-import '../../../news/presentation/msn_bookmarks_and_history.dart';
+import 'package:zako_viewer/features/news/news_api.dart';
 import '../application/favorites_view_notifier.dart';
 import 'favorite_tree_items.dart';
 import 'favorites_actions.dart';
@@ -162,6 +160,7 @@ class FavoritesPage extends ConsumerWidget {
           else
             ZakoChromeBarSurface(
               showBottomBorder: true,
+              enableBlur: false,
               colorOverride: tokens.transparent,
               child: SafeArea(
                 bottom: false,

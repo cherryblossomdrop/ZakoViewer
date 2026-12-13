@@ -17,6 +17,16 @@ import 'package:zako_viewer/shared/widgets/multi_select_top_bar.dart';
 import 'package:zako_viewer/shared/widgets/zako_button.dart';
 import 'package:zako_viewer/shared/widgets/zako_dropdown.dart';
 import 'package:zako_viewer/shared/widgets/zako_glass_surface.dart';
+import 'package:zako_viewer/shared/widgets/zako_shell_nav.dart';
+import 'package:zako_viewer/shared/widgets/zako_shell_scaffold.dart';
+
+class _FluentDesktopWindowBridge extends NoopWindowBridge {
+  @override
+  bool get usesCustomTitleBar => true;
+
+  @override
+  bool get supportsNativeWindowEffects => true;
+}
 
 Widget _wrapWithStyle({
   required Widget child,
@@ -281,5 +291,110 @@ void main() {
     expect(find.text('取消全选'), findsNWidgets(2));
     expect(find.text('批量移动'), findsOneWidget);
     expect(find.text('批量删除'), findsOneWidget);
+  });
+
+  testWidgets('ZakoShellScaffold Layer 1 clips with antiAlias and narrowed Fluent sidebar has zero overflow', (tester) async {
+    addTearDown(tester.view.reset);
+    const destinations = [
+      ZakoShellDestination(
+        label: '推荐视频',
+        icon: Icons.home_outlined,
+        selectedIcon: Icons.home,
+      ),
+      ZakoShellDestination(
+        label: '我的收藏',
+        icon: Icons.bookmarks_outlined,
+        selectedIcon: Icons.bookmarks,
+      ),
+      ZakoShellDestination(
+        label: '个人中心',
+        icon: Icons.person_outline,
+        selectedIcon: Icons.person,
+      ),
+    ];
+
+    for (final style in [AppVisualStyle.fluentMica, AppVisualStyle.fluentAcrylic]) {
+      for (final size in [
+        const Size(1000, 720),
+        const Size(1280, 800),
+        const Size(1920, 1080),
+      ]) {
+        tester.view
+          ..devicePixelRatio = 1.0
+          ..physicalSize = size;
+
+        final container = ProviderContainer(
+          overrides: [
+            windowBridgeProvider.overrideWithValue(_FluentDesktopWindowBridge()),
+            storageBridgeProvider.overrideWithValue(NoopStorageBridge()),
+            appPreferencesStoreProvider.overrideWithValue(
+              InMemoryAppPreferencesStore(
+                AppPreferencesSnapshot(
+                  visualStyle: style,
+                  settings: const AppSettingsState(cosAvUnlocked: true),
+                ),
+              ),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: AppThemeBuilder.buildMaterialTheme(
+                colorScheme: AppThemeBuilder.resolveColorScheme(
+                  brightness: Brightness.dark,
+                  visualStyle: style,
+                ),
+                visualStyle: style,
+                supportsNativeWindowEffects: true,
+              ),
+              home: MediaQuery(
+                data: const MediaQueryData(
+                  textScaler: TextScaler.linear(1.20),
+                ),
+                child: ZakoShellScaffold(
+                  destinations: destinations,
+                  currentIndex: 0,
+                  onSelectIndex: (_) {},
+                  body: const Center(child: Text('Body')),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final sideNavWidth = tester.getSize(find.byType(ZakoAdaptiveSideNav)).width;
+        expect(sideNavWidth, inInclusiveRange(148.0, 164.0));
+        expect(find.text('推荐视频'), findsOneWidget);
+        expect(find.text('我的收藏'), findsOneWidget);
+        expect(find.text('个人中心'), findsOneWidget);
+
+        final layer1Clips = tester.widgetList<ClipRRect>(
+          find.descendant(
+            of: find.byType(ZakoShellScaffold),
+            matching: find.byWidgetPredicate(
+              (w) =>
+                  w is ClipRRect &&
+                  w.borderRadius ==
+                      const BorderRadius.only(topLeft: Radius.circular(10.0)),
+            ),
+          ),
+        );
+        expect(layer1Clips, hasLength(1));
+        expect(layer1Clips.single.clipBehavior, Clip.antiAlias);
+        expect(
+          find.descendant(
+            of: find.byType(ZakoShellScaffold),
+            matching: find.byType(RepaintBoundary),
+          ),
+          findsWidgets,
+        );
+        expect(tester.takeException(), isNull);
+      }
+    }
   });
 }

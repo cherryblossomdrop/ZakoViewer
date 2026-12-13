@@ -13,6 +13,20 @@ import '../theme/app_visual_style.dart';
 /// Preferred screen orientation targets for platforms supporting rotation.
 enum ScreenOrientationMode { systemDefault, landscape, portrait }
 
+/// Resolves the target fullscreen orientation from decoded video dimensions.
+///
+/// Vertical videos (`height > width`) open in portrait; horizontal videos
+/// (`width >= height`) and unprobed videos default to landscape.
+ScreenOrientationMode preferredFullscreenOrientationForSize({
+  required int? width,
+  required int? height,
+}) {
+  if (width != null && height != null && width > 0 && height > 0 && height > width) {
+    return ScreenOrientationMode.portrait;
+  }
+  return ScreenOrientationMode.landscape;
+}
+
 /// Pure Dart abstraction over platform window chrome and native surface effects.
 abstract interface class PlatformWindowBridge {
   AppVisualStyle get defaultVisualStyle;
@@ -147,6 +161,9 @@ class WindowsWindowBridge implements PlatformWindowBridge {
 
     if (!_acrylicReady) return;
     final isDark = brightness == Brightness.dark;
+    if (style != AppVisualStyle.material3) {
+      _resolveWindow()?.backgroundColor = Colors.transparent.toNative();
+    }
 
     switch (style) {
       case AppVisualStyle.material3:
@@ -164,7 +181,7 @@ class WindowsWindowBridge implements PlatformWindowBridge {
         if (!appliedMica) {
           final appliedAcrylic = await _trySetEffect(
             effect: acrylic.WindowEffect.acrylic,
-            color: isDark ? const Color(0xCC202020) : const Color(0xCCF3F3F3),
+            color: isDark ? const Color(0xCC202020) : const Color(0xCCF5F5F5),
             dark: isDark,
           );
           if (!appliedAcrylic) {
@@ -178,7 +195,7 @@ class WindowsWindowBridge implements PlatformWindowBridge {
       case AppVisualStyle.fluentAcrylic:
         final appliedAcrylic = await _trySetEffect(
           effect: acrylic.WindowEffect.acrylic,
-          color: isDark ? const Color(0x73202020) : const Color(0x78F5F5F5),
+          color: isDark ? const Color(0x99202020) : const Color(0xB8F5F5F5),
           dark: isDark,
         );
         if (!appliedAcrylic) {
@@ -335,6 +352,7 @@ class NoopWindowBridge implements PlatformWindowBridge {
   int applyCount = 0;
   bool supportsOrientationOverride = false;
   ScreenOrientationMode? lastOrientationMode;
+  final List<ScreenOrientationMode> orientationHistory = [];
   int orientationCallCount = 0;
 
   @override
@@ -374,6 +392,7 @@ class NoopWindowBridge implements PlatformWindowBridge {
   @override
   Future<void> setPreferredScreenOrientation(ScreenOrientationMode mode) async {
     lastOrientationMode = mode;
+    orientationHistory.add(mode);
     orientationCallCount += 1;
   }
 

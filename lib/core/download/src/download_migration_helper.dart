@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as path;
 
-import '../../../data/local/zako_database.dart';
+import 'package:zako_viewer/data/local/local_api.dart';
 import '../../../data/models/library_models.dart';
 import '../../cover/cover_api.dart';
 import '../../logger/zako_logger.dart';

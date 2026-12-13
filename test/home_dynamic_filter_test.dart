@@ -8,11 +8,8 @@ import 'package:zako_viewer/core/platform/platform_providers.dart';
 import 'package:zako_viewer/core/theme/app_theme.dart';
 import 'package:zako_viewer/core/theme/app_visual_style.dart';
 import 'package:zako_viewer/data/models/video_models.dart';
-import 'package:zako_viewer/data/source/javguru/jav_guru_data_source.dart';
-import 'package:zako_viewer/data/source/source_filter_catalog.dart';
-import 'package:zako_viewer/data/source/video_data_source.dart';
-import 'package:zako_viewer/features/home/application/home_feed_notifier.dart';
-import 'package:zako_viewer/features/home/presentation/home_dialogs_and_sheets.dart';
+import 'package:zako_viewer/data/source/source_api.dart';
+import 'package:zako_viewer/features/home/home_api.dart';
 
 class _RecordingDataSource implements VideoDataSource {
   _RecordingDataSource({

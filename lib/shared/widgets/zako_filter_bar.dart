@@ -6,6 +6,9 @@ import '../../core/theme/app_tokens.dart';
 import 'zako_button.dart';
 
 /// Style-lookup horizontal filter bar with persistent widget tree structure.
+///
+/// Keeps the strip clean: three action buttons (filter, sort, layout), an
+/// optional single active-tag chip with clear action, and primary categories.
 class ZakoFilterBar extends StatelessWidget {
   const ZakoFilterBar({
     super.key,
@@ -18,9 +21,8 @@ class ZakoFilterBar extends StatelessWidget {
     required this.categories,
     required this.selectedCategory,
     required this.onSelectCategory,
-    this.quickTags = const [],
-    this.selectedTag = '',
-    this.onToggleTag,
+    this.activeTag = '',
+    this.onClearActiveTag,
   });
 
   final bool hasActiveFilter;
@@ -32,19 +34,14 @@ class ZakoFilterBar extends StatelessWidget {
   final List<String> categories;
   final String selectedCategory;
   final ValueChanged<String> onSelectCategory;
-  final List<String> quickTags;
-  final String selectedTag;
-  final ValueChanged<String>? onToggleTag;
+  final String activeTag;
+  final VoidCallback? onClearActiveTag;
 
   @override
   Widget build(BuildContext context) {
     final tokens = AppTokens.of(context);
     final icons = AppIcons.of(context);
-    final categorySet = categories.toSet();
-    final visibleTags = [
-      for (final tag in quickTags)
-        if (!categorySet.contains(tag) || tag == selectedTag) tag,
-    ];
+    final trimmedTag = activeTag.trim();
 
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
@@ -73,6 +70,22 @@ class ZakoFilterBar extends StatelessWidget {
             tonal: true,
             onPressed: onToggleLayout,
           ),
+          if (trimmedTag.isNotEmpty) ...[
+            SizedBox(width: tokens.sm),
+            Container(
+              width: tokens.borderWidth,
+              height: tokens.iconMd,
+              color: tokens.borderColor,
+            ),
+            SizedBox(width: tokens.sm),
+            _CategoryToggleChip(
+              label: trimmedTag,
+              selected: true,
+              trailingIcon: icons.close,
+              tooltip: '清除标签筛选',
+              onTap: onClearActiveTag ?? () {},
+            ),
+          ],
           SizedBox(width: tokens.md),
           for (final category in categories) ...[
             _CategoryToggleChip(
@@ -81,22 +94,6 @@ class ZakoFilterBar extends StatelessWidget {
               onTap: () => onSelectCategory(category),
             ),
             SizedBox(width: tokens.sm),
-          ],
-          if (visibleTags.isNotEmpty && onToggleTag != null) ...[
-            Container(
-              width: tokens.borderWidth,
-              height: tokens.iconMd,
-              color: tokens.borderColor,
-            ),
-            SizedBox(width: tokens.sm),
-            for (final tag in visibleTags) ...[
-              _CategoryToggleChip(
-                label: tag,
-                selected: tag == selectedTag,
-                onTap: () => onToggleTag!(tag),
-              ),
-              SizedBox(width: tokens.sm),
-            ],
           ],
         ],
       ),
@@ -109,11 +106,15 @@ class _CategoryToggleChip extends StatefulWidget {
     required this.label,
     required this.selected,
     required this.onTap,
+    this.trailingIcon,
+    this.tooltip,
   });
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
+  final IconData? trailingIcon;
+  final String? tooltip;
 
   @override
   State<_CategoryToggleChip> createState() => _CategoryToggleChipState();
@@ -137,7 +138,7 @@ class _CategoryToggleChipState extends State<_CategoryToggleChip> {
         widget.selected ? colorScheme.onPrimary : tokens.filterTonalFgColor;
     final radius = BorderRadius.circular(tokens.controlRadius);
 
-    return MouseRegion(
+    final chip = MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
@@ -173,12 +174,25 @@ class _CategoryToggleChipState extends State<_CategoryToggleChip> {
                   horizontal: tokens.md,
                   vertical: tokens.compact,
                 ),
-                child: Text(
-                  widget.label,
-                  style: theme.textTheme.labelLarge?.copyWith(
-                    color: fgColor,
-                    fontWeight: tokens.emphasisWeight,
-                  ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      widget.label,
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: fgColor,
+                        fontWeight: tokens.emphasisWeight,
+                      ),
+                    ),
+                    if (widget.trailingIcon != null) ...[
+                      SizedBox(width: tokens.xxs),
+                      Icon(
+                        widget.trailingIcon,
+                        size: tokens.iconXs,
+                        color: fgColor,
+                      ),
+                    ],
+                  ],
                 ),
               ),
             ),
@@ -186,5 +200,10 @@ class _CategoryToggleChipState extends State<_CategoryToggleChip> {
         ),
       ),
     );
+
+    if (widget.tooltip != null) {
+      return Tooltip(message: widget.tooltip, child: chip);
+    }
+    return chip;
   }
 }

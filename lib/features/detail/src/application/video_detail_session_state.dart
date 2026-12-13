@@ -9,19 +9,18 @@ import '../../../../core/config/app_settings_state.dart';
 import '../../../../core/duration/video_duration_manager.dart';
 import '../../../../core/platform/platform_media_control_bridge.dart';
 import '../../../../core/platform/platform_providers.dart';
-import '../../../../core/player/playback_source_coordinator.dart';
-import '../../../../core/player/player_kernel_adapter.dart';
+import '../../../../core/player/player_api.dart';
 import '../../../../core/webview/web_challenge_models.dart';
 import '../../../../data/models/video_models.dart';
-import '../../../../data/repositories/catalog_repository.dart';
-import '../../../../data/source/cosav/cos_models.dart';
-import '../../../../data/source/video_data_source.dart';
+import 'package:zako_viewer/data/repositories/repositories_api.dart';
+import 'package:zako_viewer/data/source/source_api.dart';
 
-export '../../../../core/player/player_kernel_adapter.dart'
+export '../../../../core/player/player_api.dart'
     show
         PlayerFullscreenReturnPayload,
         PlayerHudKind,
         PlayerHudState,
+        PlayerVideoSize,
         kPlayerAspectRatioLabels;
 
 int parseDetailDurationSeconds(String duration) =>
@@ -100,8 +99,23 @@ void healVideoDurationOnProbe({
   required VideoItem? activeVideo,
   required double totalSeconds,
   required ValueChanged<VideoItem> onUpdatedVideo,
+  double? knownDurationSeconds,
+  bool isLocalFile = false,
 }) {
-  if (totalSeconds <= 0) return;
+  if (!totalSeconds.isFinite || totalSeconds <= 0) return;
+  final existingSec = math.max(
+    knownDurationSeconds ?? 0.0,
+    parseDetailDurationSeconds(activeVideo?.duration ?? '').toDouble(),
+  );
+  if (isSuspiciousDurationCollapse(
+    probedSeconds: totalSeconds,
+    knownSeconds: existingSec,
+  )) {
+    return;
+  }
+  if (!isLocalFile && existingSec <= 0 && totalSeconds < 15.0) {
+    return;
+  }
   final formatted = DurationFormatter.formatSeconds(totalSeconds.round());
   if (formatted.isNotEmpty &&
       activeVideo != null &&
@@ -151,8 +165,8 @@ Future<RemoteDetailFetchResult> fetchNormalizedRemoteVideoDetail({
     return RemoteDetailFetchResult(video: normalized);
   } on CloudflareChallengeException catch (e) {
     return RemoteDetailFetchResult(errorMessage: e.message);
-  } on CosApiException catch (e) {
-    return RemoteDetailFetchResult(errorMessage: e.rawMessage);
+  } on DataSourceException catch (e) {
+    return RemoteDetailFetchResult(errorMessage: e.message);
   } on DioException catch (e) {
     if (CancelToken.isCancel(e)) return const RemoteDetailFetchResult();
     return const RemoteDetailFetchResult(errorMessage: '网络请求失败，请稍后重试');
@@ -253,6 +267,8 @@ class VideoDetailSessionState {
     required this.currentSeconds,
     this.bufferedSeconds = 0.0,
     this.hasKernel = false,
+    this.isPrepared = false,
+    this.videoSize,
     this.isLocalFileOverride,
     this.scrubSeconds,
     this.isHorizontalSeeking = false,
@@ -281,6 +297,8 @@ class VideoDetailSessionState {
   final double currentSeconds;
   final double bufferedSeconds;
   final bool hasKernel;
+  final bool isPrepared;
+  final PlayerVideoSize? videoSize;
   final bool? isLocalFileOverride;
   final double? scrubSeconds;
   final bool isHorizontalSeeking;
@@ -294,6 +312,9 @@ class VideoDetailSessionState {
   final String? playbackError;
 
   bool get isLocalPlayback => isLocalFileOverride ?? false;
+
+  double get videoAspectRatio =>
+      (videoSize != null && videoSize!.isValid) ? videoSize!.aspectRatio : (16.0 / 9.0);
 
   String get aspectLabel =>
       kPlayerAspectRatioLabels[aspectIndex % kPlayerAspectRatioLabels.length];
@@ -330,6 +351,8 @@ class VideoDetailSessionState {
     double? currentSeconds,
     double? bufferedSeconds,
     bool? hasKernel,
+    bool? isPrepared,
+    PlayerVideoSize? videoSize,
     bool? isLocalFileOverride,
     double? scrubSeconds,
     bool clearScrub = false,
@@ -364,6 +387,8 @@ class VideoDetailSessionState {
       currentSeconds: currentSeconds ?? this.currentSeconds,
       bufferedSeconds: bufferedSeconds ?? this.bufferedSeconds,
       hasKernel: hasKernel ?? this.hasKernel,
+      isPrepared: isPrepared ?? this.isPrepared,
+      videoSize: videoSize ?? this.videoSize,
       isLocalFileOverride: isLocalFileOverride ?? this.isLocalFileOverride,
       scrubSeconds: clearScrub ? null : (scrubSeconds ?? this.scrubSeconds),
       isHorizontalSeeking: isHorizontalSeeking ?? this.isHorizontalSeeking,

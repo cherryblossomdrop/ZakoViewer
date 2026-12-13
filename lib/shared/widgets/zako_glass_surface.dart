@@ -123,6 +123,7 @@ class ZakoChromeBarSurface extends StatelessWidget {
     this.showBottomBorder = false,
     this.showRightBorder = false,
     this.colorOverride,
+    this.enableBlur = true,
   });
 
   final Widget child;
@@ -130,14 +131,16 @@ class ZakoChromeBarSurface extends StatelessWidget {
   final bool showBottomBorder;
   final bool showRightBorder;
   final Color? colorOverride;
+  final bool enableBlur;
 
   @override
   Widget build(BuildContext context) {
     final tokens = AppTokens.of(context);
+    final applyBlur = enableBlur && tokens.blurSigma > 0.15;
     final hasBorder = tokens.chromeBorderWidth > 0;
     final borderSide = hasBorder
         ? BorderSide(
-            color: tokens.flyoutBorderColor,
+            color: applyBlur ? tokens.flyoutBorderColor : tokens.borderColor,
             width: tokens.chromeBorderWidth,
           )
         : BorderSide.none;
@@ -156,22 +159,24 @@ class ZakoChromeBarSurface extends StatelessWidget {
       child: child,
     );
 
+    if (!applyBlur) {
+      return decorated;
+    }
+
     return ClipRect(
       child: Stack(
         fit: StackFit.passthrough,
         children: [
-          if (tokens.blurSigma > 0.15)
-            Positioned.fill(
-              child: BackdropFilter(
-                filter: ImageFilter.blur(
-                  sigmaX: tokens.blurSigma,
-                  sigmaY: tokens.blurSigma,
-                ),
-                child: const SizedBox.expand(),
+          Positioned.fill(
+            child: BackdropFilter(
+              filter: ImageFilter.blur(
+                sigmaX: tokens.blurSigma,
+                sigmaY: tokens.blurSigma,
               ),
+              child: const SizedBox.expand(),
             ),
-          if (tokens.blurSigma > 0.15)
-            const Positioned.fill(child: ZakoAcrylicGlassSheen()),
+          ),
+          const Positioned.fill(child: ZakoAcrylicGlassSheen()),
           decorated,
         ],
       ),

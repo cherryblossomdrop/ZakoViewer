@@ -11,9 +11,10 @@ import 'package:zako_viewer/core/platform/platform_window_bridge.dart';
 import 'package:zako_viewer/core/theme/app_icons.dart';
 import 'package:zako_viewer/core/theme/app_tokens.dart';
 import 'package:zako_viewer/core/theme/app_visual_style.dart';
-import 'package:zako_viewer/features/home/presentation/home_page.dart';
+import 'package:zako_viewer/features/home/home_api.dart';
 import 'package:zako_viewer/features/settings/settings_api.dart';
 import 'package:zako_viewer/shared/widgets/zako_button.dart';
+import 'package:zako_viewer/shared/widgets/zako_page_topbar.dart';
 import 'package:zako_viewer/shared/widgets/zako_shell_nav.dart';
 
 Widget _buildTestApp({
@@ -193,8 +194,20 @@ void main() {
         tester.element(find.byType(AppearanceSettingsPage)),
       );
       expect(tokens.isFluent, isTrue);
+      expect(tokens.usesAcrylicBlur, isTrue);
       expect(tokens.blurSigma, 32.0);
+      expect(
+        find.descendant(
+          of: find.byType(ZakoPageTopBar),
+          matching: find.byType(BackdropFilter),
+        ),
+        findsNothing,
+      );
+      await tester.tap(find.text('深浅外观'));
+      await tester.pumpAndSettle();
       expect(find.byType(BackdropFilter), findsWidgets);
+      await tester.tap(find.text('跟随系统').last);
+      await tester.pumpAndSettle();
 
       await tester.tap(find.text('Material 3'));
       await tester.pumpAndSettle();

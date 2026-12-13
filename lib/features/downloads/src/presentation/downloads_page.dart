@@ -2,13 +2,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../../core/player/playback_queue_provider.dart';
+import '../../../../core/player/player_api.dart';
 import '../../../../core/theme/app_icons.dart';
 import '../../../../core/theme/app_tokens.dart';
 import '../../../../data/models/library_models.dart';
-import '../../../../data/repositories/catalog_repository.dart';
-import '../../../../data/repositories/library_notifiers.dart';
-import '../../../../data/repositories/video_metadata_resolver.dart';
+import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import '../../../../shared/widgets/batch_action_menu.dart';
 import '../../../../shared/widgets/folder_tree_dialog.dart';
 import '../../../../shared/widgets/local_file_info_dialog.dart';

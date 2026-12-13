@@ -1,10 +1,11 @@
+import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
 import '../../../../core/network/network_client_provider.dart';
-import '../../../../core/player/playback_source_coordinator.dart';
+import '../../../../core/player/player_api.dart';
 import '../../../../core/theme/app_icons.dart';
 import '../../../../core/theme/app_tokens.dart';
 import '../../../../data/models/video_models.dart';
@@ -51,6 +52,8 @@ class PlayerViewportCanvas extends StatelessWidget {
     this.playbackError,
     this.onRetry,
     this.fillViewport = false,
+    this.reserveTopBarSpace = false,
+    this.useSafeArea = false,
   });
 
   final double aspectRatio;
@@ -72,6 +75,8 @@ class PlayerViewportCanvas extends StatelessWidget {
   final String? playbackError;
   final VoidCallback? onRetry;
   final bool fillViewport;
+  final bool reserveTopBarSpace;
+  final bool useSafeArea;
 
   Widget _buildCoverFallback(
     BuildContext context,
@@ -180,7 +185,7 @@ class PlayerViewportCanvas extends StatelessWidget {
                 shape: BoxShape.circle,
               ),
               child: Padding(
-                padding: EdgeInsets.all(tokens.md),
+                padding: EdgeInsets.all(tokens.sm),
                 child: Icon(
                   icons.vip,
                   size: tokens.iconLg,
@@ -188,7 +193,7 @@ class PlayerViewportCanvas extends StatelessWidget {
                 ),
               ),
             ),
-            SizedBox(height: tokens.sm),
+            SizedBox(height: tokens.xs),
             Text(
               'VIP 抢先看视频',
               textAlign: TextAlign.center,
@@ -206,7 +211,7 @@ class PlayerViewportCanvas extends StatelessWidget {
               ),
             ),
             if (onRetry != null) ...[
-              SizedBox(height: tokens.md),
+              SizedBox(height: tokens.sm),
               ZakoButton(
                 label: '重新检测',
                 icon: icons.refresh,
@@ -231,7 +236,7 @@ class PlayerViewportCanvas extends StatelessWidget {
               shape: BoxShape.circle,
             ),
             child: Padding(
-              padding: EdgeInsets.all(tokens.md),
+              padding: EdgeInsets.all(tokens.sm),
               child: Icon(
                 icons.warning,
                 size: tokens.iconLg,
@@ -239,7 +244,7 @@ class PlayerViewportCanvas extends StatelessWidget {
               ),
             ),
           ),
-          SizedBox(height: tokens.sm),
+          SizedBox(height: tokens.xs),
           Text(
             playbackError!,
             textAlign: TextAlign.center,
@@ -249,7 +254,7 @@ class PlayerViewportCanvas extends StatelessWidget {
             ),
           ),
           if (onRetry != null) ...[
-            SizedBox(height: tokens.md),
+            SizedBox(height: tokens.sm),
             ZakoButton(
               label: '重试加载',
               icon: icons.refresh,
@@ -265,20 +270,35 @@ class PlayerViewportCanvas extends StatelessWidget {
       );
     }
 
+    final topClearance = reserveTopBarSpace ? tokens.minTapTarget + tokens.md : 0.0;
     final content = DecoratedBox(
       decoration: scrimDecoration,
-      child: Center(
+      child: SafeArea(
+        top: useSafeArea,
+        bottom: useSafeArea,
         child: Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: tokens.xl,
-            vertical: tokens.sm,
+          padding: EdgeInsets.fromLTRB(
+            tokens.lg,
+            topClearance + tokens.xs,
+            tokens.lg,
+            tokens.sm,
           ),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: tokens.dialogMaxWidth),
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: statusColumn,
-            ),
+          child: LayoutBuilder(
+            builder: (_, innerConstraints) {
+              final contentMaxWidth = math.max(
+                0.0,
+                math.min(innerConstraints.maxWidth, tokens.dialogMaxWidth),
+              );
+              return Center(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: contentMaxWidth),
+                    child: statusColumn,
+                  ),
+                ),
+              );
+            },
           ),
         ),
       ),

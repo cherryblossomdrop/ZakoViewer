@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/search/search_query_parser.dart';
 import '../../../../data/models/video_models.dart';
-import '../../../../data/repositories/library_notifiers.dart';
+import 'package:zako_viewer/data/repositories/repositories_api.dart';
 
 /// Immutable UI state for the Watch Later page search and multi-selection.
 @immutable

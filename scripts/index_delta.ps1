@@ -1,5 +1,7 @@
 ﻿param(
-    [string]$BaseCommit = ""
+    [string]$BaseCommit = "",
+    [switch]$SyncLoc,
+    [switch]$Verify
 )
 
 $ErrorActionPreference = "Stop"
@@ -7,6 +9,7 @@ $ErrorActionPreference = "Stop"
 
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 Push-Location $RepoRoot
+$ExitCode = 0
 
 try {
     $SoftDartLoc = 600
@@ -46,6 +49,7 @@ try {
         if ($p -like "lib/core/*.dart") { return "@SEC2_CORE" }
         if ($p -like "lib/data/*.dart" -or $p -like "lib/shared/*.dart") { return "@SEC3_DATA_SHARED" }
         if ($p -like "lib/features/*.dart") { return "@SEC4_FEATURES" }
+        if ($p -like "lib/*.dart") { return "@UNMAPPED_LIB" }
         if ($p -like "test/*.dart") { return "@SEC5_TESTS_SCRIPTS" }
         if ($p -match '^scripts/[^/]+\.(ps1|bat|dart)$') { return "@SEC5_TESTS_SCRIPTS" }
         return $null
@@ -108,6 +112,7 @@ try {
         @{ Dir = "lib/data"; Filter = "*.dart"; Recurse = $true },
         @{ Dir = "lib/shared"; Filter = "*.dart"; Recurse = $true },
         @{ Dir = "lib/features"; Filter = "*.dart"; Recurse = $true },
+        @{ Dir = "lib"; Filter = "*.dart"; Recurse = $true },
         @{ Dir = "test"; Filter = "*.dart"; Recurse = $true },
         @{ Dir = "scripts"; Filter = "*.*"; Recurse = $false }
     )
@@ -139,11 +144,18 @@ try {
     $AllModulesSet = New-Object System.Collections.Generic.HashSet[string]
     $EncapModulesSet = New-Object System.Collections.Generic.HashSet[string]
 
+    $DiskLocMap = [ordered]@{}
+    $DiskSet = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+
     foreach ($rel in $AllIndexed) {
         $sec = Get-IndexSection $rel
         $loc = Get-ExactLoc $rel
-        $SecStats[$sec].Files++
-        $SecStats[$sec].Loc += $loc
+        $DiskLocMap[$rel] = $loc
+        [void]$DiskSet.Add($rel)
+        if ($SecStats.Contains($sec)) {
+            $SecStats[$sec].Files++
+            $SecStats[$sec].Loc += $loc
+        }
 
         if ($rel -like "lib/*") { $LibCount++; $LibLoc += $loc }
         elseif ($rel -like "test/*") { $TestCount++; $TestLoc += $loc }
@@ -186,6 +198,99 @@ try {
     $TotalLoc = $LibLoc + $TestLoc + $HostLoc
     $UnderHardLimitFlag = if ($HardFailDart.Count -eq 0) { "TRUE" } else { "FALSE" }
 
+    # 4.5 全盘路径对账与可选确定性行数同步 (-SyncLoc)
+    $IndexedMap = [ordered]@{}
+    $DuplicateInIndex = New-Object System.Collections.Generic.List[string]
+    $SyncedLocList = New-Object System.Collections.Generic.List[string]
+
+    if (Test-Path $IndexPath -PathType Leaf) {
+        $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+        $rawIndex = [System.IO.File]::ReadAllText($IndexPath, [System.Text.Encoding]::UTF8)
+        $lineEnding = if ($rawIndex.Contains("`r`n")) { "`r`n" } else { "`n" }
+        $hasTrailingNewline = $rawIndex.EndsWith("`n")
+        $rawLines = $rawIndex -split "\r?\n"
+        if ($hasTrailingNewline -and $rawLines.Count -gt 0 -and $rawLines[$rawLines.Count - 1] -eq "") {
+            if ($rawLines.Count -gt 1) {
+                $rawLines = $rawLines[0..($rawLines.Count - 2)]
+            } else {
+                $rawLines = @()
+            }
+        }
+
+        $indexModified = $false
+        $updatedLines = New-Object System.Collections.Generic.List[string]
+        foreach ($line in $rawLines) {
+            $outLine = $line
+            if ($line -match '^(-\s+`([^`]+)`\s*\|\s*)(\d+)(\s*\|.*)$') {
+                $prefix = $Matches[1]
+                $entryPath = $Matches[2].Replace('\', '/')
+                $entryLoc = [int]$Matches[3]
+                $suffix = $Matches[4]
+
+                if ($IndexedMap.Contains($entryPath)) {
+                    $DuplicateInIndex.Add($entryPath)
+                } else {
+                    $IndexedMap[$entryPath] = $entryLoc
+                }
+
+                if ($SyncLoc -and $DiskSet.Contains($entryPath)) {
+                    $actualLoc = $DiskLocMap[$entryPath]
+                    if ($entryLoc -ne $actualLoc) {
+                        $outLine = "$prefix$actualLoc$suffix"
+                        $IndexedMap[$entryPath] = $actualLoc
+                        $SyncedLocList.Add("$entryPath | $entryLoc -> $actualLoc")
+                        $indexModified = $true
+                    }
+                }
+            }
+            $updatedLines.Add($outLine)
+        }
+
+        if ($SyncLoc -and $indexModified) {
+            $newText = ($updatedLines -join $lineEnding)
+            if ($hasTrailingNewline) {
+                $newText += $lineEnding
+            }
+            [System.IO.File]::WriteAllText($IndexPath, $newText, $utf8NoBom)
+        }
+    }
+
+    $MissingInIndex = @($DiskSet | Where-Object { -not $IndexedMap.Contains($_) })
+    [System.Array]::Sort($MissingInIndex, [System.StringComparer]::Ordinal)
+
+    $GhostInIndex = @($IndexedMap.Keys | Where-Object { -not $DiskSet.Contains($_) })
+    [System.Array]::Sort($GhostInIndex, [System.StringComparer]::Ordinal)
+
+    $MissingByBase = @{}
+    foreach ($mp in $MissingInIndex) {
+        $baseName = [System.IO.Path]::GetFileName($mp).ToLowerInvariant()
+        if (-not $MissingByBase.ContainsKey($baseName)) {
+            $MissingByBase[$baseName] = New-Object System.Collections.Generic.List[string]
+        }
+        $MissingByBase[$baseName].Add($mp)
+    }
+
+    $RenameCandidates = New-Object System.Collections.Generic.List[string]
+    foreach ($gp in $GhostInIndex) {
+        $baseName = [System.IO.Path]::GetFileName($gp).ToLowerInvariant()
+        if ($MissingByBase.ContainsKey($baseName)) {
+            $RenameCandidates.Add("$gp -> $($MissingByBase[$baseName] -join ', ')")
+        }
+    }
+
+    $LocDrift = New-Object System.Collections.Generic.List[string]
+    $SortedIndexedKeys = [string[]]@($IndexedMap.Keys)
+    [System.Array]::Sort($SortedIndexedKeys, [System.StringComparer]::Ordinal)
+    foreach ($ip in $SortedIndexedKeys) {
+        if ($DiskSet.Contains($ip)) {
+            $idxLoc = $IndexedMap[$ip]
+            $realLoc = $DiskLocMap[$ip]
+            if ($idxLoc -ne $realLoc) {
+                $LocDrift.Add("$ip | index=$idxLoc -> disk=$realLoc")
+            }
+        }
+    }
+
     # 5. 输出结构化结果
     Write-Output "=== INDEX DELTA REPORT ==="
     Write-Output "BASE_COMMIT=$(if ($BaseCommit) { $BaseCommit } else { 'NONE (working tree only)' })"
@@ -199,6 +304,58 @@ try {
             $sec = Get-IndexSection $kv.Key
             $loc = if ($kv.Value -eq "D") { 0 } else { Get-ExactLoc $kv.Key }
             Write-Output "[$($kv.Value)] $sec | $($kv.Key) | $loc"
+        }
+    }
+    Write-Output ""
+    Write-Output "--- FULL INDEX RECONCILIATION ---"
+    Write-Output "INDEXED_ENTRIES=$($IndexedMap.Count) | DISK_TRACKED=$($DiskSet.Count) | MISSING_IN_INDEX=$($MissingInIndex.Count) | GHOST_IN_INDEX=$($GhostInIndex.Count) | DUPLICATE_IN_INDEX=$($DuplicateInIndex.Count) | RENAME_CANDIDATES=$($RenameCandidates.Count) | LOC_DRIFT=$($LocDrift.Count)"
+    Write-Output "MISSING_IN_INDEX ($($MissingInIndex.Count)):"
+    if ($MissingInIndex.Count -eq 0) {
+        Write-Output "  (none)"
+    } else {
+        foreach ($mp in $MissingInIndex) {
+            $sec = Get-IndexSection $mp
+            Write-Output "  + $sec | $mp | $($DiskLocMap[$mp])"
+        }
+    }
+    Write-Output "GHOST_IN_INDEX ($($GhostInIndex.Count)):"
+    if ($GhostInIndex.Count -eq 0) {
+        Write-Output "  (none)"
+    } else {
+        foreach ($gp in $GhostInIndex) {
+            Write-Output "  - $gp | index=$($IndexedMap[$gp])"
+        }
+    }
+    if ($DuplicateInIndex.Count -gt 0) {
+        Write-Output "DUPLICATE_IN_INDEX ($($DuplicateInIndex.Count)):"
+        foreach ($dp in $DuplicateInIndex) {
+            Write-Output "  ! $dp"
+        }
+    }
+    Write-Output "RENAME_CANDIDATES ($($RenameCandidates.Count)):"
+    if ($RenameCandidates.Count -eq 0) {
+        Write-Output "  (none)"
+    } else {
+        foreach ($rc in $RenameCandidates) {
+            Write-Output "  ~ $rc"
+        }
+    }
+    if ($SyncLoc) {
+        Write-Output "SYNC_LOC_UPDATED ($($SyncedLocList.Count)):"
+        if ($SyncedLocList.Count -eq 0) {
+            Write-Output "  (none)"
+        } else {
+            foreach ($sl in $SyncedLocList) {
+                Write-Output "  = $sl"
+            }
+        }
+    }
+    Write-Output "LOC_DRIFT ($($LocDrift.Count)):"
+    if ($LocDrift.Count -eq 0) {
+        Write-Output "  (none)"
+    } else {
+        foreach ($ld in $LocDrift) {
+            Write-Output "  ~ $ld"
         }
     }
     Write-Output ""
@@ -243,7 +400,21 @@ try {
         Write-Output "--- FAIL: DART FILES EXCEEDING HARD LIMIT $HardDartLoc LOC ---"
         foreach ($item in $HardFailDart) { Write-Output "  ! $item" }
     }
+
+    if ($Verify) {
+        Write-Output ""
+        if ($MissingInIndex.Count -gt 0 -or $GhostInIndex.Count -gt 0 -or $DuplicateInIndex.Count -gt 0) {
+            Write-Output "[VERIFY] FAIL (MISSING_IN_INDEX=$($MissingInIndex.Count), GHOST_IN_INDEX=$($GhostInIndex.Count), DUPLICATE_IN_INDEX=$($DuplicateInIndex.Count), LOC_DRIFT=$($LocDrift.Count))"
+            $ExitCode = 1
+        } else {
+            Write-Output "[VERIFY] PASS (MISSING_IN_INDEX=0, GHOST_IN_INDEX=0, DUPLICATE_IN_INDEX=0, LOC_DRIFT=$($LocDrift.Count))"
+        }
+    }
 }
 finally {
     Pop-Location
+}
+
+if ($ExitCode -ne 0) {
+    exit $ExitCode
 }

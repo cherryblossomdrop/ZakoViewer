@@ -7,14 +7,12 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/config/app_settings_state.dart';
 import '../../../../core/platform/platform_providers.dart';
 import '../../../../core/platform/platform_window_bridge.dart';
-import '../../../../core/player/playback_queue_provider.dart';
-import '../../../../core/player/playback_source_coordinator.dart';
+import '../../../../core/player/player_api.dart';
 import '../../../../core/theme/app_icons.dart';
 import '../../../../core/theme/app_motion.dart';
 import '../../../../core/theme/app_tokens.dart';
 import '../../../../data/models/video_models.dart';
-import '../../../../data/repositories/catalog_repository.dart';
-import '../../../../data/repositories/library_notifiers.dart';
+import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import '../../../../shared/widgets/folder_tree_dialog.dart';
 import '../../../../shared/widgets/player_gesture_surface.dart';
 import '../../../../shared/widgets/zako_toast.dart';
@@ -57,12 +55,49 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
   late String _activeVideoId;
   late String _activeLocalPath;
   late bool _activeForceOnline;
+  bool _userOverrodeOrientation = false;
+  bool _autoCorrectedOrientationAfterProbe = false;
+  bool _restoredOrientationOnExit = false;
+  ScreenOrientationMode? _activeOrientationMode;
 
   PlayerSessionArgs get _sessionArgs => PlayerSessionArgs(
     videoId: _activeVideoId,
     localPath: _activeLocalPath,
     forceOnline: _activeForceOnline,
   );
+
+  void _applyAutoOrientation(
+    PlayerVideoSize? size, {
+    required bool isProbeCorrection,
+  }) {
+    if (!_windowBridge.supportsScreenOrientation || _userOverrodeOrientation) {
+      return;
+    }
+    if (isProbeCorrection && _autoCorrectedOrientationAfterProbe) {
+      return;
+    }
+    final target = preferredFullscreenOrientationForSize(
+      width: size?.width,
+      height: size?.height,
+    );
+    if (isProbeCorrection || (size != null && size.isValid)) {
+      _autoCorrectedOrientationAfterProbe = true;
+    }
+    if (target == _activeOrientationMode) return;
+    _activeOrientationMode = target;
+    unawaited(_windowBridge.setPreferredScreenOrientation(target));
+  }
+
+  void _restorePortraitOnExit() {
+    if (_restoredOrientationOnExit || !_windowBridge.supportsScreenOrientation) {
+      return;
+    }
+    _restoredOrientationOnExit = true;
+    _activeOrientationMode = ScreenOrientationMode.portrait;
+    unawaited(
+      _windowBridge.setPreferredScreenOrientation(ScreenOrientationMode.portrait),
+    );
+  }
 
   @override
   void initState() {
@@ -80,8 +115,9 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
     Future.microtask(() {
       if (!mounted) return;
       _fullscreenNotifier.setFullscreen(true);
+      final notifier = ref.read(playerSessionProvider(_sessionArgs).notifier);
       if (hasHandoff) {
-        ref.read(playerSessionProvider(_sessionArgs).notifier).applyInitialHandoff(
+        notifier.applyInitialHandoff(
           startSeconds: widget.initialSeconds,
           cdnNode: widget.initialCdnNode,
           initialSpeed: widget.initialSpeed,
@@ -89,6 +125,8 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
           initialPlaying: widget.initialPlaying,
         );
       }
+      final currentSession = ref.read(playerSessionProvider(_sessionArgs));
+      _applyAutoOrientation(currentSession.videoSize, isProbeCorrection: false);
     });
   }
 
@@ -107,18 +145,14 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
   @override
   void dispose() {
     Future.microtask(() => _fullscreenNotifier.setFullscreen(false));
-    if (_windowBridge.supportsScreenOrientation) {
-      unawaited(
-        _windowBridge.setPreferredScreenOrientation(
-          ScreenOrientationMode.systemDefault,
-        ),
-      );
-    }
+    _restorePortraitOnExit();
     super.dispose();
   }
 
   void _exitPlayer() {
     final session = ref.read(playerSessionProvider(_sessionArgs));
+    ref.read(playerSessionProvider(_sessionArgs).notifier).releaseForDetailReturn();
+    _restorePortraitOnExit();
     final payload = PlayerFullscreenReturnPayload(
       videoId: _activeVideoId,
       seconds: session.currentSeconds,
@@ -133,10 +167,14 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
   }
 
   Future<void> _toggleScreenOrientation() async {
-    final orientation = MediaQuery.orientationOf(context);
-    final nextMode = orientation == Orientation.portrait
+    _userOverrodeOrientation = true;
+    final currentIsPortrait = _activeOrientationMode != null
+        ? _activeOrientationMode == ScreenOrientationMode.portrait
+        : MediaQuery.orientationOf(context) == Orientation.portrait;
+    final nextMode = currentIsPortrait
         ? ScreenOrientationMode.landscape
         : ScreenOrientationMode.portrait;
+    _activeOrientationMode = nextMode;
     await _windowBridge.setPreferredScreenOrientation(nextMode);
     if (!mounted) return;
     ZakoToast.show(
@@ -169,13 +207,20 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
       _activeVideoId = target.videoId;
       _activeLocalPath = nextLocalPath;
       _activeForceOnline = false;
+      _userOverrodeOrientation = false;
+      _autoCorrectedOrientationAfterProbe = false;
     });
     Future.microtask(() {
       if (!mounted) return;
-      ref.read(playerSessionProvider(_sessionArgs).notifier).applyInitialHandoff(
+      final nextNotifier = ref.read(playerSessionProvider(_sessionArgs).notifier);
+      nextNotifier.applyInitialHandoff(
         initialSpeed: savedSpeed,
         initialAspectIndex: savedAspect,
         initialPlaying: true,
+      );
+      _applyAutoOrientation(
+        ref.read(playerSessionProvider(_sessionArgs)).videoSize,
+        isProbeCorrection: false,
       );
     });
   }
@@ -298,9 +343,13 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
     }
   }
 
-  double _viewportAspectRatio(int aspectIndex, BoxConstraints constraints) =>
+  double _viewportAspectRatio(
+    int aspectIndex,
+    BoxConstraints constraints,
+    double naturalAspectRatio,
+  ) =>
       switch (aspectIndex) {
-        0 => 16.0 / 9.0,
+        0 => naturalAspectRatio,
         1 => constraints.maxWidth /
             (constraints.maxHeight > 0 ? constraints.maxHeight : 1),
         2 => 16.0 / 9.0,
@@ -311,6 +360,14 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
   Widget build(BuildContext context) {
     final tokens = AppTokens.of(context);
     final icons = AppIcons.of(context);
+    ref.listen<PlayerVideoSize?>(
+      playerSessionProvider(_sessionArgs).select((s) => s.videoSize),
+      (_, next) {
+        if (next != null && next.isValid) {
+          _applyAutoOrientation(next, isProbeCorrection: true);
+        }
+      },
+    );
     final session = ref.watch(playerSessionProvider(_sessionArgs));
     final notifier = ref.read(playerSessionProvider(_sessionArgs).notifier);
 
@@ -350,11 +407,22 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
       isLocalPlayback: session.isLocalPlayback,
       includeVideoDetail: true,
     );
+    final showStatusOverlay =
+        session.isVipLocked || session.playbackError != null;
+    final showTopBar =
+        showStatusOverlay || (session.showControls && !session.isLocked);
+    final showBottomControls =
+        !showStatusOverlay && session.showControls && !session.isLocked;
     final opaqueBlack = tokens.badgeBgColor.withValues(alpha: 1.0);
 
-    return Scaffold(
-      backgroundColor: opaqueBlack,
-      body: LayoutBuilder(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _exitPlayer();
+      },
+      child: Scaffold(
+        backgroundColor: opaqueBlack,
+        body: LayoutBuilder(
         builder: (_, constraints) {
           return PlayerGestureSurface(
             isLocked: session.isLocked,
@@ -381,7 +449,11 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
             onPointerHover: notifier.onPointerHover,
             onEscapePressed: _exitPlayer,
             videoChild: PlayerViewportCanvas(
-              aspectRatio: _viewportAspectRatio(session.aspectIndex, constraints),
+              aspectRatio: _viewportAspectRatio(
+                session.aspectIndex,
+                constraints,
+                session.videoAspectRatio,
+              ),
               fillViewport: session.aspectIndex == 1,
               brightness: session.brightness,
               isPlaying: session.isPlaying,
@@ -400,6 +472,8 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
               vipUnlockDays: video?.vipUnlockDays,
               playbackError: session.playbackError,
               onRetry: notifier.retryPlayback,
+              reserveTopBarSpace: true,
+              useSafeArea: true,
             ),
             hudChild: session.hud == null
                 ? null
@@ -413,53 +487,67 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
                     ),
                     label: session.hud!.label,
                     progress: session.hud!.progress,
-                    topBarVisible: session.showControls && !session.isLocked,
+                    topBarVisible: showTopBar,
                     useSafeArea: true,
                   ),
             overlayChild: Stack(
               fit: StackFit.expand,
               children: [
-                AnimatedOpacity(
-                  opacity: session.showControls ? 1.0 : 0.0,
-                  duration: AppMotion.fast,
-                  child: IgnorePointer(
-                    ignoring: !session.showControls,
-                    child: PlayerLockOverlayButton(
-                      isLocked: session.isLocked,
-                      onToggleLock: notifier.toggleLock,
+                if (!showStatusOverlay)
+                  AnimatedOpacity(
+                    opacity: session.showControls ? 1.0 : 0.0,
+                    duration: AppMotion.fast,
+                    child: IgnorePointer(
+                      ignoring: !session.showControls,
+                      child: PlayerLockOverlayButton(
+                        isLocked: session.isLocked,
+                        onToggleLock: notifier.toggleLock,
+                      ),
+                    ),
+                  ),
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: AnimatedOpacity(
+                    opacity: showTopBar ? 1.0 : 0.0,
+                    duration: AppMotion.fast,
+                    child: IgnorePointer(
+                      ignoring: !showTopBar,
+                      child: PlayerTopBar(
+                        title: video?.title ?? '正在播放',
+                        sourceBadge: sourceBadge,
+                        aspectRatioLabel: session.aspectLabel,
+                        isLocalPlayback: session.isLocalPlayback,
+                        onBack: _exitPlayer,
+                        onCycleAspectRatio: () => ZakoToast.show(
+                          context,
+                          '画面比例: ${notifier.cycleAspectRatio()}',
+                        ),
+                        moreMenuItems: moreMenuItems,
+                        onMoreAction: (action) => _handleMoreMenu(
+                          notifier,
+                          session,
+                          action,
+                          video,
+                        ),
+                        onMenuOpened: notifier.cancelControlsAutoHide,
+                        onMenuClosed: notifier.scheduleControlsAutoHide,
+                      ),
                     ),
                   ),
                 ),
-                AnimatedOpacity(
-                  opacity:
-                      (session.showControls && !session.isLocked) ? 1.0 : 0.0,
-                  duration: AppMotion.fast,
-                  child: IgnorePointer(
-                    ignoring: !(session.showControls && !session.isLocked),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        PlayerTopBar(
-                          title: video?.title ?? '正在播放',
-                          sourceBadge: sourceBadge,
-                          aspectRatioLabel: session.aspectLabel,
-                          isLocalPlayback: session.isLocalPlayback,
-                          onBack: _exitPlayer,
-                          onCycleAspectRatio: () => ZakoToast.show(
-                            context,
-                            '画面比例: ${notifier.cycleAspectRatio()}',
-                          ),
-                          moreMenuItems: moreMenuItems,
-                          onMoreAction: (action) => _handleMoreMenu(
-                            notifier,
-                            session,
-                            action,
-                            video,
-                          ),
-                          onMenuOpened: notifier.cancelControlsAutoHide,
-                          onMenuClosed: notifier.scheduleControlsAutoHide,
-                        ),
-                        PlayerBottomControls(
+                if (!showStatusOverlay)
+                  Positioned(
+                    bottom: 0,
+                    left: 0,
+                    right: 0,
+                    child: AnimatedOpacity(
+                      opacity: showBottomControls ? 1.0 : 0.0,
+                      duration: AppMotion.fast,
+                      child: IgnorePointer(
+                        ignoring: !showBottomControls,
+                        child: PlayerBottomControls(
                           progress: session.progress,
                           bufferedProgress: session.bufferedProgress,
                           isPlaying: session.isPlaying,
@@ -468,13 +556,16 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
                           speed: session.playbackSpeed,
                           onTogglePlayPause: notifier.togglePlayPause,
                           onSeekChanged: (ratio) {
+                            if (session.totalSeconds <= 0) return;
                             final sec = ratio * session.totalSeconds;
                             session.scrubSeconds == null
                                 ? notifier.beginScrub(sec)
                                 : notifier.updateScrub(sec);
                           },
-                          onSeekEnd: (ratio) =>
-                              notifier.commitScrub(ratio * session.totalSeconds),
+                          onSeekEnd: (ratio) {
+                            if (session.totalSeconds <= 0) return;
+                            notifier.commitScrub(ratio * session.totalSeconds);
+                          },
                           onOpenSpeedDialog: () =>
                               _openSpeedDialog(notifier, session.playbackSpeed),
                           onToggleFullscreen: _exitPlayer,
@@ -495,14 +586,14 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
                                   ? _toggleScreenOrientation
                                   : null,
                         ),
-                      ],
+                      ),
                     ),
                   ),
-                ),
               ],
             ),
           );
         },
+      ),
       ),
     );
   }

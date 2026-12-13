@@ -4,7 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/player/player_kernel_adapter.dart'
+import '../../core/player/player_api.dart'
     show PlayerHudKind, PlayerHudState, formatPlaybackTimestamp;
 import '../../core/theme/app_motion.dart';
 
@@ -70,7 +70,12 @@ class SeekBounceGuard {
       _targetSeconds = null;
       return false;
     }
-    return (positionSeconds - target).abs() > 1.5;
+    if ((positionSeconds - target).abs() <= 1.5) {
+      _until = null;
+      _targetSeconds = null;
+      return false;
+    }
+    return true;
   }
 }
 

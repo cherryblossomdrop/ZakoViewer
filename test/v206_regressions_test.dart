@@ -126,27 +126,90 @@ void main() {
         AppVisualStyle.fluentAcrylic,
       ]) {
         for (final brightness in [Brightness.light, Brightness.dark]) {
-          final scheme = AppThemeBuilder.resolveColorScheme(
-            brightness: brightness,
-            useDynamicColor: false,
-            customSeedColor: pinkSeed,
-            visualStyle: style,
-          );
-          final tokens = AppTokens.fromScheme(
-            colorScheme: scheme,
-            style: style,
-            supportsNativeWindowEffects: true,
-          );
-          _expectNeutralGrayscale(scheme.primary);
-          _expectNeutralGrayscale(scheme.surface);
-          _expectNeutralGrayscale(tokens.surfaceColor);
-          _expectNeutralGrayscale(tokens.cardColor);
-          _expectNeutralGrayscale(tokens.heroCardColor);
-          _expectNeutralGrayscale(tokens.menuSurfaceColor);
-          _expectNeutralGrayscale(tokens.ambientStartColor);
-          _expectNeutralGrayscale(tokens.settingsIconColor);
+          for (final native in [true, false]) {
+            final resolvedScheme = AppThemeBuilder.resolveColorScheme(
+              brightness: brightness,
+              useDynamicColor: false,
+              customSeedColor: pinkSeed,
+              visualStyle: style,
+            );
+            final seededScheme = ColorScheme.fromSeed(
+              seedColor: pinkSeed,
+              brightness: brightness,
+            );
+            for (final scheme in [resolvedScheme, seededScheme]) {
+              final tokens = AppTokens.fromScheme(
+                colorScheme: scheme,
+                style: style,
+                supportsNativeWindowEffects: native,
+              );
+              _expectNeutralGrayscale(resolvedScheme.primary);
+              _expectNeutralGrayscale(resolvedScheme.surface);
+              for (final c in [
+                tokens.surfaceColor,
+                tokens.layer1SurfaceColor,
+                tokens.cardColor,
+                tokens.heroCardColor,
+                tokens.navSurfaceColor,
+                tokens.chromeBarColor,
+                tokens.topBarScrolledColor,
+                tokens.controlFillColor,
+                tokens.borderColor,
+                tokens.flyoutBorderColor,
+                tokens.dividerColor,
+                tokens.menuSurfaceColor,
+                tokens.dialogSurfaceColor,
+                tokens.windowBaseVeilColor,
+                tokens.ambientStartColor,
+                tokens.ambientMidColor,
+                tokens.ambientEndColor,
+                tokens.sectionTitleColor,
+                tokens.settingsIconColor,
+              ]) {
+                _expectNeutralGrayscale(c);
+              }
+            }
+          }
         }
       }
+    });
+
+    test('Fluent Mica dark aligns with Fluent Acrylic dark neutral grayscale and differs from MD3 dark', () {
+      final md3DarkScheme = AppThemeBuilder.resolveColorScheme(
+        brightness: Brightness.dark,
+        useDynamicColor: false,
+        visualStyle: AppVisualStyle.material3,
+      );
+      final fluentDarkScheme = AppThemeBuilder.resolveColorScheme(
+        brightness: Brightness.dark,
+        useDynamicColor: false,
+        visualStyle: AppVisualStyle.fluentMica,
+      );
+      final md3Dark = AppTokens.fromScheme(
+        colorScheme: md3DarkScheme,
+        style: AppVisualStyle.material3,
+        supportsNativeWindowEffects: false,
+      );
+      final micaDark = AppTokens.fromScheme(
+        colorScheme: fluentDarkScheme,
+        style: AppVisualStyle.fluentMica,
+        supportsNativeWindowEffects: true,
+      );
+      final acrylicDark = AppTokens.fromScheme(
+        colorScheme: fluentDarkScheme,
+        style: AppVisualStyle.fluentAcrylic,
+        supportsNativeWindowEffects: true,
+      );
+
+      expect(micaDark.layer1SurfaceColor, isNot(md3Dark.surfaceColor));
+      expect(micaDark.surfaceColor, isNot(md3Dark.surfaceColor));
+      expect(
+        micaDark.layer1SurfaceColor.toARGB32() & 0x00FFFFFF,
+        acrylicDark.layer1SurfaceColor.toARGB32() & 0x00FFFFFF,
+      );
+      expect(micaDark.layer1SurfaceColor.a, lessThan(0.5));
+      expect(micaDark.cardColor.a, inInclusiveRange(0.04, 0.08));
+      expect(acrylicDark.cardColor.a, inInclusiveRange(0.04, 0.08));
     });
 
     testWidgets('Windows disables icon/color customization UI and ignores mutators', (tester) async {

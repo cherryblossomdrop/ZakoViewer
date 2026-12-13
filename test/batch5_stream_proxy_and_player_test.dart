@@ -8,13 +8,10 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:zako_viewer/core/config/app_settings_state.dart';
 import 'package:zako_viewer/core/platform/platform_media_control_bridge.dart';
 import 'package:zako_viewer/core/platform/platform_providers.dart';
-import 'package:zako_viewer/core/player/local_stream_proxy.dart';
-import 'package:zako_viewer/core/player/playback_source_coordinator.dart';
-import 'package:zako_viewer/core/player/player_kernel_adapter.dart';
+import 'package:zako_viewer/core/player/player_api.dart';
 import 'package:zako_viewer/data/models/library_models.dart';
 import 'package:zako_viewer/data/models/video_models.dart';
-import 'package:zako_viewer/data/repositories/catalog_repository.dart';
-import 'package:zako_viewer/data/repositories/library_repositories.dart';
+import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import 'package:zako_viewer/features/detail/detail_api.dart';
 import 'package:zako_viewer/features/player/player_api.dart';
 
@@ -54,6 +51,9 @@ class _FakePlayerKernel implements PlayerKernel {
 
   @override
   Stream<bool> get completedStream => completedController.stream;
+
+  @override
+  Stream<PlayerVideoSize> get videoSizeStream => const Stream.empty();
 
   @override
   VideoController? get videoController => null;
@@ -397,14 +397,17 @@ void main() {
       expect(createdKernels, hasLength(1));
       final kernel = createdKernels.first;
 
-      // Auto-resumed from WatchHistoryEntry.playbackPositionMs == 65000ms.
+      // Before duration probe completes, seek is queued rather than sent raw.
       expect(kernel.openedUris, ['https://cdn.example.com/v_kernel.mp4']);
       expect(kernel.autoPlays, [true]);
       expect(kernel.hwDecModes, contains('mediacodec'));
-      expect(kernel.seeks, contains(const Duration(seconds: 65)));
+      expect(kernel.seeks, isEmpty);
 
-      // Live stream updates propagate into PlayerSessionState.
+      // Live stream updates propagate and flush the queued resume seek once ready.
       kernel.durationController.add(const Duration(seconds: 300));
+      await Future<void>.delayed(Duration.zero);
+      expect(kernel.seeks, contains(const Duration(seconds: 65)));
+      kernel.positionController.add(const Duration(seconds: 65));
       kernel.bufferController.add(const Duration(seconds: 120));
       kernel.positionController.add(const Duration(seconds: 80));
       await Future<void>.delayed(const Duration(milliseconds: 10));
@@ -478,6 +481,9 @@ void main() {
       detailNotifier.togglePlayPause();
       expect(detailKernel.playCalls, 1);
       detailNotifier.commitScrub(180);
+      expect(detailKernel.seeks, isEmpty);
+      detailKernel.durationController.add(const Duration(seconds: 300));
+      await Future<void>.delayed(Duration.zero);
       expect(detailKernel.seeks.last, const Duration(seconds: 180));
       detailSub.close();
       await Future<void>.delayed(const Duration(milliseconds: 20));

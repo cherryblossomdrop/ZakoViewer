@@ -3,8 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/search/search_query_parser.dart';
 import '../../../../data/models/library_models.dart';
-import '../../../../data/repositories/catalog_repository.dart';
-import '../../../../data/repositories/library_notifiers.dart';
+import 'package:zako_viewer/data/repositories/repositories_api.dart';
 
 const List<String> _kDayBucketOrder = ['今天', '昨天', '更早'];
 

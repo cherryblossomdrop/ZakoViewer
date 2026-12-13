@@ -14,21 +14,29 @@ import 'package:zako_viewer/core/theme/app_layout.dart';
 import 'package:zako_viewer/core/theme/app_theme.dart';
 import 'package:zako_viewer/core/theme/app_tokens.dart';
 import 'package:zako_viewer/core/theme/app_visual_style.dart';
-import 'package:zako_viewer/features/home/presentation/home_page.dart';
+import 'package:zako_viewer/features/home/home_api.dart';
 import 'package:zako_viewer/shared/widgets/zako_button.dart';
 import 'package:zako_viewer/shared/widgets/zako_card.dart';
 import 'package:zako_viewer/shared/widgets/zako_controls.dart';
+import 'package:zako_viewer/shared/widgets/zako_page_topbar.dart';
 import 'package:zako_viewer/shared/widgets/zako_text_field.dart';
 
-Widget _wrapTheme(Widget child, {AppVisualStyle style = AppVisualStyle.material3}) {
-  final scheme = AppThemeBuilder.resolveColorScheme(brightness: Brightness.light);
+Widget _wrapTheme(
+  Widget child, {
+  AppVisualStyle style = AppVisualStyle.material3,
+  Brightness brightness = Brightness.light,
+}) {
+  final scheme = AppThemeBuilder.resolveColorScheme(
+    brightness: brightness,
+    visualStyle: style,
+  );
   return MaterialApp(
     theme: AppThemeBuilder.buildMaterialTheme(
       colorScheme: scheme,
       visualStyle: style,
-      supportsNativeWindowEffects: false,
+      supportsNativeWindowEffects: style != AppVisualStyle.material3,
     ),
-    home: Scaffold(body: Center(child: child)),
+    home: child is Scaffold ? child : Scaffold(body: Center(child: child)),
   );
 }
 
@@ -146,8 +154,15 @@ void main() {
     expect(acrylic.floatingShadows.single.blurStyle, BlurStyle.outer);
     expect(acrylic.floatingShadows.single.offset, Offset.zero);
     expect(md3.cardOpacity, 1.0);
-    expect(mica.cardOpacity, 0.74);
-    expect(acrylic.cardOpacity, 0.54);
+    expect(mica.cardOpacity, 0.64);
+    expect(acrylic.cardOpacity, 0.50);
+    expect(acrylic.windowBaseVeilColor.a, greaterThanOrEqualTo(0.40));
+    expect(acrylic.layer1SurfaceColor.a, greaterThanOrEqualTo(0.60));
+    expect(acrylic.layer1SurfaceColor.a, greaterThan(acrylic.cardColor.a));
+    expect(
+      (acrylic.heroCardColor.a - acrylic.cardColor.a).abs(),
+      lessThanOrEqualTo(0.06),
+    );
     expect(md3.inkSplashOpacity, 0.10);
     expect(mica.inkSplashOpacity, 0.04);
     expect(md3.groupOuterRadius, 20.0);
@@ -355,6 +370,61 @@ void main() {
     for (final entry in swatches.entries) {
       final argb = HSVColor.fromAHSV(1.0, entry.value, 0.70, 0.86).toColor().toARGB32();
       expect(AndroidCapabilitiesBridge.resolveLauncherIconPreset(true, argb), entry.key);
+    }
+  });
+
+  testWidgets('Fluent ZakoPageTopBar integrates transparently at rest and tints on scroll', (tester) async {
+    for (final style in [AppVisualStyle.fluentMica, AppVisualStyle.fluentAcrylic]) {
+      for (final brightness in [Brightness.light, Brightness.dark]) {
+        await tester.pumpWidget(
+          _wrapTheme(
+            style: style,
+            brightness: brightness,
+            Scaffold(
+              key: ValueKey('${style.name}_${brightness.name}'),
+              appBar: const ZakoPageTopBar(title: '我的', showBackButton: false),
+              body: ListView.builder(
+                itemCount: 30,
+                itemBuilder: (_, index) => SizedBox(
+                  height: 60,
+                  child: Text('Item $index'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final topBarFinder = find.byType(ZakoPageTopBar);
+        final tokens = AppTokens.of(tester.element(topBarFinder));
+        expect(
+          find.descendant(of: topBarFinder, matching: find.byType(BackdropFilter)),
+          findsNothing,
+        );
+
+        final restBox = tester.widget<AnimatedContainer>(
+          find.descendant(
+            of: topBarFinder,
+            matching: find.byType(AnimatedContainer),
+          ).first,
+        );
+        expect((restBox.decoration! as BoxDecoration).color, tokens.transparent);
+
+        await tester.drag(find.byType(ListView), const Offset(0, -180));
+        await tester.pumpAndSettle();
+
+        final scrolledBox = tester.widget<AnimatedContainer>(
+          find.descendant(
+            of: topBarFinder,
+            matching: find.byType(AnimatedContainer),
+          ).first,
+        );
+        expect(
+          (scrolledBox.decoration! as BoxDecoration).color,
+          tokens.topBarScrolledColor,
+        );
+        expect(tester.takeException(), isNull);
+      }
     }
   });
 }

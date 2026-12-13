@@ -5,6 +5,7 @@ export 'src/application/video_detail_session_state.dart'
         PlayerFullscreenReturnPayload,
         PlayerHudKind,
         PlayerHudState,
+        PlayerVideoSize,
         RemoteDetailFetchResult,
         VideoDetailSessionState,
         applyBrightnessStep,

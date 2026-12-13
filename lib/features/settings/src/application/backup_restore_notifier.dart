@@ -7,8 +7,7 @@ import 'package:path/path.dart' as path;
 import '../../../../core/config/app_settings_state.dart';
 import '../../../../core/logger/zako_logger.dart';
 import '../../../../core/platform/platform_providers.dart';
-import '../../../../data/backup/backup_models.dart';
-import '../../../../data/backup/backup_restore_manager.dart';
+import 'package:zako_viewer/data/backup/backup_api.dart';
 
 final backupRestoreManagerProvider = Provider<BackupRestoreManager?>((ref) {
   final db = ref.watch(zakoDatabaseProvider);

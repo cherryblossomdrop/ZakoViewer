@@ -11,7 +11,7 @@ import '../../../../core/logger/zako_logger.dart';
 import '../../../../core/platform/platform_providers.dart';
 import '../../../../core/theme/app_icons.dart';
 import '../../../../core/theme/app_tokens.dart';
-import '../../../../data/repositories/library_notifiers.dart';
+import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import '../../../../shared/widgets/zako_adaptive_overlay.dart';
 import '../../../../shared/widgets/zako_controls.dart';
 import '../../../../shared/widgets/zako_file_browser_dialog.dart';

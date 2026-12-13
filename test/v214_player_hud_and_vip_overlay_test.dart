@@ -12,15 +12,14 @@ import 'package:zako_viewer/core/platform/platform_media_control_bridge.dart';
 import 'package:zako_viewer/core/platform/platform_providers.dart';
 import 'package:zako_viewer/core/platform/platform_storage_bridge.dart';
 import 'package:zako_viewer/core/platform/platform_window_bridge.dart';
-import 'package:zako_viewer/core/player/player_kernel_adapter.dart';
+import 'package:zako_viewer/core/player/player_api.dart';
 import 'package:zako_viewer/core/theme/app_icons.dart';
 import 'package:zako_viewer/core/theme/app_theme.dart';
 import 'package:zako_viewer/core/theme/app_tokens.dart';
 import 'package:zako_viewer/core/theme/app_visual_style.dart';
 import 'package:zako_viewer/data/models/video_models.dart';
-import 'package:zako_viewer/data/repositories/catalog_repository.dart';
-import 'package:zako_viewer/data/repositories/library_repositories.dart';
-import 'package:zako_viewer/data/source/cosav/cos_models.dart';
+import 'package:zako_viewer/data/repositories/repositories_api.dart';
+import 'package:zako_viewer/data/source/source_api.dart';
 import 'package:zako_viewer/features/detail/detail_api.dart';
 import 'package:zako_viewer/features/player/player_api.dart';
 import 'package:zako_viewer/shared/widgets/zako_glass_surface.dart';
@@ -45,6 +44,8 @@ class _StubPlayerKernel implements PlayerKernel {
   Stream<bool> get bufferingStream => _buffering.stream;
   @override
   Stream<bool> get completedStream => _done.stream;
+  @override
+  Stream<PlayerVideoSize> get videoSizeStream => const Stream.empty();
   @override
   VideoController? get videoController => null;
 
@@ -507,6 +508,7 @@ void main() {
       );
       addTearDown(container.dispose);
 
+      // Mobile 16:9 inline VIP locked -> hides bottom controls & lock button, keeps top bar, zero overlap.
       await tester.pumpWidget(
         _wrapThemed(
           style: AppVisualStyle.fluentMica,
@@ -514,7 +516,7 @@ void main() {
           container: container,
           child: const Center(
             child: SizedBox(
-              width: 640,
+              width: 360,
               child: DetailInlinePlayerSection(video: _kVipWithDays),
             ),
           ),
@@ -523,10 +525,27 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 30));
 
+      expect(tester.takeException(), isNull);
+      expect(find.byType(PlayerTopBar), findsOneWidget);
+      expect(find.byType(PlayerBottomControls), findsNothing);
+      expect(find.byType(PlayerLockOverlayButton), findsNothing);
       expect(find.text('VIP 抢先看视频'), findsOneWidget);
       expect(find.text('5 天后解锁观看'), findsOneWidget);
-      expect(find.text('当前线路解析失败，请切换节点或重试'), findsNothing);
+      expect(find.text('重新检测'), findsOneWidget);
+      expect(find.textContaining('当前线路解析失败'), findsNothing);
+      final inlineVipIcons = AppIcons.forStyle(AppVisualStyle.fluentMica);
+      expect(
+        tester.getRect(find.byIcon(inlineVipIcons.vip)).top,
+        greaterThanOrEqualTo(tester.getRect(find.byType(PlayerTopBar)).bottom),
+      );
+      expect(
+        tester.getRect(find.text('重新检测')).bottom,
+        lessThanOrEqualTo(tester.getRect(find.byType(DetailInlinePlayerSection)).bottom),
+      );
+      await tester.tap(find.text('重新检测'));
+      await tester.pump();
 
+      // Fullscreen VIP locked -> hides bottom controls & lock button, keeps top bar, zero overlap.
       await tester.pumpWidget(
         _wrapThemed(
           style: AppVisualStyle.fluentMica,
@@ -542,10 +561,19 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 30));
 
+      expect(tester.takeException(), isNull);
+      expect(find.byType(PlayerTopBar), findsOneWidget);
+      expect(find.byType(PlayerBottomControls), findsNothing);
+      expect(find.byType(PlayerLockOverlayButton), findsNothing);
       expect(find.text('VIP 抢先看视频'), findsOneWidget);
       expect(find.text('暂未开放免费观看'), findsOneWidget);
       expect(find.text('重新检测'), findsOneWidget);
+      expect(
+        tester.getRect(find.byIcon(inlineVipIcons.vip)).top,
+        greaterThanOrEqualTo(tester.getRect(find.byType(PlayerTopBar)).bottom),
+      );
 
+      // Mobile 16:9 inline Error state -> hides bottom controls & lock button, keeps top bar, zero overlap.
       await tester.pumpWidget(
         _wrapThemed(
           style: AppVisualStyle.fluentMica,
@@ -553,7 +581,7 @@ void main() {
           container: container,
           child: const Center(
             child: SizedBox(
-              width: 640,
+              width: 360,
               child: DetailInlinePlayerSection(video: _kFailedRegularVideo),
             ),
           ),
@@ -562,10 +590,92 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 30));
 
+      expect(tester.takeException(), isNull);
+      expect(find.byType(PlayerTopBar), findsOneWidget);
+      expect(find.byType(PlayerBottomControls), findsNothing);
+      expect(find.byType(PlayerLockOverlayButton), findsNothing);
       expect(find.text('当前线路解析失败，请切换节点或重试'), findsOneWidget);
       expect(find.text('重试加载'), findsOneWidget);
+      expect(
+        tester.getRect(find.byIcon(inlineVipIcons.warning)).top,
+        greaterThanOrEqualTo(tester.getRect(find.byType(PlayerTopBar)).bottom),
+      );
+
+      // Fullscreen Error state -> hides bottom controls & lock button, keeps top bar, zero overlap.
+      await tester.pumpWidget(
+        _wrapThemed(
+          style: AppVisualStyle.fluentMica,
+          brightness: Brightness.dark,
+          container: container,
+          child: const SizedBox(
+            width: 800,
+            height: 450,
+            child: PlayerPage(videoId: 'reg_fail'),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 30));
+
+      expect(tester.takeException(), isNull);
+      expect(find.byType(PlayerTopBar), findsOneWidget);
+      expect(find.byType(PlayerBottomControls), findsNothing);
+      expect(find.byType(PlayerLockOverlayButton), findsNothing);
+      expect(find.text('当前线路解析失败，请切换节点或重试'), findsOneWidget);
+      expect(
+        tester.getRect(find.byIcon(inlineVipIcons.warning)).top,
+        greaterThanOrEqualTo(tester.getRect(find.byType(PlayerTopBar)).bottom),
+      );
 
       await _drainTimers(tester);
+    });
+
+    testWidgets('PlayerTopBar uses AppIcons.downloadDone and PlayerBottomControls hides rotate when inline', (tester) async {
+      for (final style in [AppVisualStyle.material3, AppVisualStyle.fluentMica]) {
+        final icons = AppIcons.forStyle(style);
+        await tester.pumpWidget(
+          _wrapThemed(
+            style: style,
+            brightness: Brightness.dark,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                PlayerTopBar(
+                  title: '本地缓存测试',
+                  sourceBadge: '本地缓存 · libmpv',
+                  aspectRatioLabel: '适应',
+                  isLocalPlayback: true,
+                  onBack: () {},
+                  onCycleAspectRatio: () {},
+                  moreMenuItems: const [],
+                  onMoreAction: (_) {},
+                ),
+                PlayerBottomControls(
+                  progress: 0.25,
+                  bufferedProgress: 0.5,
+                  isPlaying: false,
+                  currentLabel: '01:00',
+                  durationLabel: '04:00',
+                  speed: 1.0,
+                  isFullscreen: false,
+                  onTogglePlayPause: () {},
+                  onSeekChanged: (_) {},
+                  onSeekEnd: (_) {},
+                  onOpenSpeedDialog: () {},
+                  onToggleFullscreen: () {},
+                  onRotateOrientation: () {},
+                ),
+              ],
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+
+        expect(find.byIcon(icons.downloadDone), findsOneWidget);
+        expect(find.byIcon(icons.verified), findsNothing);
+        expect(find.byTooltip('旋转屏幕'), findsNothing);
+      }
     });
   });
 }

@@ -6,9 +6,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/platform/platform_providers.dart';
 import '../../../../core/platform/platform_window_bridge.dart';
+import '../../../../core/router/router_api.dart';
 import '../../../../core/theme/app_layout.dart';
 import '../../../../core/theme/app_tokens.dart';
-import '../../../../data/repositories/catalog_repository.dart';
+import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import '../../../../shared/widgets/zako_button.dart';
 import '../../../../shared/widgets/zako_page_topbar.dart';
 import '../application/video_detail_notifier.dart';
@@ -31,8 +32,11 @@ class VideoDetailPage extends ConsumerStatefulWidget {
   ConsumerState<VideoDetailPage> createState() => _VideoDetailPageState();
 }
 
-class _VideoDetailPageState extends ConsumerState<VideoDetailPage> {
+class _VideoDetailPageState extends ConsumerState<VideoDetailPage>
+    with RouteAware {
   late final PlatformWindowBridge _windowBridge;
+  RouteObserver<PageRoute<dynamic>>? _routeObserver;
+  PageRoute<dynamic>? _subscribedRoute;
 
   @override
   void initState() {
@@ -41,7 +45,29 @@ class _VideoDetailPageState extends ConsumerState<VideoDetailPage> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route is PageRoute<dynamic> && route != _subscribedRoute) {
+      _routeObserver?.unsubscribe(this);
+      _routeObserver = ref.read(appRouteObserverProvider);
+      _subscribedRoute = route;
+      _routeObserver?.subscribe(this, route);
+    }
+  }
+
+  @override
+  void didPushNext() {
+    ref
+        .read(videoDetailSessionProvider(widget.videoId).notifier)
+        .pauseForRouteCovered();
+  }
+
+  @override
   void dispose() {
+    _routeObserver?.unsubscribe(this);
+    _routeObserver = null;
+    _subscribedRoute = null;
     if (_windowBridge.supportsScreenOrientation) {
       unawaited(
         _windowBridge.setPreferredScreenOrientation(

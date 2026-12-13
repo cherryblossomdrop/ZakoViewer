@@ -7,8 +7,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'core/config/app_settings_state.dart';
 import 'core/platform/platform_providers.dart';
-import 'core/player/player_kernel_adapter.dart';
-import 'core/router/app_router.dart';
+import 'core/player/player_api.dart';
+import 'core/router/router_api.dart';
 import 'core/theme/app_density.dart';
 import 'core/theme/app_layout.dart';
 import 'core/theme/app_motion.dart';

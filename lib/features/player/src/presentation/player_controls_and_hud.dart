@@ -188,9 +188,10 @@ class PlayerTopBar extends StatelessWidget {
                         if (isLocalPlayback) ...[
                           SizedBox(width: tokens.compact),
                           Icon(
-                            icons.verified,
+                            icons.downloadDone,
                             size: tokens.iconSm,
                             color: tokens.badgeFgColor,
+                            semanticLabel: '已下载',
                           ),
                         ],
                       ],
@@ -392,7 +393,7 @@ class PlayerBottomControls extends StatelessWidget {
                     speed: speed,
                     onTap: onOpenSpeedDialog,
                   ),
-                  if (onRotateOrientation != null) ...[
+                  if (isFullscreen && onRotateOrientation != null) ...[
                     SizedBox(width: gap),
                     ZakoIconButton(
                       tooltip: '旋转屏幕',

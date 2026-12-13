@@ -8,7 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/cdn/cdn_smart_router.dart';
 import '../../../../core/config/app_settings_state.dart';
 import '../../../../core/network/network_client_provider.dart';
-import '../../../../core/player/playback_source_coordinator.dart';
+import '../../../../core/player/player_api.dart';
 import '../../../../core/theme/app_icons.dart';
 import '../../../../core/theme/app_tokens.dart';
 import '../../../../data/models/video_models.dart';

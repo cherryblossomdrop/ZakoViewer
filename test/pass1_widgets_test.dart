@@ -92,12 +92,12 @@ void main() {
 
       expect(find.byType(ZakoWindowTitleBar), findsOneWidget);
 
-      // Verify WinUI 3 expanded (204) vs medium (92) side nav widths.
+      // Verify WinUI 3 expanded (156) vs medium (92) side nav widths.
       container.read(visualStyleProvider.notifier).setStyle(
             AppVisualStyle.fluentMica,
           );
       await tester.pumpAndSettle();
-      expect(tester.getSize(find.byType(ZakoAdaptiveSideNav)).width, 204.0);
+      expect(tester.getSize(find.byType(ZakoAdaptiveSideNav)).width, 156.0);
 
       tester.view.physicalSize = const Size(800, 720);
       await tester.pumpAndSettle();

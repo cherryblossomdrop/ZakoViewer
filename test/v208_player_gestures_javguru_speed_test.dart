@@ -16,16 +16,13 @@ import 'package:zako_viewer/core/platform/platform_media_control_bridge.dart';
 import 'package:zako_viewer/core/platform/platform_providers.dart';
 import 'package:zako_viewer/core/platform/platform_storage_bridge.dart';
 import 'package:zako_viewer/core/platform/platform_window_bridge.dart';
-import 'package:zako_viewer/core/player/playback_source_coordinator.dart';
-import 'package:zako_viewer/core/player/player_kernel_adapter.dart';
+import 'package:zako_viewer/core/player/player_api.dart';
 import 'package:zako_viewer/core/theme/app_icons.dart';
 import 'package:zako_viewer/core/theme/app_theme.dart';
 import 'package:zako_viewer/core/theme/app_visual_style.dart';
 import 'package:zako_viewer/data/models/video_models.dart';
-import 'package:zako_viewer/data/repositories/catalog_repository.dart';
-import 'package:zako_viewer/data/repositories/library_repositories.dart';
-import 'package:zako_viewer/data/source/javguru/jav_guru_parser.dart';
-import 'package:zako_viewer/data/source/javguru/jav_guru_stream_resolver.dart';
+import 'package:zako_viewer/data/repositories/repositories_api.dart';
+import 'package:zako_viewer/data/source/source_api.dart';
 import 'package:zako_viewer/features/detail/detail_api.dart';
 import 'package:zako_viewer/features/player/player_api.dart';
 import 'package:zako_viewer/shared/widgets/player_gesture_surface.dart';
@@ -51,6 +48,8 @@ class _TestPlayerKernel implements PlayerKernel {
   Stream<bool> get bufferingStream => _buffering.stream;
   @override
   Stream<bool> get completedStream => _done.stream;
+  @override
+  Stream<PlayerVideoSize> get videoSizeStream => const Stream.empty();
   @override
   VideoController? get videoController => null;
 

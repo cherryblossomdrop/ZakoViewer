@@ -5,8 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/config/app_settings_state.dart';
 import '../../../../core/platform/platform_providers.dart';
-import '../../../../core/player/playback_source_coordinator.dart';
-import '../../../../core/player/player_kernel_adapter.dart';
+import '../../../../core/player/player_api.dart';
 import '../../../../core/theme/app_icons.dart';
 import '../../../../core/theme/app_tokens.dart';
 import '../../../../data/models/video_models.dart';

@@ -6,6 +6,7 @@ export 'src/application/player_session_notifier.dart'
         PlayerSessionArgs,
         PlayerSessionNotifier,
         PlayerSessionState,
+        PlayerVideoSize,
         formatPlayerTimestamp,
         kPlayerAspectRatioLabels,
         parsePlayerDurationSeconds,

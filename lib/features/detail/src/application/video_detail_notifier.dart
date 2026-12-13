@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,15 +8,11 @@ import 'package:media_kit_video/media_kit_video.dart';
 import '../../../../core/config/app_settings_state.dart';
 import '../../../../core/platform/platform_media_control_bridge.dart';
 import '../../../../core/platform/platform_providers.dart';
-import '../../../../core/player/local_stream_proxy.dart';
-import '../../../../core/player/playback_source_coordinator.dart';
-import '../../../../core/player/player_kernel_adapter.dart';
+import '../../../../core/player/player_api.dart';
 import '../../../../data/models/library_models.dart';
 import '../../../../data/models/video_models.dart';
-import '../../../../data/repositories/catalog_repository.dart';
-import '../../../../data/repositories/library_notifiers.dart';
-import '../../../../data/repositories/library_repositories.dart';
-import '../../../../data/source/video_data_source.dart';
+import 'package:zako_viewer/data/repositories/repositories_api.dart';
+import 'package:zako_viewer/data/source/source_api.dart';
 import '../../../../shared/widgets/player_gesture_surface.dart';
 import '../../../player/player_api.dart' show isVideoVipEarlyAccessLocked;
 import 'video_detail_session_state.dart';
@@ -34,18 +31,49 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState> {
   Future<void>? _inFlightDetail;
 
   PlayerKernelSessionController? _kernelController;
+  late PlayerSessionCoordinator _coordinator;
   late PlatformMediaControlBridge _mediaBridge;
   late HistoryRepository _historyRepo;
   VideoItem? _activeVideo;
   List<WatchHistoryEntry> _cachedHistoryEntries = const [];
+  String? _offlineSessionId;
   bool _incognitoAtSession = false, _hasUserInteracted = false, _hasUserAdjustedBrightness = false,
       _hasUserAdjustedVolume = false, _isInFullscreenHandoff = false;
   double _lastPositionSeconds = 0.0, _lastTotalSeconds = 0.0;
 
   VideoController? get videoController => _kernelController?.videoController;
+  bool get _canSeekNow => !state.hasKernel || state.isPrepared || state.totalSeconds > 0;
+
+  PlayerKernelCallbacks _buildKernelCallbacks() => PlayerKernelCallbacks(
+        onPosition: (sec) {
+          if (!ref.mounted || state.isHorizontalSeeking || state.scrubSeconds != null || _seekGuard.shouldIgnore(sec)) return;
+          _lastPositionSeconds = sec;
+          state = state.copyWith(currentSeconds: sec);
+        },
+        onDuration: (total) { if (ref.mounted) _applyProbedDuration(total); },
+        onBuffer: (buf) { if (ref.mounted) state = state.copyWith(bufferedSeconds: buf); },
+        onPlaying: (playing) { if (ref.mounted) state = state.copyWith(isPlaying: playing); },
+        onBuffering: (b) { if (ref.mounted) state = state.copyWith(isBuffering: b); },
+        onVideoSize: (size) { if (ref.mounted) state = state.copyWith(videoSize: size); },
+        onPreparedChanged: (prepared) { if (ref.mounted) state = state.copyWith(isPrepared: prepared); },
+        onPendingSeekFlushed: (target) { if (ref.mounted) _seekGuard.arm(target); },
+        onAudioExcluded: () {
+          if (!ref.mounted) return;
+          _timers.cancelPlayback();
+          _timers.cancelOverlayHide();
+          if (state.isPlaying) state = state.copyWith(isPlaying: false);
+        },
+        onCompleted: () {
+          if (!ref.mounted) return;
+          _timers.cancelOverlayHide();
+          state = state.copyWith(isPlaying: false, showOverlay: true);
+        },
+      );
 
   @override
   VideoDetailSessionState build() {
+    _coordinator = ref.read(playerSessionCoordinatorProvider);
+    _coordinator.registerOwnerAlive(this);
     _mediaBridge = ref.read(platformMediaControlBridgeProvider);
     _historyRepo = ref.read(historyRepositoryProvider);
     _cachedHistoryEntries = ref.read(watchHistoryStoreProvider);
@@ -54,7 +82,7 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState> {
     ref.listen<String>(settingsProvider.select((s) => s.hwDecMode), (_, n) => _kernelController?.setHardwareDecoding(n));
     ref.listen<String>(settingsProvider.select((s) => s.defaultEngine), (p, n) {
       final ctrl = _kernelController;
-      if (p != null && p != n && ctrl != null && ctrl.hasOpened) {
+      if (p != null && p != n && ctrl != null && ctrl.hasOpened && ctrl.isOwnedBy(this)) {
         ctrl.resetOpenedFlag();
         unawaited(_openResolvedSource());
       }
@@ -97,25 +125,45 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState> {
     }
 
     if (hasKernel) {
+      final reclaimed = _coordinator.claimReturnHandoff(videoId: videoId, newOwner: this);
+      if (reclaimed != null) {
+        _kernelController = reclaimed.controller..attachCallbacks(this, _buildKernelCallbacks());
+        _gesture.preLongPressSpeed = reclaimed.speed;
+        _lastPositionSeconds = reclaimed.currentSeconds;
+        _lastTotalSeconds = reclaimed.totalSeconds > 0 ? reclaimed.totalSeconds : totalSeconds;
+        if (reclaimed.isPlaying) {
+          _timers.armOverlayAutoHide(() { if (ref.mounted && state.isPlaying) state = state.copyWith(showOverlay: false); });
+        }
+        return VideoDetailSessionState(
+          videoId: videoId, isPlaying: reclaimed.isPlaying, isBuffering: reclaimed.controller.isBuffering,
+          aspectIndex: reclaimed.aspectIndex, speed: reclaimed.speed,
+          totalSeconds: _lastTotalSeconds, currentSeconds: reclaimed.currentSeconds,
+          bufferedSeconds: reclaimed.bufferedSeconds, hasKernel: true,
+          isPrepared: reclaimed.controller.isPrepared, videoSize: reclaimed.videoSize,
+          isLocalFileOverride: reclaimed.isLocalFileOverride,
+          selectedCdnNode: reclaimed.selectedCdnNode,
+          activeNodeLabel: reclaimed.activeNodeLabel ?? initialLines.firstOrNull?.name,
+          isLoadingDetail: needsRemoteDetail,
+        );
+      }
+
       _kernelController = PlayerKernelSessionController(
-        kernel: kernelFactory(), streamProxy: ref.read(localStreamProxyProvider), videoId: videoId,
-        onPosition: (sec) {
-          if (!ref.mounted || state.isHorizontalSeeking || state.scrubSeconds != null || _seekGuard.shouldIgnore(sec)) return;
-          _lastPositionSeconds = sec;
-          state = state.copyWith(currentSeconds: sec);
-        },
-        onDuration: (total) { if (ref.mounted) _applyProbedDuration(total); },
-        onBuffer: (buf) { if (ref.mounted) state = state.copyWith(bufferedSeconds: buf); },
-        onPlaying: (playing) { if (ref.mounted) state = state.copyWith(isPlaying: playing); },
-        onBuffering: (b) { if (ref.mounted) state = state.copyWith(isBuffering: b); },
-        onCompleted: () {
-          if (!ref.mounted) return;
-          _timers.cancelOverlayHide();
-          state = state.copyWith(isPlaying: false, showOverlay: true);
-        },
+        kernel: kernelFactory(), streamProxy: ref.read(localStreamProxyProvider),
+        videoId: videoId, owner: this, coordinator: _coordinator, callbacks: _buildKernelCallbacks(),
       );
       _timers.armOverlayAutoHide(() { if (ref.mounted && state.isPlaying) state = state.copyWith(showOverlay: false); });
       Future.microtask(() => _openResolvedSource(deferIfEmpty: !hasStreams && needsRemoteDetail));
+    } else {
+      _offlineSessionId = 'detail_offline_${identityHashCode(this)}';
+      _coordinator.registerSession(
+        _offlineSessionId!,
+        onForcePause: () {
+          if (!ref.mounted) return;
+          _timers.cancelPlayback();
+          _timers.cancelOverlayHide();
+          if (state.isPlaying) state = state.copyWith(isPlaying: false);
+        },
+      );
     }
 
     return VideoDetailSessionState(
@@ -126,18 +174,20 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState> {
   }
 
   void _applyProbedDuration(double total) {
-    if (total <= 0) return;
+    final knownSec = math.max(state.totalSeconds, parseDetailDurationSeconds(_activeVideo?.duration ?? '').toDouble());
+    if (isSuspiciousDurationCollapse(probedSeconds: total, knownSeconds: knownSec)) return;
     _lastTotalSeconds = total;
     state = state.copyWith(totalSeconds: total);
     healVideoDurationOnProbe(
       ref: ref, videoId: videoId, activeVideo: _activeVideo,
       totalSeconds: total, onUpdatedVideo: (v) => _activeVideo = v,
+      knownDurationSeconds: knownSec, isLocalFile: state.isLocalPlayback,
     );
   }
 
   Future<void> _openResolvedSource({double? resumeSeconds, bool deferIfEmpty = false}) async {
     final controller = _kernelController;
-    if (!ref.mounted || controller == null || controller.hasOpened) return;
+    if (!ref.mounted || controller == null || controller.hasOpened || !controller.isOwnedBy(this)) return;
     final video = _activeVideo ?? ref.read(videosByIdProvider)[videoId];
     _activeVideo = video;
     final isLive = ref.read(liveNetworkModeProvider);
@@ -200,6 +250,11 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState> {
     _timers.cancelAll();
     _detailCancelToken?.cancel('VideoDetailNotifier disposed');
     _detailCancelToken = null;
+    _coordinator.markOwnerDisposed(this);
+    _coordinator.cancelFullscreenHandoffIfUnclaimed(videoId, this);
+    if (_offlineSessionId != null) {
+      _coordinator.unregisterSession(_offlineSessionId!);
+    }
     unawaited(_mediaBridge.resetBrightness());
     if (_activeVideo != null && _hasUserInteracted) {
       persistWatchHistoryProgress(
@@ -210,7 +265,9 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState> {
     }
     final controller = _kernelController;
     _kernelController = null;
-    if (controller != null) unawaited(controller.dispose());
+    if (controller != null && controller.isOwnedBy(this)) {
+      unawaited(controller.dispose());
+    }
   }
 
   Future<void> refreshRemoteDetail() {
@@ -347,6 +404,7 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState> {
       nextPlaying ? _kernelController?.play() : _kernelController?.pause();
       if (!nextPlaying) _recordProgress(nextCurrent);
     } else if (nextPlaying) {
+      if (_offlineSessionId != null) _coordinator.claimActivePlayback(_offlineSessionId!);
       _startOfflineTicker();
     } else {
       _timers.cancelPlayback();
@@ -386,6 +444,7 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState> {
   }
 
   void beginScrub(double seconds) {
+    if (!_canSeekNow) return;
     _timers.cancelOverlayHide();
     state = state.copyWith(scrubSeconds: clampPlayerSeekSeconds(seconds, state.totalSeconds));
   }
@@ -393,8 +452,9 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState> {
   void updateScrub(double seconds) => beginScrub(seconds);
 
   void commitScrub(double seconds) {
+    if (!_canSeekNow) return;
     final committed = clampPlayerSeekSeconds(seconds, state.totalSeconds);
-    _seekGuard.arm(committed);
+    if (state.isPrepared || !state.hasKernel) _seekGuard.arm(committed);
     state = state.copyWith(currentSeconds: committed, clearScrub: true);
     _kernelController?.seekSeconds(committed);
     _recordProgress(committed);
@@ -402,13 +462,13 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState> {
   }
 
   void beginHorizontalSeek() {
-    if (state.isLocked) return;
+    if (state.isLocked || !_canSeekNow) return;
     _gesture.beginHorizontal(state.currentSeconds);
     state = state.copyWith(isHorizontalSeeking: true, scrubSeconds: state.currentSeconds);
   }
 
   void updateHorizontalSeek(double deltaPx, double viewportWidth) {
-    if (state.isLocked || !state.isHorizontalSeeking) return;
+    if (state.isLocked || !state.isHorizontalSeeking || !_canSeekNow) return;
     final res = _gesture.updateHorizontal(deltaPx, viewportWidth, state.totalSeconds);
     state = state.copyWith(scrubSeconds: res.target);
     _showTransientHud(res.hud);
@@ -417,17 +477,17 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState> {
   void endHorizontalSeek() {
     if (!state.isHorizontalSeeking) return;
     final committed = state.scrubSeconds ?? state.currentSeconds;
-    _seekGuard.arm(committed);
+    if (state.isPrepared || !state.hasKernel) _seekGuard.arm(committed);
     state = state.copyWith(isHorizontalSeeking: false, currentSeconds: committed, clearScrub: true);
     _kernelController?.seekSeconds(committed);
     _recordProgress(committed);
   }
 
   void seekBySeconds(double deltaSeconds) {
-    if (state.isLocked) return;
+    if (state.isLocked || !_canSeekNow) return;
     final anchor = state.currentSeconds;
     final next = clampPlayerSeekSeconds(anchor + deltaSeconds, state.totalSeconds);
-    _seekGuard.arm(next);
+    if (state.isPrepared || !state.hasKernel) _seekGuard.arm(next);
     state = state.copyWith(currentSeconds: next, clearScrub: true);
     _kernelController?.seekSeconds(next);
     _recordProgress(next);
@@ -483,6 +543,47 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState> {
 
   void toggleCommentsExpanded() => state = state.copyWith(areCommentsExpanded: !state.areCommentsExpanded);
 
+  /// Stages the active kernel for seamless zero-reload fullscreen takeover.
+  void prepareFullscreenHandoff() {
+    _isInFullscreenHandoff = true;
+    _timers.cancelPlayback();
+    _timers.cancelOverlayHide();
+    final ctrl = _kernelController;
+    if (state.hasKernel && ctrl != null && ctrl.isOwnedBy(this)) {
+      _coordinator.stageFullscreenHandoff(FullscreenSessionHandoff(
+        controller: ctrl, fromOwner: this, videoId: videoId,
+        isPlaying: state.isPlaying, currentSeconds: state.currentSeconds,
+        totalSeconds: state.totalSeconds, bufferedSeconds: state.bufferedSeconds,
+        speed: state.speed, aspectIndex: state.aspectIndex,
+        selectedCdnNode: state.selectedCdnNode, activeNodeLabel: state.activeNodeLabel,
+        isLocalFileOverride: state.isLocalFileOverride, videoSize: state.videoSize,
+      ));
+    } else if (state.isPlaying) {
+      state = state.copyWith(isPlaying: false);
+    }
+    if (_hasUserInteracted) _recordProgress(state.currentSeconds);
+  }
+
+  void cancelFullscreenHandoffIfUnclaimed() {
+    _isInFullscreenHandoff = false;
+    _coordinator.cancelFullscreenHandoffIfUnclaimed(videoId, this);
+  }
+
+  /// Pauses inline playback when another PageRoute covers this detail page.
+  void pauseForRouteCovered() {
+    if (_isInFullscreenHandoff) return;
+    _timers.cancelPlayback();
+    _timers.cancelOverlayHide();
+    Future.microtask(() {
+      if (!ref.mounted || _isInFullscreenHandoff) return;
+      if (state.hasKernel && _kernelController?.isOwnedBy(this) == true) {
+        _kernelController?.pause();
+      }
+      if (state.isPlaying) state = state.copyWith(isPlaying: false);
+      if (_hasUserInteracted) _recordProgress(state.currentSeconds);
+    });
+  }
+
   void pauseForFullscreen() {
     _isInFullscreenHandoff = true;
     _timers.cancelPlayback();
@@ -494,9 +595,39 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState> {
 
   void syncFromFullscreen(Object? result) {
     _isInFullscreenHandoff = false;
+    _coordinator.cancelFullscreenHandoffIfUnclaimed(videoId, this);
+    final reclaimed = _coordinator.claimReturnHandoff(videoId: videoId, newOwner: this);
     final payload = parseFullscreenReturnPayload(
       result, currentSpeed: state.speed, currentAspectIndex: state.aspectIndex,
     );
+
+    if (reclaimed != null) {
+      _kernelController = reclaimed.controller..attachCallbacks(this, _buildKernelCallbacks());
+      final speed = payload?.speed ?? reclaimed.speed;
+      final aspectIndex = payload?.aspectIndex ?? reclaimed.aspectIndex;
+      final nextSec = clampPlayerSeekSeconds(
+        payload?.seconds ?? reclaimed.currentSeconds,
+        reclaimed.totalSeconds > 0 ? reclaimed.totalSeconds : state.totalSeconds,
+      );
+      final nextPlaying = payload?.isPlaying ?? reclaimed.isPlaying;
+      final normNode = (payload?.selectedCdnNode ?? reclaimed.selectedCdnNode ?? '').trim();
+      final nextTotal = reclaimed.totalSeconds > 0 ? reclaimed.totalSeconds : state.totalSeconds;
+      _gesture.preLongPressSpeed = speed;
+      _lastPositionSeconds = nextSec;
+      _lastTotalSeconds = nextTotal;
+      state = state.copyWith(
+        currentSeconds: nextSec, totalSeconds: nextTotal, bufferedSeconds: reclaimed.bufferedSeconds,
+        clearScrub: true, speed: speed, aspectIndex: aspectIndex,
+        selectedCdnNode: normNode.isNotEmpty ? normNode : null,
+        activeNodeLabel: reclaimed.activeNodeLabel ?? (normNode.isNotEmpty ? normNode : null),
+        isLocalFileOverride: reclaimed.isLocalFileOverride, videoSize: reclaimed.videoSize,
+        isPrepared: reclaimed.controller.isPrepared, isPlaying: nextPlaying,
+      );
+      if (nextPlaying) scheduleOverlayAutoHide();
+      _recordProgress(nextSec);
+      return;
+    }
+
     if (payload == null) return;
     final clamped = clampPlayerSeekSeconds(payload.seconds, state.totalSeconds);
     _seekGuard.arm(clamped);

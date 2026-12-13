@@ -13,17 +13,15 @@ import 'package:zako_viewer/core/platform/platform_media_control_bridge.dart';
 import 'package:zako_viewer/core/platform/platform_providers.dart';
 import 'package:zako_viewer/core/platform/platform_storage_bridge.dart';
 import 'package:zako_viewer/core/platform/platform_window_bridge.dart';
-import 'package:zako_viewer/core/player/playback_queue_provider.dart';
-import 'package:zako_viewer/core/player/player_kernel_adapter.dart';
-import 'package:zako_viewer/core/router/app_router.dart';
+import 'package:zako_viewer/core/player/player_api.dart';
+import 'package:zako_viewer/core/router/router_api.dart';
 import 'package:zako_viewer/core/theme/app_icons.dart';
 import 'package:zako_viewer/core/theme/app_theme.dart';
 import 'package:zako_viewer/core/theme/app_tokens.dart';
 import 'package:zako_viewer/core/theme/app_visual_style.dart';
 import 'package:zako_viewer/data/models/library_models.dart';
 import 'package:zako_viewer/data/models/video_models.dart';
-import 'package:zako_viewer/data/repositories/catalog_repository.dart';
-import 'package:zako_viewer/data/repositories/library_repositories.dart';
+import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import 'package:zako_viewer/features/detail/detail_api.dart';
 import 'package:zako_viewer/features/player/player_api.dart';
 import 'package:zako_viewer/shared/widgets/player_gesture_surface.dart';
@@ -116,6 +114,7 @@ class _StubPlayerKernel implements PlayerKernel {
   @override Stream<bool> get playingStream => _play.stream;
   @override Stream<bool> get bufferingStream => _buffering.stream;
   @override Stream<bool> get completedStream => _done.stream;
+  @override Stream<PlayerVideoSize> get videoSizeStream => const Stream.empty();
   @override VideoController? get videoController => null;
   @override
   Future<void> open(String uriOrPath, {Map<String, String> headers = const {}, bool autoPlay = true}) async =>
@@ -402,7 +401,7 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(const Duration(seconds: 5));
 
-        // 3b. Mobile bridge shows rotate button, flips orientation, switches in fullscreen, and resets on exit.
+        // 3b. Mobile inline player hides rotate button, while fullscreen preserves rotate & restores portrait on exit.
         tester.view.physicalSize = const Size(390, 844);
         final mobileBridge = NoopWindowBridge()
           ..supportsOrientationOverride = true;
@@ -423,24 +422,27 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 350));
 
-        expect(find.byTooltip('旋转屏幕'), findsOneWidget);
+        expect(find.byTooltip('旋转屏幕'), findsNothing);
         expect(find.byTooltip('上一个视频'), findsOneWidget);
         expect(find.byTooltip('下一个视频'), findsOneWidget);
 
-        await tester.tap(find.byTooltip('旋转屏幕'));
-        await tester.pump();
-        expect(mobileBridge.lastOrientationMode, ScreenOrientationMode.landscape);
-
-        // Enter fullscreen -> verify next/prev switch in-place to vid_3 (last item: next hidden).
+        // Enter fullscreen -> rotate button is shown and toggles orientation, prev/next switch to vid_3.
         await tester.tap(find.byTooltip('全屏播放'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 350));
         final playerPage = find.byType(PlayerPage);
         expect(playerPage, findsOneWidget);
-        expect(
-          find.descendant(of: playerPage, matching: find.byTooltip('旋转屏幕')),
-          findsOneWidget,
+        final fullscreenRotate = find.descendant(
+          of: playerPage,
+          matching: find.byTooltip('旋转屏幕'),
         );
+        expect(fullscreenRotate, findsOneWidget);
+        await tester.tap(fullscreenRotate);
+        await tester.pump();
+        expect(mobileBridge.lastOrientationMode, ScreenOrientationMode.portrait);
+        await tester.tap(fullscreenRotate);
+        await tester.pump();
+        expect(mobileBridge.lastOrientationMode, ScreenOrientationMode.landscape);
 
         await tester.tap(
           find.descendant(of: playerPage, matching: find.byTooltip('下一个视频')),
@@ -467,7 +469,7 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 600));
         await tester.pump(const Duration(milliseconds: 350));
-        expect(mobileBridge.lastOrientationMode, ScreenOrientationMode.systemDefault);
+        expect(mobileBridge.lastOrientationMode, ScreenOrientationMode.portrait);
         expect(find.byType(VideoDetailPage), findsOneWidget);
         expect(find.text('测试视频三：第三集'), findsWidgets);
 

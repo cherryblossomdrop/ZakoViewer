@@ -93,6 +93,8 @@ class MultiSelectTopBar extends StatelessWidget implements PreferredSizeWidget {
 
     return ZakoChromeBarSurface(
       showBottomBorder: true,
+      enableBlur: false,
+      colorOverride: tokens.topBarScrolledColor,
       child: SafeArea(
         bottom: false,
         child: SizedBox(

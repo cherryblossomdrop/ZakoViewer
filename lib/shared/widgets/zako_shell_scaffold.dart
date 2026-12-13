@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -161,19 +163,22 @@ class _Layer1ContentPane extends StatelessWidget {
         : BorderRadius.zero;
     final hasChromeBorder = hasSideNav && tokens.chromeBorderWidth > 0;
 
-    return ClipRRect(
-      borderRadius: borderRadius,
-      child: CustomPaint(
-        foregroundPainter: hasChromeBorder
-            ? _Layer1CornerBorderPainter(
-                radius: resolvedRadius,
-                borderColor: tokens.borderColor,
-                borderWidth: tokens.chromeBorderWidth,
-              )
-            : null,
-        child: ColoredBox(
-          color: tokens.layer1SurfaceColor,
-          child: child,
+    return RepaintBoundary(
+      child: ClipRRect(
+        borderRadius: borderRadius,
+        clipBehavior: Clip.antiAlias,
+        child: CustomPaint(
+          foregroundPainter: hasChromeBorder
+              ? _Layer1CornerBorderPainter(
+                  radius: resolvedRadius,
+                  borderColor: tokens.borderColor,
+                  borderWidth: tokens.chromeBorderWidth,
+                )
+              : null,
+          child: ColoredBox(
+            color: tokens.layer1SurfaceColor,
+            child: RepaintBoundary(child: child),
+          ),
         ),
       ),
     );
@@ -198,11 +203,12 @@ class _Layer1CornerBorderPainter extends CustomPainter {
     if (radius <= 0) {
       path.lineTo(half, 0.0);
     } else {
+      final innerRadius = math.max(0.0, radius - half);
       path
-        ..lineTo(half, radius + half)
+        ..lineTo(half, radius)
         ..arcToPoint(
-          Offset(radius + half, half),
-          radius: Radius.circular(radius),
+          Offset(radius, half),
+          radius: Radius.circular(innerRadius),
           clockwise: true,
         )
         ..lineTo(size.width, half);

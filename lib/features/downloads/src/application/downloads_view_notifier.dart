@@ -4,8 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/config/app_settings_state.dart';
 import '../../../../core/platform/platform_providers.dart';
 import '../../../../data/models/library_models.dart';
-import '../../../../data/repositories/catalog_repository.dart';
-import '../../../../data/repositories/library_notifiers.dart';
+import 'package:zako_viewer/data/repositories/repositories_api.dart';
 
 /// Immutable UI state for the Downloads page tabs and batch selection.
 @immutable

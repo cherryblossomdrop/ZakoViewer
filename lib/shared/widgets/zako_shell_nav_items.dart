@@ -139,7 +139,7 @@ class _WinUiSideNavItemState extends State<_WinUiSideNavItem> {
                       duration: AppMotion.fast,
                       width: tokens.navAccentThickness,
                       height: widget.selected ? tokens.navAccentLength : 0,
-                      margin: EdgeInsets.only(right: tokens.md),
+                      margin: EdgeInsets.only(right: tokens.intermediate),
                       decoration: BoxDecoration(
                         color: colorScheme.primary,
                         borderRadius: BorderRadius.circular(
@@ -154,7 +154,7 @@ class _WinUiSideNavItemState extends State<_WinUiSideNavItem> {
                       size: tokens.iconMediumLarge,
                       color: widget.selected ? colorScheme.primary : fgColor,
                     ),
-                    SizedBox(width: tokens.md),
+                    SizedBox(width: tokens.intermediate),
                     Expanded(
                       child: Text(
                         widget.destination.label,
@@ -168,6 +168,7 @@ class _WinUiSideNavItemState extends State<_WinUiSideNavItem> {
                         ),
                       ),
                     ),
+                    SizedBox(width: tokens.sm),
                   ],
                 ),
               )

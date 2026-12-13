@@ -224,7 +224,7 @@ class ZakoAdaptiveSideNav extends ConsumerWidget {
             return Center(
               child: SingleChildScrollView(
                 padding: EdgeInsets.symmetric(
-                  horizontal: extended ? tokens.md : tokens.intermediate,
+                  horizontal: tokens.intermediate,
                   vertical: tokens.sm,
                 ),
                 child: Column(
@@ -237,7 +237,7 @@ class ZakoAdaptiveSideNav extends ConsumerWidget {
           }
           return Padding(
             padding: EdgeInsets.symmetric(
-              horizontal: extended ? tokens.md : tokens.intermediate,
+              horizontal: tokens.intermediate,
               vertical: tokens.md,
             ),
             child: Column(

@@ -9,9 +9,7 @@ import 'package:zako_viewer/core/logger/zako_logger.dart';
 import 'package:zako_viewer/core/search/search_query_parser.dart';
 import 'package:zako_viewer/core/share/share_cipher_codec.dart';
 import 'package:zako_viewer/data/models/video_models.dart';
-import 'package:zako_viewer/data/repositories/catalog_repository.dart';
-import 'package:zako_viewer/data/repositories/library_notifiers.dart';
-import 'package:zako_viewer/data/repositories/library_repositories.dart';
+import 'package:zako_viewer/data/repositories/repositories_api.dart';
 
 void main() {
   group('ZakoLogger & FileLogSink', () {

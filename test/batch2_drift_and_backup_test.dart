@@ -9,13 +9,9 @@ import 'package:sqlite3/sqlite3.dart' as sq;
 import 'package:zako_viewer/core/duration/video_duration_manager.dart';
 import 'package:zako_viewer/core/platform/platform_providers.dart';
 import 'package:zako_viewer/core/platform/platform_storage_bridge.dart';
-import 'package:zako_viewer/data/backup/backup_models.dart';
-import 'package:zako_viewer/data/backup/backup_restore_manager.dart';
-import 'package:zako_viewer/data/local/zako_database.dart';
-import 'package:zako_viewer/data/local/zako_db_models.dart';
-import 'package:zako_viewer/data/repositories/drift_library_repositories.dart';
-import 'package:zako_viewer/data/repositories/library_notifiers.dart';
-import 'package:zako_viewer/data/repositories/library_repositories.dart';
+import 'package:zako_viewer/data/backup/backup_api.dart';
+import 'package:zako_viewer/data/local/local_api.dart';
+import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import 'package:zako_viewer/features/settings/settings_api.dart';
 
 Future<Directory> _makeTempDir(String prefix) async {

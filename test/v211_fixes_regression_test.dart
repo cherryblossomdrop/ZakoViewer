@@ -12,12 +12,13 @@ import 'package:zako_viewer/core/platform/platform_window_bridge.dart';
 import 'package:zako_viewer/core/theme/app_theme.dart';
 import 'package:zako_viewer/core/theme/app_tokens.dart';
 import 'package:zako_viewer/core/theme/app_visual_style.dart';
-import 'package:zako_viewer/data/backup/backup_models.dart';
+import 'package:zako_viewer/data/backup/backup_api.dart';
 import 'package:zako_viewer/features/player/player_api.dart';
 import 'package:zako_viewer/features/settings/settings_api.dart';
 import 'package:zako_viewer/shared/widgets/zako_button.dart';
 import 'package:zako_viewer/shared/widgets/zako_card.dart';
 import 'package:zako_viewer/shared/widgets/zako_dropdown.dart';
+import 'package:zako_viewer/shared/widgets/zako_glass_surface.dart';
 import 'package:zako_viewer/shared/widgets/zako_page_topbar.dart';
 import 'package:zako_viewer/shared/widgets/zako_toast.dart';
 
@@ -205,7 +206,16 @@ void main() {
           expect(acrylic.navSurfaceColor.a, lessThan(mica.navSurfaceColor.a));
           expect(acrylic.flyoutBorderColor.a, greaterThan(mica.flyoutBorderColor.a));
           if (native) {
-            expect(acrylic.windowBaseVeilColor.a, lessThanOrEqualTo(0.25));
+            expect(
+              acrylic.windowBaseVeilColor.a,
+              inInclusiveRange(0.25, 0.55),
+            );
+            if (brightness == Brightness.light) {
+              expect(
+                acrylic.windowBaseVeilColor.a,
+                greaterThanOrEqualTo(0.40),
+              );
+            }
           }
 
           for (final c in [
@@ -263,6 +273,10 @@ void main() {
                   useSafeArea: false,
                 ),
                 const GestureHudOverlay(icon: Icons.volume_up, label: '80%'),
+                const ZakoChromeBarSurface(
+                  enableBlur: true,
+                  child: SizedBox(height: 24, width: 120),
+                ),
               ],
             ),
           ),
@@ -273,6 +287,13 @@ void main() {
       expect(
         find.descendant(
           of: find.byType(ZakoPageTopBar),
+          matching: find.byType(BackdropFilter),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(ZakoChromeBarSurface),
           matching: find.byType(BackdropFilter),
         ),
         findsOneWidget,

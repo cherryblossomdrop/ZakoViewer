@@ -14,7 +14,7 @@ import 'package:zako_viewer/core/theme/app_tokens.dart';
 import 'package:zako_viewer/core/theme/app_visual_style.dart';
 import 'package:zako_viewer/features/favorites/favorites_api.dart';
 import 'package:zako_viewer/features/history/history_api.dart';
-import 'package:zako_viewer/features/home/presentation/home_page.dart';
+import 'package:zako_viewer/features/home/home_api.dart';
 import 'package:zako_viewer/features/settings/settings_api.dart';
 import 'package:zako_viewer/shared/widgets/multi_select_top_bar.dart';
 import 'package:zako_viewer/shared/widgets/zako_card.dart';

@@ -88,7 +88,7 @@
 - **应用标识与版本基线**：
   - Android `applicationId` 固定为 `moe.zako.viewer`，应用显示名固定为 `ZakoViewer`（严禁使用 `com.example`）。
   - 跨平台重写版从 `2.0.0+80`（顺延原版 `versionCode = 79`）起步；**在应用达到实际可用状态前，所有迭代均停留在 `2.0.x` 系列**（仅递增补丁位与构建号），不提前升级至 `2.1.0`。
-- **索引增量实测同步（严禁全量读码）**：每次增删改源码文件后，先运行 `scripts/index_delta.ps1` 获取自 `LAST_INDEXED_COMMIT` 起的增量变更清单（`A`/`M`/`D`/`R`）、实测行数与 5 分区统计，仅读取变更文件局部更新 `CODEBASE_INDEX.md` 并刷新顶部统计与 `LAST_INDEXED_COMMIT`（严禁读取未变更源码文件）。
+- **索引增量实测同步（严禁全量读码）**：每次增删改源码文件后，先运行 `scripts/index_delta.ps1 -SyncLoc` 获取自 `LAST_INDEXED_COMMIT` 起的增量变更清单（`A`/`M`/`D`/`R`）、全盘对账、实测行数同步与 5 分区统计，仅读取变更文件局部更新 `CODEBASE_INDEX.md` 并刷新顶部统计与 `LAST_INDEXED_COMMIT`（严禁读取未变更源码文件）；更新索引后必须通过 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/index_delta.ps1 -Verify` 返回 `0`。
 - **单架构精准裁剪与包体控制**：拒绝塞入多套 CPU 架构库的肥胖通用包；除非后续用户明确指令针对特定架构独立分包，默认严格按目标平台单架构最小化打包，且**双端最终交付产物统一收口输出至项目根目录 `dist/` 下**（严禁将产物保留在 `build/app/outputs/flutter-apk/` 等中间编译目录）：
   - **Android 构建产物**：严格锁定 `arm64-v8a` 单一 ABI（通过 `--target-platform android-arm64` 与 Gradle `jniLibs.excludes` 双重剔除 `armeabi-v7a`、`armeabi`、`x86`、`x86_64`、`riscv64`），统一移动输出至 `dist/ZakoViewer-<versionName>-arm64-v8a-<buildType>.apk`，并清空 `build/app/outputs/flutter-apk/` 与 `build/app/outputs/apk/` 下的中间 `.apk` / `.sha1` 文件；本地 Gradle 子构建严禁附加 `--no-daemon`。
   - **Windows 构建产物**：严格锁定 64 位 `x86_64` 单一架构（64 位原生进程无需且无法加载 32 位 `x86` DLL，严禁打入 `arm64`、`x86` 32 位库及 `.pdb`/`.lib`/`.exp` 调试符号冗余），采用绿色便携 ZIP 分发，通过 `scripts/` 下打包脚本动态读取 `pubspec.yaml` 版本号并统一输出至 `dist/ZakoViewer-<versionName>-windows-x86_64-<buildType>-portable.zip`，且显式排除开发调试期生成的 `./data/{db,cache,logs,config}` 运行时目录。

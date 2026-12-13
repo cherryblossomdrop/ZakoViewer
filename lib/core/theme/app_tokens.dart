@@ -112,6 +112,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
     required this.borderColor,
     required this.specularHighlightColor,
     required this.chromeBarColor,
+    required this.topBarScrolledColor,
     required this.searchFillColor,
     required this.searchBorderColor,
     required this.filterTonalBgColor,
@@ -188,7 +189,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
   final Color surfaceColor, layer1SurfaceColor, cardColor, heroCardColor;
   final Color navSurfaceColor, navItemSelectedFillColor, controlFillColor;
   final Color borderColor, specularHighlightColor;
-  final Color chromeBarColor, searchFillColor, searchBorderColor;
+  final Color chromeBarColor, topBarScrolledColor, searchFillColor, searchBorderColor;
   final Color filterTonalBgColor, filterTonalFgColor, menuSurfaceColor;
   final Color toastBgColor, toastFgColor, toastBorderColor;
   final Color sectionTitleColor, settingsIconColor;

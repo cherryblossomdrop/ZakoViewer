@@ -37,6 +37,8 @@ AppTokens _buildAppTokensFromScheme({
       (6.0 * s).roundToDouble().clamp(4.0, 6.0);
   final fluentInnerRadius =
       (5.0 * s).roundToDouble().clamp(4.0, 5.0);
+  final fluentExpandedRailWidth =
+      (156.0 * s).roundToDouble().clamp(148.0, 164.0);
 
   return AppTokens(
     visualStyle: style,
@@ -87,7 +89,7 @@ AppTokens _buildAppTokensFromScheme({
     progressTrackHeight: isFluent ? 3.0 : 4.0,
     navBarHeight: navBarHeight,
     compactRailWidth: isFluent ? 92.0 : 88.0,
-    expandedRailWidth: isFluent ? 204.0 : 88.0,
+    expandedRailWidth: isFluent ? fluentExpandedRailWidth : 88.0,
     navPillWidth: 64.0,
     navPillHeight: 36.0,
     navAccentThickness: 3.5,
@@ -112,13 +114,13 @@ AppTokens _buildAppTokensFromScheme({
     coverBlurSigma: 18.0,
     cardOpacity: switch (style) {
       AppVisualStyle.material3 => 1.0,
-      AppVisualStyle.fluentMica => supportsNativeWindowEffects ? 0.74 : 0.86,
-      AppVisualStyle.fluentAcrylic => 0.54,
+      AppVisualStyle.fluentMica => supportsNativeWindowEffects ? 0.64 : 0.78,
+      AppVisualStyle.fluentAcrylic => 0.50,
     },
     chromeOpacity: switch (style) {
       AppVisualStyle.material3 => 1.0,
-      AppVisualStyle.fluentMica => 0.68,
-      AppVisualStyle.fluentAcrylic => 0.52,
+      AppVisualStyle.fluentMica => 0.80,
+      AppVisualStyle.fluentAcrylic => 0.72,
     },
     inkSplashOpacity: isFluent ? 0.04 : 0.10,
     cardThumbAspectRatio: 16.0 / 9.0,
@@ -146,6 +148,7 @@ AppTokens _buildAppTokensFromScheme({
     borderColor: palette.borderColor,
     specularHighlightColor: palette.specularHighlightColor,
     chromeBarColor: palette.chromeBarColor,
+    topBarScrolledColor: palette.topBarScrolledColor,
     searchFillColor: palette.searchFillColor,
     searchBorderColor: palette.searchBorderColor,
     filterTonalBgColor: palette.filterTonalBgColor,
@@ -296,6 +299,7 @@ AppTokens _copyAppTokens(
     borderColor: borderColor ?? source.borderColor,
     specularHighlightColor: source.specularHighlightColor,
     chromeBarColor: source.chromeBarColor,
+    topBarScrolledColor: source.topBarScrolledColor,
     searchFillColor: source.searchFillColor,
     searchBorderColor: source.searchBorderColor,
     filterTonalBgColor: source.filterTonalBgColor,
@@ -439,6 +443,7 @@ AppTokens _lerpAppTokens(AppTokens a, ThemeExtension<AppTokens>? other, double t
     borderColor: c(a.borderColor, other.borderColor),
     specularHighlightColor: c(a.specularHighlightColor, other.specularHighlightColor),
     chromeBarColor: c(a.chromeBarColor, other.chromeBarColor),
+    topBarScrolledColor: c(a.topBarScrolledColor, other.topBarScrolledColor),
     searchFillColor: c(a.searchFillColor, other.searchFillColor),
     searchBorderColor: c(a.searchBorderColor, other.searchBorderColor),
     filterTonalBgColor: c(a.filterTonalBgColor, other.filterTonalBgColor),

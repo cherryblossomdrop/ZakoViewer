@@ -5,16 +5,12 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/config/app_settings_state.dart';
-import '../../../../core/platform/platform_providers.dart';
-import '../../../../core/platform/platform_window_bridge.dart';
-import '../../../../core/player/playback_queue_provider.dart';
-import '../../../../core/player/playback_source_coordinator.dart';
+import '../../../../core/player/player_api.dart';
 import '../../../../core/theme/app_icons.dart';
 import '../../../../core/theme/app_motion.dart';
 import '../../../../core/theme/app_tokens.dart';
 import '../../../../data/models/video_models.dart';
-import '../../../../data/repositories/catalog_repository.dart';
-import '../../../../data/repositories/library_notifiers.dart';
+import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import '../../../../shared/widgets/folder_tree_dialog.dart';
 import '../../../../shared/widgets/player_gesture_surface.dart';
 import '../../../../shared/widgets/zako_toast.dart';
@@ -38,7 +34,7 @@ class DetailInlinePlayerSection extends ConsumerWidget {
     final notifier = ref.read(videoDetailSessionProvider(video.id).notifier);
     final session = ref.read(videoDetailSessionProvider(video.id));
     final wasPlaying = session.isPlaying;
-    notifier.pauseForFullscreen();
+    notifier.prepareFullscreenHandoff();
     final node = session.selectedCdnNode ?? session.activeNodeLabel;
     final queryParams = <String, String>{
       if (session.currentSeconds > 0)
@@ -57,28 +53,11 @@ class DetailInlinePlayerSection extends ConsumerWidget {
     if (returned is PlayerFullscreenReturnPayload &&
         returned.videoId != null &&
         returned.videoId != video.id) {
+      notifier.cancelFullscreenHandoffIfUnclaimed();
       context.pushReplacement('/video/${returned.videoId}');
       return;
     }
-    if (returned != null) {
-      notifier.syncFromFullscreen(returned);
-    }
-  }
-
-  Future<void> _toggleScreenOrientation(
-    BuildContext context,
-    PlatformWindowBridge windowBridge,
-  ) async {
-    final orientation = MediaQuery.orientationOf(context);
-    final nextMode = orientation == Orientation.portrait
-        ? ScreenOrientationMode.landscape
-        : ScreenOrientationMode.portrait;
-    await windowBridge.setPreferredScreenOrientation(nextMode);
-    if (!context.mounted) return;
-    ZakoToast.show(
-      context,
-      nextMode == ScreenOrientationMode.landscape ? '已切换横屏' : '已切换竖屏',
-    );
+    notifier.syncFromFullscreen(returned);
   }
 
   void _switchToNeighbor(
@@ -192,7 +171,6 @@ class DetailInlinePlayerSection extends ConsumerWidget {
     final tokens = AppTokens.of(context);
     final icons = AppIcons.of(context);
     final coverBlur = ref.watch(coverBlurEnabledProvider);
-    final windowBridge = ref.watch(windowBridgeProvider);
     final neighbors = ref.watch(playbackNeighborsProvider(video.id));
     final session = ref.watch(videoDetailSessionProvider(video.id));
     final notifier = ref.read(videoDetailSessionProvider(video.id).notifier);
@@ -225,6 +203,12 @@ class DetailInlinePlayerSection extends ConsumerWidget {
       isLocalPlayback: session.isLocalPlayback,
     );
 
+    final showStatusOverlay =
+        session.isVipLocked || session.playbackError != null;
+    final showTopBar =
+        showStatusOverlay || (session.showOverlay && !session.isLocked);
+    final showBottomControls =
+        !showStatusOverlay && session.showOverlay && !session.isLocked;
     final opaqueBlack = tokens.badgeBgColor.withValues(alpha: 1.0);
     return AspectRatio(
       aspectRatio: 16.0 / 9.0,
@@ -256,7 +240,11 @@ class DetailInlinePlayerSection extends ConsumerWidget {
           onSeekStepSeconds: notifier.seekBySeconds,
           onPointerHover: notifier.onPointerHover,
           videoChild: PlayerViewportCanvas(
-            aspectRatio: session.aspectIndex == 3 ? 4.0 / 3.0 : 16.0 / 9.0,
+            aspectRatio: switch (session.aspectIndex) {
+              0 => session.videoAspectRatio,
+              3 => 4.0 / 3.0,
+              _ => 16.0 / 9.0,
+            },
             fillViewport: session.aspectIndex == 1,
             brightness: session.brightness,
             isPlaying: session.isPlaying,
@@ -275,6 +263,8 @@ class DetailInlinePlayerSection extends ConsumerWidget {
             vipUnlockDays: video.vipUnlockDays,
             playbackError: session.playbackError,
             onRetry: notifier.retryPlayback,
+            reserveTopBarSpace: true,
+            useSafeArea: false,
           ),
           hudChild: session.hud == null
               ? null
@@ -288,51 +278,65 @@ class DetailInlinePlayerSection extends ConsumerWidget {
                   ),
                   label: session.hud!.label,
                   progress: session.hud!.progress,
-                  topBarVisible: session.showOverlay && !session.isLocked,
+                  topBarVisible: showTopBar,
                   useSafeArea: false,
                 ),
           overlayChild: Stack(
             fit: StackFit.expand,
             children: [
-              AnimatedOpacity(
-                opacity: session.showOverlay ? 1.0 : 0.0,
-                duration: AppMotion.fast,
-                child: IgnorePointer(
-                  ignoring: !session.showOverlay,
-                  child: PlayerLockOverlayButton(
-                    isLocked: session.isLocked,
-                    onToggleLock: notifier.toggleLock,
+              if (!showStatusOverlay)
+                AnimatedOpacity(
+                  opacity: session.showOverlay ? 1.0 : 0.0,
+                  duration: AppMotion.fast,
+                  child: IgnorePointer(
+                    ignoring: !session.showOverlay,
+                    child: PlayerLockOverlayButton(
+                      isLocked: session.isLocked,
+                      onToggleLock: notifier.toggleLock,
+                    ),
+                  ),
+                ),
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: AnimatedOpacity(
+                  opacity: showTopBar ? 1.0 : 0.0,
+                  duration: AppMotion.fast,
+                  child: IgnorePointer(
+                    ignoring: !showTopBar,
+                    child: PlayerTopBar(
+                      title: video.title,
+                      sourceBadge: sourceBadge,
+                      aspectRatioLabel: session.aspectLabel,
+                      isLocalPlayback: session.isLocalPlayback,
+                      isFullscreen: false,
+                      useSafeArea: false,
+                      onBack: () => _handleBack(context),
+                      onCycleAspectRatio: () => ZakoToast.show(
+                        context,
+                        '画面比例: ${notifier.cycleAspectRatio()}',
+                      ),
+                      moreMenuItems: moreMenuItems,
+                      onMoreAction: (action) =>
+                          _handleMoreAction(context, ref, session, action),
+                      onMenuOpened: notifier.cancelOverlayAutoHide,
+                      onMenuClosed: notifier.scheduleOverlayAutoHide,
+                    ),
                   ),
                 ),
               ),
-              AnimatedOpacity(
-                opacity:
-                    (session.showOverlay && !session.isLocked) ? 1.0 : 0.0,
-                duration: AppMotion.fast,
-                child: IgnorePointer(
-                  ignoring: !(session.showOverlay && !session.isLocked),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      PlayerTopBar(
-                        title: video.title,
-                        sourceBadge: sourceBadge,
-                        aspectRatioLabel: session.aspectLabel,
-                        isLocalPlayback: session.isLocalPlayback,
-                        isFullscreen: false,
-                        useSafeArea: false,
-                        onBack: () => _handleBack(context),
-                        onCycleAspectRatio: () => ZakoToast.show(
-                          context,
-                          '画面比例: ${notifier.cycleAspectRatio()}',
-                        ),
-                        moreMenuItems: moreMenuItems,
-                        onMoreAction: (action) =>
-                            _handleMoreAction(context, ref, session, action),
-                        onMenuOpened: notifier.cancelOverlayAutoHide,
-                        onMenuClosed: notifier.scheduleOverlayAutoHide,
-                      ),
-                      PlayerBottomControls(
+              if (!showStatusOverlay)
+                Positioned(
+                  bottom: 0,
+                  left: 0,
+                  right: 0,
+                  child: AnimatedOpacity(
+                    opacity: showBottomControls ? 1.0 : 0.0,
+                    duration: AppMotion.fast,
+                    child: IgnorePointer(
+                      ignoring: !showBottomControls,
+                      child: PlayerBottomControls(
                         progress: session.progress,
                         bufferedProgress: session.bufferedProgress,
                         isPlaying: session.isPlaying,
@@ -343,13 +347,16 @@ class DetailInlinePlayerSection extends ConsumerWidget {
                         useSafeArea: false,
                         onTogglePlayPause: notifier.togglePlayPause,
                         onSeekChanged: (ratio) {
+                          if (session.totalSeconds <= 0) return;
                           final sec = ratio * session.totalSeconds;
                           session.scrubSeconds == null
                               ? notifier.beginScrub(sec)
                               : notifier.updateScrub(sec);
                         },
-                        onSeekEnd: (ratio) =>
-                            notifier.commitScrub(ratio * session.totalSeconds),
+                        onSeekEnd: (ratio) {
+                          if (session.totalSeconds <= 0) return;
+                          notifier.commitScrub(ratio * session.totalSeconds);
+                        },
                         onOpenSpeedDialog: () async {
                           notifier.cancelOverlayAutoHide();
                           final next = await showPlaybackSpeedDialog(
@@ -379,18 +386,10 @@ class DetailInlinePlayerSection extends ConsumerWidget {
                                   ref,
                                   neighbors.next!,
                                 ),
-                        onRotateOrientation:
-                            windowBridge.supportsScreenOrientation
-                                ? () => _toggleScreenOrientation(
-                                      context,
-                                      windowBridge,
-                                    )
-                                : null,
                       ),
-                    ],
+                    ),
                   ),
                 ),
-              ),
             ],
           ),
         ),

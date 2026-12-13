@@ -148,6 +148,7 @@ abstract final class AppThemeBuilder {
           useTransparentScaffold ? Colors.transparent : colorScheme.surface,
       cardTheme: CardThemeData(
         color: tokens.cardColor,
+        surfaceTintColor: Colors.transparent,
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
@@ -160,8 +161,12 @@ abstract final class AppThemeBuilder {
               : BorderSide.none,
         ),
       ),
+      appBarTheme: const AppBarTheme(
+        surfaceTintColor: Colors.transparent,
+      ),
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: tokens.navSurfaceColor,
+        surfaceTintColor: Colors.transparent,
         indicatorColor: colorScheme.secondaryContainer,
         elevation: 0,
         height: tokens.navBarHeight,
@@ -172,6 +177,7 @@ abstract final class AppThemeBuilder {
       ),
       dialogTheme: DialogThemeData(
         backgroundColor: tokens.dialogSurfaceColor,
+        surfaceTintColor: Colors.transparent,
         elevation: 0,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(tokens.dialogRadius),

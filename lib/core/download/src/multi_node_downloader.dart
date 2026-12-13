@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../logger/zako_logger.dart';
 import '../../network/network_client_provider.dart';
 import 'download_chunk_checkpoint.dart';
+import 'download_wave_coordinator.dart';
 import 'download_work_stealer.dart';
 
 class _ActiveDownloadControl {
@@ -37,9 +38,19 @@ class MultiNodeDownloader {
     required Dio downloadDio,
     this.onLog,
     this.streamIdleTimeout = const Duration(seconds: 25),
-    this.retryBaseDelay = const Duration(milliseconds: 300),
+    this.retryBaseDelay = const Duration(seconds: 1),
+    this.maxRetryDelay = const Duration(seconds: 8),
     this.maxChunkRetries = 4,
-  }) : _dio = downloadDio;
+    this.reallocCooldown = DownloadWorkStealer.defaultReallocCooldown,
+    this.jitterQuietWindow = DownloadWorkStealer.defaultJitterQuietWindow,
+    Duration hostConcurrencyTtl = const Duration(minutes: 20),
+    DateTime Function()? clock,
+    this.random,
+  }) : _dio = downloadDio,
+       _hostConcurrencyCache = HostConcurrencyCache(
+         ttl: hostConcurrencyTtl,
+         clock: clock,
+       );
 
   static const String _tag = 'MultiNodeDownloader';
   static const int ioChunkSize = 64 * 1024;
@@ -48,8 +59,16 @@ class MultiNodeDownloader {
   final DownloaderDiagnosticLogger? onLog;
   final Duration streamIdleTimeout;
   final Duration retryBaseDelay;
+  final Duration maxRetryDelay;
   final int maxChunkRetries;
+  final Duration reallocCooldown;
+  final Duration jitterQuietWindow;
+  final HostConcurrencyCache _hostConcurrencyCache;
+  final math.Random? random;
   final Map<String, _ActiveDownloadControl> _active = {};
+
+  /// Returns the cached non-expired safe concurrency cap for [url], if any.
+  int? cachedSafeThreadsForUrl(String url) => _hostConcurrencyCache.lookup(url);
 
   void _log(ZakoLogLevel level, String message) {
     onLog?.call(level, _tag, message);
@@ -83,7 +102,7 @@ class MultiNodeDownloader {
     int threadCount = 16,
     String sourceId = 'cosav',
     Map<String, String> headers = const {},
-    int minSplitBytes = 256 * 1024,
+    int minSplitBytes = DownloadWorkStealer.defaultMinSplitBytes,
     void Function(int optimalThreads)? onOptimalThreadsDetected,
     required DownloaderProgressCallback onProgress,
     required DownloaderCompleteCallback onComplete,
@@ -130,13 +149,26 @@ class MultiNodeDownloader {
         return;
       }
 
-      final clampedThreads = threadCount.clamp(1, 32);
+      final requestedThreads = threadCount.clamp(1, 32);
+      final initialThreads = _hostConcurrencyCache.resolveInitialThreads(
+        validUrls,
+        requestedThreads,
+      );
+      if (initialThreads < requestedThreads) {
+        final hostLabel =
+            HostConcurrencyCache.hostKeyForUrl(validUrls.first) ?? 'host';
+        _log(
+          ZakoLogLevel.info,
+          'Applying cached safe concurrency $initialThreads threads '
+          '(requested $requestedThreads) for $hostLabel',
+        );
+      }
       final totalLength = probe.totalLength;
       final chunks = await DownloadChunkCheckpoint.loadOrCreateChunks(
         metaFile: metaFile,
         partFile: partFile,
         totalLength: totalLength,
-        threadCount: clampedThreads,
+        threadCount: initialThreads,
         cdnUrls: validUrls,
         onInfoLog: (msg) => _log(ZakoLogLevel.info, msg),
       );
@@ -198,7 +230,7 @@ class MultiNodeDownloader {
         chunks: chunks,
         metaFile: metaFile,
         totalLength: totalLength,
-        initialThreads: clampedThreads,
+        initialThreads: initialThreads,
         minSplitBytes: minSplitBytes,
         fallbackUrls: validUrls,
         speedWatch: speedWatch,
@@ -206,6 +238,11 @@ class MultiNodeDownloader {
         isCancelled: () => control.isPaused || control.cancelToken.isCancelled,
         maxChunkRetries: maxChunkRetries,
         retryBaseDelay: retryBaseDelay,
+        maxRetryDelay: maxRetryDelay,
+        reallocCooldown: reallocCooldown,
+        jitterQuietWindow: jitterQuietWindow,
+        random: random,
+        onConcurrencyStepDown: _hostConcurrencyCache.recordStepDown,
         onLog: _log,
         launchChunk: (chunk) => _downloadChunk(
           chunk: chunk,
@@ -281,7 +318,10 @@ class MultiNodeDownloader {
         _log(ZakoLogLevel.info, 'Paused download: $videoId');
         return;
       }
-      _log(ZakoLogLevel.error, 'Download failed ($videoId): ${e.message}');
+      _log(
+        ZakoLogLevel.error,
+        'Download failed ($videoId): ${DownloadWorkStealer.describeChunkError(e)}',
+      );
       onError(e);
     } catch (e) {
       try {
@@ -322,12 +362,19 @@ class MultiNodeDownloader {
 
     try {
       if (control.isPaused || control.cancelToken.isCancelled) return;
+      final requestHeaders = {
+        ...headers,
+        'Range': 'bytes=$rangeStart-${chunk.endByte}',
+      };
+      if (chunk.consecutiveRetries > 0) {
+        requestHeaders.putIfAbsent('Connection', () => 'close');
+      }
       final resp = await _dio.get<ResponseBody>(
         url,
         cancelToken: workerToken,
         options: Options(
           responseType: ResponseType.stream,
-          headers: {...headers, 'Range': 'bytes=$rangeStart-${chunk.endByte}'},
+          headers: requestHeaders,
         ),
       );
       final statusCode = resp.statusCode ?? 0;

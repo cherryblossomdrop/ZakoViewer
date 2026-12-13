@@ -14,10 +14,9 @@ import 'core/platform/platform_media_control_bridge.dart';
 import 'core/platform/platform_providers.dart';
 import 'core/platform/platform_storage_bridge.dart';
 import 'core/platform/platform_window_bridge.dart';
-import 'core/player/player_kernel_adapter.dart';
-import 'data/local/zako_database.dart';
-import 'data/repositories/drift_library_repositories.dart';
-import 'data/repositories/library_repositories.dart';
+import 'core/player/player_api.dart';
+import 'package:zako_viewer/data/local/local_api.dart';
+import 'package:zako_viewer/data/repositories/repositories_api.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();

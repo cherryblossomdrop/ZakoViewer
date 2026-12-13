@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:html/dom.dart';
 
-import '../../../models/video_models.dart';
+import 'package:zako_viewer/data/models/models_api.dart';
 
 /// Shared DOM, URL, ID, and metadata extraction helpers for `jav.guru` HTML.
 abstract final class JavGuruDomHelpers {

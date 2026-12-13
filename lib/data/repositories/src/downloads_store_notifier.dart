@@ -11,8 +11,7 @@ import '../../../core/download/download_api.dart';
 import 'package:zako_viewer/core/network/network_api.dart';
 import '../../../core/platform/platform_providers.dart';
 import '../../../core/player/player_api.dart';
-import '../../models/library_models.dart';
-import '../../models/video_models.dart';
+import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
 import 'library_repositories.dart';
 

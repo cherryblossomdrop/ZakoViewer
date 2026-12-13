@@ -8,7 +8,7 @@ import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/network/network_api.dart';
 import '../../../core/platform/platform_providers.dart';
-import '../../models/video_models.dart';
+import 'package:zako_viewer/data/models/models_api.dart';
 import 'cosav/cos_api_client.dart';
 import 'javguru/jav_guru_data_source.dart';
 import 'source_filter_catalog.dart';

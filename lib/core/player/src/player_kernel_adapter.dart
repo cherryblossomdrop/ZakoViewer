@@ -5,8 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
-import '../../../data/models/library_models.dart';
-import '../../../data/models/video_models.dart';
+import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import 'local_stream_proxy.dart';
 import 'playback_source_coordinator.dart';

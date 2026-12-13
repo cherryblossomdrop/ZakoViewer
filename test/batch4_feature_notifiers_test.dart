@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/share/share_api.dart';
-import 'package:zako_viewer/data/models/video_models.dart';
+import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import 'package:zako_viewer/features/detail/detail_api.dart';
 import 'package:zako_viewer/features/downloads/downloads_api.dart';

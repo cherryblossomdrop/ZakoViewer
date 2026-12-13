@@ -6,7 +6,7 @@ import 'package:zako_viewer/core/config/config_api.dart';
 import '../../../../core/player/player_api.dart';
 import '../../../../core/theme/app_icons.dart';
 import '../../../../core/theme/app_tokens.dart';
-import '../../../../data/models/library_models.dart';
+import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import '../../../../shared/widgets/batch_action_menu.dart';
 import '../../../../shared/widgets/folder_tree_dialog.dart';

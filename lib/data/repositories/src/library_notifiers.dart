@@ -5,8 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/data/local/local_api.dart';
-import '../../models/library_models.dart';
-import '../../models/video_models.dart';
+import 'package:zako_viewer/data/models/models_api.dart';
 import 'catalog_repository.dart';
 import 'downloads_store_notifier.dart';
 import 'library_repositories.dart';

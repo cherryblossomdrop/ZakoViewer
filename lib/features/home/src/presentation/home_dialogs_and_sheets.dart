@@ -1,13 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/app_tokens.dart';
-import '../../../../data/models/video_models.dart';
+import 'package:zako_viewer/data/models/models_api.dart';
 import '../../../../shared/widgets/zako_adaptive_overlay.dart';
 import '../../../../shared/widgets/zako_button.dart';
 import '../../../../shared/widgets/zako_controls.dart';
 import '../../../../shared/widgets/zako_text_field.dart';
 
-export '../../../../data/models/video_models.dart'
+export 'package:zako_viewer/data/models/models_api.dart'
     show HomeTimeRange, HomeSortDimension, HomeSortDirection;
 export 'home_filter_sheet.dart' show HomeFilterResult, showHomeFilterDialog;
 

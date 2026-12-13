@@ -5,7 +5,7 @@ import 'package:html/dom.dart';
 import 'package:html/parser.dart' as html_parser;
 
 import 'package:zako_viewer/core/duration/duration_api.dart';
-import '../../../models/video_models.dart';
+import 'package:zako_viewer/data/models/models_api.dart';
 import 'jav_guru_dom_helpers.dart';
 
 /// Stateless HTML & inline-script parser for `jav.guru` WordPress pages.

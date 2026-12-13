@@ -16,7 +16,7 @@ import 'package:zako_viewer/core/theme/app_icons.dart';
 import 'package:zako_viewer/core/theme/app_theme.dart';
 import 'package:zako_viewer/core/theme/app_tokens.dart';
 import 'package:zako_viewer/core/theme/app_visual_style.dart';
-import 'package:zako_viewer/data/models/video_models.dart';
+import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
 import 'package:zako_viewer/features/detail/detail_api.dart';

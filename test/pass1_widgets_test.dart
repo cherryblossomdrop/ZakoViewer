@@ -9,7 +9,7 @@ import 'package:zako_viewer/core/platform/platform_window_bridge.dart';
 import 'package:zako_viewer/core/theme/app_icons.dart';
 import 'package:zako_viewer/core/theme/app_theme.dart';
 import 'package:zako_viewer/core/theme/app_visual_style.dart';
-import 'package:zako_viewer/data/models/library_models.dart';
+import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/shared/widgets/folder_tree_dialog.dart';
 import 'package:zako_viewer/shared/widgets/local_file_info_dialog.dart';
 import 'package:zako_viewer/shared/widgets/multi_select_top_bar.dart';

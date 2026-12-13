@@ -1,4 +1,4 @@
-import '../../models/video_models.dart';
+import 'package:zako_viewer/data/models/models_api.dart';
 
 const List<VideoItem> kSeedVideos = [
   VideoItem(

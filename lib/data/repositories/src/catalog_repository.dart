@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/platform/platform_providers.dart';
-import '../../models/video_models.dart';
+import 'package:zako_viewer/data/models/models_api.dart';
 import 'seed_videos_data.dart';
 
 /// Contract for loading the video catalog from memory, network, or local cache.

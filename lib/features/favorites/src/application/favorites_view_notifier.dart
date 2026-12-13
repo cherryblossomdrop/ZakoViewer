@@ -2,7 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:zako_viewer/core/search/search_api.dart';
-import '../../../../data/models/library_models.dart';
+import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
 
 /// Strict 3-state selection discriminator (+ `none`) per AGENTS.md §5.

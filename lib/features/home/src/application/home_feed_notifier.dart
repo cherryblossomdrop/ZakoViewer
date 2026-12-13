@@ -9,7 +9,7 @@ import '../../../../core/platform/platform_providers.dart';
 import 'package:zako_viewer/core/search/search_api.dart';
 import 'package:zako_viewer/core/share/share_api.dart';
 import 'package:zako_viewer/core/webview/webview_api.dart';
-import '../../../../data/models/video_models.dart';
+import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
 import 'package:zako_viewer/features/news/news_api.dart';

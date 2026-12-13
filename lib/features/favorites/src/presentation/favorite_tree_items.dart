@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/app_icons.dart';
 import '../../../../core/theme/app_tokens.dart';
-import '../../../../data/models/library_models.dart';
+import 'package:zako_viewer/data/models/models_api.dart';
 import '../../../../shared/widgets/batch_action_menu.dart';
 import '../../../../shared/widgets/zako_card.dart';
 import '../../../../shared/widgets/zako_controls.dart';

@@ -6,7 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:zako_viewer/core/cdn/cdn_api.dart';
 import '../../../../core/player/player_api.dart';
-import '../../../../data/models/video_models.dart';
+import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
 import 'home_feed_filter_helper.dart';
 import 'home_feed_probe_helper.dart';

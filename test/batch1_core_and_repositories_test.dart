@@ -7,7 +7,7 @@ import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/search/search_api.dart';
 import 'package:zako_viewer/core/share/share_api.dart';
-import 'package:zako_viewer/data/models/video_models.dart';
+import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
 
 void main() {

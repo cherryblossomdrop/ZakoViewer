@@ -14,7 +14,7 @@ import 'package:zako_viewer/core/network/network_api.dart';
 import 'package:zako_viewer/core/platform/platform_providers.dart';
 import 'package:zako_viewer/core/platform/platform_storage_bridge.dart';
 import 'package:zako_viewer/data/local/local_api.dart';
-import 'package:zako_viewer/data/models/library_models.dart';
+import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
 import 'package:zako_viewer/features/detail/detail_api.dart';

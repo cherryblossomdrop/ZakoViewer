@@ -12,7 +12,7 @@ import '../../../../core/platform/platform_media_control_bridge.dart';
 import '../../../../core/platform/platform_providers.dart';
 import '../../../../core/player/player_api.dart';
 import 'package:zako_viewer/core/webview/webview_api.dart';
-import '../../../../data/models/video_models.dart';
+import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
 

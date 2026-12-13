@@ -3,8 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/app_icons.dart';
 import 'package:zako_viewer/core/webview/webview_api.dart';
-import '../../../../data/models/library_models.dart';
-import '../../../../data/models/video_models.dart';
+import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
 import '../../../../shared/widgets/folder_tree_dialog.dart';

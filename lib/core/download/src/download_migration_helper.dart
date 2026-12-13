@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as path;
 
 import 'package:zako_viewer/data/local/local_api.dart';
-import '../../../data/models/library_models.dart';
+import 'package:zako_viewer/data/models/models_api.dart';
 import '../../cover/cover_api.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'download_migration_isolate.dart';

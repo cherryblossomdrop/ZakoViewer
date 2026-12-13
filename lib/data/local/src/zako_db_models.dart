@@ -1,7 +1,7 @@
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
 
-import '../../models/video_models.dart';
+import 'package:zako_viewer/data/models/models_api.dart';
 
 /// Room v4 compatible entity for `favorite_folders`.
 @immutable

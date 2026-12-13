@@ -1,8 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:zako_viewer/data/local/local_api.dart';
-import '../../models/library_models.dart';
-import '../../models/video_models.dart';
+import 'package:zako_viewer/data/models/models_api.dart';
 import 'seed_library_data.dart';
 
 /// Persistence contract for hierarchical favorite folders and video references.

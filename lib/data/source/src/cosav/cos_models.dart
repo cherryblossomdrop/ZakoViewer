@@ -1,5 +1,5 @@
 import 'package:zako_viewer/core/duration/duration_api.dart';
-import '../../../models/video_models.dart';
+import 'package:zako_viewer/data/models/models_api.dart';
 import '../video_data_source.dart';
 import 'cos_json_helpers.dart';
 

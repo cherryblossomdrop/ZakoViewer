@@ -8,7 +8,7 @@ import 'package:zako_viewer/core/network/network_api.dart';
 import '../../../../core/player/player_api.dart';
 import '../../../../core/theme/app_icons.dart';
 import '../../../../core/theme/app_tokens.dart';
-import '../../../../data/models/video_models.dart';
+import 'package:zako_viewer/data/models/models_api.dart';
 import '../../../../shared/widgets/zako_button.dart';
 
 /// Returns `true` when [video] is marked VIP early-access and exposes no playable lines.

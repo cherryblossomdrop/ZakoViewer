@@ -6,8 +6,7 @@ import 'package:drift/drift.dart';
 import '../../../core/cover/cover_api.dart';
 import 'package:zako_viewer/core/duration/duration_api.dart';
 import 'package:zako_viewer/data/local/local_api.dart';
-import '../../models/library_models.dart';
-import '../../models/video_models.dart';
+import 'package:zako_viewer/data/models/models_api.dart';
 import 'library_repositories.dart';
 
 /// Reactive Drift-backed favorites repository mapping Room v4 integer IDs to

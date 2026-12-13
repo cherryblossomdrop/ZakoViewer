@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/theme/app_icons.dart';
 import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_tokens.dart';
-import '../../data/models/library_models.dart';
+import 'package:zako_viewer/data/models/models_api.dart';
 import 'zako_adaptive_overlay.dart';
 import 'zako_button.dart';
 import 'zako_text_field.dart';

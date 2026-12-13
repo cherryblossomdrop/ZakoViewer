@@ -6,7 +6,7 @@ import 'dart:isolate';
 import 'package:archive/archive_io.dart';
 import 'package:path/path.dart' as path;
 
-import '../../../core/logger/zako_logger.dart';
+import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'backup_models.dart';
 
 typedef _PackArgs = ({

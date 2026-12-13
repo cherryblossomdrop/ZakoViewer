@@ -6,7 +6,7 @@ import 'package:path/path.dart' as path;
 import 'package:zako_viewer/data/local/local_api.dart';
 import '../../../data/models/library_models.dart';
 import '../../cover/cover_api.dart';
-import '../../logger/zako_logger.dart';
+import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'download_migration_isolate.dart';
 
 /// Immutable progress snapshot emitted while migrating the download directory.

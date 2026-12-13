@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart' as path;
 import 'package:permission_handler/permission_handler.dart';
 
-import '../logger/zako_logger.dart';
+import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'platform_capability_models.dart';
 import 'platform_storage_bridge.dart';
 

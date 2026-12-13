@@ -10,7 +10,7 @@ import 'package:path/path.dart' as path;
 import 'package:zako_viewer/app.dart';
 import 'package:zako_viewer/core/config/app_preferences_store.dart';
 import 'package:zako_viewer/core/config/app_settings_state.dart';
-import 'package:zako_viewer/core/logger/log_exporter.dart';
+import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/platform/platform_capabilities_bridge.dart';
 import 'package:zako_viewer/core/platform/platform_providers.dart';
 import 'package:zako_viewer/core/platform/platform_storage_bridge.dart';

@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as path;
 
 import 'package:zako_viewer/core/cdn/cdn_api.dart';
-import '../logger/zako_logger.dart';
+import 'package:zako_viewer/core/logger/logger_api.dart';
 import '../theme/app_visual_style.dart';
 import 'app_settings_state.dart';
 

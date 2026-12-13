@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:zako_viewer/data/local/local_api.dart';
-import '../../logger/zako_logger.dart';
+import 'package:zako_viewer/core/logger/logger_api.dart';
 
 /// Unified duration string formatter compatible with Room v4 floating seconds,
 /// integer seconds, milliseconds, and `mm:ss` / `hh:mm:ss` strings.

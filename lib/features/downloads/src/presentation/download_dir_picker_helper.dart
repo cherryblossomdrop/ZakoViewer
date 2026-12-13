@@ -7,7 +7,7 @@ import 'package:path/path.dart' as path;
 import '../../../../core/config/app_settings_state.dart';
 import '../../../../core/cover/cover_api.dart';
 import '../../../../core/download/download_api.dart';
-import '../../../../core/logger/zako_logger.dart';
+import 'package:zako_viewer/core/logger/logger_api.dart';
 import '../../../../core/platform/platform_providers.dart';
 import '../../../../core/theme/app_icons.dart';
 import '../../../../core/theme/app_tokens.dart';

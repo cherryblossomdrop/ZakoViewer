@@ -8,7 +8,7 @@ import 'platform_media_control_bridge.dart';
 import 'platform_storage_bridge.dart';
 import 'platform_window_bridge.dart';
 
-export '../logger/zako_logger.dart' show zakoLogSinkProvider;
+export 'package:zako_viewer/core/logger/logger_api.dart' show zakoLogSinkProvider;
 
 /// Hermetic test isolation flag: `false` by default in tests so seed data stays
 /// deterministic and offline; overridden to `true` in production `main.dart`.

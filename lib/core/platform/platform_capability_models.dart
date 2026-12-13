@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
 
-import '../logger/zako_logger.dart';
+import 'package:zako_viewer/core/logger/logger_api.dart';
 
 typedef CapabilityDiagnosticLogger =
     void Function(ZakoLogLevel level, String tag, String message);

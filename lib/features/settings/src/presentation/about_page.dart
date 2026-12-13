@@ -7,7 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/config/app_settings_state.dart';
 import '../../../../core/config/app_version.dart';
-import '../../../../core/logger/log_exporter.dart';
+import 'package:zako_viewer/core/logger/logger_api.dart';
 import '../../../../core/platform/platform_providers.dart';
 import '../../../../core/theme/app_icons.dart';
 import '../../../../core/theme/app_tokens.dart';

@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as path;
 
 import '../../../../core/config/app_settings_state.dart';
-import '../../../../core/logger/zako_logger.dart';
+import 'package:zako_viewer/core/logger/logger_api.dart';
 import '../../../../core/platform/platform_providers.dart';
 import 'package:zako_viewer/data/backup/backup_api.dart';
 

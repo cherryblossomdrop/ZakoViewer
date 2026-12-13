@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as path;
 import 'package:zako_viewer/core/config/app_settings_state.dart';
 import 'package:zako_viewer/core/config/app_version.dart';
-import 'package:zako_viewer/core/logger/zako_logger.dart';
+import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/search/search_api.dart';
 import 'package:zako_viewer/core/share/share_api.dart';
 import 'package:zako_viewer/data/models/video_models.dart';

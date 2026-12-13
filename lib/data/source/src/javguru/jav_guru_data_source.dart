@@ -1,6 +1,6 @@
 import 'package:dio/dio.dart';
 
-import '../../../../core/logger/zako_logger.dart';
+import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/network/network_api.dart';
 import 'package:zako_viewer/core/webview/webview_api.dart';
 import '../../../models/video_models.dart';

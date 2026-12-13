@@ -3,7 +3,7 @@ import 'dart:math' as math;
 
 import 'package:dio/dio.dart';
 
-import '../../logger/zako_logger.dart';
+import 'package:zako_viewer/core/logger/logger_api.dart';
 
 /// Byte-range slice assigned to one worker during multi-node download.
 class DownloadChunk {

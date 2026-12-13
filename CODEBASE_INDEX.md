@@ -1,16 +1,16 @@
 # CODEBASE_INDEX.md (Symbolic Architecture DSL)
 
-`VERSION=2.0.15+95 | LAST_INDEXED_COMMIT=b642f2d | TOTAL_FILES=237 | TOTAL_LOC=67471 | ALL_DART_FILES<=700_LOC=TRUE | MODULES_ENCAPSULATED=23/28(82.1%)`
-`SUBTOTALS: @SEC1_ENTRY_HOST=13/1841 | @SEC2_CORE=56/13127 | @SEC3_DATA_SHARED=67/18857 | @SEC4_FEATURES=65/19019 | @SEC5_TESTS_SCRIPTS=36/14627`
-*(Note: `lib/main.dart` & `lib/app.dart` are listed under `@SEC1 ENTRY_HOST`, giving 190 `lib/` files = 51,426 LOC, 30 `test/` files = 13,475 LOC, 17 host/config/script files = 2,570 LOC; sum = 237 files / 67,471 LOC; `ic_launcher_fg.xml` deleted in favor of original PNG foreground + 8 Monet foregrounds.)*
+`VERSION=2.0.15+95 | LAST_INDEXED_COMMIT=91182c6 | TOTAL_FILES=238 | TOTAL_LOC=67481 | ALL_DART_FILES<=700_LOC=TRUE | MODULES_ENCAPSULATED=24/28(85.7%)`
+`SUBTOTALS: @SEC1_ENTRY_HOST=13/1841 | @SEC2_CORE=57/13139 | @SEC3_DATA_SHARED=67/18857 | @SEC4_FEATURES=65/19018 | @SEC5_TESTS_SCRIPTS=36/14626`
+*(Note: `lib/main.dart` & `lib/app.dart` are listed under `@SEC1 ENTRY_HOST`, giving 191 `lib/` files = 51,437 LOC, 30 `test/` files = 13,474 LOC, 17 host/config/script files = 2,570 LOC; sum = 238 files / 67,481 LOC; `ic_launcher_fg.xml` deleted in favor of original PNG foreground + 8 Monet foregrounds.)*
 
 ---
 
 ## @SEC0 DECOUPLING_PROGRESS
-- `已封口: 23 / 总模块: 28 (82.1%) | 待封口: 5`
-- `Encapsulated` (23): `core/cdn`, `core/cover`, `core/download`, `core/duration`, `core/network`, `core/player`, `core/router`, `core/search`, `core/share`, `core/webview`, `data/backup`, `data/local`, `data/repositories`, `data/source`, `features/detail`, `features/downloads`, `features/favorites`, `features/history`, `features/home`, `features/news`, `features/player`, `features/settings`, `features/watchlater`
-- `Remaining` (5):
-  - `core` (4): `config`, `logger`, `platform`, `theme`
+- `已封口: 24 / 总模块: 28 (85.7%) | 待封口: 4`
+- `Encapsulated` (24): `core/cdn`, `core/cover`, `core/download`, `core/duration`, `core/logger`, `core/network`, `core/player`, `core/router`, `core/search`, `core/share`, `core/webview`, `data/backup`, `data/local`, `data/repositories`, `data/source`, `features/detail`, `features/downloads`, `features/favorites`, `features/history`, `features/home`, `features/news`, `features/player`, `features/settings`, `features/watchlater`
+- `Remaining` (4):
+  - `core` (3): `config`, `platform`, `theme`
   - `data` (1): `models`
   - `features` (0): none
 
@@ -49,8 +49,9 @@
 - `lib/core/download/src/multi_node_downloader.dart` | 562 | MultiNodeDownloader,multiNodeDownloaderProvider => HostConcurrencyMemory+RangePool[1..32]+StreamIdle25s+RetryCloseConn+WaveCoordinator>>SingleStreamFallback
 - `lib/core/duration/duration_api.dart` | 2 | DurationModuleFacade => WhitelistExports[DurationFormatter,VideoDurationManager]
 - `lib/core/duration/src/video_duration_manager.dart` | 294 | DurationFormatter,VideoDurationManager => TruncateFloatSec+3TierHeal[CrossTable->SemaphoreRemote]
-- `lib/core/logger/log_exporter.dart` | 189 | exportDiagnosticLogs,showLogExportResultDialog => Clipboard+PublicExport[Logs]+TopRightClose+2RowActions
-- `lib/core/logger/zako_logger.dart` | 429 | ZakoLogLevel,LogRecord,LogsNotifier,FileLogSink => RingBuffer[1000]>>VersionIsolatedLog[zako_vX+B.log]
+- `lib/core/logger/logger_api.dart` | 12 | LoggerModuleFacade => WhitelistExports[exportDiagnosticLogs,showLogExportResultDialog,FileLogSink,InMemoryLogSink,LogRecord,LogsNotifier,ZakoLogLevel,kMaxLogRecords,logsProvider,zakoLogSinkProvider]
+- `lib/core/logger/src/log_exporter.dart` | 189 | exportDiagnosticLogs,showLogExportResultDialog => Clipboard+PublicExport[Logs]+TopRightClose+2RowActions
+- `lib/core/logger/src/zako_logger.dart` | 429 | ZakoLogLevel,LogRecord,LogsNotifier,FileLogSink => RingBuffer[1000]>>VersionIsolatedLog[zako_vX+B.log]
 - `lib/core/network/network_api.dart` | 6 | NetworkModuleFacade => WhitelistExports[NetworkClientBundle,isHttpUrl,kDefaultNetworkUserAgent,networkClientsProvider]
 - `lib/core/network/src/network_client_provider.dart` | 87 | NetworkClientBundle,networkClientsProvider,isHttpUrl => 4xDioPools[api,probe,download(20s/45s/15s),cover]
 - `lib/core/platform/android_capabilities_bridge.dart` | 316 | AndroidCapabilitiesBridge[part] => MethodChannel+PublicDisplayPath+IntentShare+KeepScreenOn+OpenExternalUrl
@@ -212,7 +213,7 @@
 - `lib/features/settings/src/presentation/custom_color_dialog.dart` | 231 | CustomColorDialog => HSVColorPicker
 - `lib/features/settings/src/presentation/datasource_settings_page.dart` | 270 | DataSourceSettingsPage => ActiveAdapterDropdown+SourceIsolatedCachedLineDropdown+CacheMissFetch
 - `lib/features/settings/src/presentation/download_settings_page.dart` | 264 | DownloadSettingsPage => BuiltInFolderBrowser+ThreadsDropdown[2..32]+IntegratedOptimalHints
-- `lib/features/settings/src/presentation/log_viewer_page.dart` | 290 | LogViewerPage => PublicLogDirBanner+LevelFilter+Search+VersionBadge+ShareExport
+- `lib/features/settings/src/presentation/log_viewer_page.dart` | 289 | LogViewerPage => PublicLogDirBanner+LevelFilter+Search+VersionBadge+ShareExport
 - `lib/features/settings/src/presentation/playback_settings_page.dart` | 283 | PlaybackSettingsPage => PlatformHwDec/WheelCopy/ExternalDropdowns+Gestures
 - `lib/features/settings/src/presentation/privacy_settings_page.dart` | 124 | PrivacySettingsPage => StealthIncognito|Blur|AutoNomedia+ManualMsnModeSwitch
 - `lib/features/settings/src/presentation/profile_page.dart` | 209 | ProfilePage => ModeScopedHeroCards+GatedBackupEntry[4Char]
@@ -248,7 +249,7 @@
 - `test/v207_platform_player_cdn_log_test.dart` | 395 | PlatformHwDec+PlayerGestures+DynamicCdn+VersionIsolatedLogTests
 - `test/v208_player_gestures_javguru_speed_test.dart` | 463 | NoCenterPlayBtn+SwappedHudIcons+ZonedTouch+MouseKeyboard+JavGuruResolver+HappyEyeballsTests
 - `test/v209_javguru_trending_inline_parity_test.dart` | 487 | JavGuruLiveHtml+StreamResolvers+HappyEyeballsWaves+SelfHealDuration+InlineSwipeParity+TrendingTests
-- `test/v210_fixes_regression_test.dart` | 486 | PerSourceLineCache+UnifiedControlRadius+FloatDurationNorm+FolderFileBrowsers+StreamingBackupErrorRecovery+CompactChallengeTests
+- `test/v210_fixes_regression_test.dart` | 485 | PerSourceLineCache+UnifiedControlRadius+FloatDurationNorm+FolderFileBrowsers+StreamingBackupErrorRecovery+CompactChallengeTests
 - `test/v211_fixes_regression_test.dart` | 395 | TwoRowExportDialogWithTopClose+EnhancedAcrylicTexture[LightVeil,NoTopBarBlur]+AboutPageLongPressOpenRepoTests
 - `test/v212_win11_radius_and_batch_menu_test.dart` | 400 | Win11FluentCornerRadii+Layer1AntiAliasClip+NarrowedSidebar[148..164]+ClippedGlassSurface+UnifiedBatchMenuZygote+Favorites3StateBatchTests
 - `test/v213_fixes_and_card_zygote_test.dart` | 568 | zhCNLocalization+ToolbarFocusGuard+UnifiedZakoVideoCardInlineDownloaded+MetadataFilter+DownloadCoverFallback+TopCloseExportDialogs+OfflineIconPairTests

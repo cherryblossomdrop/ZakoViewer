@@ -5,7 +5,7 @@ import 'dart:math' as math;
 
 import 'package:dio/dio.dart';
 
-import '../../logger/zako_logger.dart';
+import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/network/network_api.dart';
 import 'download_chunk_checkpoint.dart';
 import 'download_work_stealer.dart';

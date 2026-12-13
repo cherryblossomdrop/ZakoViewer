@@ -7,7 +7,7 @@ import 'package:flutter_acrylic/flutter_acrylic.dart' as acrylic;
 import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart' as wm;
 
-import '../logger/zako_logger.dart';
+import 'package:zako_viewer/core/logger/logger_api.dart';
 import '../theme/app_visual_style.dart';
 
 /// Preferred screen orientation targets for platforms supporting rotation.

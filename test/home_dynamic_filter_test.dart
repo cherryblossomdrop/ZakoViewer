@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:zako_viewer/core/config/config_api.dart';
-import 'package:zako_viewer/core/platform/platform_providers.dart';
+import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'package:zako_viewer/core/theme/app_theme.dart';
 import 'package:zako_viewer/core/theme/app_visual_style.dart';
 import 'package:zako_viewer/data/models/models_api.dart';

@@ -5,7 +5,7 @@ import 'package:path/path.dart' as path;
 
 import 'package:zako_viewer/core/duration/duration_api.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
-import '../../../core/platform/platform_capability_models.dart';
+import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'package:zako_viewer/data/local/local_api.dart';
 import 'backup_models.dart';
 import 'backup_zip_isolate.dart';

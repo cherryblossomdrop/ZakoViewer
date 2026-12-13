@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
 
-import '../../../core/platform/platform_capability_models.dart';
+import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'package:zako_viewer/data/local/local_api.dart';
 
 /// Strategy applied when restoring a Room v4 / Drift backup archive.

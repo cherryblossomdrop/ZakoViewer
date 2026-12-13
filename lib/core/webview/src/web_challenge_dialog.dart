@@ -16,7 +16,7 @@ import '../../../shared/widgets/zako_controls.dart';
 import '../../../shared/widgets/zako_text_field.dart';
 import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/network/network_api.dart';
-import '../../platform/platform_providers.dart';
+import 'package:zako_viewer/core/platform/platform_api.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/app_tokens.dart';
 import 'web_challenge_models.dart';

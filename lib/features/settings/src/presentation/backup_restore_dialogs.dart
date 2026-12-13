@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as path;
 
-import '../../../../core/platform/platform_capabilities_bridge.dart';
+import 'package:zako_viewer/core/platform/platform_api.dart';
 import '../../../../core/theme/app_icons.dart';
 import '../../../../core/theme/app_tokens.dart';
 import 'package:zako_viewer/data/backup/backup_api.dart';

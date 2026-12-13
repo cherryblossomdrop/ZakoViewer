@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/platform/platform_providers.dart';
+import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'seed_videos_data.dart';
 

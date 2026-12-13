@@ -9,7 +9,7 @@ import 'package:zako_viewer/core/config/config_api.dart';
 import '../../../core/cover/cover_api.dart';
 import '../../../core/download/download_api.dart';
 import 'package:zako_viewer/core/network/network_api.dart';
-import '../../../core/platform/platform_providers.dart';
+import 'package:zako_viewer/core/platform/platform_api.dart';
 import '../../../core/player/player_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';

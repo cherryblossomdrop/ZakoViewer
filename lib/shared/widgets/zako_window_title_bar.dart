@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/platform/platform_providers.dart';
+import 'package:zako_viewer/core/platform/platform_api.dart';
 import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_tokens.dart';
 import 'zako_style_selector_group.dart';

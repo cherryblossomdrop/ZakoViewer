@@ -6,7 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:zako_viewer/core/config/config_api.dart';
-import 'core/platform/platform_providers.dart';
+import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'core/player/player_api.dart';
 import 'core/router/router_api.dart';
 import 'core/theme/app_density.dart';

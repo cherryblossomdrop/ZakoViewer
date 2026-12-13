@@ -8,7 +8,7 @@ import 'package:zako_viewer/core/config/config_api.dart';
 import '../../../../core/cover/cover_api.dart';
 import '../../../../core/download/download_api.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
-import '../../../../core/platform/platform_providers.dart';
+import 'package:zako_viewer/core/platform/platform_api.dart';
 import '../../../../core/theme/app_icons.dart';
 import '../../../../core/theme/app_tokens.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';

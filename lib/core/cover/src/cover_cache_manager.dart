@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as path;
 
 import 'package:zako_viewer/core/network/network_api.dart';
-import '../../platform/platform_providers.dart';
+import 'package:zako_viewer/core/platform/platform_api.dart';
 
 /// Human-readable byte size formatter used by cache and download indicators.
 class StorageByteFormatter {

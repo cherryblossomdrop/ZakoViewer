@@ -8,8 +8,7 @@ import 'package:zako_viewer/core/cdn/cdn_api.dart';
 import 'package:zako_viewer/core/cover/cover_api.dart';
 import 'package:zako_viewer/core/download/download_api.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
-import '../../platform/platform_capabilities_bridge.dart';
-import '../../platform/platform_providers.dart';
+import 'package:zako_viewer/core/platform/platform_api.dart';
 
 const List<String> kPlayerEngineOptions = ['libmpv (推荐)', '系统内核 (省电)'];
 

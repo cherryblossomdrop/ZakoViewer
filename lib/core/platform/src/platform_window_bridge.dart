@@ -8,7 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart' as wm;
 
 import 'package:zako_viewer/core/logger/logger_api.dart';
-import '../theme/app_visual_style.dart';
+import 'package:zako_viewer/core/theme/app_visual_style.dart';
 
 /// Preferred screen orientation targets for platforms supporting rotation.
 enum ScreenOrientationMode { systemDefault, landscape, portrait }

@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../platform/platform_providers.dart';
+import 'package:zako_viewer/core/platform/platform_api.dart';
 
 /// Global three-state visual style supported across Android and Windows.
 enum AppVisualStyle {

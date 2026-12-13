@@ -6,7 +6,7 @@ import 'package:path/path.dart' as path;
 
 import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
-import '../../../../core/platform/platform_providers.dart';
+import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'package:zako_viewer/data/backup/backup_api.dart';
 
 final backupRestoreManagerProvider = Provider<BackupRestoreManager?>((ref) {

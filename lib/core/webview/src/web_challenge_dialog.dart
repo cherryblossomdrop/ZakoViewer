@@ -14,7 +14,7 @@ import '../../../shared/widgets/zako_adaptive_overlay.dart';
 import '../../../shared/widgets/zako_button.dart';
 import '../../../shared/widgets/zako_controls.dart';
 import '../../../shared/widgets/zako_text_field.dart';
-import '../../config/app_settings_state.dart';
+import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/network/network_api.dart';
 import '../../platform/platform_providers.dart';
 import '../../theme/app_icons.dart';

@@ -5,7 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit_video/media_kit_video.dart';
-import 'package:zako_viewer/core/config/app_settings_state.dart';
+import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/platform/platform_media_control_bridge.dart';
 import 'package:zako_viewer/core/platform/platform_providers.dart';
 import 'package:zako_viewer/core/player/player_api.dart';

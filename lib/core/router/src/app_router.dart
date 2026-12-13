@@ -11,7 +11,7 @@ import 'package:zako_viewer/features/news/news_api.dart';
 import '../../../features/player/player_api.dart' show PlayerPage;
 import '../../../features/settings/settings_api.dart';
 import '../../../features/watchlater/watchlater_api.dart';
-import '../../config/app_settings_state.dart';
+import 'package:zako_viewer/core/config/config_api.dart';
 
 final _rootNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'root');
 

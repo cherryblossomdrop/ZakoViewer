@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:zako_viewer/data/local/local_api.dart';
-import '../config/app_preferences_store.dart';
+import 'package:zako_viewer/core/config/config_api.dart';
 import '../player/player_api.dart';
 import 'platform_capabilities_bridge.dart';
 import 'platform_media_control_bridge.dart';

@@ -11,7 +11,7 @@ import '../../../data/models/video_models.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
 import 'package:zako_viewer/core/cdn/cdn_api.dart';
-import '../../config/app_settings_state.dart';
+import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/network/network_api.dart';
 import 'local_stream_proxy.dart';

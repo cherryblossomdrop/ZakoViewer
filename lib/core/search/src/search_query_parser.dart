@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
 
-import '../../config/app_version.dart';
+import 'package:zako_viewer/core/config/config_api.dart';
 
 /// Structured representation of a user search query with boolean modifiers.
 @immutable

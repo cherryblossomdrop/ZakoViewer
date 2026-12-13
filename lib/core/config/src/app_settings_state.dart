@@ -5,23 +5,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as path;
 
 import 'package:zako_viewer/core/cdn/cdn_api.dart';
-import '../cover/cover_api.dart';
-import '../download/download_api.dart';
+import 'package:zako_viewer/core/cover/cover_api.dart';
+import 'package:zako_viewer/core/download/download_api.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
-import '../platform/platform_capabilities_bridge.dart';
-import '../platform/platform_providers.dart';
-
-export 'package:zako_viewer/core/cdn/cdn_api.dart'
-    show
-        FileSourceLineCacheStore,
-        InMemorySourceLineCacheStore,
-        SourceLineCacheNotifier,
-        SourceLineCacheStore,
-        fetchingSourceLinesProvider,
-        resolveVideoSourceId,
-        sourceLineCacheProvider,
-        sourceLineCacheStoreProvider;
-export 'app_cdn_line_providers.dart';
+import '../../platform/platform_capabilities_bridge.dart';
+import '../../platform/platform_providers.dart';
 
 const List<String> kPlayerEngineOptions = ['libmpv (推荐)', '系统内核 (省电)'];
 

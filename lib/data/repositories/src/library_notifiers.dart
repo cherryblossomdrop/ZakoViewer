@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/config/app_settings_state.dart';
+import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/data/local/local_api.dart';
 import '../../models/library_models.dart';
 import '../../models/video_models.dart';

@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:zako_viewer/core/cdn/cdn_api.dart';
 import 'app_settings_state.dart';
 
 /// Tracks exact CDN/stream line names observed for the active source in session.

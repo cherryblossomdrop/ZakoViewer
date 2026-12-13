@@ -6,8 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app.dart';
 import 'package:zako_viewer/core/cdn/cdn_api.dart';
-import 'core/config/app_preferences_store.dart';
-import 'core/config/app_version.dart';
+import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'core/platform/platform_capabilities_bridge.dart';
 import 'core/platform/platform_media_control_bridge.dart';

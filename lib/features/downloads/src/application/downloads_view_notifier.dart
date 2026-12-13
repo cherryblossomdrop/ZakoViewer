@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../core/config/app_settings_state.dart';
+import 'package:zako_viewer/core/config/config_api.dart';
 import '../../../../core/platform/platform_providers.dart';
 import '../../../../data/models/library_models.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';

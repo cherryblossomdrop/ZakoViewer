@@ -5,7 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/config/app_settings_state.dart';
+import 'package:zako_viewer/core/config/config_api.dart';
 import '../../../core/cover/cover_api.dart';
 import '../../../core/download/download_api.dart';
 import 'package:zako_viewer/core/network/network_api.dart';

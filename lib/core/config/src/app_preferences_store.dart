@@ -6,7 +6,7 @@ import 'package:path/path.dart' as path;
 
 import 'package:zako_viewer/core/cdn/cdn_api.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
-import '../theme/app_visual_style.dart';
+import '../../theme/app_visual_style.dart';
 import 'app_settings_state.dart';
 
 /// Immutable snapshot of user visual & application preferences persisted on disk.

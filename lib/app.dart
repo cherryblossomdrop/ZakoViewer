@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'core/config/app_settings_state.dart';
+import 'package:zako_viewer/core/config/config_api.dart';
 import 'core/platform/platform_providers.dart';
 import 'core/player/player_api.dart';
 import 'core/router/router_api.dart';

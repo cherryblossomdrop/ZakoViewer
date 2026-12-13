@@ -10,10 +10,10 @@ import '../../../data/models/library_models.dart';
 import '../../../data/models/video_models.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
-import '../../cdn/cdn_smart_router.dart';
+import 'package:zako_viewer/core/cdn/cdn_api.dart';
 import '../../config/app_settings_state.dart';
 import '../../logger/zako_logger.dart';
-import '../../network/network_client_provider.dart';
+import 'package:zako_viewer/core/network/network_api.dart';
 import 'local_stream_proxy.dart';
 
 /// Resolved media target returned by [PlaybackSourceCoordinator].

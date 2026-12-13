@@ -4,7 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as path;
 
-import '../../network/network_client_provider.dart';
+import 'package:zako_viewer/core/network/network_api.dart';
 import '../../platform/platform_providers.dart';
 
 /// Human-readable byte size formatter used by cache and download indicators.

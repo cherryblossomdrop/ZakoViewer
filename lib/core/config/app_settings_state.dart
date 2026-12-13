@@ -4,14 +4,14 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as path;
 
-import '../cdn/source_line_cache.dart';
+import 'package:zako_viewer/core/cdn/cdn_api.dart';
 import '../cover/cover_api.dart';
 import '../download/download_api.dart';
 import '../logger/zako_logger.dart';
 import '../platform/platform_capabilities_bridge.dart';
 import '../platform/platform_providers.dart';
 
-export '../cdn/source_line_cache.dart'
+export 'package:zako_viewer/core/cdn/cdn_api.dart'
     show
         FileSourceLineCacheStore,
         InMemorySourceLineCacheStore,

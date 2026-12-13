@@ -4,7 +4,7 @@ import 'dart:ui' show ImageFilter;
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
-import '../../../../core/network/network_client_provider.dart';
+import 'package:zako_viewer/core/network/network_api.dart';
 import '../../../../core/player/player_api.dart';
 import '../../../../core/theme/app_icons.dart';
 import '../../../../core/theme/app_tokens.dart';

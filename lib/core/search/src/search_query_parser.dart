@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
 
-import '../config/app_version.dart';
+import '../../config/app_version.dart';
 
 /// Structured representation of a user search query with boolean modifiers.
 @immutable

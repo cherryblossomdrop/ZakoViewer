@@ -4,8 +4,7 @@ import 'dart:math' as math;
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../core/cdn/source_line_cache.dart';
-import '../../../../core/cdn/source_line_loader.dart';
+import 'package:zako_viewer/core/cdn/cdn_api.dart';
 import '../../../../core/player/player_api.dart';
 import '../../../../data/models/video_models.dart';
 import 'package:zako_viewer/data/source/source_api.dart';

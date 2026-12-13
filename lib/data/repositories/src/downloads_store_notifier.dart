@@ -8,7 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/config/app_settings_state.dart';
 import '../../../core/cover/cover_api.dart';
 import '../../../core/download/download_api.dart';
-import '../../../core/network/network_client_provider.dart';
+import 'package:zako_viewer/core/network/network_api.dart';
 import '../../../core/platform/platform_providers.dart';
 import '../../../core/player/player_api.dart';
 import '../../models/library_models.dart';

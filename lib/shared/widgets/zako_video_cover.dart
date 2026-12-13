@@ -7,8 +7,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/config/app_settings_state.dart';
 import '../../core/cover/cover_api.dart';
-import '../../core/duration/video_duration_manager.dart';
-import '../../core/network/network_client_provider.dart';
+import 'package:zako_viewer/core/duration/duration_api.dart';
+import 'package:zako_viewer/core/network/network_api.dart';
 import '../../core/platform/platform_providers.dart';
 import '../../core/theme/app_icons.dart';
 import '../../core/theme/app_tokens.dart';

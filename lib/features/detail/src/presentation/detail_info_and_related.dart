@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/config/app_settings_state.dart';
 import '../../../../core/platform/platform_providers.dart';
 import '../../../../core/player/player_api.dart';
-import '../../../../core/share/share_cipher_codec.dart';
+import 'package:zako_viewer/core/share/share_api.dart';
 import '../../../../core/theme/app_icons.dart';
 import '../../../../core/theme/app_tokens.dart';
 import '../../../../data/models/video_models.dart';

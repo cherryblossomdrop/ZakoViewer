@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app.dart';
-import 'core/cdn/source_line_cache.dart';
+import 'package:zako_viewer/core/cdn/cdn_api.dart';
 import 'core/config/app_preferences_store.dart';
 import 'core/config/app_version.dart';
 import 'core/logger/zako_logger.dart';

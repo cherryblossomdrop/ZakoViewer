@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/cover/cover_api.dart';
-import '../../../core/network/network_client_provider.dart';
+import 'package:zako_viewer/core/network/network_api.dart';
 import '../../models/library_models.dart';
 import 'catalog_repository.dart';
 import 'library_notifiers.dart';

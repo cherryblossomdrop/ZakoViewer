@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/config/app_settings_state.dart';
-import '../../../../core/share/share_cipher_codec.dart';
+import 'package:zako_viewer/core/share/share_api.dart';
 import '../../../../core/theme/app_icons.dart';
 import '../../../../core/theme/app_tokens.dart';
 import '../../../../shared/widgets/zako_button.dart';

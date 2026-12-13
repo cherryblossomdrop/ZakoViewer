@@ -6,11 +6,11 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/config/app_settings_state.dart';
-import '../../../../core/duration/video_duration_manager.dart';
+import 'package:zako_viewer/core/duration/duration_api.dart';
 import '../../../../core/platform/platform_media_control_bridge.dart';
 import '../../../../core/platform/platform_providers.dart';
 import '../../../../core/player/player_api.dart';
-import '../../../../core/webview/web_challenge_models.dart';
+import 'package:zako_viewer/core/webview/webview_api.dart';
 import '../../../../data/models/video_models.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';

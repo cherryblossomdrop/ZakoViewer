@@ -10,15 +10,15 @@ import 'package:path/path.dart' as path;
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_windows/webview_windows.dart' as win_webview;
 
-import '../../shared/widgets/zako_adaptive_overlay.dart';
-import '../../shared/widgets/zako_button.dart';
-import '../../shared/widgets/zako_controls.dart';
-import '../../shared/widgets/zako_text_field.dart';
-import '../config/app_settings_state.dart';
-import '../network/network_client_provider.dart';
-import '../platform/platform_providers.dart';
-import '../theme/app_icons.dart';
-import '../theme/app_tokens.dart';
+import '../../../shared/widgets/zako_adaptive_overlay.dart';
+import '../../../shared/widgets/zako_button.dart';
+import '../../../shared/widgets/zako_controls.dart';
+import '../../../shared/widgets/zako_text_field.dart';
+import '../../config/app_settings_state.dart';
+import 'package:zako_viewer/core/network/network_api.dart';
+import '../../platform/platform_providers.dart';
+import '../../theme/app_icons.dart';
+import '../../theme/app_tokens.dart';
 import 'web_challenge_models.dart';
 
 /// Opens a visible in-app WebView dialog (or test override) for manual human

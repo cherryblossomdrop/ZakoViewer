@@ -4,7 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/config/app_settings_state.dart';
-import '../../../../core/search/search_query_parser.dart';
+import 'package:zako_viewer/core/search/search_api.dart';
 import '../../../../core/theme/app_icons.dart';
 import '../../../../core/theme/app_tokens.dart';
 import 'package:zako_viewer/data/source/source_api.dart';

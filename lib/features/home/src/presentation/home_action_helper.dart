@@ -2,7 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/app_icons.dart';
-import '../../../../core/webview/web_challenge_dialog.dart';
+import 'package:zako_viewer/core/webview/webview_api.dart';
 import '../../../../data/models/library_models.dart';
 import '../../../../data/models/video_models.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';

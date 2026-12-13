@@ -2,7 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/config/app_settings_state.dart';
-import '../../../../core/network/network_client_provider.dart';
+import 'package:zako_viewer/core/network/network_api.dart';
 import '../../../../core/theme/app_icons.dart';
 import '../../../../core/theme/app_tokens.dart';
 import 'package:zako_viewer/data/source/source_api.dart';

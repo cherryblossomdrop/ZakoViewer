@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:html/parser.dart' as html_parser;
 
-import '../../../../core/network/network_client_provider.dart';
+import 'package:zako_viewer/core/network/network_api.dart';
 
 /// Pure stateless embed-page & redirector decoding helpers for [JavGuruStreamResolver].
 abstract final class JavGuruEmbedDecoders {

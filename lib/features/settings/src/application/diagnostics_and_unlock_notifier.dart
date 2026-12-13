@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/config/app_settings_state.dart';
 import '../../../../core/logger/zako_logger.dart';
-import '../../../../core/search/search_query_parser.dart';
+import 'package:zako_viewer/core/search/search_api.dart';
 
 /// Immutable filter state for the diagnostic log viewer.
 @immutable

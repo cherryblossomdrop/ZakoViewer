@@ -4,7 +4,7 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 
 import '../../../core/cover/cover_api.dart';
-import '../../../core/duration/video_duration_manager.dart';
+import 'package:zako_viewer/core/duration/duration_api.dart';
 import 'package:zako_viewer/data/local/local_api.dart';
 import '../../models/library_models.dart';
 import '../../models/video_models.dart';

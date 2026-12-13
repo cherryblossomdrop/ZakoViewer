@@ -8,7 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit_video/media_kit_video.dart';
-import 'package:zako_viewer/core/cdn/cdn_smart_router.dart';
+import 'package:zako_viewer/core/cdn/cdn_api.dart';
 import 'package:zako_viewer/core/config/app_preferences_store.dart';
 import 'package:zako_viewer/core/config/app_settings_state.dart';
 import 'package:zako_viewer/core/platform/platform_capabilities_bridge.dart';

@@ -5,7 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:html/parser.dart' as html_parser;
 
-import '../../../../core/network/network_client_provider.dart';
+import 'package:zako_viewer/core/network/network_api.dart';
 import 'msn_news_models.dart';
 
 const String _kMsnFeedUrl =

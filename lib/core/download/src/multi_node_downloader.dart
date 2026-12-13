@@ -7,7 +7,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../logger/zako_logger.dart';
-import '../../network/network_client_provider.dart';
+import 'package:zako_viewer/core/network/network_api.dart';
 import 'download_chunk_checkpoint.dart';
 import 'download_wave_coordinator.dart';
 import 'download_work_stealer.dart';

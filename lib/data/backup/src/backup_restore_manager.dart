@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as path;
 
-import '../../../core/duration/video_duration_manager.dart';
+import 'package:zako_viewer/core/duration/duration_api.dart';
 import '../../../core/logger/zako_logger.dart';
 import '../../../core/platform/platform_capability_models.dart';
 import 'package:zako_viewer/data/local/local_api.dart';

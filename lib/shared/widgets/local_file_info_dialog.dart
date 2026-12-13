@@ -1,7 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/duration/video_duration_manager.dart';
+import 'package:zako_viewer/core/duration/duration_api.dart';
 import '../../core/theme/app_icons.dart';
 import '../../core/theme/app_tokens.dart';
 import 'zako_adaptive_overlay.dart';

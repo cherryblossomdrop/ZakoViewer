@@ -6,8 +6,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as path;
 
-import '../../data/models/video_models.dart';
-import '../logger/zako_logger.dart';
+import '../../../data/models/video_models.dart';
+import '../../logger/zako_logger.dart';
 
 /// Resolves the canonical data source ID (`cosav` / `javguru`) for a video.
 String resolveVideoSourceId(

@@ -4,7 +4,7 @@ import 'dart:isolate';
 import 'package:html/dom.dart';
 import 'package:html/parser.dart' as html_parser;
 
-import '../../../../core/duration/video_duration_manager.dart';
+import 'package:zako_viewer/core/duration/duration_api.dart';
 import '../../../models/video_models.dart';
 import 'jav_guru_dom_helpers.dart';
 

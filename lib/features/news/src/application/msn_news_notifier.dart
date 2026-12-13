@@ -6,7 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/config/app_settings_state.dart';
 import '../../../../core/platform/platform_providers.dart';
-import '../../../../core/search/search_query_parser.dart';
+import 'package:zako_viewer/core/search/search_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
 
 /// Time-window filter options for SFW news feed.

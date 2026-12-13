@@ -5,7 +5,7 @@ import 'dart:math';
 import 'package:dio/dio.dart';
 
 import '../../../../core/logger/zako_logger.dart';
-import '../../../../core/network/network_client_provider.dart';
+import 'package:zako_viewer/core/network/network_api.dart';
 import '../../../models/video_models.dart';
 import 'jav_guru_data_source.dart';
 import 'jav_guru_embed_decoders.dart';

@@ -4,7 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../network/network_client_provider.dart';
+import 'package:zako_viewer/core/network/network_api.dart';
 
 /// Probed CDN endpoint metadata and throughput metrics.
 @immutable

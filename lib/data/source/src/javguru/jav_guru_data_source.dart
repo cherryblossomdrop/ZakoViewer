@@ -1,8 +1,8 @@
 import 'package:dio/dio.dart';
 
 import '../../../../core/logger/zako_logger.dart';
-import '../../../../core/network/network_client_provider.dart';
-import '../../../../core/webview/web_challenge_models.dart';
+import 'package:zako_viewer/core/network/network_api.dart';
+import 'package:zako_viewer/core/webview/webview_api.dart';
 import '../../../models/video_models.dart';
 import '../video_data_source.dart';
 import 'jav_guru_parser.dart';

@@ -11,7 +11,7 @@ import '../../../../shared/widgets/zako_adaptive_overlay.dart';
 import '../../../../shared/widgets/zako_button.dart';
 import '../../../../shared/widgets/zako_card.dart';
 import '../../../../shared/widgets/zako_controls.dart';
-import 'package:zako_viewer/features/home/home_api.dart';
+import '../../../../shared/widgets/zako_pagination_bar.dart';
 import '../application/msn_news_notifier.dart';
 import 'msn_bookmarks_and_history.dart';
 import 'msn_news_detail_page.dart';
@@ -216,7 +216,7 @@ class MsnNewsHomeBody extends ConsumerWidget {
     int currentPage,
     int totalPages,
   ) async {
-    final target = await showHomeJumpPageDialog(
+    final target = await showZakoJumpPageDialog(
       context: context,
       currentPage: currentPage,
       totalPages: totalPages,
@@ -368,7 +368,7 @@ class MsnNewsHomeBody extends ConsumerWidget {
                   bottom: bottomInset + tokens.lg,
                 ),
                 sliver: SliverToBoxAdapter(
-                  child: HomePaginationBar(
+                  child: ZakoPaginationBar(
                     currentPage: safePage,
                     totalPages: totalPages,
                     onPreviousPage: () {

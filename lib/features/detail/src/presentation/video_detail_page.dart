@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:zako_viewer/core/platform/platform_api.dart';
-import '../../../../core/router/router_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import '../../../../shared/widgets/zako_button.dart';
@@ -22,9 +21,11 @@ class VideoDetailPage extends ConsumerStatefulWidget {
   const VideoDetailPage({
     super.key,
     required this.videoId,
+    this.routeObserver,
   });
 
   final String videoId;
+  final RouteObserver<PageRoute<dynamic>>? routeObserver;
 
   @override
   ConsumerState<VideoDetailPage> createState() => _VideoDetailPageState();
@@ -45,12 +46,28 @@ class _VideoDetailPageState extends ConsumerState<VideoDetailPage>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _syncRouteSubscription();
+  }
+
+  @override
+  void didUpdateWidget(covariant VideoDetailPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.routeObserver != widget.routeObserver) {
+      _syncRouteSubscription();
+    }
+  }
+
+  void _syncRouteSubscription() {
     final route = ModalRoute.of(context);
-    if (route is PageRoute<dynamic> && route != _subscribedRoute) {
-      _routeObserver?.unsubscribe(this);
-      _routeObserver = ref.read(appRouteObserverProvider);
+    final observer = widget.routeObserver;
+    if (observer == _routeObserver && route == _subscribedRoute) return;
+    _routeObserver?.unsubscribe(this);
+    _routeObserver = null;
+    _subscribedRoute = null;
+    if (observer != null && route is PageRoute<dynamic>) {
+      _routeObserver = observer;
       _subscribedRoute = route;
-      _routeObserver?.subscribe(this, route);
+      observer.subscribe(this, route);
     }
   }
 

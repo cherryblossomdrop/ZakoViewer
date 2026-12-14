@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:zako_viewer/core/theme/theme_api.dart';
 import '../../../../shared/widgets/zako_button.dart';
-import '../../../../shared/widgets/zako_card.dart';
 import '../../../../shared/widgets/zako_confirm_dialog.dart';
 import '../../../../shared/widgets/zako_controls.dart';
 import '../../../../shared/widgets/zako_glass_surface.dart';
@@ -104,73 +103,6 @@ class HomeSearchHistoryPanel extends StatelessWidget {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-/// Paginated mode bottom bar (always kept visible even when filter returns empty).
-class HomePaginationBar extends StatelessWidget {
-  const HomePaginationBar({
-    super.key,
-    required this.currentPage,
-    required this.totalPages,
-    required this.onPreviousPage,
-    required this.onNextPage,
-    required this.onOpenJumpDialog,
-  });
-
-  final int currentPage;
-  final int totalPages;
-  final VoidCallback onPreviousPage;
-  final VoidCallback onNextPage;
-  final VoidCallback onOpenJumpDialog;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = AppTokens.of(context);
-    final icons = AppIcons.of(context);
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
-    return Padding(
-      padding: EdgeInsets.symmetric(vertical: tokens.lg),
-      child: Wrap(
-        alignment: WrapAlignment.center,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: tokens.sm,
-        runSpacing: tokens.xs,
-        children: [
-          ZakoButton(
-            label: '上一页',
-            icon: icons.arrowBack,
-            variant: ZakoButtonVariant.outlined,
-            onPressed: currentPage > 1 ? onPreviousPage : null,
-          ),
-          ZakoCard(
-            onTap: onOpenJumpDialog,
-            backgroundColor: colorScheme.primaryContainer,
-            borderRadius: BorderRadius.circular(tokens.controlRadius),
-            padding: EdgeInsets.symmetric(
-              horizontal: tokens.md,
-              vertical: tokens.sm,
-            ),
-            child: Text(
-              '第 $currentPage / $totalPages 页',
-              style: theme.textTheme.labelLarge?.copyWith(
-                color: colorScheme.onPrimaryContainer,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-          ZakoButton(
-            label: '下一页',
-            icon: icons.arrowForward,
-            trailingIcon: true,
-            variant: ZakoButtonVariant.filled,
-            onPressed: currentPage < totalPages ? onNextPage : null,
-          ),
-        ],
       ),
     );
   }

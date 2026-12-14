@@ -1,6 +1,9 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+
+import 'package:zako_viewer/core/platform/platform_api.dart';
 
 /// Contract for any playback controller that can be paused by global audio exclusion.
 abstract interface class AudioExcludableSession {
@@ -86,6 +89,64 @@ String formatPlaybackTimestamp(
     return '${hours.toString().padLeft(2, '0')}:$mm:$ss';
   }
   return '$mm:$ss';
+}
+
+/// Safely clamps [seconds] against [totalSeconds], avoiding `clamp(0.0, total)`
+/// when [totalSeconds] is `<= 0` (before duration probe completes).
+double clampPlayerSeekSeconds(double seconds, double totalSeconds) =>
+    totalSeconds > 0
+        ? seconds.clamp(0.0, totalSeconds)
+        : math.max(0.0, seconds);
+
+/// Advances a simulated offline playback ticker by one 1s * [speed] step.
+({double nextSeconds, bool completed}) advanceOfflinePlaybackTick({
+  required double currentSeconds,
+  required double totalSeconds,
+  required double speed,
+}) {
+  final advanced = currentSeconds + speed;
+  if (totalSeconds > 0 && advanced >= totalSeconds) {
+    return (nextSeconds: totalSeconds, completed: true);
+  }
+  return (nextSeconds: advanced, completed: false);
+}
+
+/// Reads initial system brightness and volume when live mode starts.
+Future<void> syncInitialDeviceMedia({
+  required PlatformMediaControlBridge bridge,
+  required bool Function() isMounted,
+  required void Function(double? brightness, double? volume) onApply,
+}) async {
+  final b = await bridge.getBrightness();
+  final v = await bridge.getVolume();
+  if (!isMounted()) return;
+  if (b != null || v != null) onApply(b, v);
+}
+
+/// Applies hardware brightness or falls back to software veil when unsupported.
+void applyBrightnessStep({
+  required PlatformMediaControlBridge bridge,
+  required double delta,
+  required double currentBrightness,
+  required bool softwareVeil,
+  required bool Function() isMounted,
+  required void Function(double brightness, bool softwareVeil) onUpdate,
+}) {
+  if (softwareVeil) {
+    final next = (currentBrightness + delta).clamp(0.05, 1.0);
+    onUpdate(next, true);
+    unawaited(bridge.setBrightness(next));
+    return;
+  }
+  final next = (currentBrightness + delta).clamp(0.0, 1.0);
+  onUpdate(next, false);
+  unawaited(
+    bridge.setBrightness(next).then((supported) {
+      if (!supported && isMounted()) {
+        onUpdate((1.0 + delta).clamp(0.05, 1.0), true);
+      }
+    }),
+  );
 }
 
 const List<String> kPlayerAspectRatioLabels = ['适应', '填充', '16:9', '4:3'];

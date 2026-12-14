@@ -102,6 +102,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => VideoDetailPage(
           videoId: state.pathParameters['videoId'] ?? '',
+          routeObserver: ref.read(appRouteObserverProvider),
         ),
       ),
       GoRoute(

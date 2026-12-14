@@ -8,7 +8,6 @@ export 'src/playback_queue_provider.dart'
 export 'src/playback_source_coordinator.dart'
     show
         PlaybackSourceCoordinator,
-        ResolvedPlaybackSource,
         playbackSourceCoordinatorProvider;
 export 'src/player_kernel_adapter.dart'
     show
@@ -32,7 +31,11 @@ export 'src/player_session_models.dart'
         PlayerSessionArgs,
         PlayerSessionState,
         PlayerVideoSize,
+        advanceOfflinePlaybackTick,
+        applyBrightnessStep,
+        clampPlayerSeekSeconds,
         formatPlaybackTimestamp,
         isSuspiciousDurationCollapse,
         kPlayerAspectRatioLabels,
-        parsePlaybackDurationSeconds;
+        parsePlaybackDurationSeconds,
+        syncInitialDeviceMedia;

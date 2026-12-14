@@ -33,5 +33,7 @@ export 'src/library_repositories.dart'
         downloadsRepositoryProvider,
         favoritesRepositoryProvider,
         historyRepositoryProvider;
+export 'src/video_detail_remote_helper.dart'
+    show fetchAndCacheRemoteVideoDetail, healVideoDurationOnProbe;
 export 'src/video_metadata_resolver.dart'
     show VideoMetadataResolver, videoCoverFallbackMapProvider;

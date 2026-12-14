@@ -15,6 +15,7 @@ import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
 import '../../../../shared/widgets/zako_filter_bar.dart';
 import '../../../../shared/widgets/zako_glass_surface.dart';
+import '../../../../shared/widgets/zako_pagination_bar.dart';
 import '../../../../shared/widgets/zako_search_bar.dart';
 import '../../../../shared/widgets/zako_shell_scaffold.dart';
 import '../../../../shared/widgets/zako_style_selector_group.dart';
@@ -24,7 +25,6 @@ import 'package:zako_viewer/features/news/news_api.dart';
 import '../application/home_feed_notifier.dart';
 import 'home_action_helper.dart';
 import 'home_chrome_widgets.dart';
-import 'home_dialogs_and_sheets.dart';
 
 const int _kPageSize = 6;
 
@@ -126,7 +126,7 @@ class _HomePageState extends ConsumerState<HomePage> {
   }
 
   Future<void> _openJumpDialog(int currentPage, int totalPages) async {
-    final target = await showHomeJumpPageDialog(
+    final target = await showZakoJumpPageDialog(
       context: context,
       currentPage: currentPage,
       totalPages: totalPages,
@@ -287,7 +287,7 @@ class _HomePageState extends ConsumerState<HomePage> {
                   bottom: bottomInset + tokens.lg,
                 ),
                 sliver: SliverToBoxAdapter(
-                  child: HomePaginationBar(
+                  child: ZakoPaginationBar(
                     currentPage: safePage,
                     totalPages: totalPages,
                     onPreviousPage: () =>

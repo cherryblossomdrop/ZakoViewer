@@ -1,7 +1,6 @@
 export 'src/application/downloads_view_notifier.dart'
     show
         DownloadsViewNotifier,
-        DownloadsViewState,
         activeDownloadTasksProvider,
         completedDownloadTasksProvider,
         downloadsViewProvider,

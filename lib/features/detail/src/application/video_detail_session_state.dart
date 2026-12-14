@@ -1,27 +1,8 @@
-import 'dart:async';
-import 'dart:math' as math;
-
-import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:zako_viewer/core/cdn/cdn_api.dart';
-import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/duration/duration_api.dart';
-import 'package:zako_viewer/core/platform/platform_api.dart';
 import '../../../../core/player/player_api.dart';
-import 'package:zako_viewer/core/webview/webview_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
-import 'package:zako_viewer/data/repositories/repositories_api.dart';
-import 'package:zako_viewer/data/source/source_api.dart';
-
-export '../../../../core/player/player_api.dart'
-    show
-        PlayerFullscreenReturnPayload,
-        PlayerHudKind,
-        PlayerHudState,
-        PlayerVideoSize,
-        kPlayerAspectRatioLabels;
 
 int parseDetailDurationSeconds(String duration) =>
     parsePlaybackDurationSeconds(duration);
@@ -29,12 +10,12 @@ int parseDetailDurationSeconds(String duration) =>
 String formatDetailTimestamp(double seconds) =>
     formatPlaybackTimestamp(seconds);
 
-/// Safely clamps [seconds] against [totalSeconds], avoiding `clamp(0.0, total)`
-/// when [totalSeconds] is `<= 0` (before duration probe completes).
-double clampPlayerSeekSeconds(double seconds, double totalSeconds) =>
-    totalSeconds > 0
-        ? seconds.clamp(0.0, totalSeconds)
-        : math.max(0.0, seconds);
+/// Returns whether [video] has at least one direct or named stream line.
+bool hasPlayableDetailStreams(VideoItem? video) =>
+    video != null &&
+    (video.videoLines.isNotEmpty ||
+        video.mp4Lines.isNotEmpty ||
+        video.namedLines.isNotEmpty);
 
 /// Normalizes a route pop result (`PlayerFullscreenReturnPayload` or `double`).
 PlayerFullscreenReturnPayload? parseFullscreenReturnPayload(
@@ -53,199 +34,261 @@ PlayerFullscreenReturnPayload? parseFullscreenReturnPayload(
   return null;
 }
 
-/// Reads initial system brightness and volume when live mode starts.
-Future<void> syncInitialDeviceMedia({
-  required PlatformMediaControlBridge bridge,
-  required bool Function() isMounted,
-  required void Function(double? brightness, double? volume) onApply,
-}) async {
-  final b = await bridge.getBrightness();
-  final v = await bridge.getVolume();
-  if (!isMounted()) return;
-  if (b != null || v != null) onApply(b, v);
-}
-
-/// Applies hardware brightness or falls back to software veil when unsupported.
-void applyBrightnessStep({
-  required PlatformMediaControlBridge bridge,
-  required double delta,
-  required double currentBrightness,
-  required bool softwareVeil,
-  required bool Function() isMounted,
-  required void Function(double brightness, bool softwareVeil) onUpdate,
-}) {
-  if (softwareVeil) {
-    final next = (currentBrightness + delta).clamp(0.05, 1.0);
-    onUpdate(next, true);
-    unawaited(bridge.setBrightness(next));
-    return;
-  }
-  final next = (currentBrightness + delta).clamp(0.0, 1.0);
-  onUpdate(next, false);
-  unawaited(
-    bridge.setBrightness(next).then((supported) {
-      if (!supported && isMounted()) {
-        onUpdate((1.0 + delta).clamp(0.05, 1.0), true);
-      }
-    }),
-  );
-}
-
-/// Self-heals missing/invalid duration metadata across cache and local DB when
-/// a player probe or embed response reports a positive [totalSeconds].
-void healVideoDurationOnProbe({
-  required Ref ref,
+/// Builds initial detail session state when reclaiming a kernel from fullscreen.
+VideoDetailSessionState buildDetailStateFromReclaimedHandoff({
   required String videoId,
-  required VideoItem? activeVideo,
+  required FullscreenSessionHandoff reclaimed,
   required double totalSeconds,
-  required ValueChanged<VideoItem> onUpdatedVideo,
-  double? knownDurationSeconds,
-  bool isLocalFile = false,
+  required String? fallbackNodeLabel,
+  required bool isLoadingDetail,
 }) {
-  if (!totalSeconds.isFinite || totalSeconds <= 0) return;
-  final existingSec = math.max(
-    knownDurationSeconds ?? 0.0,
-    parseDetailDurationSeconds(activeVideo?.duration ?? '').toDouble(),
-  );
-  if (isSuspiciousDurationCollapse(
-    probedSeconds: totalSeconds,
-    knownSeconds: existingSec,
-  )) {
-    return;
-  }
-  if (!isLocalFile && existingSec <= 0 && totalSeconds < 15.0) {
-    return;
-  }
-  final formatted = DurationFormatter.formatSeconds(totalSeconds.round());
-  if (formatted.isNotEmpty &&
-      activeVideo != null &&
-      VideoDurationManager.isInvalidDuration(activeVideo.duration)) {
-    final healed = activeVideo.copyWith(duration: formatted);
-    onUpdatedVideo(healed);
-    ref.read(remoteVideosCacheProvider.notifier).put(healed);
-    final db = ref.read(zakoDatabaseProvider);
-    if (db != null) {
-      unawaited(
-        VideoDurationManager(db).updateDurationAcrossAllTables(videoId, formatted),
-      );
-    }
-  }
-}
-
-/// Outcome returned by [fetchNormalizedRemoteVideoDetail].
-@immutable
-class RemoteDetailFetchResult {
-  const RemoteDetailFetchResult({this.video, this.errorMessage});
-
-  final VideoItem? video;
-  final String? errorMessage;
-}
-
-/// Fetches and duration-normalizes remote video metadata for [VideoDetailNotifier].
-Future<RemoteDetailFetchResult> fetchNormalizedRemoteVideoDetail({
-  required VideoDataSource dataSource,
-  required String videoId,
-  required bool hasExistingVideo,
-  required CancelToken cancelToken,
-}) async {
-  try {
-    final detail =
-        await dataSource.getVideoDetail(videoId, cancelToken: cancelToken);
-    if (cancelToken.isCancelled) return const RemoteDetailFetchResult();
-    if (detail == null) {
-      return RemoteDetailFetchResult(
-        errorMessage: hasExistingVideo ? null : '未找到对应视频 ($videoId)',
-      );
-    }
-    final healedDuration = DurationFormatter.format(detail.duration);
-    final normalized =
-        (healedDuration.isNotEmpty && healedDuration != detail.duration)
-            ? detail.copyWith(duration: healedDuration)
-            : detail;
-    return RemoteDetailFetchResult(video: normalized);
-  } on CloudflareChallengeException catch (e) {
-    return RemoteDetailFetchResult(errorMessage: e.message);
-  } on DataSourceException catch (e) {
-    return RemoteDetailFetchResult(errorMessage: e.message);
-  } on DioException catch (e) {
-    if (CancelToken.isCancel(e)) return const RemoteDetailFetchResult();
-    return const RemoteDetailFetchResult(errorMessage: '网络请求失败，请稍后重试');
-  } catch (_) {
-    return const RemoteDetailFetchResult(errorMessage: '视频详情加载失败');
-  }
-}
-
-/// Caches [video] along with its related & trending lists into [remoteVideosCacheProvider].
-void cacheNormalizedVideoWithCollections(Ref ref, VideoItem video) {
-  final cache = ref.read(remoteVideosCacheProvider.notifier)..put(video);
-  if (video.relatedVideos.isNotEmpty) cache.putAll(video.relatedVideos);
-  if (video.trendingVideos.isNotEmpty) cache.putAll(video.trendingVideos);
-}
-
-/// Fetches, normalizes, caches, and updates observed CDN line names for [videoId].
-Future<({VideoItem? video, String? errorMessage, String? preferredNodeName})>
-fetchAndCacheRemoteVideoDetail({
-  required Ref ref,
-  required String videoId,
-  required bool hasExistingVideo,
-  required CancelToken cancelToken,
-}) async {
-  final dataSource = videoId.startsWith('jg_')
-      ? (ref.read(dataSourceRegistryProvider).findById('javguru') ??
-            ref.read(activeDataSourceProvider))
-      : ref.read(activeDataSourceProvider);
-  if (dataSource == null) {
-    return (video: null, errorMessage: null, preferredNodeName: null);
-  }
-  final result = await fetchNormalizedRemoteVideoDetail(
-    dataSource: dataSource,
+  return VideoDetailSessionState(
     videoId: videoId,
-    hasExistingVideo: hasExistingVideo,
-    cancelToken: cancelToken,
+    isPlaying: reclaimed.isPlaying,
+    isBuffering: reclaimed.controller.isBuffering,
+    aspectIndex: reclaimed.aspectIndex,
+    speed: reclaimed.speed,
+    totalSeconds: totalSeconds,
+    currentSeconds: reclaimed.currentSeconds,
+    bufferedSeconds: reclaimed.bufferedSeconds,
+    hasKernel: true,
+    isPrepared: reclaimed.controller.isPrepared,
+    videoSize: reclaimed.videoSize,
+    isLocalFileOverride: reclaimed.isLocalFileOverride,
+    selectedCdnNode: reclaimed.selectedCdnNode,
+    activeNodeLabel: reclaimed.activeNodeLabel ?? fallbackNodeLabel,
+    isLoadingDetail: isLoadingDetail,
   );
-  if (!ref.mounted || cancelToken.isCancelled) {
-    return (video: null, errorMessage: null, preferredNodeName: null);
-  }
-  final normalized = result.video;
-  if (normalized == null) {
-    return (
-      video: null,
-      errorMessage: result.errorMessage,
-      preferredNodeName: null,
-    );
-  }
-  cacheNormalizedVideoWithCollections(ref, normalized);
-  final db = ref.read(zakoDatabaseProvider);
-  if (db != null) {
-    unawaited(
-      db.backfillVideoMetadata(
-        videoId: normalized.id,
-        author: normalized.author,
-        viewsLabel: normalized.viewsLabel,
-        coverUrl: normalized.coverUrl,
-      ),
-    );
-  }
-  final lines = PlaybackSourceCoordinator.collectCandidateLines(normalized);
-  final resolvedSourceId = resolveVideoSourceId(
-    normalized,
+}
+
+/// Packages the active inline kernel session for fullscreen takeover.
+FullscreenSessionHandoff buildDetailFullscreenHandoff({
+  required PlayerKernelSessionController controller,
+  required Object fromOwner,
+  required String videoId,
+  required VideoDetailSessionState state,
+}) {
+  return FullscreenSessionHandoff(
+    controller: controller,
+    fromOwner: fromOwner,
     videoId: videoId,
-    fallbackActiveSourceId: dataSource.id,
+    isPlaying: state.isPlaying,
+    currentSeconds: state.currentSeconds,
+    totalSeconds: state.totalSeconds,
+    bufferedSeconds: state.bufferedSeconds,
+    speed: state.speed,
+    aspectIndex: state.aspectIndex,
+    selectedCdnNode: state.selectedCdnNode,
+    activeNodeLabel: state.activeNodeLabel,
+    isLocalFileOverride: state.isLocalFileOverride,
+    videoSize: state.videoSize,
   );
-  if (lines.isNotEmpty) {
-    ref
-        .read(sourceLineCacheProvider.notifier)
-        .recordLines(resolvedSourceId, [for (final l in lines) l.name]);
-  }
-  final pref = ref.read(settingsProvider).preferredNodeForSource(resolvedSourceId);
-  final prefLine =
-      lines.where((l) => l.name == pref || l.url == pref).firstOrNull ??
-      lines.firstOrNull;
+}
+
+/// Computes next state & timers metadata when returning with a reclaimed kernel.
+({
+  VideoDetailSessionState nextState,
+  double speed,
+  double nextSec,
+  double nextTotal,
+  bool nextPlaying,
+}) resolveDetailSyncFromReclaimedHandoff({
+  required VideoDetailSessionState state,
+  required FullscreenSessionHandoff reclaimed,
+  required PlayerFullscreenReturnPayload? payload,
+}) {
+  final speed = payload?.speed ?? reclaimed.speed;
+  final aspectIndex = payload?.aspectIndex ?? reclaimed.aspectIndex;
+  final nextTotal =
+      reclaimed.totalSeconds > 0 ? reclaimed.totalSeconds : state.totalSeconds;
+  final nextSec = clampPlayerSeekSeconds(
+    payload?.seconds ?? reclaimed.currentSeconds,
+    nextTotal,
+  );
+  final nextPlaying = payload?.isPlaying ?? reclaimed.isPlaying;
+  final normNode =
+      (payload?.selectedCdnNode ?? reclaimed.selectedCdnNode ?? '').trim();
+  final nextState = state.copyWith(
+    currentSeconds: nextSec,
+    totalSeconds: nextTotal,
+    bufferedSeconds: reclaimed.bufferedSeconds,
+    clearScrub: true,
+    speed: speed,
+    aspectIndex: aspectIndex,
+    selectedCdnNode: normNode.isNotEmpty ? normNode : null,
+    activeNodeLabel:
+        reclaimed.activeNodeLabel ?? (normNode.isNotEmpty ? normNode : null),
+    isLocalFileOverride: reclaimed.isLocalFileOverride,
+    videoSize: reclaimed.videoSize,
+    isPrepared: reclaimed.controller.isPrepared,
+    isPlaying: nextPlaying,
+  );
   return (
-    video: normalized,
-    errorMessage: null,
-    preferredNodeName: prefLine?.name,
+    nextState: nextState,
+    speed: speed,
+    nextSec: nextSec,
+    nextTotal: nextTotal,
+    nextPlaying: nextPlaying,
   );
+}
+
+/// Computes next state & reload flag when returning without a reclaimed kernel.
+({
+  VideoDetailSessionState nextState,
+  double clampedSeconds,
+  bool nodeChanged,
+}) resolveDetailSyncFromPayload({
+  required VideoDetailSessionState state,
+  required PlayerFullscreenReturnPayload payload,
+}) {
+  final clamped = clampPlayerSeekSeconds(payload.seconds, state.totalSeconds);
+  final normNode = (payload.selectedCdnNode ?? '').trim();
+  final currentNode = state.selectedCdnNode ?? state.activeNodeLabel;
+  final nodeChanged = normNode.isNotEmpty && normNode != currentNode;
+  final nextState = state.copyWith(
+    currentSeconds: clamped,
+    clearScrub: true,
+    speed: payload.speed,
+    aspectIndex: payload.aspectIndex,
+    selectedCdnNode: nodeChanged ? normNode : null,
+    activeNodeLabel: nodeChanged ? normNode : null,
+    isPlaying: payload.isPlaying ? true : null,
+  );
+  return (
+    nextState: nextState,
+    clampedSeconds: clamped,
+    nodeChanged: nodeChanged,
+  );
+}
+
+/// Computes error/VIP lock state when inline source resolution returns null.
+VideoDetailSessionState applyMissingDetailSourceState(
+  VideoDetailSessionState state, {
+  required bool isVipLocked,
+}) {
+  if (isVipLocked) {
+    return state.copyWith(
+      isBuffering: false,
+      isPlaying: false,
+      isVipLocked: true,
+      clearPlaybackError: true,
+    );
+  }
+  return state.copyWith(
+    isBuffering: false,
+    isVipLocked: false,
+    playbackError: '当前线路解析失败，请切换节点或重试',
+  );
+}
+
+/// Computes state when remote detail refresh fails or returns null.
+VideoDetailSessionState applyMissingRemoteDetailState(
+  VideoDetailSessionState state, {
+  required bool shouldSurfacePlaybackError,
+  required String? errorMessage,
+}) {
+  return state.copyWith(
+    isLoadingDetail: false,
+    isBuffering: shouldSurfacePlaybackError ? false : null,
+    isVipLocked: shouldSurfacePlaybackError ? false : null,
+    detailError: errorMessage,
+    playbackError: shouldSurfacePlaybackError
+        ? (errorMessage ?? '当前线路解析失败，请切换节点或重试')
+        : null,
+  );
+}
+
+/// Computes state after remote detail refresh succeeds.
+({VideoDetailSessionState nextState, double nextTotal})
+applyLoadedRemoteDetailState({
+  required VideoDetailSessionState state,
+  required VideoItem normalized,
+  required String? preferredNodeName,
+  required bool kernelHasOpened,
+}) {
+  final applyNode = !kernelHasOpened &&
+      state.selectedCdnNode == null &&
+      preferredNodeName != null;
+  final parsed = parseDetailDurationSeconds(normalized.duration);
+  final nextTotal = parsed > 0 ? parsed.toDouble() : state.totalSeconds;
+  final nextState = state.copyWith(
+    totalSeconds: nextTotal,
+    currentSeconds:
+        nextTotal > 0 ? state.currentSeconds.clamp(0.0, nextTotal) : state.currentSeconds,
+    activeNodeLabel: applyNode ? preferredNodeName : null,
+    isLoadingDetail: false,
+    clearDetailError: true,
+  );
+  return (nextState: nextState, nextTotal: nextTotal);
+}
+
+/// Builds [PlayerKernelCallbacks] wired to inline detail state handlers.
+PlayerKernelCallbacks buildDetailKernelCallbacks({
+  required bool Function() isMounted,
+  required bool Function() shouldIgnorePosition,
+  required ValueChanged<double> onPosition,
+  required ValueChanged<double> onDuration,
+  required ValueChanged<double> onBuffer,
+  required ValueChanged<bool> onPlaying,
+  required ValueChanged<bool> onBuffering,
+  required ValueChanged<PlayerVideoSize> onVideoSize,
+  required ValueChanged<bool> onPreparedChanged,
+  required ValueChanged<double> onPendingSeekFlushed,
+  required VoidCallback onAudioExcluded,
+  required VoidCallback onCompleted,
+}) {
+  return PlayerKernelCallbacks(
+    onPosition: (sec) {
+      if (!isMounted() || shouldIgnorePosition()) return;
+      onPosition(sec);
+    },
+    onDuration: (total) {
+      if (isMounted()) onDuration(total);
+    },
+    onBuffer: (buf) {
+      if (isMounted()) onBuffer(buf);
+    },
+    onPlaying: (playing) {
+      if (isMounted()) onPlaying(playing);
+    },
+    onBuffering: (b) {
+      if (isMounted()) onBuffering(b);
+    },
+    onVideoSize: (size) {
+      if (isMounted()) onVideoSize(size);
+    },
+    onPreparedChanged: (prepared) {
+      if (isMounted()) onPreparedChanged(prepared);
+    },
+    onPendingSeekFlushed: (target) {
+      if (isMounted()) onPendingSeekFlushed(target);
+    },
+    onAudioExcluded: () {
+      if (isMounted()) onAudioExcluded();
+    },
+    onCompleted: () {
+      if (isMounted()) onCompleted();
+    },
+  );
+}
+
+/// Releases coordinator ownership and disposes an owned inline kernel controller.
+void releaseDetailKernelOnDispose({
+  required PlayerKernelSessionController? controller,
+  required PlayerSessionCoordinator coordinator,
+  required Object owner,
+  required String videoId,
+  required String? offlineSessionId,
+  required void Function(Future<void> future) trackFuture,
+}) {
+  coordinator.markOwnerDisposed(owner);
+  coordinator.cancelFullscreenHandoffIfUnclaimed(videoId, owner);
+  if (offlineSessionId != null) {
+    coordinator.unregisterSession(offlineSessionId);
+  }
+  if (controller != null && controller.isOwnedBy(owner)) {
+    trackFuture(controller.dispose());
+  }
 }
 
 /// Immutable state for the inline player and collapsible comments on [VideoDetailPage].

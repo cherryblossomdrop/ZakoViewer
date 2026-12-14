@@ -145,6 +145,13 @@ class AppTokens extends ThemeExtension<AppTokens> {
     required this.selectedBorderColor,
     required this.captionCloseHoverBg,
     required this.captionCloseHoverFg,
+    required this.selectorSelectedFillColor,
+    required this.selectorSelectedFgColor,
+    required this.selectorSelectedBorderColor,
+    required this.activeIconBgColor,
+    required this.activeIconFgColor,
+    required this.activeIconBorderColor,
+    required this.selectedCardFillColor,
   });
 
   static const double compactMaxWidth = 600.0;
@@ -202,6 +209,9 @@ class AppTokens extends ThemeExtension<AppTokens> {
   final Color windowBaseVeilColor, dialogSurfaceColor;
   final Color controlStrongBorderColor, selectedBorderColor;
   final Color captionCloseHoverBg, captionCloseHoverFg;
+  final Color selectorSelectedFillColor, selectorSelectedFgColor;
+  final Color selectorSelectedBorderColor, activeIconBgColor;
+  final Color activeIconFgColor, activeIconBorderColor, selectedCardFillColor;
 
   Color get transparent => const Color(0x00000000);
 

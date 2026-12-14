@@ -56,12 +56,7 @@ class _ZakoCardState extends State<ZakoCard> {
     final resolvedRadius =
         widget.borderRadius ?? BorderRadius.circular(tokens.cardRadius);
     final baseBg = widget.backgroundColor ??
-        (widget.selected
-            ? Color.alphaBlend(
-                colorScheme.primary.withValues(alpha: 0.12),
-                tokens.cardColor,
-              )
-            : tokens.cardColor);
+        (widget.selected ? tokens.selectedCardFillColor : tokens.cardColor);
     final resolvedBg = (_hovered && isInteractive)
         ? Color.alphaBlend(tokens.hoverOverlayColor, baseBg)
         : baseBg;

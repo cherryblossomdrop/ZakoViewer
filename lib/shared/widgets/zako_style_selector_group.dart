@@ -122,7 +122,9 @@ class _StyleOptionRow extends StatelessWidget {
     return ZakoCard(
       selected: selected,
       borderRadius: borderRadius,
-      backgroundColor: selected ? tokens.heroCardColor : tokens.cardColor,
+      backgroundColor: selected
+          ? (tokens.isFluent ? tokens.selectedCardFillColor : tokens.heroCardColor)
+          : tokens.cardColor,
       padding: EdgeInsets.symmetric(
         horizontal: tokens.lg,
         vertical: tokens.md,
@@ -183,8 +185,8 @@ class _SelectionRadioIndicator extends StatelessWidget {
       return AnimatedContainer(
         duration: AppMotion.fast,
         curve: AppMotion.standard,
-        width: tokens.iconMd,
-        height: tokens.iconMd,
+        width: tokens.checkboxSize,
+        height: tokens.checkboxSize,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
           color: selected ? colorScheme.primary : tokens.controlFillColor,
@@ -205,8 +207,8 @@ class _SelectionRadioIndicator extends StatelessWidget {
               color: colorScheme.onPrimary,
             ),
             child: SizedBox(
-              width: tokens.sm,
-              height: tokens.sm,
+              width: tokens.intermediate,
+              height: tokens.intermediate,
             ),
           ),
         ),

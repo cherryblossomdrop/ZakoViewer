@@ -354,50 +354,96 @@ class ZakoChip extends StatelessWidget {
     final icons = AppIcons.of(context);
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final fgColor = selected ? colorScheme.onPrimary : colorScheme.onSurface;
+    final isFluent = tokens.isFluent;
+    final bgColor = isFluent
+        ? (selected
+              ? tokens.selectorSelectedFillColor
+              : tokens.controlFillColor)
+        : (selected ? colorScheme.primary : tokens.controlFillColor);
+    final borderColor = isFluent
+        ? (selected ? tokens.selectorSelectedBorderColor : tokens.borderColor)
+        : (selected ? colorScheme.primary : tokens.borderColor);
+    final fgColor = isFluent
+        ? (selected ? tokens.selectorSelectedFgColor : colorScheme.onSurface)
+        : (selected ? colorScheme.onPrimary : colorScheme.onSurface);
+    final rowContent = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (avatarIcon != null) ...[
+          Icon(
+            avatarIcon,
+            size: tokens.iconSm,
+            color: (selected && !isFluent) ? fgColor : colorScheme.primary,
+          ),
+          SizedBox(width: tokens.xs),
+        ],
+        Text(
+          label,
+          style: theme.textTheme.labelMedium?.copyWith(
+            color: fgColor,
+            fontWeight: (isFluent && selected)
+                ? tokens.headingWeight
+                : tokens.emphasisWeight,
+          ),
+        ),
+        if (onDeleted != null) ...[
+          SizedBox(width: tokens.xs),
+          ZakoIconButton(
+            icon: icons.close,
+            tooltip: deleteTooltip,
+            iconColor: fgColor,
+            iconSize: tokens.iconXs,
+            buttonSize: tokens.iconMediumLarge,
+            onPressed: onDeleted,
+          ),
+        ],
+      ],
+    );
 
     return ZakoCard(
       selected: selected,
       onTap: onTap,
       borderRadius: BorderRadius.circular(tokens.controlRadius),
-      backgroundColor: selected ? colorScheme.primary : tokens.controlFillColor,
-      borderColor: selected ? colorScheme.primary : tokens.borderColor,
+      backgroundColor: bgColor,
+      borderColor: borderColor,
       borderWidth: tokens.borderWidth,
-      padding: EdgeInsets.symmetric(
-        horizontal: tokens.sm,
-        vertical: tokens.xs,
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (avatarIcon != null) ...[
-            Icon(
-              avatarIcon,
-              size: tokens.iconSm,
-              color: selected ? fgColor : colorScheme.primary,
+      padding: isFluent
+          ? EdgeInsets.zero
+          : EdgeInsets.symmetric(
+              horizontal: tokens.sm,
+              vertical: tokens.xs,
             ),
-            SizedBox(width: tokens.xs),
-          ],
-          Text(
-            label,
-            style: theme.textTheme.labelMedium?.copyWith(
-              color: fgColor,
-              fontWeight: tokens.emphasisWeight,
-            ),
-          ),
-          if (onDeleted != null) ...[
-            SizedBox(width: tokens.xs),
-            ZakoIconButton(
-              icon: icons.close,
-              tooltip: deleteTooltip,
-              iconColor: fgColor,
-              iconSize: tokens.iconXs,
-              buttonSize: tokens.iconMediumLarge,
-              onPressed: onDeleted,
-            ),
-          ],
-        ],
-      ),
+      child: isFluent
+          ? Stack(
+              alignment: Alignment.center,
+              children: [
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    tokens.sm,
+                    tokens.xs,
+                    tokens.sm,
+                    tokens.compact,
+                  ),
+                  child: rowContent,
+                ),
+                Positioned(
+                  bottom: 1.0,
+                  child: AnimatedContainer(
+                    duration: AppMotion.fast,
+                    curve: AppMotion.standard,
+                    width: selected ? tokens.pillIndicatorLength : 0.0,
+                    height: tokens.pillIndicatorThickness,
+                    decoration: BoxDecoration(
+                      color: selected
+                          ? colorScheme.primary
+                          : tokens.transparent,
+                      borderRadius: BorderRadius.circular(tokens.pillRadius),
+                    ),
+                  ),
+                ),
+              ],
+            )
+          : rowContent,
     );
   }
 }

@@ -146,11 +146,15 @@ void main() {
     expect(acrylic.floatingShadows.single.blurStyle, BlurStyle.outer);
     expect(acrylic.floatingShadows.single.offset, Offset.zero);
     expect(md3.cardOpacity, 1.0);
-    expect(mica.cardOpacity, 0.64);
-    expect(acrylic.cardOpacity, 0.50);
-    expect(acrylic.windowBaseVeilColor.a, greaterThanOrEqualTo(0.40));
-    expect(acrylic.layer1SurfaceColor.a, greaterThanOrEqualTo(0.60));
-    expect(acrylic.layer1SurfaceColor.a, greaterThan(acrylic.cardColor.a));
+    expect(mica.cardOpacity, 0.70);
+    expect(acrylic.cardOpacity, 0.56);
+    expect(
+      acrylic.windowBaseVeilColor.a,
+      lessThanOrEqualTo(0x14 / 255.0 + 0.001),
+    );
+    expect(acrylic.layer1SurfaceColor.a, inInclusiveRange(0.30, 0.38));
+    expect(acrylic.cardColor.a, inInclusiveRange(0.52, 0.60));
+    expect(acrylic.cardColor.a, greaterThan(acrylic.layer1SurfaceColor.a));
     expect(
       (acrylic.heroCardColor.a - acrylic.cardColor.a).abs(),
       lessThanOrEqualTo(0.06),

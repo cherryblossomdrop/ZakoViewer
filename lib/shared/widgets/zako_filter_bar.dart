@@ -127,14 +127,48 @@ class _CategoryToggleChipState extends State<_CategoryToggleChip> {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
-    final baseBg =
-        widget.selected ? colorScheme.primary : tokens.filterTonalBgColor;
+    final isFluent = tokens.isFluent;
+    final baseBg = isFluent
+        ? (widget.selected
+              ? tokens.selectorSelectedFillColor
+              : tokens.transparent)
+        : (widget.selected ? colorScheme.primary : tokens.filterTonalBgColor);
     final bgColor = _hovered
         ? Color.alphaBlend(tokens.hoverOverlayColor, baseBg)
         : baseBg;
-    final fgColor =
-        widget.selected ? colorScheme.onPrimary : tokens.filterTonalFgColor;
+    final fgColor = isFluent
+        ? (widget.selected
+              ? tokens.selectorSelectedFgColor
+              : colorScheme.onSurfaceVariant)
+        : (widget.selected ? colorScheme.onPrimary : tokens.filterTonalFgColor);
+    final borderColor = isFluent
+        ? (widget.selected
+              ? tokens.selectorSelectedBorderColor
+              : tokens.transparent)
+        : tokens.borderColor;
     final radius = BorderRadius.circular(tokens.controlRadius);
+    final contentRow = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          widget.label,
+          style: theme.textTheme.labelLarge?.copyWith(
+            color: fgColor,
+            fontWeight: isFluent && widget.selected
+                ? tokens.headingWeight
+                : tokens.emphasisWeight,
+          ),
+        ),
+        if (widget.trailingIcon != null) ...[
+          SizedBox(width: tokens.xxs),
+          Icon(
+            widget.trailingIcon,
+            size: tokens.iconXs,
+            color: fgColor,
+          ),
+        ],
+      ],
+    );
 
     final chip = MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -148,9 +182,7 @@ class _CategoryToggleChipState extends State<_CategoryToggleChip> {
           borderRadius: radius,
           border: tokens.controlBorderWidth > 0
               ? Border.all(
-                  color: widget.selected
-                      ? colorScheme.primary
-                      : tokens.borderColor,
+                  color: borderColor,
                   width: tokens.controlBorderWidth,
                 )
               : null,
@@ -167,32 +199,46 @@ class _CategoryToggleChipState extends State<_CategoryToggleChip> {
               highlightColor:
                   fgColor.withValues(alpha: tokens.inkSplashOpacity * 0.6),
               hoverColor: colorScheme.surface.withValues(alpha: 0),
-              child: Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: tokens.md,
-                  vertical: tokens.compact,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      widget.label,
-                      style: theme.textTheme.labelLarge?.copyWith(
-                        color: fgColor,
-                        fontWeight: tokens.emphasisWeight,
+              child: isFluent
+                  ? Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            tokens.md,
+                            tokens.compact,
+                            tokens.md,
+                            tokens.sm,
+                          ),
+                          child: contentRow,
+                        ),
+                        Positioned(
+                          bottom: 1.5,
+                          child: AnimatedContainer(
+                            duration: AppMotion.fast,
+                            curve: AppMotion.standard,
+                            width: widget.selected
+                                ? tokens.pillIndicatorLength
+                                : 0.0,
+                            height: tokens.pillIndicatorThickness,
+                            decoration: BoxDecoration(
+                              color: widget.selected
+                                  ? colorScheme.primary
+                                  : tokens.transparent,
+                              borderRadius:
+                                  BorderRadius.circular(tokens.pillRadius),
+                            ),
+                          ),
+                        ),
+                      ],
+                    )
+                  : Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: tokens.md,
+                        vertical: tokens.compact,
                       ),
+                      child: contentRow,
                     ),
-                    if (widget.trailingIcon != null) ...[
-                      SizedBox(width: tokens.xxs),
-                      Icon(
-                        widget.trailingIcon,
-                        size: tokens.iconXs,
-                        color: fgColor,
-                      ),
-                    ],
-                  ],
-                ),
-              ),
             ),
           ),
         ),

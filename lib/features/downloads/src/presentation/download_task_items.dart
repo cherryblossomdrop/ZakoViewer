@@ -252,12 +252,12 @@ class _SegmentTabButton extends StatelessWidget {
     final radius = BorderRadius.circular(tokens.cardInnerRadius);
     final bgColor = selected
         ? (tokens.isFluent
-            ? tokens.controlFillColor
+            ? tokens.selectorSelectedFillColor
             : colorScheme.secondaryContainer)
         : tokens.transparent;
     final fgColor = selected
         ? (tokens.isFluent
-            ? colorScheme.onSurface
+            ? tokens.selectorSelectedFgColor
             : colorScheme.onSecondaryContainer)
         : colorScheme.onSurfaceVariant;
 
@@ -266,7 +266,7 @@ class _SegmentTabButton extends StatelessWidget {
       borderRadius: radius,
       backgroundColor: bgColor,
       borderColor: tokens.isFluent && selected
-          ? tokens.borderColor
+          ? tokens.selectorSelectedBorderColor
           : tokens.transparent,
       borderWidth: tokens.isFluent && selected ? tokens.borderWidth : 0.0,
       shadows: const [],

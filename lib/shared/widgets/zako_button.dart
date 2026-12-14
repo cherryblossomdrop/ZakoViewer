@@ -227,9 +227,10 @@ class _ZakoIconButtonState extends State<ZakoIconButton> {
     final double borderWidth;
 
     if (widget.active) {
-      baseBg = colorScheme.primary;
-      fgColor = widget.iconColor ?? colorScheme.onPrimary;
-      borderColor = tokens.controlBorderWidth > 0 ? colorScheme.primary : null;
+      baseBg = tokens.activeIconBgColor;
+      fgColor = widget.iconColor ?? tokens.activeIconFgColor;
+      borderColor =
+          tokens.controlBorderWidth > 0 ? tokens.activeIconBorderColor : null;
       borderWidth = tokens.controlBorderWidth;
     } else if (widget.tonal) {
       baseBg = tokens.filterTonalBgColor;

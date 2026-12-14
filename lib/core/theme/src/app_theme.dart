@@ -10,6 +10,27 @@ const Color kFallbackSeedColor = Color(0xFF4F6DF5);
 
 /// Builds harmonized Material and Fluent themes from a shared seed/scheme.
 abstract final class AppThemeBuilder {
+  static const Color kWinUiLightAccent = Color(0xFF005FB8);
+  static const Color kWinUiDarkAccent = Color(0xFF60CDFF);
+
+  static Color deriveWinUiAccent(Color? seed, Brightness brightness) {
+    if (seed == null) {
+      return brightness == Brightness.dark
+          ? kWinUiDarkAccent
+          : kWinUiLightAccent;
+    }
+    final hsl = HSLColor.fromColor(seed);
+    return brightness == Brightness.dark
+        ? hsl
+            .withSaturation(hsl.saturation.clamp(0.55, 0.95))
+            .withLightness(0.69)
+            .toColor()
+        : hsl
+            .withSaturation(hsl.saturation.clamp(0.45, 0.90))
+            .withLightness(0.36)
+            .toColor();
+  }
+
   static ColorScheme resolveColorScheme({
     required Brightness brightness,
     ColorScheme? dynamicScheme,
@@ -42,66 +63,70 @@ abstract final class AppThemeBuilder {
     );
   }
 
-  static ColorScheme _winUiNeutralColorScheme(Brightness brightness) {
+  static ColorScheme _winUiNeutralColorScheme(
+    Brightness brightness, {
+    Color? accentSeed,
+  }) {
+    final accent = deriveWinUiAccent(accentSeed, brightness);
     if (brightness == Brightness.dark) {
-      return const ColorScheme(
+      return ColorScheme(
         brightness: Brightness.dark,
-        primary: Color(0xFFE0E0E0),
-        onPrimary: Color(0xFF1A1A1A),
-        primaryContainer: Color(0xFF383838),
-        onPrimaryContainer: Color(0xFFFFFFFF),
-        secondary: Color(0xFFB8B8B8),
-        onSecondary: Color(0xFF1A1A1A),
-        secondaryContainer: Color(0xFF333333),
-        onSecondaryContainer: Color(0xFFF2F2F2),
-        tertiary: Color(0xFFA0A0A0),
-        onTertiary: Color(0xFF1A1A1A),
-        tertiaryContainer: Color(0xFF303030),
-        onTertiaryContainer: Color(0xFFEAEAEA),
-        error: Color(0xFFFF99A4),
-        onError: Color(0xFF3B0006),
-        surface: Color(0xFF202020),
-        onSurface: Color(0xFFFFFFFF),
-        onSurfaceVariant: Color(0xFFC5C5C5),
-        surfaceContainerLowest: Color(0xFF181818),
-        surfaceContainerLow: Color(0xFF202020),
-        surfaceContainer: Color(0xFF272727),
-        surfaceContainerHigh: Color(0xFF2C2C2C),
-        surfaceContainerHighest: Color(0xFF333333),
-        outline: Color(0xFF787878),
-        outlineVariant: Color(0xFF3D3D3D),
+        primary: accent,
+        onPrimary: const Color(0xFF000000),
+        primaryContainer: const Color(0xFF383838),
+        onPrimaryContainer: const Color(0xFFFFFFFF),
+        secondary: const Color(0xFFB8B8B8),
+        onSecondary: const Color(0xFF1A1A1A),
+        secondaryContainer: const Color(0xFF333333),
+        onSecondaryContainer: const Color(0xFFF2F2F2),
+        tertiary: const Color(0xFFA0A0A0),
+        onTertiary: const Color(0xFF1A1A1A),
+        tertiaryContainer: const Color(0xFF303030),
+        onTertiaryContainer: const Color(0xFFEAEAEA),
+        error: const Color(0xFFFF99A4),
+        onError: const Color(0xFF3B0006),
+        surface: const Color(0xFF202020),
+        onSurface: const Color(0xFFFFFFFF),
+        onSurfaceVariant: const Color(0xFFC5C5C5),
+        surfaceContainerLowest: const Color(0xFF181818),
+        surfaceContainerLow: const Color(0xFF202020),
+        surfaceContainer: const Color(0xFF272727),
+        surfaceContainerHigh: const Color(0xFF2C2C2C),
+        surfaceContainerHighest: const Color(0xFF333333),
+        outline: const Color(0xFF787878),
+        outlineVariant: const Color(0xFF3D3D3D),
         surfaceTint: Colors.transparent,
-        scrim: Color(0xFF000000),
+        scrim: const Color(0xFF000000),
       );
     }
-    return const ColorScheme(
+    return ColorScheme(
       brightness: Brightness.light,
-      primary: Color(0xFF2B2B2B),
-      onPrimary: Color(0xFFFFFFFF),
-      primaryContainer: Color(0xFFE6E6E6),
-      onPrimaryContainer: Color(0xFF1A1A1A),
-      secondary: Color(0xFF555555),
-      onSecondary: Color(0xFFFFFFFF),
-      secondaryContainer: Color(0xFFEAEAEA),
-      onSecondaryContainer: Color(0xFF1A1A1A),
-      tertiary: Color(0xFF6E6E6E),
-      onTertiary: Color(0xFFFFFFFF),
-      tertiaryContainer: Color(0xFFEEEEEE),
-      onTertiaryContainer: Color(0xFF1A1A1A),
-      error: Color(0xFFC42B1C),
-      onError: Color(0xFFFFFFFF),
-      surface: Color(0xFFF3F3F3),
-      onSurface: Color(0xFF1A1A1A),
-      onSurfaceVariant: Color(0xFF5C5C5C),
-      surfaceContainerLowest: Color(0xFFFFFFFF),
-      surfaceContainerLow: Color(0xFFF9F9F9),
-      surfaceContainer: Color(0xFFF3F3F3),
-      surfaceContainerHigh: Color(0xFFECECEC),
-      surfaceContainerHighest: Color(0xFFE3E3E3),
-      outline: Color(0xFF8A8A8A),
-      outlineVariant: Color(0xFFD6D6D6),
+      primary: accent,
+      onPrimary: const Color(0xFFFFFFFF),
+      primaryContainer: const Color(0xFFE6E6E6),
+      onPrimaryContainer: const Color(0xFF1A1A1A),
+      secondary: const Color(0xFF555555),
+      onSecondary: const Color(0xFFFFFFFF),
+      secondaryContainer: const Color(0xFFEAEAEA),
+      onSecondaryContainer: const Color(0xFF1A1A1A),
+      tertiary: const Color(0xFF6E6E6E),
+      onTertiary: const Color(0xFFFFFFFF),
+      tertiaryContainer: const Color(0xFFEEEEEE),
+      onTertiaryContainer: const Color(0xFF1A1A1A),
+      error: const Color(0xFFC42B1C),
+      onError: const Color(0xFFFFFFFF),
+      surface: const Color(0xFFF3F3F3),
+      onSurface: const Color(0xFF1A1A1A),
+      onSurfaceVariant: const Color(0xFF5C5C5C),
+      surfaceContainerLowest: const Color(0xFFFFFFFF),
+      surfaceContainerLow: const Color(0xFFF9F9F9),
+      surfaceContainer: const Color(0xFFF3F3F3),
+      surfaceContainerHigh: const Color(0xFFECECEC),
+      surfaceContainerHighest: const Color(0xFFE3E3E3),
+      outline: const Color(0xFF8A8A8A),
+      outlineVariant: const Color(0xFFD6D6D6),
       surfaceTint: Colors.transparent,
-      scrim: Color(0xFF000000),
+      scrim: const Color(0xFF000000),
     );
   }
 
@@ -279,15 +304,15 @@ abstract final class AppThemeBuilder {
     final brightness = colorScheme.brightness;
     final accent = visualStyle != AppVisualStyle.material3
         ? fluent.AccentColor.swatch({
-            'darkest': const Color(0xFF2B2B2B),
-            'darker': const Color(0xFF404040),
-            'dark': const Color(0xFF595959),
+            'darkest': const Color(0xFF003966),
+            'darker': const Color(0xFF004E8C),
+            'dark': const Color(0xFF005FB8),
             'normal': brightness == Brightness.dark
-                ? const Color(0xFFE0E0E0)
-                : const Color(0xFF2B2B2B),
-            'light': const Color(0xFFA0A0A0),
-            'lighter': const Color(0xFFC5C5C5),
-            'lightest': const Color(0xFFE0E0E0),
+                ? kWinUiDarkAccent
+                : kWinUiLightAccent,
+            'light': const Color(0xFF4CC2FF),
+            'lighter': const Color(0xFF60CDFF),
+            'lightest': const Color(0xFF99EBFF),
           })
         : colorScheme.primary.toAccentColor();
     final isDesktopCjk = fontFamily == 'Microsoft YaHei UI';

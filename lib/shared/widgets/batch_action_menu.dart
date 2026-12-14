@@ -218,7 +218,11 @@ class ZakoSelectableListItem extends StatelessWidget {
               shape: BoxShape.circle,
               color: isSelected ? colorScheme.primary : tokens.controlFillColor,
               border: Border.all(
-                color: isSelected ? colorScheme.primary : colorScheme.outline,
+                color: isSelected
+                    ? colorScheme.primary
+                    : (tokens.isFluent
+                          ? tokens.controlStrongBorderColor
+                          : colorScheme.outline),
                 width: tokens.borderWidth,
               ),
             ),

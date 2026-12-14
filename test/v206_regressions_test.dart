@@ -137,7 +137,12 @@ void main() {
                 style: style,
                 supportsNativeWindowEffects: native,
               );
-              _expectNeutralGrayscale(resolvedScheme.primary);
+              expect(
+                resolvedScheme.primary,
+                brightness == Brightness.dark
+                    ? const Color(0xFF60CDFF)
+                    : const Color(0xFF005FB8),
+              );
               _expectNeutralGrayscale(resolvedScheme.surface);
               for (final c in [
                 tokens.surfaceColor,

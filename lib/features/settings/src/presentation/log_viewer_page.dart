@@ -9,6 +9,7 @@ import '../../../../shared/widgets/log_export_result_dialog.dart';
 import '../../../../shared/widgets/zako_button.dart';
 import '../../../../shared/widgets/zako_card.dart';
 import '../../../../shared/widgets/zako_confirm_dialog.dart';
+import '../../../../shared/widgets/zako_controls.dart';
 import '../../../../shared/widgets/zako_empty_state.dart';
 import '../../../../shared/widgets/zako_glass_surface.dart';
 import '../../../../shared/widgets/zako_page_topbar.dart';
@@ -121,7 +122,7 @@ class LogViewerPage extends ConsumerWidget {
                       children: [
                         for (var i = 0; i < _kLogLevels.length; i++) ...[
                           if (i > 0) SizedBox(width: tokens.sm),
-                          _LevelFilterChip(
+                          ZakoChip(
                             label: _kLogLevels[i],
                             selected:
                                 filterState.selectedLevel == _kLogLevels[i],
@@ -231,46 +232,6 @@ class LogViewerPage extends ConsumerWidget {
                     ),
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _LevelFilterChip extends StatelessWidget {
-  const _LevelFilterChip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = AppTokens.of(context);
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
-    return ZakoCard(
-      selected: selected,
-      borderRadius: BorderRadius.circular(tokens.controlRadius),
-      backgroundColor: selected ? colorScheme.primary : tokens.controlFillColor,
-      borderColor: selected ? colorScheme.primary : tokens.borderColor,
-      borderWidth: tokens.borderWidth,
-      shadows: const [],
-      padding: EdgeInsets.symmetric(
-        horizontal: tokens.md,
-        vertical: tokens.compact,
-      ),
-      onTap: onTap,
-      child: Text(
-        label,
-        style: theme.textTheme.labelMedium?.copyWith(
-          color: selected ? colorScheme.onPrimary : colorScheme.onSurface,
-          fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
         ),
       ),
     );

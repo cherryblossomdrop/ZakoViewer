@@ -23,7 +23,7 @@ class ZakoAcrylicGlassSheen extends StatelessWidget {
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
             colors: [
-              Color.fromRGBO(255, 255, 255, isDark ? 0.07 : 0.28),
+              Color.fromRGBO(255, 255, 255, isDark ? 0.07 : 0.16),
               const Color(0x00FFFFFF),
             ],
           ),

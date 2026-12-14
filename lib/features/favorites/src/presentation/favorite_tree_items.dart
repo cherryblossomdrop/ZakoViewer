@@ -53,9 +53,15 @@ class BreadcrumbBar extends StatelessWidget {
               selected: isCurrent,
               borderRadius: BorderRadius.circular(tokens.controlRadius),
               backgroundColor: isCurrent
-                  ? colorScheme.primaryContainer
+                  ? (tokens.isFluent
+                        ? tokens.selectorSelectedFillColor
+                        : colorScheme.primaryContainer)
                   : tokens.controlFillColor,
-              borderColor: isCurrent ? colorScheme.primary : tokens.borderColor,
+              borderColor: isCurrent
+                  ? (tokens.isFluent
+                        ? tokens.selectorSelectedBorderColor
+                        : colorScheme.primary)
+                  : tokens.borderColor,
               borderWidth: tokens.borderWidth,
               padding: EdgeInsets.symmetric(
                 horizontal: tokens.md,
@@ -69,7 +75,7 @@ class BreadcrumbBar extends StatelessWidget {
                     Icon(
                       icons.folderOpen,
                       size: tokens.iconXs,
-                      color: isCurrent
+                      color: (isCurrent && !tokens.isFluent)
                           ? colorScheme.onPrimaryContainer
                           : colorScheme.primary,
                     ),
@@ -79,7 +85,9 @@ class BreadcrumbBar extends StatelessWidget {
                     label,
                     style: theme.textTheme.labelMedium?.copyWith(
                       color: isCurrent
-                          ? colorScheme.onPrimaryContainer
+                          ? (tokens.isFluent
+                                ? tokens.selectorSelectedFgColor
+                                : colorScheme.onPrimaryContainer)
                           : colorScheme.onSurface,
                       fontWeight:
                           isCurrent ? FontWeight.w600 : FontWeight.w500,
@@ -126,7 +134,7 @@ class FavoriteFolderTile extends StatelessWidget {
       child: ZakoCard(
         selected: isSelected,
         backgroundColor: isSelected
-            ? colorScheme.primaryContainer.withValues(alpha: 0.65)
+            ? tokens.selectedCardFillColor
             : tokens.cardColor,
         borderWidth: (tokens.cardBorderWidth > 0 || isSelected)
             ? tokens.borderWidth

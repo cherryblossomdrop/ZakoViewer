@@ -185,7 +185,7 @@ class WindowsWindowBridge implements PlatformWindowBridge {
         if (!appliedMica) {
           final appliedAcrylic = await _trySetEffect(
             effect: acrylic.WindowEffect.acrylic,
-            color: isDark ? const Color(0xCC202020) : const Color(0xCCF5F5F5),
+            color: isDark ? const Color(0xCC202020) : const Color(0xCCF3F3F3),
             dark: isDark,
           );
           if (!appliedAcrylic) {
@@ -199,7 +199,7 @@ class WindowsWindowBridge implements PlatformWindowBridge {
       case WindowBackdropStyle.acrylic:
         final appliedAcrylic = await _trySetEffect(
           effect: acrylic.WindowEffect.acrylic,
-          color: isDark ? const Color(0x99202020) : const Color(0xB8F5F5F5),
+          color: isDark ? const Color(0x88202020) : const Color(0x62F3F3F3),
           dark: isDark,
         );
         if (!appliedAcrylic) {

@@ -200,14 +200,35 @@ void main() {
           expect(acrylic.navSurfaceColor.a, lessThan(mica.navSurfaceColor.a));
           expect(acrylic.flyoutBorderColor.a, greaterThan(mica.flyoutBorderColor.a));
           if (native) {
-            expect(
-              acrylic.windowBaseVeilColor.a,
-              inInclusiveRange(0.25, 0.55),
-            );
             if (brightness == Brightness.light) {
               expect(
                 acrylic.windowBaseVeilColor.a,
-                greaterThanOrEqualTo(0.40),
+                lessThanOrEqualTo(0x14 / 255.0 + 0.001),
+              );
+              expect(
+                acrylic.layer1SurfaceColor.a,
+                inInclusiveRange(0.30, 0.38),
+              );
+              expect(
+                acrylic.cardColor.a,
+                inInclusiveRange(0.52, 0.60),
+              );
+              expect(
+                acrylic.cardColor.a,
+                greaterThan(acrylic.layer1SurfaceColor.a),
+              );
+            } else {
+              expect(
+                acrylic.windowBaseVeilColor.a,
+                lessThanOrEqualTo(0.12),
+              );
+              expect(
+                acrylic.layer1SurfaceColor.a,
+                inInclusiveRange(0.24, 0.34),
+              );
+              expect(
+                acrylic.cardColor.a,
+                inInclusiveRange(0.04, 0.08),
               );
             }
           }

@@ -46,19 +46,60 @@ class ZakoPaginationBar extends StatelessWidget {
           ),
           ZakoCard(
             onTap: onOpenJumpDialog,
-            backgroundColor: colorScheme.primaryContainer,
+            backgroundColor: tokens.isFluent
+                ? tokens.selectorSelectedFillColor
+                : colorScheme.primaryContainer,
+            borderColor: tokens.isFluent
+                ? tokens.selectorSelectedBorderColor
+                : tokens.borderColor,
+            borderWidth: tokens.isFluent ? tokens.borderWidth : 0.0,
             borderRadius: BorderRadius.circular(tokens.controlRadius),
-            padding: EdgeInsets.symmetric(
-              horizontal: tokens.md,
-              vertical: tokens.sm,
-            ),
-            child: Text(
-              '第 $currentPage / $totalPages 页',
-              style: theme.textTheme.labelLarge?.copyWith(
-                color: colorScheme.onPrimaryContainer,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
+            padding: tokens.isFluent
+                ? EdgeInsets.zero
+                : EdgeInsets.symmetric(
+                    horizontal: tokens.md,
+                    vertical: tokens.sm,
+                  ),
+            child: tokens.isFluent
+                ? Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          tokens.md,
+                          tokens.sm,
+                          tokens.md,
+                          tokens.intermediate,
+                        ),
+                        child: Text(
+                          '第 $currentPage / $totalPages 页',
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            color: tokens.selectorSelectedFgColor,
+                            fontWeight: tokens.headingWeight,
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        bottom: 2.0,
+                        child: Container(
+                          width: tokens.pillIndicatorLength,
+                          height: tokens.pillIndicatorThickness,
+                          decoration: BoxDecoration(
+                            color: colorScheme.primary,
+                            borderRadius:
+                                BorderRadius.circular(tokens.pillRadius),
+                          ),
+                        ),
+                      ),
+                    ],
+                  )
+                : Text(
+                    '第 $currentPage / $totalPages 页',
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: colorScheme.onPrimaryContainer,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
           ),
           ZakoButton(
             label: '下一页',

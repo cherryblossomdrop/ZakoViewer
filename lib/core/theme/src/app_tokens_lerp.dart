@@ -114,13 +114,13 @@ AppTokens _buildAppTokensFromScheme({
     coverBlurSigma: 18.0,
     cardOpacity: switch (style) {
       AppVisualStyle.material3 => 1.0,
-      AppVisualStyle.fluentMica => supportsNativeWindowEffects ? 0.64 : 0.78,
-      AppVisualStyle.fluentAcrylic => 0.50,
+      AppVisualStyle.fluentMica => supportsNativeWindowEffects ? 0.70 : 0.78,
+      AppVisualStyle.fluentAcrylic => supportsNativeWindowEffects ? 0.56 : 0.60,
     },
     chromeOpacity: switch (style) {
       AppVisualStyle.material3 => 1.0,
       AppVisualStyle.fluentMica => 0.80,
-      AppVisualStyle.fluentAcrylic => 0.72,
+      AppVisualStyle.fluentAcrylic => 0.47,
     },
     inkSplashOpacity: isFluent ? 0.04 : 0.10,
     cardThumbAspectRatio: 16.0 / 9.0,
@@ -135,7 +135,7 @@ AppTokens _buildAppTokensFromScheme({
     sheetMaxWidth: 440.0,
     gridTitleMaxLines: 2,
     pillIndicatorThickness: 3.0,
-    pillIndicatorLength: 18.0,
+    pillIndicatorLength: 16.0,
     cardShadows: palette.cardShadows,
     floatingShadows: palette.floatingShadows,
     surfaceColor: palette.surfaceColor,
@@ -181,6 +181,13 @@ AppTokens _buildAppTokensFromScheme({
     selectedBorderColor: palette.selectedBorderColor,
     captionCloseHoverBg: palette.captionCloseHoverBg,
     captionCloseHoverFg: palette.captionCloseHoverFg,
+    selectorSelectedFillColor: palette.selectorSelectedFillColor,
+    selectorSelectedFgColor: palette.selectorSelectedFgColor,
+    selectorSelectedBorderColor: palette.selectorSelectedBorderColor,
+    activeIconBgColor: palette.activeIconBgColor,
+    activeIconFgColor: palette.activeIconFgColor,
+    activeIconBorderColor: palette.activeIconBorderColor,
+    selectedCardFillColor: palette.selectedCardFillColor,
   );
 }
 
@@ -332,6 +339,13 @@ AppTokens _copyAppTokens(
     selectedBorderColor: source.selectedBorderColor,
     captionCloseHoverBg: source.captionCloseHoverBg,
     captionCloseHoverFg: source.captionCloseHoverFg,
+    selectorSelectedFillColor: source.selectorSelectedFillColor,
+    selectorSelectedFgColor: source.selectorSelectedFgColor,
+    selectorSelectedBorderColor: source.selectorSelectedBorderColor,
+    activeIconBgColor: source.activeIconBgColor,
+    activeIconFgColor: source.activeIconFgColor,
+    activeIconBorderColor: source.activeIconBorderColor,
+    selectedCardFillColor: source.selectedCardFillColor,
   );
 }
 
@@ -476,5 +490,12 @@ AppTokens _lerpAppTokens(AppTokens a, ThemeExtension<AppTokens>? other, double t
     selectedBorderColor: c(a.selectedBorderColor, other.selectedBorderColor),
     captionCloseHoverBg: c(a.captionCloseHoverBg, other.captionCloseHoverBg),
     captionCloseHoverFg: c(a.captionCloseHoverFg, other.captionCloseHoverFg),
+    selectorSelectedFillColor: c(a.selectorSelectedFillColor, other.selectorSelectedFillColor),
+    selectorSelectedFgColor: c(a.selectorSelectedFgColor, other.selectorSelectedFgColor),
+    selectorSelectedBorderColor: c(a.selectorSelectedBorderColor, other.selectorSelectedBorderColor),
+    activeIconBgColor: c(a.activeIconBgColor, other.activeIconBgColor),
+    activeIconFgColor: c(a.activeIconFgColor, other.activeIconFgColor),
+    activeIconBorderColor: c(a.activeIconBorderColor, other.activeIconBorderColor),
+    selectedCardFillColor: c(a.selectedCardFillColor, other.selectedCardFillColor),
   );
 }

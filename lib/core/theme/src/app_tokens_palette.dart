@@ -46,6 +46,13 @@ class AppTokensPalette {
     required this.hoverOverlayColor,
     required this.captionCloseHoverBg,
     required this.captionCloseHoverFg,
+    required this.selectorSelectedFillColor,
+    required this.selectorSelectedFgColor,
+    required this.selectorSelectedBorderColor,
+    required this.activeIconBgColor,
+    required this.activeIconFgColor,
+    required this.activeIconBorderColor,
+    required this.selectedCardFillColor,
   });
 
   final Color surfaceColor;
@@ -88,6 +95,13 @@ class AppTokensPalette {
   final Color hoverOverlayColor;
   final Color captionCloseHoverBg;
   final Color captionCloseHoverFg;
+  final Color selectorSelectedFillColor;
+  final Color selectorSelectedFgColor;
+  final Color selectorSelectedBorderColor;
+  final Color activeIconBgColor;
+  final Color activeIconFgColor;
+  final Color activeIconBorderColor;
+  final Color selectedCardFillColor;
 
   factory AppTokensPalette.resolve({
     required ColorScheme colorScheme,
@@ -97,11 +111,9 @@ class AppTokensPalette {
     final isDark = colorScheme.brightness == Brightness.dark;
     final fluentOnSurface =
         isDark ? const Color(0xFFFFFFFF) : const Color(0xFF1A1A1A);
-    final fluentPrimary =
-        isDark ? const Color(0xFFE0E0E0) : const Color(0xFF2B2B2B);
     final winUiSelectedFill = isDark
-        ? const Color(0xFFFFFFFF).withValues(alpha: 0.08)
-        : const Color(0xFF000000).withValues(alpha: 0.055);
+        ? const Color(0x0FFFFFFF)
+        : const Color(0x0A000000);
     final logInfoColor = isDark
         ? const Color(0xFF81C784)
         : const Color(0xFF2E7D32);
@@ -117,37 +129,49 @@ class AppTokensPalette {
         ? const Color(0xFFFFFFFF).withValues(alpha: 0.54)
         : const Color(0xFF000000).withValues(alpha: 0.44);
     final fluentSelectedBorder =
-        fluentPrimary.withValues(alpha: isDark ? 0.62 : 0.45);
+        colorScheme.primary.withValues(alpha: isDark ? 0.50 : 0.38);
     final fluentHoverOverlay = isDark
-        ? const Color(0xFFFFFFFF).withValues(alpha: 0.055)
-        : const Color(0xFF000000).withValues(alpha: 0.035);
+        ? const Color(0x0FFFFFFF)
+        : const Color(0x09000000);
     final fluentBorder = isDark
-        ? const Color(0xFFFFFFFF).withValues(alpha: 0.085)
-        : const Color(0xFF000000).withValues(alpha: 0.065);
+        ? const Color(0x12FFFFFF)
+        : const Color(0x0F000000);
     final fluentSpecular = isDark
-        ? const Color(0xFFFFFFFF).withValues(alpha: 0.15)
-        : const Color(0xFF000000).withValues(alpha: 0.13);
+        ? const Color(0x24FFFFFF)
+        : const Color(0x1F000000);
     final fluentFlyoutBorder = isDark
-        ? const Color(0xFFFFFFFF).withValues(alpha: 0.12)
-        : const Color(0xFF000000).withValues(alpha: 0.09);
+        ? const Color(0x1EFFFFFF)
+        : const Color(0x17000000);
     final acrylicBorder = isDark
-        ? const Color(0xFFFFFFFF).withValues(alpha: 0.11)
-        : const Color(0xFF000000).withValues(alpha: 0.08);
+        ? const Color(0x18FFFFFF)
+        : const Color(0x0F000000);
     final acrylicSpecular = isDark
-        ? const Color(0xFFFFFFFF).withValues(alpha: 0.20)
-        : const Color(0xFF000000).withValues(alpha: 0.16);
+        ? const Color(0x2EFFFFFF)
+        : const Color(0x26000000);
     final acrylicFlyoutBorder = isDark
-        ? const Color(0xFFFFFFFF).withValues(alpha: 0.18)
-        : const Color(0xFF000000).withValues(alpha: 0.14);
+        ? const Color(0x2EFFFFFF)
+        : const Color(0x24000000);
+    final fluentSelectorSelectedFill = isDark
+        ? const Color(0x14FFFFFF)
+        : const Color(0xB3FFFFFF);
+    final fluentSelectorSelectedFg = fluentOnSurface;
+    final fluentSelectorSelectedBorder = fluentBorder;
+    final fluentActiveIconBg =
+        colorScheme.primary.withValues(alpha: isDark ? 0.16 : 0.12);
+    final fluentActiveIconFg = colorScheme.primary;
+    final fluentActiveIconBorder =
+        colorScheme.primary.withValues(alpha: isDark ? 0.42 : 0.34);
     const fluentCloseBg = Color(0xFFC42B1C);
     const fluentCloseFg = Color(0xFFFFFFFF);
 
     switch (style) {
       case AppVisualStyle.material3:
+        final md3CardColor =
+            colorScheme.surfaceContainerHighest.withValues(alpha: 0.45);
         return AppTokensPalette(
           surfaceColor: colorScheme.surface,
           layer1SurfaceColor: colorScheme.surface,
-          cardColor: colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
+          cardColor: md3CardColor,
           heroCardColor: colorScheme.primaryContainer.withValues(alpha: 0.45),
           navSurfaceColor: colorScheme.surfaceContainer,
           navItemSelectedFillColor: colorScheme.secondaryContainer,
@@ -194,49 +218,59 @@ class AppTokensPalette {
           hoverOverlayColor: colorScheme.primary.withValues(alpha: 0.08),
           captionCloseHoverBg: colorScheme.error,
           captionCloseHoverFg: colorScheme.onError,
+          selectorSelectedFillColor: colorScheme.primary,
+          selectorSelectedFgColor: colorScheme.onPrimary,
+          selectorSelectedBorderColor: colorScheme.primary,
+          activeIconBgColor: colorScheme.primary,
+          activeIconFgColor: colorScheme.onPrimary,
+          activeIconBorderColor: colorScheme.primary,
+          selectedCardFillColor: Color.alphaBlend(
+            colorScheme.primary.withValues(alpha: 0.12),
+            md3CardColor,
+          ),
         );
       case AppVisualStyle.fluentMica:
         final cardColor = supportsNativeWindowEffects
             ? (isDark
-                ? const Color(0xFFFFFFFF).withValues(alpha: 0.06)
-                : const Color(0xFFFFFFFF).withValues(alpha: 0.64))
+                ? const Color(0x0DFFFFFF)
+                : const Color(0xB3FFFFFF))
             : (isDark
-                ? const Color(0xFFFFFFFF).withValues(alpha: 0.065)
-                : const Color(0xFFFFFFFF).withValues(alpha: 0.78));
+                ? const Color(0x10FFFFFF)
+                : const Color(0xC7FFFFFF));
         final heroCardColor = supportsNativeWindowEffects
             ? (isDark
-                ? const Color(0xFFFFFFFF).withValues(alpha: 0.075)
-                : const Color(0xFFFFFFFF).withValues(alpha: 0.68))
+                ? const Color(0x12FFFFFF)
+                : const Color(0xBFFFFFFF))
             : (isDark
-                ? const Color(0xFFFFFFFF).withValues(alpha: 0.08)
-                : const Color(0xFFFFFFFF).withValues(alpha: 0.82));
+                ? const Color(0x14FFFFFF)
+                : const Color(0xD1FFFFFF));
         final navSurfaceColor = supportsNativeWindowEffects
             ? (isDark
-                ? const Color(0xFF282828).withValues(alpha: 0.78)
-                : const Color(0xFFF5F5F5).withValues(alpha: 0.80))
+                ? const Color(0xC7282828)
+                : const Color(0xCCF3F3F3))
             : (isDark
                 ? const Color(0xFF242424)
                 : const Color(0xFFF3F3F3));
         final menuSurfaceColor = isDark
-            ? const Color(0xFF2C2C2C).withValues(alpha: 0.96)
-            : const Color(0xFFFCFCFC).withValues(alpha: 0.98);
+            ? const Color(0xF52C2C2C)
+            : const Color(0xFAFCFCFC);
         final controlFillColor = supportsNativeWindowEffects
             ? (isDark
-                ? const Color(0xFFFFFFFF).withValues(alpha: 0.055)
-                : const Color(0xFFFFFFFF).withValues(alpha: 0.60))
+                ? const Color(0x0FFFFFFF)
+                : const Color(0xB3FFFFFF))
             : (isDark
-                ? const Color(0xFFFFFFFF).withValues(alpha: 0.06)
-                : const Color(0xFFFFFFFF).withValues(alpha: 0.72));
+                ? const Color(0x0FFFFFFF)
+                : const Color(0xC2FFFFFF));
         final topBarScrolledColor = isDark
             ? const Color(0xFFFFFFFF).withValues(alpha: 0.045)
             : const Color(0xFFFFFFFF).withValues(alpha: 0.36);
         final layer1Surface = supportsNativeWindowEffects
             ? (isDark
-                ? const Color(0xFF3A3A3A).withValues(alpha: 0.30)
-                : const Color(0xFFFAFAFA).withValues(alpha: 0.58))
+                ? const Color(0x4C3A3A3A)
+                : const Color(0x80FFFFFF))
             : (isDark
-                ? const Color(0xFF3A3A3A).withValues(alpha: 0.36)
-                : const Color(0xFFFAFAFA).withValues(alpha: 0.68));
+                ? const Color(0x5C3A3A3A)
+                : const Color(0x99FFFFFF));
         return AppTokensPalette(
           surfaceColor: layer1Surface,
           layer1SurfaceColor: layer1Surface,
@@ -289,49 +323,59 @@ class AppTokensPalette {
           hoverOverlayColor: fluentHoverOverlay,
           captionCloseHoverBg: fluentCloseBg,
           captionCloseHoverFg: fluentCloseFg,
+          selectorSelectedFillColor: fluentSelectorSelectedFill,
+          selectorSelectedFgColor: fluentSelectorSelectedFg,
+          selectorSelectedBorderColor: fluentSelectorSelectedBorder,
+          activeIconBgColor: fluentActiveIconBg,
+          activeIconFgColor: fluentActiveIconFg,
+          activeIconBorderColor: fluentActiveIconBorder,
+          selectedCardFillColor: Color.alphaBlend(
+            colorScheme.primary.withValues(alpha: isDark ? 0.14 : 0.08),
+            cardColor,
+          ),
         );
       case AppVisualStyle.fluentAcrylic:
         final cardColor = supportsNativeWindowEffects
             ? (isDark
-                ? const Color(0xFFFFFFFF).withValues(alpha: 0.065)
-                : const Color(0xFFFFFFFF).withValues(alpha: 0.50))
+                ? const Color(0x10FFFFFF)
+                : const Color(0x8FFFFFFF))
             : (isDark
-                ? const Color(0xFFFFFFFF).withValues(alpha: 0.065)
-                : const Color(0xFFFFFFFF).withValues(alpha: 0.62));
+                ? const Color(0x10FFFFFF)
+                : const Color(0x99FFFFFF));
         final heroCardColor = supportsNativeWindowEffects
             ? (isDark
-                ? const Color(0xFFFFFFFF).withValues(alpha: 0.08)
-                : const Color(0xFFFFFFFF).withValues(alpha: 0.54))
+                ? const Color(0x14FFFFFF)
+                : const Color(0x99FFFFFF))
             : (isDark
-                ? const Color(0xFFFFFFFF).withValues(alpha: 0.08)
-                : const Color(0xFFFFFFFF).withValues(alpha: 0.68));
+                ? const Color(0x14FFFFFF)
+                : const Color(0xA6FFFFFF));
         final navSurfaceColor = supportsNativeWindowEffects
             ? (isDark
-                ? const Color(0xFF282828).withValues(alpha: 0.66)
-                : const Color(0xFFF5F5F5).withValues(alpha: 0.72))
+                ? const Color(0x8C282828)
+                : const Color(0x78F9F9F9))
             : (isDark
-                ? const Color(0xFF282828).withValues(alpha: 0.68)
-                : const Color(0xFFF5F5F5).withValues(alpha: 0.74));
+                ? const Color(0x99282828)
+                : const Color(0x8CF5F5F5));
         final menuSurfaceColor = isDark
-            ? const Color(0xFF2C2C2C).withValues(alpha: 0.76)
-            : const Color(0xFFFAFAFA).withValues(alpha: 0.78);
+            ? const Color(0xBA2C2C2C)
+            : const Color(0xB8FCFCFC);
         final controlFillColor = supportsNativeWindowEffects
             ? (isDark
-                ? const Color(0xFFFFFFFF).withValues(alpha: 0.06)
-                : const Color(0xFFFFFFFF).withValues(alpha: 0.48))
+                ? const Color(0x0FFFFFFF)
+                : const Color(0x8CFFFFFF))
             : (isDark
-                ? const Color(0xFFFFFFFF).withValues(alpha: 0.06)
-                : const Color(0xFFFFFFFF).withValues(alpha: 0.58));
+                ? const Color(0x0FFFFFFF)
+                : const Color(0x99FFFFFF));
         final topBarScrolledColor = isDark
             ? const Color(0xFFFFFFFF).withValues(alpha: 0.05)
-            : const Color(0xFFFFFFFF).withValues(alpha: 0.32);
+            : const Color(0xFFFFFFFF).withValues(alpha: 0.30);
         final layer1Surface = supportsNativeWindowEffects
             ? (isDark
-                ? const Color(0xFF3A3A3A).withValues(alpha: 0.28)
-                : const Color(0xFFFAFAFA).withValues(alpha: 0.68))
+                ? const Color(0x473A3A3A)
+                : const Color(0x57FFFFFF))
             : (isDark
-                ? const Color(0xFF3A3A3A).withValues(alpha: 0.32)
-                : const Color(0xFFFAFAFA).withValues(alpha: 0.72));
+                ? const Color(0x523A3A3A)
+                : const Color(0x61FFFFFF));
         return AppTokensPalette(
           surfaceColor: layer1Surface,
           layer1SurfaceColor: layer1Surface,
@@ -378,17 +422,27 @@ class AppTokensPalette {
           vipBadgeFg: vipBadgeFg,
           windowBaseVeilColor: supportsNativeWindowEffects
               ? (isDark
-                  ? const Color(0xFF202020).withValues(alpha: 0.34)
-                  : const Color(0xFFF6F6F6).withValues(alpha: 0.48))
+                  ? const Color(0x14202020)
+                  : const Color(0x0AFFFFFF))
               : const Color(0x00000000),
           dialogSurfaceColor: isDark
-              ? const Color(0xFF2B2B2B).withValues(alpha: 0.78)
-              : const Color(0xFFFAFAFA).withValues(alpha: 0.80),
+              ? const Color(0xC72B2B2B)
+              : const Color(0xCCFAFAFA),
           controlStrongBorderColor: fluentControlStrongBorder,
           selectedBorderColor: fluentSelectedBorder,
           hoverOverlayColor: fluentHoverOverlay,
           captionCloseHoverBg: fluentCloseBg,
           captionCloseHoverFg: fluentCloseFg,
+          selectorSelectedFillColor: fluentSelectorSelectedFill,
+          selectorSelectedFgColor: fluentSelectorSelectedFg,
+          selectorSelectedBorderColor: fluentSelectorSelectedBorder,
+          activeIconBgColor: fluentActiveIconBg,
+          activeIconFgColor: fluentActiveIconFg,
+          activeIconBorderColor: fluentActiveIconBorder,
+          selectedCardFillColor: Color.alphaBlend(
+            colorScheme.primary.withValues(alpha: isDark ? 0.14 : 0.08),
+            cardColor,
+          ),
         );
     }
   }

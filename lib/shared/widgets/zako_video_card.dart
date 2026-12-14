@@ -17,6 +17,7 @@ class ZakoVideoCardListConfig {
     this.showViews = true,
     this.showSize = true,
     this.titleMaxLines = 2,
+    this.metaMaxLines = 2,
   });
 
   final bool showDownloadedTag;
@@ -24,6 +25,7 @@ class ZakoVideoCardListConfig {
   final bool showViews;
   final bool showSize;
   final int titleMaxLines;
+  final int metaMaxLines;
 }
 
 /// Immutable presentation payload for [ZakoVideoCard].
@@ -322,7 +324,8 @@ class ZakoVideoCard extends StatelessWidget {
                               TextSpan(text: segments.join(' · ')),
                           ],
                         ),
-                        maxLines: 1,
+                        maxLines: listConfig.metaMaxLines,
+                        softWrap: true,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ],

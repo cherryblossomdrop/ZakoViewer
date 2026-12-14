@@ -1,9 +1,20 @@
 import 'package:flutter/foundation.dart';
 
-import 'package:zako_viewer/core/logger/logger_api.dart';
+/// Lightweight diagnostic severity emitted by platform bridges without
+/// depending on upper logging modules.
+enum PlatformDiagnosticLevel {
+  debug('DEBUG'),
+  info('INFO'),
+  warn('WARN'),
+  error('ERROR');
 
-typedef CapabilityDiagnosticLogger =
-    void Function(ZakoLogLevel level, String tag, String message);
+  const PlatformDiagnosticLevel(this.label);
+
+  final String label;
+}
+
+typedef PlatformDiagnosticLogger =
+    void Function(PlatformDiagnosticLevel level, String tag, String message);
 
 const List<String> kAndroidHwDecModes = <String>[
   'auto-safe',

@@ -7,6 +7,7 @@ export 'src/platform_capabilities_bridge.dart'
 export 'src/platform_capability_models.dart'
     show
         ExternalPlayerApp,
+        PlatformDiagnosticLevel,
         PublicExportResult,
         kAndroidHwDecModes,
         kWindowsHwDecModes,
@@ -18,15 +19,12 @@ export 'src/platform_media_control_bridge.dart'
         createPlatformMediaControlBridge;
 export 'src/platform_providers.dart'
     show
-        appPreferencesStoreProvider,
         liveNetworkModeProvider,
         platformCapabilitiesBridgeProvider,
         platformMediaControlBridgeProvider,
-        playerKernelFactoryProvider,
         storageBridgeProvider,
         storagePathsProvider,
-        windowBridgeProvider,
-        zakoDatabaseProvider;
+        windowBridgeProvider;
 export 'src/platform_storage_bridge.dart'
     show
         AndroidStorageBridge,
@@ -42,6 +40,7 @@ export 'src/platform_window_bridge.dart'
         NoopWindowBridge,
         PlatformWindowBridge,
         ScreenOrientationMode,
+        WindowBackdropStyle,
         WindowsWindowBridge,
         createPlatformWindowBridge,
         preferredFullscreenOrientationForSize;

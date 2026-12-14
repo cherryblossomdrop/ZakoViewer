@@ -11,7 +11,10 @@ export 'src/app_preferences_store.dart'
         AppPreferencesSnapshot,
         AppPreferencesStore,
         FileAppPreferencesStore,
-        InMemoryAppPreferencesStore;
+        InMemoryAppPreferencesStore,
+        appPreferencesStoreProvider,
+        themeModeProvider,
+        visualStyleProvider;
 export 'src/app_settings_state.dart'
     show
         AppSettingsNotifier,

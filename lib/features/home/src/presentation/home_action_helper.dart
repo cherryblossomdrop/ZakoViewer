@@ -2,13 +2,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:zako_viewer/core/theme/theme_api.dart';
-import 'package:zako_viewer/core/webview/webview_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
 import '../../../../shared/widgets/folder_tree_dialog.dart';
 import '../../../../shared/widgets/local_file_info_dialog.dart';
 import '../../../../shared/widgets/video_action_menu.dart';
+import '../../../../shared/widgets/web_challenge_dialog.dart';
 import '../../../../shared/widgets/zako_confirm_dialog.dart';
 import '../../../../shared/widgets/zako_toast.dart';
 import '../../../../shared/widgets/zako_video_card.dart';

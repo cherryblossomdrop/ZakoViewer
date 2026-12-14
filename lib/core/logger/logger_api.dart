@@ -1,5 +1,5 @@
 export 'src/log_exporter.dart'
-    show exportDiagnosticLogs, showLogExportResultDialog;
+    show DiagnosticLogExportResult, exportDiagnosticLogs;
 export 'src/zako_logger.dart'
     show
         FileLogSink,

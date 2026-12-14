@@ -10,15 +10,15 @@ import 'package:path/path.dart' as path;
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_windows/webview_windows.dart' as win_webview;
 
-import '../../../shared/widgets/zako_adaptive_overlay.dart';
-import '../../../shared/widgets/zako_button.dart';
-import '../../../shared/widgets/zako_controls.dart';
-import '../../../shared/widgets/zako_text_field.dart';
 import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/network/network_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
-import 'web_challenge_models.dart';
+import 'package:zako_viewer/core/webview/webview_api.dart';
+import 'zako_adaptive_overlay.dart';
+import 'zako_button.dart';
+import 'zako_controls.dart';
+import 'zako_text_field.dart';
 
 /// Opens a visible in-app WebView dialog (or test override) for manual human
 /// verification and persists any captured Cookie / User-Agent credentials.

@@ -3,21 +3,32 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:material_ui/material_ui.dart';
 
-import '../../../shared/widgets/zako_adaptive_overlay.dart';
-import '../../../shared/widgets/zako_button.dart';
-import '../../../shared/widgets/zako_card.dart';
-import '../../../shared/widgets/zako_toast.dart';
-import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
-import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'zako_logger.dart';
 
+/// Pure non-UI result returned by [exportDiagnosticLogs].
+@immutable
+class DiagnosticLogExportResult {
+  const DiagnosticLogExportResult({
+    required this.recordCount,
+    required this.exportResult,
+  });
+
+  final int recordCount;
+  final PublicExportResult? exportResult;
+
+  String? get displayPath => exportResult?.displayPath;
+}
+
 /// Builds diagnostic export text with version/platform header and log lines.
-String buildDiagnosticExportText(List<LogRecord> records) {
+String buildDiagnosticExportText(
+  List<LogRecord> records, {
+  required String appVersion,
+  required int buildNumber,
+}) {
   final header = [
-    '# ZakoViewer v$kAppVersionName+$kAppBuildNumber (${defaultTargetPlatform.name})',
+    '# ZakoViewer v$appVersion+$buildNumber (${defaultTargetPlatform.name})',
     '# Exported: ${formatLogTimestamp(DateTime.now())}',
     '# Entries: ${records.length}',
   ].join('\n');
@@ -27,15 +38,19 @@ String buildDiagnosticExportText(List<LogRecord> records) {
 }
 
 /// Exports diagnostic [records] (or live [logsProvider] entries) to clipboard
-/// and platform user-accessible storage, then shows a result/share dialog.
-Future<String?> exportDiagnosticLogs({
-  required BuildContext context,
+/// and platform user-accessible storage without coupling to UI widgets.
+Future<DiagnosticLogExportResult> exportDiagnosticLogs({
   required WidgetRef ref,
+  required String appVersion,
+  required int buildNumber,
   List<LogRecord>? records,
-  bool showResultDialog = true,
 }) async {
   final List<LogRecord> targetRecords = records ?? ref.read(logsProvider);
-  final formatted = buildDiagnosticExportText(targetRecords);
+  final formatted = buildDiagnosticExportText(
+    targetRecords,
+    appVersion: appVersion,
+    buildNumber: buildNumber,
+  );
   await Clipboard.setData(ClipboardData(text: formatted));
 
   final now = DateTime.now();
@@ -46,7 +61,7 @@ Future<String?> exportDiagnosticLogs({
 
   final bridge = ref.read(platformCapabilitiesBridgeProvider);
   final result = await bridge.exportPublicFileDetailed(
-    fileName: 'zako_logs_v$kAppVersionName+${kAppBuildNumber}_$stamp.txt',
+    fileName: 'zako_logs_v$appVersion+${buildNumber}_$stamp.txt',
     bytes: utf8.encode(formatted),
     subDir: 'Logs',
     mimeType: 'text/plain',
@@ -59,129 +74,8 @@ Future<String?> exportDiagnosticLogs({
         : 'Copied ${targetRecords.length} diagnostic logs to clipboard',
   );
 
-  if (!context.mounted) return result?.displayPath;
-
-  if (result != null && showResultDialog) {
-    await showLogExportResultDialog(
-      context: context,
-      result: result,
-      bridge: bridge,
-    );
-  } else {
-    ZakoToast.show(
-      context,
-      result != null
-          ? '已导出 ${targetRecords.length} 条日志至 ${result.displayPath}'
-          : '已复制 ${targetRecords.length} 条诊断日志到剪贴板',
-    );
-  }
-  return result?.displayPath;
-}
-
-/// Shows the exported log file path with one-tap copy and native share / open folder.
-Future<void> showLogExportResultDialog({
-  required BuildContext context,
-  required PublicExportResult result,
-  required PlatformCapabilitiesBridge bridge,
-}) {
-  final tokens = AppTokens.of(context);
-  final icons = AppIcons.of(context);
-  final theme = Theme.of(context);
-  final colorScheme = theme.colorScheme;
-  final shareLabel = bridge.supportsSystemShareSheet ? '分享日志' : '打开目录';
-
-  return showDialog<void>(
-    context: context,
-    barrierColor: tokens.overlayScrimColor,
-    builder: (dialogContext) => ZakoDialogShell(
-      icon: icons.exportFile,
-      title: '日志导出成功',
-      titleTrailing: ZakoIconButton(
-        icon: icons.close,
-        tooltip: '关闭弹窗',
-        iconSize: tokens.iconMd,
-        iconColor: colorScheme.onSurfaceVariant,
-        buttonSize: tokens.filterButtonSize,
-        onPressed: () => Navigator.of(dialogContext).pop(),
-      ),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            '诊断日志已复制并保存至公共目录：',
-            style: theme.textTheme.bodyMedium,
-          ),
-          SizedBox(height: tokens.sm),
-          ZakoCard(
-            borderRadius: BorderRadius.circular(tokens.cardInnerRadius),
-            backgroundColor: tokens.controlFillColor,
-            padding: EdgeInsets.all(tokens.sm),
-            onTap: () async {
-              await Clipboard.setData(ClipboardData(text: result.displayPath));
-              if (dialogContext.mounted) {
-                ZakoToast.show(dialogContext, '已复制路径');
-              }
-            },
-            child: Row(
-              children: [
-                Expanded(
-                  child: SelectableText(
-                    result.displayPath,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      fontFamily: 'monospace',
-                      color: colorScheme.primary,
-                    ),
-                  ),
-                ),
-                SizedBox(width: tokens.xs),
-                Icon(icons.copy, size: tokens.iconSm, color: colorScheme.primary),
-              ],
-            ),
-          ),
-          SizedBox(height: tokens.xs),
-          Text(
-            bridge.supportsSystemShareSheet
-                ? '可在系统文件管理器的下载目录中直接查看，或点击下方直接分享。'
-                : '可在软件便携数据目录中查看，或点击打开目录定位文件。',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ],
-      ),
-      actions: [
-        ZakoButton(
-          label: '复制路径',
-          variant: ZakoButtonVariant.tonal,
-          compact: true,
-          expand: true,
-          onPressed: () async {
-            await Clipboard.setData(ClipboardData(text: result.displayPath));
-            if (dialogContext.mounted) {
-              ZakoToast.show(dialogContext, '已复制路径');
-            }
-          },
-        ),
-        ZakoButton(
-          label: shareLabel,
-          variant: ZakoButtonVariant.filled,
-          compact: true,
-          expand: true,
-          onPressed: () async {
-            Navigator.of(dialogContext).pop();
-            final ok = await bridge.shareExportedFile(
-              shareTarget: result.shareTarget,
-              mimeType: 'text/plain',
-              title: '分享日志文件',
-            );
-            if (!ok && context.mounted) {
-              ZakoToast.show(context, '未找到可分享日志的系统应用');
-            }
-          },
-        ),
-      ],
-      singleRowActions: true,
-    ),
+  return DiagnosticLogExportResult(
+    recordCount: targetRecords.length,
+    exportResult: result,
   );
 }

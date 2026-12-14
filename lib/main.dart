@@ -40,6 +40,18 @@ Future<void> main() async {
     );
   }
 
+  void recordPlatformDiagnostic(
+    PlatformDiagnosticLevel level,
+    String tag,
+    String message,
+  ) {
+    unawaited(
+      logSink.append(
+        LogRecord.now(level: level.label, tag: tag, message: message),
+      ),
+    );
+  }
+
   final preferencesStore = FileAppPreferencesStore(
     configDir: storagePaths.configDir,
     onDiagnostic: recordBootstrapDiagnostic,
@@ -57,23 +69,27 @@ Future<void> main() async {
   final database = ZakoDatabase.lazyFile(storagePaths.dbDir);
 
   final windowBridge = createPlatformWindowBridge(
-    onDiagnostic: recordBootstrapDiagnostic,
+    onDiagnostic: recordPlatformDiagnostic,
   );
   await windowBridge.initialize();
   final platformBrightness =
       WidgetsBinding.instance.platformDispatcher.platformBrightness;
   final initialStyle =
-      initialPrefs.visualStyle ?? windowBridge.defaultVisualStyle;
+      initialPrefs.visualStyle ??
+      visualStyleForWindowBackdrop(windowBridge.defaultBackdropStyle);
   final effectiveBrightness = switch (initialPrefs.themeMode) {
     ThemeMode.light => Brightness.light,
     ThemeMode.dark => Brightness.dark,
     ThemeMode.system => platformBrightness,
   };
-  await windowBridge.applyVisualStyle(initialStyle, effectiveBrightness);
+  await windowBridge.applyBackdropStyle(
+    windowBackdropForVisualStyle(initialStyle),
+    effectiveBrightness,
+  );
 
   final capabilitiesBridge = createPlatformCapabilitiesBridge(
     portableRootDir: storagePaths.rootDir,
-    onDiagnostic: recordBootstrapDiagnostic,
+    onDiagnostic: recordPlatformDiagnostic,
   );
   final mediaControlBridge = createPlatformMediaControlBridge();
 

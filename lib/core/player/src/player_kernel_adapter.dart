@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
@@ -557,3 +558,9 @@ class PlayerKernelSessionController implements AudioExcludableSession {
     ]);
   }
 }
+
+/// Lazy player kernel factory; `null` by default so widget tests stay hermetic
+/// and never load native `libmpv` libraries. Overridden in production `main.dart`.
+final playerKernelFactoryProvider = Provider<PlayerKernelFactory?>(
+  (ref) => null,
+);

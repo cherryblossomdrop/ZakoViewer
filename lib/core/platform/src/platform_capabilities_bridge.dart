@@ -6,7 +6,6 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart' as path;
 import 'package:permission_handler/permission_handler.dart';
 
-import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'platform_capability_models.dart';
 import 'platform_storage_bridge.dart';
 
@@ -81,7 +80,7 @@ abstract interface class PlatformCapabilitiesBridge {
 /// Factory returning the active platform's [PlatformCapabilitiesBridge].
 PlatformCapabilitiesBridge createPlatformCapabilitiesBridge({
   required String portableRootDir,
-  CapabilityDiagnosticLogger? onDiagnostic,
+  PlatformDiagnosticLogger? onDiagnostic,
 }) {
   if (kIsWeb) return NoopCapabilitiesBridge();
   if (Platform.isWindows) {
@@ -202,7 +201,7 @@ class WindowsCapabilitiesBridge implements PlatformCapabilitiesBridge {
 
   static const String _tag = 'WindowsCapabilities';
   final String portableRootDir;
-  final CapabilityDiagnosticLogger? onDiagnostic;
+  final PlatformDiagnosticLogger? onDiagnostic;
 
   @override
   bool get supportsThemeColorCustomization => false;
@@ -238,7 +237,8 @@ class WindowsCapabilitiesBridge implements PlatformCapabilitiesBridge {
     return List<String>.unmodifiable(roots);
   }
 
-  void _log(ZakoLogLevel level, String msg) => onDiagnostic?.call(level, _tag, msg);
+  void _log(PlatformDiagnosticLevel level, String msg) =>
+      onDiagnostic?.call(level, _tag, msg);
 
   @override
   Future<List<ExternalPlayerApp>> queryExternalPlayers() async {
@@ -285,7 +285,7 @@ class WindowsCapabilitiesBridge implements PlatformCapabilitiesBridge {
       }
       return true;
     } catch (error) {
-      _log(ZakoLogLevel.warn, 'Failed to launch external player: $error');
+      _log(PlatformDiagnosticLevel.warn, 'Failed to launch external player: $error');
       return false;
     }
   }
@@ -363,7 +363,7 @@ class WindowsCapabilitiesBridge implements PlatformCapabilitiesBridge {
       );
       return true;
     } catch (error) {
-      _log(ZakoLogLevel.warn, 'Failed opening Explorer for $target: $error');
+      _log(PlatformDiagnosticLevel.warn, 'Failed opening Explorer for $target: $error');
       return false;
     }
   }
@@ -394,7 +394,7 @@ class WindowsCapabilitiesBridge implements PlatformCapabilitiesBridge {
       );
       return true;
     } catch (error) {
-      _log(ZakoLogLevel.warn, 'Failed opening external URL $uri: $error');
+      _log(PlatformDiagnosticLevel.warn, 'Failed opening external URL $uri: $error');
       return false;
     }
   }

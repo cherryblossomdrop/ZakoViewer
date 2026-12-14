@@ -81,7 +81,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(bridge.applyCount, 1);
-      expect(bridge.lastAppliedStyle, resolveDefaultVisualStyle());
+      expect(
+        bridge.lastAppliedBackdropStyle,
+        windowBackdropForVisualStyle(resolveDefaultVisualStyle()),
+      );
       expect(bridge.lastAppliedBrightness, Brightness.light);
 
       expect(find.byType(ZakoWindowTitleBar), findsOneWidget);
@@ -166,18 +169,18 @@ void main() {
 
       await tester.tap(find.text('Material 3'));
       await tester.pumpAndSettle();
-      expect(bridge.lastAppliedStyle, AppVisualStyle.material3);
+      expect(bridge.lastAppliedBackdropStyle, WindowBackdropStyle.solid);
       expect(find.byType(Switch), findsWidgets);
 
       await tester.tap(find.text('Fluent Mica'));
       await tester.pumpAndSettle();
-      expect(bridge.lastAppliedStyle, AppVisualStyle.fluentMica);
+      expect(bridge.lastAppliedBackdropStyle, WindowBackdropStyle.mica);
       expect(bridge.lastAppliedBrightness, Brightness.dark);
       expect(find.byType(Switch), findsNothing);
 
       await tester.tap(find.text('Fluent Acrylic'));
       await tester.pumpAndSettle();
-      expect(bridge.lastAppliedStyle, AppVisualStyle.fluentAcrylic);
+      expect(bridge.lastAppliedBackdropStyle, WindowBackdropStyle.acrylic);
       expect(find.byType(Switch), findsNothing);
       expect(find.text('莫奈动态取色'), findsNothing);
       expect(find.text('应用主题色'), findsNothing);
@@ -187,11 +190,11 @@ void main() {
       await tester.tap(find.text('浅色模式').last);
       await tester.pumpAndSettle();
       expect(bridge.lastAppliedBrightness, Brightness.light);
-      expect(bridge.lastAppliedStyle, AppVisualStyle.fluentAcrylic);
+      expect(bridge.lastAppliedBackdropStyle, WindowBackdropStyle.acrylic);
 
       await tester.tap(find.text('Material 3'));
       await tester.pumpAndSettle();
-      expect(bridge.lastAppliedStyle, AppVisualStyle.material3);
+      expect(bridge.lastAppliedBackdropStyle, WindowBackdropStyle.solid);
       expect(bridge.lastAppliedBrightness, Brightness.light);
       expect(find.byType(Switch), findsWidgets);
       expect(find.text('莫奈动态取色'), findsOneWidget);
@@ -259,7 +262,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(bridge.applyCount, 1);
-      expect(bridge.lastAppliedStyle, AppVisualStyle.material3);
+      expect(bridge.lastAppliedBackdropStyle, WindowBackdropStyle.solid);
       expect(bridge.lastAppliedBrightness, Brightness.light);
 
       // Long-press on Home card opens centered width-capped Dialog on >= 600dp.

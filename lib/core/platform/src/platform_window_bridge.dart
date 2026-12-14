@@ -7,8 +7,10 @@ import 'package:flutter_acrylic/flutter_acrylic.dart' as acrylic;
 import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart' as wm;
 
-import 'package:zako_viewer/core/logger/logger_api.dart';
-import 'package:zako_viewer/core/theme/theme_api.dart';
+import 'platform_capability_models.dart';
+
+/// Native window backdrop effect independent of upper theme abstractions.
+enum WindowBackdropStyle { solid, mica, acrylic }
 
 /// Preferred screen orientation targets for platforms supporting rotation.
 enum ScreenOrientationMode { systemDefault, landscape, portrait }
@@ -29,7 +31,7 @@ ScreenOrientationMode preferredFullscreenOrientationForSize({
 
 /// Pure Dart abstraction over platform window chrome and native surface effects.
 abstract interface class PlatformWindowBridge {
-  AppVisualStyle get defaultVisualStyle;
+  WindowBackdropStyle get defaultBackdropStyle;
   bool get usesCustomTitleBar;
   bool get supportsNativeWindowEffects;
   bool get supportsScreenOrientation;
@@ -38,7 +40,10 @@ abstract interface class PlatformWindowBridge {
   List<String> get systemFontFallback;
 
   Future<void> initialize();
-  Future<void> applyVisualStyle(AppVisualStyle style, Brightness brightness);
+  Future<void> applyBackdropStyle(
+    WindowBackdropStyle style,
+    Brightness brightness,
+  );
   Future<void> setPreferredScreenOrientation(ScreenOrientationMode mode);
   Future<void> minimize();
   Future<void> toggleMaximize();
@@ -49,7 +54,7 @@ abstract interface class PlatformWindowBridge {
 
 /// Factory returning the active platform's [PlatformWindowBridge].
 PlatformWindowBridge createPlatformWindowBridge({
-  void Function(ZakoLogLevel level, String tag, String message)? onDiagnostic,
+  PlatformDiagnosticLogger? onDiagnostic,
 }) {
   if (kIsWeb) {
     return NoopWindowBridge();
@@ -66,16 +71,15 @@ PlatformWindowBridge createPlatformWindowBridge({
 class WindowsWindowBridge implements PlatformWindowBridge {
   WindowsWindowBridge({this.onDiagnostic});
 
-  final void Function(ZakoLogLevel level, String tag, String message)?
-      onDiagnostic;
+  final PlatformDiagnosticLogger? onDiagnostic;
 
   bool _acrylicReady = false;
   bool _windowConfigured = false;
-  AppVisualStyle _lastStyle = AppVisualStyle.fluentMica;
+  WindowBackdropStyle _lastBackdropStyle = WindowBackdropStyle.mica;
   Brightness _lastBrightness = Brightness.light;
 
   @override
-  AppVisualStyle get defaultVisualStyle => AppVisualStyle.fluentMica;
+  WindowBackdropStyle get defaultBackdropStyle => WindowBackdropStyle.mica;
 
   @override
   bool get usesCustomTitleBar => true;
@@ -135,7 +139,7 @@ class WindowsWindowBridge implements PlatformWindowBridge {
       } catch (_) {}
     } catch (error) {
       onDiagnostic?.call(
-        ZakoLogLevel.warn,
+        PlatformDiagnosticLevel.warn,
         'WindowBridge',
         'WindowsWindowBridge acrylic init failed: $error',
       );
@@ -145,34 +149,34 @@ class WindowsWindowBridge implements PlatformWindowBridge {
     if (!_windowConfigured) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _configureWindowIfAvailable();
-        applyVisualStyle(_lastStyle, _lastBrightness);
+        applyBackdropStyle(_lastBackdropStyle, _lastBrightness);
       });
     }
   }
 
   @override
-  Future<void> applyVisualStyle(
-    AppVisualStyle style,
+  Future<void> applyBackdropStyle(
+    WindowBackdropStyle style,
     Brightness brightness,
   ) async {
-    _lastStyle = style;
+    _lastBackdropStyle = style;
     _lastBrightness = brightness;
     _configureWindowIfAvailable();
 
     if (!_acrylicReady) return;
     final isDark = brightness == Brightness.dark;
-    if (style != AppVisualStyle.material3) {
+    if (style != WindowBackdropStyle.solid) {
       _resolveWindow()?.backgroundColor = Colors.transparent.toNative();
     }
 
     switch (style) {
-      case AppVisualStyle.material3:
+      case WindowBackdropStyle.solid:
         await _trySetEffect(
           effect: acrylic.WindowEffect.solid,
           color: isDark ? const Color(0xFF202020) : const Color(0xFFF3F3F3),
           dark: isDark,
         );
-      case AppVisualStyle.fluentMica:
+      case WindowBackdropStyle.mica:
         final appliedMica = await _trySetEffect(
           effect: acrylic.WindowEffect.mica,
           color: Colors.transparent,
@@ -192,7 +196,7 @@ class WindowsWindowBridge implements PlatformWindowBridge {
             );
           }
         }
-      case AppVisualStyle.fluentAcrylic:
+      case WindowBackdropStyle.acrylic:
         final appliedAcrylic = await _trySetEffect(
           effect: acrylic.WindowEffect.acrylic,
           color: isDark ? const Color(0x99202020) : const Color(0xB8F5F5F5),
@@ -265,7 +269,7 @@ class WindowsWindowBridge implements PlatformWindowBridge {
 
 class AndroidWindowBridge implements PlatformWindowBridge {
   @override
-  AppVisualStyle get defaultVisualStyle => AppVisualStyle.material3;
+  WindowBackdropStyle get defaultBackdropStyle => WindowBackdropStyle.solid;
 
   @override
   bool get usesCustomTitleBar => false;
@@ -294,8 +298,8 @@ class AndroidWindowBridge implements PlatformWindowBridge {
   }
 
   @override
-  Future<void> applyVisualStyle(
-    AppVisualStyle style,
+  Future<void> applyBackdropStyle(
+    WindowBackdropStyle style,
     Brightness brightness,
   ) async {
     _applySystemBars(brightness);
@@ -347,7 +351,7 @@ class AndroidWindowBridge implements PlatformWindowBridge {
 }
 
 class NoopWindowBridge implements PlatformWindowBridge {
-  AppVisualStyle? lastAppliedStyle;
+  WindowBackdropStyle? lastAppliedBackdropStyle;
   Brightness? lastAppliedBrightness;
   int applyCount = 0;
   bool supportsOrientationOverride = false;
@@ -356,7 +360,7 @@ class NoopWindowBridge implements PlatformWindowBridge {
   int orientationCallCount = 0;
 
   @override
-  AppVisualStyle get defaultVisualStyle => AppVisualStyle.material3;
+  WindowBackdropStyle get defaultBackdropStyle => WindowBackdropStyle.solid;
 
   @override
   bool get usesCustomTitleBar => false;
@@ -380,11 +384,11 @@ class NoopWindowBridge implements PlatformWindowBridge {
   Future<void> initialize() async {}
 
   @override
-  Future<void> applyVisualStyle(
-    AppVisualStyle style,
+  Future<void> applyBackdropStyle(
+    WindowBackdropStyle style,
     Brightness brightness,
   ) async {
-    lastAppliedStyle = style;
+    lastAppliedBackdropStyle = style;
     lastAppliedBrightness = brightness;
     applyCount += 1;
   }

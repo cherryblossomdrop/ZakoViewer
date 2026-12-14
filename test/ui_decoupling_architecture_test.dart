@@ -127,8 +127,8 @@ void main() {
       resolveDefaultVisualStyle(TargetPlatform.android),
       AppVisualStyle.material3,
     );
-    expect(WindowsWindowBridge().defaultVisualStyle, AppVisualStyle.fluentMica);
-    expect(AndroidWindowBridge().defaultVisualStyle, AppVisualStyle.material3);
+    expect(WindowsWindowBridge().defaultBackdropStyle, WindowBackdropStyle.mica);
+    expect(AndroidWindowBridge().defaultBackdropStyle, WindowBackdropStyle.solid);
     expect(md3.toastRadius, 999.0);
     expect(acrylic.toastRadius, 10.0);
     expect(md3.chromeBorderWidth, 0.0);

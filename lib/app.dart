@@ -12,6 +12,22 @@ import 'core/router/router_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'shared/widgets/zako_window_title_bar.dart';
 
+/// Maps theme-layer [AppVisualStyle] to platform-layer [WindowBackdropStyle].
+WindowBackdropStyle windowBackdropForVisualStyle(AppVisualStyle style) =>
+    switch (style) {
+      AppVisualStyle.material3 => WindowBackdropStyle.solid,
+      AppVisualStyle.fluentMica => WindowBackdropStyle.mica,
+      AppVisualStyle.fluentAcrylic => WindowBackdropStyle.acrylic,
+    };
+
+/// Maps platform-layer [WindowBackdropStyle] to default [AppVisualStyle].
+AppVisualStyle visualStyleForWindowBackdrop(WindowBackdropStyle style) =>
+    switch (style) {
+      WindowBackdropStyle.solid => AppVisualStyle.material3,
+      WindowBackdropStyle.mica => AppVisualStyle.fluentMica,
+      WindowBackdropStyle.acrylic => AppVisualStyle.fluentAcrylic,
+    };
+
 /// Single-root application shell keeping MaterialApp.router intact across style,
 /// theme-mode, and live window-resize transitions with bounded density $d(w, h)$.
 class ZakoViewerApp extends ConsumerStatefulWidget {
@@ -74,7 +90,10 @@ class _ZakoViewerAppState extends ConsumerState<ZakoViewerApp> {
       _lastSyncedBrightness = effectiveBrightness;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
-          windowBridge.applyVisualStyle(visualStyle, effectiveBrightness);
+          windowBridge.applyBackdropStyle(
+            windowBackdropForVisualStyle(visualStyle),
+            effectiveBrightness,
+          );
         }
       });
     }

@@ -10,6 +10,7 @@ import '../../../../core/download/download_api.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
+import 'package:zako_viewer/data/local/local_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import '../../../../shared/widgets/zako_adaptive_overlay.dart';
 import '../../../../shared/widgets/zako_controls.dart';

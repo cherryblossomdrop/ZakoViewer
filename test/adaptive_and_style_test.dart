@@ -171,7 +171,7 @@ void main() {
 
       await tester.tap(find.text('Fluent Mica'));
       await tester.pumpAndSettle();
-      expect(windowBridge.lastAppliedStyle, AppVisualStyle.fluentMica);
+      expect(windowBridge.lastAppliedBackdropStyle, WindowBackdropStyle.mica);
       expectInvariantStyleIcons();
       var tokens = AppTokens.of(
         tester.element(find.byType(AppearanceSettingsPage)),
@@ -183,7 +183,7 @@ void main() {
 
       await tester.tap(find.text('Fluent Acrylic'));
       await tester.pumpAndSettle();
-      expect(windowBridge.lastAppliedStyle, AppVisualStyle.fluentAcrylic);
+      expect(windowBridge.lastAppliedBackdropStyle, WindowBackdropStyle.acrylic);
       expectInvariantStyleIcons();
       tokens = AppTokens.of(
         tester.element(find.byType(AppearanceSettingsPage)),
@@ -206,7 +206,7 @@ void main() {
 
       await tester.tap(find.text('Material 3'));
       await tester.pumpAndSettle();
-      expect(windowBridge.lastAppliedStyle, AppVisualStyle.material3);
+      expect(windowBridge.lastAppliedBackdropStyle, WindowBackdropStyle.solid);
       expectInvariantStyleIcons();
       expect(windowBridge.applyCount, countBeforeThreeSwitches + 3);
 

@@ -17,6 +17,7 @@ export 'src/player_kernel_adapter.dart'
         PlayerKernelFactory,
         PlayerKernelSessionController,
         persistWatchHistoryProgress,
+        playerKernelFactoryProvider,
         resolveSavedPlaybackSeconds;
 export 'src/player_session_coordinator.dart'
     show

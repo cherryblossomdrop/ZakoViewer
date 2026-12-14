@@ -10,7 +10,7 @@ class AndroidCapabilitiesBridge implements PlatformCapabilitiesBridge {
     'moe.zako.viewer/platform_capabilities',
   );
 
-  final CapabilityDiagnosticLogger? onDiagnostic;
+  final PlatformDiagnosticLogger? onDiagnostic;
 
   @override
   bool get supportsThemeColorCustomization => true;
@@ -40,7 +40,7 @@ class AndroidCapabilitiesBridge implements PlatformCapabilitiesBridge {
         if (paths.defaultDownloadsDir.isNotEmpty) paths.defaultDownloadsDir,
       ], posix: true);
 
-  void _log(ZakoLogLevel level, String msg) =>
+  void _log(PlatformDiagnosticLevel level, String msg) =>
       onDiagnostic?.call(level, _tag, msg);
 
   @override
@@ -61,7 +61,7 @@ class AndroidCapabilitiesBridge implements PlatformCapabilitiesBridge {
         }
       }
     } on PlatformException catch (e) {
-      _log(ZakoLogLevel.warn, 'getVideoPlayers failed: ${e.message}');
+      _log(PlatformDiagnosticLevel.warn, 'getVideoPlayers failed: ${e.message}');
     } on MissingPluginException {
       return kPresetExternalPlayers;
     }
@@ -87,7 +87,7 @@ class AndroidCapabilitiesBridge implements PlatformCapabilitiesBridge {
       });
       return ok ?? false;
     } on PlatformException catch (e) {
-      _log(ZakoLogLevel.warn, 'openExternalPlayer failed: ${e.message}');
+      _log(PlatformDiagnosticLevel.warn, 'openExternalPlayer failed: ${e.message}');
       return false;
     } on MissingPluginException {
       return false;
@@ -105,7 +105,7 @@ class AndroidCapabilitiesBridge implements PlatformCapabilitiesBridge {
     try {
       await _channel.invokeMethod<void>('applyLauncherIcon', {'preset': preset});
     } on PlatformException catch (e) {
-      _log(ZakoLogLevel.warn, 'applyLauncherIcon failed: ${e.message}');
+      _log(PlatformDiagnosticLevel.warn, 'applyLauncherIcon failed: ${e.message}');
     } on MissingPluginException {
       // Ignore in test environments.
     }
@@ -157,7 +157,7 @@ class AndroidCapabilitiesBridge implements PlatformCapabilitiesBridge {
       }
       return null;
     } on PlatformException catch (e) {
-      _log(ZakoLogLevel.warn, 'exportPublicFile failed: ${e.message}');
+      _log(PlatformDiagnosticLevel.warn, 'exportPublicFile failed: ${e.message}');
       return null;
     } on MissingPluginException {
       return null;
@@ -195,7 +195,7 @@ class AndroidCapabilitiesBridge implements PlatformCapabilitiesBridge {
       });
       return ok ?? false;
     } on PlatformException catch (e) {
-      _log(ZakoLogLevel.warn, 'shareExportedFile failed: ${e.message}');
+      _log(PlatformDiagnosticLevel.warn, 'shareExportedFile failed: ${e.message}');
       return false;
     } on MissingPluginException {
       return false;
@@ -242,7 +242,7 @@ class AndroidCapabilitiesBridge implements PlatformCapabilitiesBridge {
         await _channel.invokeMethod<void>('openManageStorageSettings');
       }
     } on PlatformException catch (e) {
-      _log(ZakoLogLevel.warn, 'requestStoragePermission failed: ${e.message}');
+      _log(PlatformDiagnosticLevel.warn, 'requestStoragePermission failed: ${e.message}');
     } on MissingPluginException {
       return false;
     }
@@ -264,7 +264,7 @@ class AndroidCapabilitiesBridge implements PlatformCapabilitiesBridge {
       final userAgent = (raw?['userAgent'] ?? '').toString().trim();
       return (cookie: cookie, userAgent: userAgent);
     } on PlatformException catch (e) {
-      _log(ZakoLogLevel.warn, 'getWebViewClearance failed: ${e.message}');
+      _log(PlatformDiagnosticLevel.warn, 'getWebViewClearance failed: ${e.message}');
       return (cookie: '', userAgent: '');
     } on MissingPluginException {
       return (cookie: '', userAgent: '');
@@ -285,7 +285,7 @@ class AndroidCapabilitiesBridge implements PlatformCapabilitiesBridge {
       });
       return ok ?? false;
     } on PlatformException catch (e) {
-      _log(ZakoLogLevel.warn, 'openExternalUrl failed: ${e.message}');
+      _log(PlatformDiagnosticLevel.warn, 'openExternalUrl failed: ${e.message}');
       return false;
     } on MissingPluginException {
       return false;

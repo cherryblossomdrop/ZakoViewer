@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as path;
 
 import 'favorite_dao.dart';
@@ -404,3 +405,6 @@ class ZakoDatabase extends GeneratedDatabase {
     }
   }
 }
+
+/// Optional lazy database handle; `null` in pure in-memory widget tests.
+final zakoDatabaseProvider = Provider<ZakoDatabase?>((ref) => null);

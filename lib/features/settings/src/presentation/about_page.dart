@@ -6,9 +6,9 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:zako_viewer/core/config/config_api.dart';
-import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
+import '../../../../shared/widgets/log_export_result_dialog.dart';
 import '../../../../shared/widgets/zako_adaptive_overlay.dart';
 import '../../../../shared/widgets/zako_button.dart';
 import '../../../../shared/widgets/zako_page_topbar.dart';
@@ -263,7 +263,7 @@ class AboutPage extends ConsumerWidget {
                 title: '导出日志',
                 subtitle: '导出当前版本诊断日志并复制',
                 onTap: () => unawaited(
-                  exportDiagnosticLogs(context: context, ref: ref),
+                  exportDiagnosticLogsWithDialog(context: context, ref: ref),
                 ),
               ),
             ],

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:zako_viewer/data/local/local_api.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
@@ -85,6 +86,39 @@ class DurationFormatter {
     }
     return '$mm:$ss';
   }
+}
+
+/// Returns `true` when [probedSeconds] is invalid or suspiciously shorter
+/// than an established [knownSeconds] duration (e.g., partial stream collapse).
+bool isSuspiciousDurationCollapse({
+  required double probedSeconds,
+  required double knownSeconds,
+}) {
+  if (!probedSeconds.isFinite || probedSeconds <= 0) return true;
+  if (knownSeconds >= 30.0 &&
+      probedSeconds < math.max(15.0, knownSeconds * 0.20)) {
+    return true;
+  }
+  return false;
+}
+
+/// Parses `mm:ss`, `hh:mm:ss`, or numeric seconds into integer seconds,
+/// returning [fallbackSeconds] (default `0`) when empty or invalid.
+int parsePlaybackDurationSeconds(String duration, {int fallbackSeconds = 0}) {
+  final trimmed = duration.trim();
+  if (trimmed.isEmpty) return fallbackSeconds;
+  final parts = trimmed.split(':');
+  if (parts.length == 2 || parts.length == 3) {
+    final nums = [for (final p in parts) int.tryParse(p.trim())];
+    if (nums.every((n) => n != null)) {
+      final total = parts.length == 2
+          ? nums[0]! * 60 + nums[1]!
+          : nums[0]! * 3600 + nums[1]! * 60 + nums[2]!;
+      return total > 0 ? total : fallbackSeconds;
+    }
+  }
+  final secs = double.tryParse(trimmed);
+  return (secs != null && secs > 0) ? secs.round() : fallbackSeconds;
 }
 
 /// Callback type for diagnostic logging inside [VideoDurationManager].

@@ -6,12 +6,24 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
-import 'package:zako_viewer/core/network/network_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'cosav/cos_api_client.dart';
 import 'javguru/jav_guru_data_source.dart';
 import 'source_filter_catalog.dart';
+
+/// Resolved direct playback URL and required HTTP headers.
+typedef ResolvedStreamResult = ({String url, Map<String, String> headers});
+
+/// Contract for resolving indirect/embed stream URLs into playable media URLs.
+abstract interface class StreamLineResolver {
+  Future<ResolvedStreamResult?> resolve(
+    VideoStreamLine line, {
+    CancelToken? cancelToken,
+  });
+
+  double? lookupCachedDurationSeconds(String rawLineUrl);
+}
 
 /// Unified exception thrown when a [VideoDataSource] returns an HTTP or
 /// business-level error (e.g., rate limiting or upstream API error payloads).
@@ -45,10 +57,32 @@ class VideoPageResult {
 }
 
 /// Abstract plugin interface for remote video catalog & detail sources.
-abstract interface class VideoDataSource {
+abstract class VideoDataSource {
   String get id;
 
   String get displayName;
+
+  /// Baseline filter catalog when runtime catalog enrichment has not run yet.
+  SourceFilterCatalog get defaultFilterCatalog =>
+      defaultFilterCatalogForSource(id);
+
+  /// Default HTTP headers (e.g. Referer) required when streaming/downloading from this source.
+  Map<String, String> get defaultStreamHeaders => const {};
+
+  /// Web entry URL used for manual human verification, or `null` if not needed.
+  String? get webChallengeEntryUrl => null;
+
+  /// Optional lazy embed/redirect stream resolver owned by this source.
+  StreamLineResolver? get streamResolver => null;
+
+  /// Returns whether [videoId] belongs specifically to this source.
+  bool ownsVideoId(String videoId) => false;
+
+  /// Fetches optional remote category entries for runtime catalog enrichment.
+  Future<List<({String chid, String name})>> fetchRemoteCategories({
+    CancelToken? cancelToken,
+  }) async =>
+      const [];
 
   Future<List<VideoItem>> getRecommend({CancelToken? cancelToken});
 
@@ -71,76 +105,6 @@ abstract interface class VideoDataSource {
   });
 }
 
-/// Built-in CosAV data source backed by [CosApiClient].
-class CosAvDataSource implements VideoDataSource {
-  CosAvDataSource(this._apiClient);
-
-  final CosApiClient _apiClient;
-
-  @override
-  String get id => 'cosav';
-
-  @override
-  String get displayName => 'CosAV';
-
-  @override
-  Future<List<VideoItem>> getRecommend({CancelToken? cancelToken}) async {
-    final list = await _apiClient.getVideoRecommend(cancelToken: cancelToken);
-    return [for (final item in list) item.toVideoItem()];
-  }
-
-  @override
-  Future<VideoPageResult> getVideoLists({
-    int page = 1,
-    String order = '',
-    String keyword = '',
-    String channel = '',
-    String tags = '',
-    int limit = CosApiClient.defaultPageSize,
-    CancelToken? cancelToken,
-  }) async {
-    final safePage = page < 1 ? 1 : page;
-    final resp = await _apiClient.getVideoLists(
-      page: safePage,
-      order: order,
-      keyword: keyword,
-      channel: channel,
-      tags: tags,
-      limit: limit,
-      cancelToken: cancelToken,
-    );
-    return VideoPageResult(
-      items: [for (final item in resp.items) item.toVideoItem()],
-      totalCount: resp.totalCount,
-      page: safePage,
-      pageSize: limit,
-    );
-  }
-
-  @override
-  Future<VideoItem?> getVideoDetail(
-    String id, {
-    CancelToken? cancelToken,
-  }) async {
-    final item = await _apiClient.getVideoDetail(id, cancelToken: cancelToken);
-    return item?.toVideoItem();
-  }
-
-  @override
-  Future<VideoPageResult> searchVideos(
-    String keyword, {
-    int page = 1,
-    CancelToken? cancelToken,
-  }) {
-    return getVideoLists(
-      page: page,
-      keyword: keyword,
-      limit: CosApiClient.defaultPageSize,
-      cancelToken: cancelToken,
-    );
-  }
-}
-
 /// Registry managing available [VideoDataSource] plugins.
 class DataSourceRegistry {
   DataSourceRegistry([Iterable<VideoDataSource> initialSources = const []]) {
@@ -158,11 +122,28 @@ class DataSourceRegistry {
   VideoDataSource? findById(String id) => _sources[id];
 
   List<VideoDataSource> get allSources => List.unmodifiable(_sources.values);
+
+  /// Sources that expose a manual web human-verification entry URL.
+  List<VideoDataSource> get webChallengeSources => List.unmodifiable([
+        for (final source in _sources.values)
+          if (source.webChallengeEntryUrl != null) source,
+      ]);
+
+  /// Resolves the owning [VideoDataSource] for [videoId], or [fallback].
+  VideoDataSource? resolveForVideoId(
+    String videoId, {
+    VideoDataSource? fallback,
+  }) {
+    for (final source in _sources.values) {
+      if (source.ownsVideoId(videoId)) return source;
+    }
+    return fallback;
+  }
 }
 
-void Function(ZakoLogLevel level, String tag, String message) _logForwarder(
-  Ref ref,
-) {
+/// Creates a log forwarder callback bound to [logsProvider].
+void Function(ZakoLogLevel level, String tag, String message)
+createSourceLogForwarder(Ref ref) {
   final logs = ref.read(logsProvider.notifier);
   return (level, tag, message) {
     switch (level) {
@@ -178,36 +159,6 @@ void Function(ZakoLogLevel level, String tag, String message) _logForwarder(
     }
   };
 }
-
-/// Provides the shared [CosApiClient] instance.
-final cosApiClientProvider = Provider<CosApiClient>((ref) {
-  final clients = ref.watch(networkClientsProvider);
-  return CosApiClient(
-    dio: clients.apiDio,
-    onLog: _logForwarder(ref),
-  );
-});
-
-/// Provides the built-in [JavGuruDataSource] plugin instance.
-final javGuruDataSourceProvider = Provider<JavGuruDataSource>((ref) {
-  final clients = ref.watch(networkClientsProvider);
-  return JavGuruDataSource(
-    dio: clients.apiDio,
-    clearanceReader: () {
-      final s = ref.read(settingsProvider);
-      return (
-        cookie: s.sourceCookies['javguru'] ?? '',
-        userAgent: s.sourceUserAgents['javguru'] ?? '',
-      );
-    },
-    onLog: _logForwarder(ref),
-    onTaxonomiesDiscovered: (categories, tags) {
-      ref
-          .read(sourceFilterCatalogStoreProvider.notifier)
-          .mergeJavGuruTaxonomies(categories: categories, tags: tags);
-    },
-  );
-});
 
 /// Registry of available data sources.
 final dataSourceRegistryProvider = Provider<DataSourceRegistry>((ref) {

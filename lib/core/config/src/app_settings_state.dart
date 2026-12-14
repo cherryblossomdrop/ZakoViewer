@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as path;
 
-import 'package:zako_viewer/core/cdn/cdn_api.dart';
 import 'package:zako_viewer/core/cover/cover_api.dart';
 import 'package:zako_viewer/core/download/download_api.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
@@ -321,12 +320,15 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
   void setCosAvEnabled(bool value) =>
       _commit(state.copyWith(cosAvEnabled: value));
 
-  void setActiveSourceId(String value) {
+  void setActiveSourceId(
+    String value, {
+    List<String> cachedLines = const [],
+  }) {
     final target = value.trim().isEmpty ? 'cosav' : value.trim();
-    final cachedLines = ref.read(sourceLineCacheProvider)[target] ?? const [];
     final mapped = state.preferredNodeForSource(target);
     final resolvedPreferred =
-        (mapped.isNotEmpty && (cachedLines.isEmpty || cachedLines.contains(mapped)))
+        (mapped.isNotEmpty &&
+                (cachedLines.isEmpty || cachedLines.contains(mapped)))
             ? mapped
             : (cachedLines.isNotEmpty
                   ? cachedLines.first
@@ -494,3 +496,38 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
 final settingsProvider = NotifierProvider<AppSettingsNotifier, AppSettingsState>(
   AppSettingsNotifier.new,
 );
+
+/// Convenience selector watched by privacy-aware video cards.
+final coverBlurEnabledProvider = Provider<bool>(
+  (ref) => ref.watch(settingsProvider.select((s) => s.coverBlurEnabled)),
+);
+
+/// Convenience selector indicating whether media unlock mode is active.
+final isAppUnlockedProvider = Provider<bool>(
+  (ref) => ref.watch(
+    settingsProvider.select((s) => s.cosAvUnlocked && !s.msnModeEnabled),
+  ),
+);
+
+/// Convenience selector indicating whether the user has ever unlocked media mode.
+final hasEverUnlockedProvider = Provider<bool>(
+  (ref) => ref.watch(settingsProvider.select((s) => s.cosAvUnlocked)),
+);
+
+/// Controls whether the player hides the desktop custom title bar in fullscreen.
+class FullscreenPlayerModeNotifier extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void setFullscreen(bool value) {
+    if (!ref.mounted) return;
+    if (state != value) {
+      state = value;
+    }
+  }
+}
+
+final fullscreenPlayerModeProvider =
+    NotifierProvider<FullscreenPlayerModeNotifier, bool>(
+      FullscreenPlayerModeNotifier.new,
+    );

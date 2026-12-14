@@ -12,7 +12,6 @@ import '../../../../core/player/player_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
-import 'package:zako_viewer/data/source/source_api.dart';
 import '../../../../shared/widgets/zako_filter_bar.dart';
 import '../../../../shared/widgets/zako_glass_surface.dart';
 import '../../../../shared/widgets/zako_pagination_bar.dart';
@@ -495,7 +494,7 @@ class _HomePageState extends ConsumerState<HomePage> {
                               : msnNotifier!.toggleLayoutMode,
                           categories: isUnlocked
                               ? [for (final c in filterCatalog!.categories) c.label]
-                              : kMsnCategories,
+                              : MsnNewsState.categories,
                           selectedCategory: isUnlocked
                               ? feedState.selectedCategory
                               : msnState!.selectedCategory,

@@ -1,9 +1,13 @@
 import 'dart:math';
 
 import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/network/network_api.dart';
+import 'package:zako_viewer/data/models/models_api.dart';
+import '../source_filter_catalog.dart';
+import '../video_data_source.dart';
 import 'cos_crypto.dart';
 import 'cos_models.dart';
 
@@ -297,3 +301,96 @@ class CosApiClient {
     );
   }
 }
+
+/// Built-in CosAV data source backed by [CosApiClient].
+class CosAvDataSource extends VideoDataSource {
+  CosAvDataSource(this._apiClient);
+
+  final CosApiClient _apiClient;
+
+  @override
+  String get id => 'cosav';
+
+  @override
+  String get displayName => 'CosAV';
+
+  @override
+  SourceFilterCatalog get defaultFilterCatalog => kDefaultCosAvFilterCatalog;
+
+  @override
+  Map<String, String> get defaultStreamHeaders => const {
+        'Referer': 'https://api.cos-dkop.net/',
+      };
+
+  @override
+  Future<List<({String chid, String name})>> fetchRemoteCategories({
+    CancelToken? cancelToken,
+  }) =>
+      _apiClient.getVideoCategories(cancelToken: cancelToken);
+
+  @override
+  Future<List<VideoItem>> getRecommend({CancelToken? cancelToken}) async {
+    final list = await _apiClient.getVideoRecommend(cancelToken: cancelToken);
+    return [for (final item in list) item.toVideoItem()];
+  }
+
+  @override
+  Future<VideoPageResult> getVideoLists({
+    int page = 1,
+    String order = '',
+    String keyword = '',
+    String channel = '',
+    String tags = '',
+    int limit = CosApiClient.defaultPageSize,
+    CancelToken? cancelToken,
+  }) async {
+    final safePage = page < 1 ? 1 : page;
+    final resp = await _apiClient.getVideoLists(
+      page: safePage,
+      order: order,
+      keyword: keyword,
+      channel: channel,
+      tags: tags,
+      limit: limit,
+      cancelToken: cancelToken,
+    );
+    return VideoPageResult(
+      items: [for (final item in resp.items) item.toVideoItem()],
+      totalCount: resp.totalCount,
+      page: safePage,
+      pageSize: limit,
+    );
+  }
+
+  @override
+  Future<VideoItem?> getVideoDetail(
+    String id, {
+    CancelToken? cancelToken,
+  }) async {
+    final item = await _apiClient.getVideoDetail(id, cancelToken: cancelToken);
+    return item?.toVideoItem();
+  }
+
+  @override
+  Future<VideoPageResult> searchVideos(
+    String keyword, {
+    int page = 1,
+    CancelToken? cancelToken,
+  }) {
+    return getVideoLists(
+      page: page,
+      keyword: keyword,
+      limit: CosApiClient.defaultPageSize,
+      cancelToken: cancelToken,
+    );
+  }
+}
+
+/// Provides the shared [CosApiClient] instance.
+final cosApiClientProvider = Provider<CosApiClient>((ref) {
+  final clients = ref.watch(networkClientsProvider);
+  return CosApiClient(
+    dio: clients.apiDio,
+    onLog: createSourceLogForwarder(ref),
+  );
+});

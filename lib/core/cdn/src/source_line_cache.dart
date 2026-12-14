@@ -6,8 +6,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as path;
 
-import 'package:zako_viewer/data/models/models_api.dart';
+import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
+import 'package:zako_viewer/core/network/network_api.dart';
+import 'package:zako_viewer/data/models/models_api.dart';
 
 /// Resolves the canonical data source ID (`cosav` / `javguru`) for a video.
 String resolveVideoSourceId(
@@ -24,14 +26,57 @@ String resolveVideoSourceId(
   return fallback.isNotEmpty ? fallback : 'cosav';
 }
 
-/// Returns whether [raw] is a legacy hardcoded region node name that must be filtered.
-bool isLegacyRegionCdnName(String raw) {
-  final trimmed = raw.trim();
-  if (trimmed.isEmpty) return true;
-  final upper = trimmed.toUpperCase();
-  return const {'HK', 'JP', 'SG', 'US', 'AUTO'}.contains(upper) ||
-      RegExp(r'\b(HK|JP|SG|US)-\d+').hasMatch(upper) ||
-      trimmed.contains('节点');
+/// Collects unique valid HTTP stream URLs prioritizing `videoLines`, falling
+/// back to `mp4Lines` only when `videoLines` is empty.
+List<String> collectCandidateStreamUrls(VideoItem? video) {
+  if (video == null) return const [];
+  final sourceLines = video.videoLines.isNotEmpty
+      ? video.videoLines
+      : video.mp4Lines;
+  final seen = <String>{};
+  final result = <String>[];
+  for (final raw in sourceLines) {
+    final trimmed = raw.trim();
+    if (isHttpUrl(trimmed) && seen.add(trimmed)) {
+      result.add(trimmed);
+    }
+  }
+  return result;
+}
+
+/// Collects unique named stream lines preserving `VideoStreamLine` metadata.
+List<VideoStreamLine> collectCandidateStreamLines(VideoItem? video) {
+  if (video == null) return const [];
+  if (video.namedLines.isNotEmpty) {
+    final seen = <String>{};
+    final lines = <VideoStreamLine>[];
+    for (final line in video.namedLines) {
+      final trimmedUrl = line.url.trim();
+      if (isHttpUrl(trimmedUrl) && seen.add(trimmedUrl)) {
+        final cleanName = line.name.trim().isNotEmpty
+            ? line.name.trim()
+            : '线路 ${lines.length + 1}';
+        lines.add(VideoStreamLine(
+          name: cleanName,
+          url: trimmedUrl,
+          headers: line.headers,
+          isEmbed: line.isEmbed,
+        ));
+      }
+    }
+    if (lines.isNotEmpty) return lines;
+  }
+
+  final urls = collectCandidateStreamUrls(video);
+  final isJavGuru = video.sourceId == 'javguru';
+  return [
+    for (var i = 0; i < urls.length; i++)
+      VideoStreamLine(
+        name: '线路 ${i + 1}',
+        url: urls[i],
+        isEmbed: isJavGuru && !isDirectMediaUrl(urls[i]),
+      ),
+  ];
 }
 
 /// Persistence contract for per-source CDN stream line lists.
@@ -293,6 +338,26 @@ final fetchingSourceLinesProvider =
     NotifierProvider<FetchingSourceLinesNotifier, Set<String>>(
       FetchingSourceLinesNotifier.new,
     );
+
+/// Per-source CDN line dropdown labels resolved from cached lines for [sourceId].
+final _sourceLinesForProvider = Provider.family<List<String>, String>((ref, sourceId) {
+  final normalized = sourceId.trim().isEmpty ? 'cosav' : sourceId.trim();
+  final cached = ref.watch(sourceLineCacheProvider.select((m) => m[normalized]));
+  if (cached != null && cached.isNotEmpty) return cached;
+  final preferred = ref.watch(
+    settingsProvider.select((s) => s.preferredNodeForSource(normalized)),
+  );
+  if (preferred.isNotEmpty) {
+    return List<String>.unmodifiable([preferred]);
+  }
+  return normalized == 'cosav' ? const ['线路 1'] : const [];
+});
+
+/// Dynamically builds CDN line dropdown labels for the currently active data source.
+final dynamicCdnLineOptionsProvider = Provider<List<String>>((ref) {
+  final activeSource = ref.watch(settingsProvider.select((s) => s.activeSourceId));
+  return ref.watch(_sourceLinesForProvider(activeSource));
+});
 
 List<String> _cleanLineNames(
   Iterable<String> rawNames, {

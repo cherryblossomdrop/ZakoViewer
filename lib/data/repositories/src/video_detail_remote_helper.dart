@@ -8,7 +8,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:zako_viewer/core/cdn/cdn_api.dart';
 import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/duration/duration_api.dart';
-import 'package:zako_viewer/core/player/player_api.dart';
 import 'package:zako_viewer/core/webview/webview_api.dart';
 import 'package:zako_viewer/data/local/local_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
@@ -114,10 +113,10 @@ fetchAndCacheRemoteVideoDetail({
   required bool hasExistingVideo,
   required CancelToken cancelToken,
 }) async {
-  final dataSource = videoId.startsWith('jg_')
-      ? (ref.read(dataSourceRegistryProvider).findById('javguru') ??
-            ref.read(activeDataSourceProvider))
-      : ref.read(activeDataSourceProvider);
+  final dataSource = ref.read(dataSourceRegistryProvider).resolveForVideoId(
+        videoId,
+        fallback: ref.read(activeDataSourceProvider),
+      );
   if (dataSource == null) {
     return (video: null, errorMessage: null, preferredNodeName: null);
   }
@@ -150,7 +149,7 @@ fetchAndCacheRemoteVideoDetail({
       ),
     );
   }
-  final lines = PlaybackSourceCoordinator.collectCandidateLines(normalized);
+  final lines = collectCandidateStreamLines(normalized);
   final resolvedSourceId = resolveVideoSourceId(
     normalized,
     videoId: videoId,

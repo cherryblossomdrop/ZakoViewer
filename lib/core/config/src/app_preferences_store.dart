@@ -6,10 +6,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as path;
 
-import 'package:zako_viewer/core/cdn/cdn_api.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'app_settings_state.dart';
+
+/// Returns whether [raw] is a legacy hardcoded region node name that must be filtered.
+bool isLegacyRegionCdnName(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) return true;
+  final upper = trimmed.toUpperCase();
+  return const {'HK', 'JP', 'SG', 'US', 'AUTO'}.contains(upper) ||
+      RegExp(r'\b(HK|JP|SG|US)-\d+').hasMatch(upper) ||
+      trimmed.contains('节点');
+}
 
 /// Immutable snapshot of user visual & application preferences persisted on disk.
 @immutable

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:zako_viewer/core/cdn/cdn_api.dart';
 import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
+import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
 import '../../../../shared/widgets/web_challenge_dialog.dart';
 import '../../../../shared/widgets/zako_button.dart';
@@ -36,22 +37,25 @@ class _DataSourceSettingsPageState
     });
   }
 
-  Future<void> _openJavGuruVerification(
+  Future<void> _openSourceVerification(
     BuildContext context,
     WidgetRef ref,
+    VideoDataSource source,
   ) async {
+    final entryUrl = source.webChallengeEntryUrl;
+    if (entryUrl == null || entryUrl.isEmpty) return;
     final result = await showWebChallengeDialog(
       context: context,
       ref: ref,
-      sourceId: JavGuruParser.sourceId,
-      initialUrl: '${JavGuruDataSource.defaultBaseUrl}/',
+      sourceId: source.id,
+      initialUrl: entryUrl,
     );
     if (!context.mounted) return;
     if (result != null && result.hasClearance) {
       unawaited(
         ref
             .read(sourceLineLoaderProvider)
-            .ensureLinesLoaded(JavGuruParser.sourceId, forceRetry: true),
+            .ensureLinesLoaded(source.id, forceRetry: true),
       );
       ZakoToast.show(context, '验证凭证已保存');
     }
@@ -60,16 +64,18 @@ class _DataSourceSettingsPageState
   Future<void> _confirmClearClearance(
     BuildContext context,
     AppSettingsNotifier notifier,
+    VideoDataSource source,
   ) async {
     final confirmed = await showZakoConfirmDialog(
       context: context,
       title: '清除会话凭证',
-      message: '清除已保存的 JavGuru Cookie 与 User-Agent 后，下次访问遇拦截时需重新完成人机验证。',
+      message:
+          '清除已保存的 ${source.displayName} Cookie 与 User-Agent 后，下次访问遇拦截时需重新完成人机验证。',
       cancelLabel: '取消操作',
       confirmLabel: '确认清除',
     );
     if (!confirmed || !context.mounted) return;
-    notifier.clearSourceClearance(JavGuruParser.sourceId);
+    notifier.clearSourceClearance(source.id);
     ZakoToast.show(context, '已清除会话凭证');
   }
 
@@ -89,8 +95,10 @@ class _DataSourceSettingsPageState
     final preferredNode = settings.preferredNodeForSource(settings.activeSourceId);
     final notifier = ref.read(settingsProvider.notifier);
     final bottomInset = ZakoShellInsets.bottomOf(context);
-    final hasClearance =
-        (settings.sourceCookies[JavGuruParser.sourceId] ?? '').isNotEmpty;
+    final registry = ref.watch(dataSourceRegistryProvider);
+    final availableSources = registry.allSources;
+    final challengeSources = registry.webChallengeSources;
+    final groupItemCount = 3 + challengeSources.length;
     final isNarrow = MediaQuery.sizeOf(context).width < tokens.sheetMaxWidth;
 
     return Scaffold(
@@ -110,14 +118,25 @@ class _DataSourceSettingsPageState
               SettingsOptionSelectorTile<String>(
                 title: '当前激活数据源',
                 subtitle: '切换首页推荐、搜索与详情页优先使用的数据源插件',
-                borderRadius: segmentedSettingsRadius(tokens, 0, 4),
+                borderRadius: segmentedSettingsRadius(tokens, 0, groupItemCount),
                 selectedValue: settings.activeSourceId,
-                options: const [
-                  SettingsChoiceOption(value: 'cosav', label: 'CosAV'),
-                  SettingsChoiceOption(value: 'javguru', label: 'JavGuru'),
-                ],
+                options: availableSources.isNotEmpty
+                    ? [
+                        for (final source in availableSources)
+                          SettingsChoiceOption(
+                            value: source.id,
+                            label: source.displayName,
+                          ),
+                      ]
+                    : const [
+                        SettingsChoiceOption(value: 'cosav', label: 'CosAV'),
+                        SettingsChoiceOption(value: 'javguru', label: 'JavGuru'),
+                      ],
                 onSelected: (sourceId) {
-                  notifier.setActiveSourceId(sourceId);
+                  notifier.setActiveSourceId(
+                    sourceId,
+                    cachedLines: ref.read(sourceLineCacheProvider)[sourceId] ?? const [],
+                  );
                   unawaited(
                     ref.read(sourceLineLoaderProvider).ensureLinesLoaded(sourceId),
                   );
@@ -127,7 +146,7 @@ class _DataSourceSettingsPageState
                 title: 'CosAV 数据源',
                 subtitle: '提供在线推荐、搜索与视频详情解析',
                 value: settings.cosAvEnabled,
-                borderRadius: segmentedSettingsRadius(tokens, 1, 4),
+                borderRadius: segmentedSettingsRadius(tokens, 1, groupItemCount),
                 onChanged: (enabled) {
                   notifier.setCosAvEnabled(enabled);
                   if (enabled && settings.activeSourceId == 'cosav') {
@@ -143,7 +162,7 @@ class _DataSourceSettingsPageState
                 title: 'JavGuru 数据源',
                 subtitle: '解析 JavGuru 站点目录、详情元数据与播放线路',
                 value: settings.javGuruEnabled,
-                borderRadius: segmentedSettingsRadius(tokens, 2, 4),
+                borderRadius: segmentedSettingsRadius(tokens, 2, groupItemCount),
                 onChanged: (enabled) {
                   notifier.setJavGuruEnabled(enabled);
                   if (enabled && settings.activeSourceId == 'javguru') {
@@ -155,62 +174,80 @@ class _DataSourceSettingsPageState
                   }
                 },
               ),
-              SettingsSegmentedCard(
-                borderRadius: segmentedSettingsRadius(tokens, 3, 4),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
+              for (var i = 0; i < challengeSources.length; i++)
+                Builder(
+                  builder: (context) {
+                    final source = challengeSources[i];
+                    final hasClearance =
+                        (settings.sourceCookies[source.id] ?? '').isNotEmpty;
+                    return SettingsSegmentedCard(
+                      borderRadius: segmentedSettingsRadius(
+                        tokens,
+                        3 + i,
+                        groupItemCount,
+                      ),
+                      child: Row(
                         children: [
-                          Text(
-                            'JavGuru 人机验证',
-                            style: theme.textTheme.bodyLarge?.copyWith(
-                              fontWeight: tokens.emphasisWeight,
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  '${source.displayName} 人机验证',
+                                  style: theme.textTheme.bodyLarge?.copyWith(
+                                    fontWeight: tokens.emphasisWeight,
+                                  ),
+                                ),
+                                SizedBox(height: tokens.xxs),
+                                Text(
+                                  hasClearance
+                                      ? '已保存会话凭证'
+                                      : '未验证（遇拦截时需手动验证）',
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                          SizedBox(height: tokens.xxs),
-                          Text(
-                            hasClearance
-                                ? '已保存会话凭证'
-                                : '未验证（遇拦截时需手动验证）',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: colorScheme.onSurfaceVariant,
-                            ),
+                          SizedBox(width: tokens.sm),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (hasClearance) ...[
+                                ZakoButton(
+                                  label: '清除凭证',
+                                  variant: ZakoButtonVariant.outlined,
+                                  compact: true,
+                                  onPressed: () => _confirmClearClearance(
+                                    context,
+                                    notifier,
+                                    source,
+                                  ),
+                                ),
+                                SizedBox(width: tokens.xs),
+                              ],
+                              ZakoButton(
+                                label: '手动验证',
+                                icon: (hasClearance && isNarrow)
+                                    ? null
+                                    : icons.verified,
+                                variant: ZakoButtonVariant.tonal,
+                                compact: true,
+                                onPressed: () => _openSourceVerification(
+                                  context,
+                                  ref,
+                                  source,
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),
-                    ),
-                    SizedBox(width: tokens.sm),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (hasClearance) ...[
-                          ZakoButton(
-                            label: '清除凭证',
-                            variant: ZakoButtonVariant.outlined,
-                            compact: true,
-                            onPressed: () =>
-                                _confirmClearClearance(context, notifier),
-                          ),
-                          SizedBox(width: tokens.xs),
-                        ],
-                        ZakoButton(
-                          label: '手动验证',
-                          icon: (hasClearance && isNarrow)
-                              ? null
-                              : icons.verified,
-                          variant: ZakoButtonVariant.tonal,
-                          compact: true,
-                          onPressed: () =>
-                              _openJavGuruVerification(context, ref),
-                        ),
-                      ],
-                    ),
-                  ],
+                    );
+                  },
                 ),
-              ),
             ],
           ),
           SizedBox(height: tokens.sectionGap),

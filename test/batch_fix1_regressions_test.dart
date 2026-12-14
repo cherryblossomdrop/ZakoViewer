@@ -15,6 +15,7 @@ import 'package:zako_viewer/core/share/share_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'package:zako_viewer/core/webview/webview_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
+import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
 import 'package:zako_viewer/features/detail/detail_api.dart';
 import 'package:zako_viewer/features/home/home_api.dart';
@@ -39,7 +40,7 @@ Future<void> _waitForFeedReady(ProviderContainer container) async {
   fail('Timed out waiting for HomeFeedNotifier to finish loading');
 }
 
-class _FailingThenRecoveringJavGuruSource implements VideoDataSource {
+class _FailingThenRecoveringJavGuruSource extends VideoDataSource {
   @override
   String get id => 'javguru';
   @override
@@ -276,12 +277,18 @@ void main() {
     expect(find.text('暂无缓存线路'), findsOneWidget);
     expect(find.text('线路 1'), findsNothing);
 
-    container.read(settingsProvider.notifier).setActiveSourceId('cosav');
+    container.read(settingsProvider.notifier).setActiveSourceId(
+          'cosav',
+          cachedLines: container.read(sourceLineCacheProvider)['cosav'] ?? const [],
+        );
     await container.read(sourceLineLoaderProvider).ensureLinesLoaded('cosav');
     await tester.pumpAndSettle();
     expect(container.read(dynamicCdnLineOptionsProvider), ['线路 1', '线路 2']);
 
-    container.read(settingsProvider.notifier).setActiveSourceId('javguru');
+    container.read(settingsProvider.notifier).setActiveSourceId(
+          'javguru',
+          cachedLines: container.read(sourceLineCacheProvider)['javguru'] ?? const [],
+        );
     await container.read(sourceLineLoaderProvider).ensureLinesLoaded('javguru');
     await tester.pumpAndSettle();
     expect(jgSource.recommendCalls, 1);

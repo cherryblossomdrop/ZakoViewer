@@ -11,7 +11,6 @@ import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
 import 'package:zako_viewer/core/cdn/cdn_api.dart';
 import 'package:zako_viewer/core/config/config_api.dart';
-import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/network/network_api.dart';
 import 'local_stream_proxy.dart';
 
@@ -45,73 +44,35 @@ class PlaybackSourceCoordinator {
     required this._readSettings,
     required this._readCdnRouter,
     required this._readStreamProxy,
-    this.javGuruResolver,
+    this.streamResolver,
+    this.readStreamResolver,
+    this.readDefaultStreamHeaders,
     this.onCandidateCountObserved,
     this.onCandidateNamesObserved,
   });
-
-  static const String _cosAvReferer = 'https://api.cos-dkop.net/';
 
   final CompletedDownloadsIndex Function() _readCompletedDownloads;
   final AppSettingsState Function() _readSettings;
   final CdnSmartRouter Function() _readCdnRouter;
   final LocalStreamProxy Function() _readStreamProxy;
-  final JavGuruStreamResolver? javGuruResolver;
+  final StreamLineResolver? streamResolver;
+  final StreamLineResolver? Function(String sourceId)? readStreamResolver;
+  final Map<String, String> Function(String sourceId)? readDefaultStreamHeaders;
   final void Function(int count)? onCandidateCountObserved;
   final void Function(String sourceId, List<String> names)? onCandidateNamesObserved;
 
+  /// Returns the stream line resolver associated with [sourceId], if any.
+  StreamLineResolver? resolverForSource(String sourceId) =>
+      readStreamResolver?.call(sourceId) ?? streamResolver;
+
   /// Collects unique valid HTTP stream URLs prioritizing `videoLines`, falling
   /// back to `mp4Lines` only when `videoLines` is empty.
-  static List<String> collectCandidateUrls(VideoItem? video) {
-    if (video == null) return const [];
-    final sourceLines = video.videoLines.isNotEmpty
-        ? video.videoLines
-        : video.mp4Lines;
-    final seen = <String>{};
-    final result = <String>[];
-    for (final raw in sourceLines) {
-      final trimmed = raw.trim();
-      if (isHttpUrl(trimmed) && seen.add(trimmed)) {
-        result.add(trimmed);
-      }
-    }
-    return result;
-  }
+  static List<String> collectCandidateUrls(VideoItem? video) =>
+      collectCandidateStreamUrls(video);
 
   /// Collects unique named stream lines preserving `VideoStreamLine` metadata.
-  static List<VideoStreamLine> collectCandidateLines(VideoItem? video) {
-    if (video == null) return const [];
-    if (video.namedLines.isNotEmpty) {
-      final seen = <String>{};
-      final lines = <VideoStreamLine>[];
-      for (final line in video.namedLines) {
-        final trimmedUrl = line.url.trim();
-        if (isHttpUrl(trimmedUrl) && seen.add(trimmedUrl)) {
-          final cleanName = line.name.trim().isNotEmpty
-              ? line.name.trim()
-              : '线路 ${lines.length + 1}';
-          lines.add(VideoStreamLine(
-            name: cleanName,
-            url: trimmedUrl,
-            headers: line.headers,
-            isEmbed: line.isEmbed,
-          ));
-        }
-      }
-      if (lines.isNotEmpty) return lines;
-    }
-
-    final urls = collectCandidateUrls(video);
-    final isJavGuru = video.sourceId == 'javguru';
-    return [
-      for (var i = 0; i < urls.length; i++)
-        VideoStreamLine(
-          name: '线路 ${i + 1}',
-          url: urls[i],
-          isEmbed: isJavGuru && !JavGuruStreamResolver.isDirectMediaUrl(urls[i]),
-        ),
-    ];
-  }
+  static List<VideoStreamLine> collectCandidateLines(VideoItem? video) =>
+      collectCandidateStreamLines(video);
 
   /// Resolves the best playable local file path or online stream URI.
   Future<ResolvedPlaybackSource?> resolve({
@@ -152,24 +113,26 @@ class PlaybackSourceCoordinator {
 
     final shouldUseProxy = useProxy ?? !settings.defaultEngine.contains('libmpv');
     final preferredNode = overrideCdnNode ?? settings.preferredNodeForSource(sourceId);
+    final resolver = resolverForSource(sourceId);
     final hasEmbedLines = lines.any((l) => l.isEmbed) ||
-        (video?.sourceId == 'javguru' &&
-            lines.any((l) => !JavGuruStreamResolver.isDirectMediaUrl(l.url)));
+        (resolver != null && lines.any((l) => !isDirectMediaUrl(l.url)));
 
-    if (hasEmbedLines && javGuruResolver != null) {
+    if (hasEmbedLines && resolver != null) {
       return _resolveEmbedLines(
         videoId: videoId,
         lines: lines,
         preferredLabel: preferredNode,
         shouldUseProxy: shouldUseProxy,
+        resolver: resolver,
       );
     }
 
     final urls = [for (final l in lines) l.url];
     final names = [for (final l in lines) l.name];
+    final sourceHeaders = readDefaultStreamHeaders?.call(sourceId) ?? const {};
     final defaultHeaders = <String, String>{
       'User-Agent': kDefaultNetworkUserAgent,
-      'Referer': _cosAvReferer,
+      ...sourceHeaders,
     };
     final headersList = [
       for (final l in lines)
@@ -211,7 +174,11 @@ class PlaybackSourceCoordinator {
   }
 
   Future<({int idx, VideoStreamLine line, ResolvedStreamResult resolved})?>
-  _resolveEmbedWave(List<VideoStreamLine> lines, List<int> wave) async {
+  _resolveEmbedWave(
+    List<VideoStreamLine> lines,
+    List<int> wave,
+    StreamLineResolver resolver,
+  ) async {
     final waveToken = CancelToken();
     final winner = Completer<({int idx, VideoStreamLine line, ResolvedStreamResult resolved})?>();
     final timers = <Timer>[];
@@ -238,7 +205,7 @@ class PlaybackSourceCoordinator {
       }
       ResolvedStreamResult? resolved;
       try {
-        resolved = (!line.isEmbed && JavGuruStreamResolver.isDirectMediaUrl(line.url))
+        resolved = (!line.isEmbed && isDirectMediaUrl(line.url))
             ? (
                 url: line.url,
                 headers: Map<String, String>.unmodifiable({
@@ -246,7 +213,7 @@ class PlaybackSourceCoordinator {
                   ...line.headers,
                 }),
               )
-            : await javGuruResolver!.resolve(line, cancelToken: waveToken);
+            : await resolver.resolve(line, cancelToken: waveToken);
       } catch (_) {
         resolved = null;
       }
@@ -275,6 +242,7 @@ class PlaybackSourceCoordinator {
     required List<VideoStreamLine> lines,
     required String preferredLabel,
     required bool shouldUseProxy,
+    required StreamLineResolver resolver,
   }) async {
     final normalizedPref = preferredLabel.trim();
     final prefIdx = lines.indexWhere(
@@ -291,7 +259,7 @@ class PlaybackSourceCoordinator {
         start,
         math.min(start + 3, orderedIndices.length),
       );
-      final won = await _resolveEmbedWave(lines, wave);
+      final won = await _resolveEmbedWave(lines, wave, resolver);
       if (won == null) continue;
 
       final selectedNode = CdnNode(
@@ -308,7 +276,7 @@ class PlaybackSourceCoordinator {
         for (final other in lines)
           if (other.url != won.line.url &&
               !other.isEmbed &&
-              JavGuruStreamResolver.isDirectMediaUrl(other.url))
+              isDirectMediaUrl(other.url))
             other.url,
       ];
       return _finalizeOnlineSource(
@@ -318,7 +286,7 @@ class PlaybackSourceCoordinator {
         headers: won.resolved.headers,
         shouldUseProxy: shouldUseProxy,
         resolvedDurationSeconds:
-            javGuruResolver!.lookupCachedDurationSeconds(won.line.url),
+            resolver.lookupCachedDurationSeconds(won.line.url),
       );
     }
     return null;
@@ -388,25 +356,16 @@ class PlaybackSourceCoordinator {
 final playbackSourceCoordinatorProvider = Provider<PlaybackSourceCoordinator>((
   ref,
 ) {
-  final clients = ref.watch(networkClientsProvider);
-  final logs = ref.read(logsProvider.notifier);
-  final resolver = JavGuruStreamResolver(
-    dio: clients.apiDio,
-    clearanceReader: () {
-      final s = ref.read(settingsProvider);
-      return (
-        cookie: s.sourceCookies['javguru'] ?? '',
-        userAgent: s.sourceUserAgents['javguru'] ?? '',
-      );
-    },
-    onLog: (level, tag, message) => logs.appendLog(level.label, tag, message),
-  );
   return PlaybackSourceCoordinator(
     readCompletedDownloads: () => ref.read(completedDownloadsProvider),
     readSettings: () => ref.read(settingsProvider),
     readCdnRouter: () => ref.read(cdnSmartRouterProvider),
     readStreamProxy: () => ref.read(localStreamProxyProvider),
-    javGuruResolver: resolver,
+    readStreamResolver: (sourceId) =>
+        ref.read(dataSourceRegistryProvider).findById(sourceId)?.streamResolver,
+    readDefaultStreamHeaders: (sourceId) =>
+        ref.read(dataSourceRegistryProvider).findById(sourceId)?.defaultStreamHeaders ??
+        const {},
     onCandidateNamesObserved: (sourceId, names) => ref
         .read(sourceLineCacheProvider.notifier)
         .recordLines(sourceId, names),

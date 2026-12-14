@@ -5,13 +5,12 @@ import 'dart:math';
 import 'package:dio/dio.dart';
 
 import 'package:zako_viewer/core/logger/logger_api.dart';
+import 'package:zako_viewer/core/network/network_api.dart' as net;
 import 'package:zako_viewer/core/network/network_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
+import '../video_data_source.dart';
 import 'jav_guru_data_source.dart';
 import 'jav_guru_embed_decoders.dart';
-
-/// Resolved direct playback URL and required HTTP headers.
-typedef ResolvedStreamResult = ({String url, Map<String, String> headers});
 
 typedef _CachedEntry = ({
   String url,
@@ -22,7 +21,7 @@ typedef _CachedEntry = ({
 
 /// Resolves `jav.guru` redirector URLs and third-party embed pages into direct
 /// playable `.m3u8` / `.mp4` stream URLs with origin/referer headers.
-class JavGuruStreamResolver {
+class JavGuruStreamResolver implements StreamLineResolver {
   JavGuruStreamResolver({required this.dio, this.clearanceReader, this.onLog});
 
   static const String _tag = 'JavGuruStreamResolver';
@@ -38,7 +37,6 @@ class JavGuruStreamResolver {
   final LinkedHashMap<String, double> _durationCache = LinkedHashMap();
   final Random _random = Random();
 
-  static final _directExtRe = RegExp(r'\.(?:m3u8|mp4|webm|mkv|ts)(?:$|[?#&])', caseSensitive: false);
   static final _olidRe = RegExp(r'''var\s+OLID\s*=\s*['"]([^'"]+)['"]''');
   static final _genericParamRe = RegExp(r'[?&]([a-zA-Z])d=([A-Za-z0-9]+)');
   static final _iframeRe = RegExp(r'''<iframe[^>]+src=['"](https?://[^'"]+)['"]''', caseSensitive: false);
@@ -50,14 +48,10 @@ class JavGuruStreamResolver {
   static final _doodPassRe = RegExp(r'''(/pass_md5/[^'"]+)''', caseSensitive: false);
 
   /// Returns `true` when [url] already points to a direct media stream/file.
-  static bool isDirectMediaUrl(String url) {
-    final trimmed = url.trim();
-    if (!isHttpUrl(trimmed)) return false;
-    final uri = Uri.tryParse(trimmed);
-    return _directExtRe.hasMatch(uri != null ? '${uri.path}?${uri.query}' : trimmed);
-  }
+  static bool isDirectMediaUrl(String url) => net.isDirectMediaUrl(url);
 
   /// Returns a cached embed-exposed duration in seconds for [rawLineUrl], if any.
+  @override
   double? lookupCachedDurationSeconds(String rawLineUrl) => _durationCache[rawLineUrl.trim()];
 
   ({String ua, String cookie}) _readClearance() {
@@ -97,6 +91,7 @@ class JavGuruStreamResolver {
 
   /// Resolves [line] into a direct playable stream URL and required HTTP headers.
   /// Returns `null` cleanly on timeout or extraction failure.
+  @override
   Future<ResolvedStreamResult?> resolve(VideoStreamLine line, {CancelToken? cancelToken}) async {
     final rawUrl = line.url.trim();
     if (!isHttpUrl(rawUrl)) return null;

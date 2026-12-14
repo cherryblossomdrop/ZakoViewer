@@ -5,8 +5,8 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:zako_viewer/core/cdn/cdn_api.dart';
-import '../../../../core/player/player_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
+import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
 import 'home_feed_filter_helper.dart';
 import 'home_feed_probe_helper.dart';
@@ -517,15 +517,15 @@ void recordHomeSourceMetadata(
   List<VideoItem> items, {
   bool warmLinesIfMissing = true,
 }) {
-  if (dataSource.id == 'cosav' && items.isNotEmpty) {
+  if (items.isNotEmpty) {
     ref
         .read(sourceFilterCatalogStoreProvider.notifier)
-        .recordObservedCosAvTags(items);
+        .recordObservedTags(dataSource.id, items);
   }
   if (!warmLinesIfMissing) return;
 
   for (final item in items) {
-    final lines = PlaybackSourceCoordinator.collectCandidateLines(item);
+    final lines = collectCandidateStreamLines(item);
     if (lines.isNotEmpty) {
       final srcId = resolveVideoSourceId(
         item,

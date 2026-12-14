@@ -12,6 +12,21 @@ bool isHttpUrl(String? url) {
   return normalized.startsWith('http://') || normalized.startsWith('https://');
 }
 
+final RegExp _kDirectMediaExtRe = RegExp(
+  r'\.(?:m3u8|mp4|webm|mkv|ts)(?:$|[?#&])',
+  caseSensitive: false,
+);
+
+/// Returns `true` when [url] already points to a direct media stream/file.
+bool isDirectMediaUrl(String url) {
+  final trimmed = url.trim();
+  if (!isHttpUrl(trimmed)) return false;
+  final uri = Uri.tryParse(trimmed);
+  return _kDirectMediaExtRe.hasMatch(
+    uri != null ? '${uri.path}?${uri.query}' : trimmed,
+  );
+}
+
 /// Dedicated Dio client instances tuned for API, speed-test, download, and cover traffic.
 class NetworkClientBundle {
   NetworkClientBundle({

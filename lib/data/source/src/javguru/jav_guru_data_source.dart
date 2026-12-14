@@ -1,11 +1,15 @@
 import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/network/network_api.dart';
 import 'package:zako_viewer/core/webview/webview_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
+import '../source_filter_catalog.dart';
 import '../video_data_source.dart';
 import 'jav_guru_parser.dart';
+import 'jav_guru_stream_resolver.dart';
 
 /// Reads the persisted Cookie & User-Agent clearance pair for a source.
 typedef SourceClearanceReader = ({String cookie, String userAgent}) Function();
@@ -23,7 +27,7 @@ typedef JavGuruTaxonomyListener =
 
 /// [VideoDataSource] plugin scraping `jav.guru` HTML pages and propagating
 /// [CloudflareChallengeException] when manual human verification is required.
-class JavGuruDataSource implements VideoDataSource {
+class JavGuruDataSource extends VideoDataSource {
   JavGuruDataSource({
     required this.dio,
     required this.clearanceReader,
@@ -40,12 +44,29 @@ class JavGuruDataSource implements VideoDataSource {
   final String baseUrl;
   final SourceDiagnosticLogger? onLog;
   final JavGuruTaxonomyListener? onTaxonomiesDiscovered;
+  JavGuruStreamResolver? _streamResolver;
 
   @override
   String get id => JavGuruParser.sourceId;
 
   @override
   String get displayName => 'JavGuru';
+
+  @override
+  SourceFilterCatalog get defaultFilterCatalog => kDefaultJavGuruFilterCatalog;
+
+  @override
+  String? get webChallengeEntryUrl => '$_cleanBaseUrl/';
+
+  @override
+  bool ownsVideoId(String videoId) => videoId.startsWith('jg_');
+
+  @override
+  StreamLineResolver? get streamResolver => _streamResolver ??= JavGuruStreamResolver(
+        dio: dio,
+        clearanceReader: clearanceReader,
+        onLog: onLog,
+      );
 
   String get _cleanBaseUrl => baseUrl.endsWith('/')
       ? baseUrl.substring(0, baseUrl.length - 1)
@@ -235,3 +256,24 @@ class JavGuruDataSource implements VideoDataSource {
     return body;
   }
 }
+
+/// Provides the built-in [JavGuruDataSource] plugin instance.
+final javGuruDataSourceProvider = Provider<JavGuruDataSource>((ref) {
+  final clients = ref.watch(networkClientsProvider);
+  return JavGuruDataSource(
+    dio: clients.apiDio,
+    clearanceReader: () {
+      final s = ref.read(settingsProvider);
+      return (
+        cookie: s.sourceCookies['javguru'] ?? '',
+        userAgent: s.sourceUserAgents['javguru'] ?? '',
+      );
+    },
+    onLog: createSourceLogForwarder(ref),
+    onTaxonomiesDiscovered: (categories, tags) {
+      ref
+          .read(sourceFilterCatalogStoreProvider.notifier)
+          .mergeJavGuruTaxonomies(categories: categories, tags: tags);
+    },
+  );
+});

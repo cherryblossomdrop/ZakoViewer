@@ -44,7 +44,7 @@ typedef _PageBuilder = Future<VideoPageResult> Function(
   CancelToken? cancelToken,
 );
 
-class _ProbeMockDataSource implements VideoDataSource {
+class _ProbeMockDataSource extends VideoDataSource {
   _ProbeMockDataSource(this.onPage);
 
   final _PageBuilder onPage;

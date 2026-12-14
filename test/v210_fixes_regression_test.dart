@@ -16,6 +16,7 @@ import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'package:zako_viewer/core/webview/webview_api.dart';
 import 'package:zako_viewer/data/local/local_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
+import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
 import 'package:zako_viewer/features/settings/settings_api.dart';
 import 'package:zako_viewer/shared/widgets/log_export_result_dialog.dart';
@@ -26,7 +27,7 @@ import 'package:zako_viewer/shared/widgets/zako_file_browser_dialog.dart';
 import 'package:zako_viewer/shared/widgets/zako_toast.dart';
 import 'package:zako_viewer/shared/widgets/zako_video_card.dart';
 
-class _StubVideoDataSource implements VideoDataSource {
+class _StubVideoDataSource extends VideoDataSource {
   _StubVideoDataSource({
     required this.id,
     required this.displayName,
@@ -151,7 +152,10 @@ void main() {
     await container.read(sourceLineLoaderProvider).ensureLinesLoaded('javguru');
     expect(jgStub.recommendCalls, 1);
 
-    container.read(settingsProvider.notifier).setActiveSourceId('javguru');
+    container.read(settingsProvider.notifier).setActiveSourceId(
+          'javguru',
+          cachedLines: container.read(sourceLineCacheProvider)['javguru'] ?? const [],
+        );
     expect(container.read(dynamicCdnLineOptionsProvider), ['STREAM LU', 'VIDARA']);
     expect(container.read(settingsProvider).preferredNodeForSource('javguru'), 'VIDARA');
     expect(container.read(settingsProvider).preferredNodeForSource('cosav'), '备用线路 2');
@@ -208,7 +212,10 @@ void main() {
     expect(btnBox.borderRadius, ddBox.borderRadius);
     expect(btnBox.borderRadius, BorderRadius.circular(tokens.controlRadius));
 
-    container.read(settingsProvider.notifier).setActiveSourceId('javguru');
+    container.read(settingsProvider.notifier).setActiveSourceId(
+          'javguru',
+          cachedLines: container.read(sourceLineCacheProvider)['javguru'] ?? const [],
+        );
     await tester.pumpAndSettle();
     expect(find.text('STREAM LU'), findsOneWidget);
     expect(find.text('Cos 线路 A'), findsNothing);

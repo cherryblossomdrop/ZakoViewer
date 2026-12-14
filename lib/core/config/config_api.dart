@@ -1,25 +1,22 @@
-export 'src/app_cdn_line_providers.dart'
-    show
-        FullscreenPlayerModeNotifier,
-        coverBlurEnabledProvider,
-        dynamicCdnLineOptionsProvider,
-        fullscreenPlayerModeProvider,
-        hasEverUnlockedProvider,
-        isAppUnlockedProvider;
 export 'src/app_preferences_store.dart'
     show
         AppPreferencesSnapshot,
-        AppPreferencesStore,
         FileAppPreferencesStore,
         InMemoryAppPreferencesStore,
         appPreferencesStoreProvider,
+        isLegacyRegionCdnName,
         themeModeProvider,
         visualStyleProvider;
 export 'src/app_settings_state.dart'
     show
         AppSettingsNotifier,
         AppSettingsState,
+        FullscreenPlayerModeNotifier,
+        coverBlurEnabledProvider,
         effectiveHwDecModesProvider,
+        fullscreenPlayerModeProvider,
+        hasEverUnlockedProvider,
+        isAppUnlockedProvider,
         kPlayerEngineOptions,
         settingsProvider;
 export 'src/app_version.dart'

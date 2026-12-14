@@ -10,7 +10,7 @@ import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
 import 'package:zako_viewer/features/home/home_api.dart';
 
-class _RecordingDataSource implements VideoDataSource {
+class _RecordingDataSource extends VideoDataSource {
   _RecordingDataSource({
     required this.id,
     required this.displayName,
@@ -375,6 +375,35 @@ void main() {
       expect(find.text('Big Tits'), findsOneWidget);
       expect(find.text('国产'), findsNothing);
       expect(find.text('VIP抢先看视频'), findsNothing);
+    });
+  });
+
+  group('VideoDataSource & DataSourceRegistry contract abstraction', () {
+    test('default capabilities, webChallengeSources, and resolveForVideoId dispatch cleanly', () {
+      final cosClient = CosApiClient(dio: Dio());
+      final cos = CosAvDataSource(cosClient);
+      final jg = JavGuruDataSource(
+        dio: Dio(),
+        clearanceReader: () => (cookie: '', userAgent: ''),
+      );
+      final registry = DataSourceRegistry([cos, jg]);
+
+      expect(cos.defaultFilterCatalog.sourceId, 'cosav');
+      expect(cos.defaultStreamHeaders['Referer'], 'https://api.cos-dkop.net/');
+      expect(cos.webChallengeEntryUrl, isNull);
+      expect(cos.streamResolver, isNull);
+      expect(cos.ownsVideoId('12345'), isFalse);
+
+      expect(jg.defaultFilterCatalog.sourceId, 'javguru');
+      expect(jg.defaultStreamHeaders, isEmpty);
+      expect(jg.webChallengeEntryUrl, 'https://jav.guru/');
+      expect(jg.streamResolver, isA<StreamLineResolver>());
+      expect(jg.ownsVideoId('jg_999'), isTrue);
+      expect(jg.ownsVideoId('cos_1'), isFalse);
+
+      expect(registry.webChallengeSources.map((s) => s.id), ['javguru']);
+      expect(registry.resolveForVideoId('jg_999', fallback: cos)?.id, 'javguru');
+      expect(registry.resolveForVideoId('cos_1', fallback: cos)?.id, 'cosav');
     });
   });
 }

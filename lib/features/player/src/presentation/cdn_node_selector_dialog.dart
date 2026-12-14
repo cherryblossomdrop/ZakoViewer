@@ -274,7 +274,8 @@ class CdnProbeNotifier extends Notifier<CdnProbeState> {
     _embedCancelToken?.cancel();
     final token = CancelToken();
     _embedCancelToken = token;
-    final resolver = ref.read(playbackSourceCoordinatorProvider).javGuruResolver;
+    final targetSource = _activeSourceId ?? ref.read(settingsProvider).activeSourceId;
+    final resolver = ref.read(playbackSourceCoordinatorProvider).resolverForSource(targetSource);
     final working = [
       for (var i = 0; i < lines.length; i++)
         CdnNode(index: i, name: lines[i].name, url: lines[i].url, headers: lines[i].headers, isTesting: true),

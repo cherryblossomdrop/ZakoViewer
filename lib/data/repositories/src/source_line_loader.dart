@@ -3,15 +3,14 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:zako_viewer/data/models/models_api.dart';
-import 'package:zako_viewer/data/repositories/repositories_api.dart';
-import 'package:zako_viewer/data/source/source_api.dart';
+import 'package:zako_viewer/core/cdn/cdn_api.dart';
 import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
-import 'package:zako_viewer/core/player/player_api.dart';
 import 'package:zako_viewer/core/webview/webview_api.dart';
-import 'source_line_cache.dart';
+import 'package:zako_viewer/data/models/models_api.dart';
+import 'package:zako_viewer/data/source/source_api.dart';
+import 'catalog_repository.dart';
 
 /// Cache-first per-source stream line loader: fetches dynamically only when
 /// [sourceLineCacheProvider] has no persisted line list for the target `sourceId`,
@@ -193,7 +192,7 @@ class SourceLineLoader {
         fallbackActiveSourceId: '',
       );
       if (resolvedSource != sourceId) continue;
-      final lines = PlaybackSourceCoordinator.collectCandidateLines(v);
+      final lines = collectCandidateStreamLines(v);
       for (final line in lines) {
         final name = line.name.trim();
         if (name.isNotEmpty && seen.add(name)) {

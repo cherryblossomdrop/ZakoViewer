@@ -1,11 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:zako_viewer/core/config/config_api.dart';
-import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
-import 'package:zako_viewer/data/repositories/repositories_api.dart';
-import 'video_data_source.dart';
 
 /// Category option exposed by a specific [VideoDataSource] filter catalog.
 @immutable
@@ -170,6 +166,12 @@ const SourceFilterCatalog kDefaultJavGuruFilterCatalog = SourceFilterCatalog(
   ],
 );
 
+/// Returns the baseline [SourceFilterCatalog] for [sourceId].
+SourceFilterCatalog defaultFilterCatalogForSource(String sourceId) =>
+    sourceId.trim() == 'javguru'
+        ? kDefaultJavGuruFilterCatalog
+        : kDefaultCosAvFilterCatalog;
+
 /// Builds the dynamic offline seed filter catalog from [catalogVideos].
 SourceFilterCatalog buildOfflineFilterCatalog(List<VideoItem> catalogVideos) {
   const baseCategories = <String>['推荐', '最新', '热门', '精选'];
@@ -212,6 +214,23 @@ class SourceFilterCatalogNotifier extends Notifier<Map<String, SourceFilterCatal
     'cosav': kDefaultCosAvFilterCatalog,
     'javguru': kDefaultJavGuruFilterCatalog,
   };
+
+  /// Dispatches remote category enrichment for the matching [sourceId].
+  void mergeRemoteCategories(
+    String sourceId,
+    List<({String chid, String name})> remote,
+  ) {
+    if (sourceId.trim() == 'cosav') {
+      mergeCosAvCategories(remote);
+    }
+  }
+
+  /// Records observed item tags for the matching [sourceId].
+  void recordObservedTags(String sourceId, Iterable<VideoItem> items) {
+    if (sourceId.trim() == 'cosav') {
+      recordObservedCosAvTags(items);
+    }
+  }
 
   /// Merges remote `/video/categories` channels into the CosAV catalog.
   void mergeCosAvCategories(List<({String chid, String name})> remote) {
@@ -358,24 +377,3 @@ final sourceFilterCatalogStoreProvider =
       SourceFilterCatalogNotifier,
       Map<String, SourceFilterCatalog>
     >(SourceFilterCatalogNotifier.new);
-
-/// Active [SourceFilterCatalog] resolved dynamically for the current data source.
-final activeSourceFilterCatalogProvider = Provider<SourceFilterCatalog>((ref) {
-  final isLiveMode = ref.watch(liveNetworkModeProvider);
-  if (!isLiveMode) {
-    final catalog = ref.watch(catalogVideosProvider);
-    return buildOfflineFilterCatalog(catalog);
-  }
-
-  final activeSource = ref.watch(activeDataSourceProvider);
-  final configuredSourceId = ref.watch(
-    settingsProvider.select((s) => s.activeSourceId),
-  );
-  final store = ref.watch(sourceFilterCatalogStoreProvider);
-  final sourceId = activeSource?.id ??
-      (configuredSourceId == 'javguru' ? 'javguru' : 'cosav');
-  return store[sourceId] ??
-      (sourceId == 'javguru'
-          ? kDefaultJavGuruFilterCatalog
-          : kDefaultCosAvFilterCatalog);
-});

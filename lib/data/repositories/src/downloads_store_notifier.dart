@@ -6,11 +6,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:zako_viewer/core/config/config_api.dart';
-import '../../../core/cover/cover_api.dart';
-import '../../../core/download/download_api.dart';
+import 'package:zako_viewer/core/cover/cover_api.dart';
+import 'package:zako_viewer/core/download/download_api.dart';
 import 'package:zako_viewer/core/network/network_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
-import '../../../core/player/player_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
 import 'library_repositories.dart';
@@ -116,43 +115,45 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
     if (userAgent.isNotEmpty) headers['User-Agent'] = userAgent;
 
     var effectiveUrls = task.cdnUrls;
-    if (task.sourceId == 'cosav') {
-      headers.putIfAbsent('Referer', () => 'https://api.cos-dkop.net/');
-    } else if (task.sourceId == 'javguru' &&
-        effectiveUrls.any((u) => !JavGuruStreamResolver.isDirectMediaUrl(u))) {
-      final resolver = ref.read(playbackSourceCoordinatorProvider).javGuruResolver;
-      if (resolver != null) {
-        final resolvedUrls = <String>[];
-        for (var i = 0; i < effectiveUrls.length; i++) {
-          final url = effectiveUrls[i];
-          if (JavGuruStreamResolver.isDirectMediaUrl(url)) {
-            resolvedUrls.add(url);
-            continue;
-          }
-          final res = await resolver.resolve(
-            VideoStreamLine(name: 'STREAM ${i + 1}', url: url, isEmbed: true),
-          );
-          if (res != null) {
-            resolvedUrls.add(res.url);
-            headers.addAll(res.headers);
-            break;
-          }
-        }
-        if (!ref.mounted) return;
-        if (resolvedUrls.isEmpty) {
-          _updateTask(
-            task.videoId,
-            (t) => t.copyWith(
-              isPaused: false,
-              speedLabel: '解析失败',
-              status: 'FAILED',
-              errorMessage: '解析失败',
-            ),
-          );
-          return;
-        }
-        effectiveUrls = resolvedUrls;
+    final source = ref.read(dataSourceRegistryProvider).findById(task.sourceId);
+    if (source != null) {
+      for (final entry in source.defaultStreamHeaders.entries) {
+        headers.putIfAbsent(entry.key, () => entry.value);
       }
+    }
+    final resolver = source?.streamResolver;
+    if (resolver != null &&
+        effectiveUrls.any((u) => !isDirectMediaUrl(u))) {
+      final resolvedUrls = <String>[];
+      for (var i = 0; i < effectiveUrls.length; i++) {
+        final url = effectiveUrls[i];
+        if (isDirectMediaUrl(url)) {
+          resolvedUrls.add(url);
+          continue;
+        }
+        final res = await resolver.resolve(
+          VideoStreamLine(name: 'STREAM ${i + 1}', url: url, isEmbed: true),
+        );
+        if (res != null) {
+          resolvedUrls.add(res.url);
+          headers.addAll(res.headers);
+          break;
+        }
+      }
+      if (!ref.mounted) return;
+      if (resolvedUrls.isEmpty) {
+        _updateTask(
+          task.videoId,
+          (t) => t.copyWith(
+            isPaused: false,
+            speedLabel: '解析失败',
+            status: 'FAILED',
+            errorMessage: '解析失败',
+          ),
+        );
+        return;
+      }
+      effectiveUrls = resolvedUrls;
     }
 
     var lastPersistEpoch = 0;

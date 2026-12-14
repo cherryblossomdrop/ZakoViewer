@@ -311,7 +311,7 @@ void main() {
         readSettings: () => const AppSettingsState(defaultEngine: 'libmpv (推荐)', preferredCdnNode: 'STREAM FAIL'),
         readCdnRouter: () => CdnSmartRouter(speedTester: CdnSpeedTester(dio: dio)),
         readStreamProxy: () => LocalStreamProxy(),
-        javGuruResolver: resolver,
+        streamResolver: resolver,
       );
       final wave1Video = VideoItem(
         id: 'jg_wave1', title: 'Wave 1', barcode: 'W-1', author: '', viewsCount: 0, viewsLabel: '',

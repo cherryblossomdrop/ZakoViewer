@@ -25,7 +25,7 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> {
   List<VideoItem> _rawRemoteItems = const [];
   String _rawSourceId = 'cosav';
   bool _rawFromRecommend = false;
-  bool _cosCategoriesRequested = false;
+  final Set<String> _warmedCategorySources = {};
   final Map<String, SourceScopedFilterSnapshot> _perSourceFilters = {};
 
   @override
@@ -63,11 +63,7 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> {
                 SourceScopedFilterSnapshot.fromState(state);
           }
           final store = ref.read(sourceFilterCatalogStoreProvider);
-          final targetCatalog =
-              store[next.id] ??
-              (next.id == 'javguru'
-                  ? kDefaultJavGuruFilterCatalog
-                  : kDefaultCosAvFilterCatalog);
+          final targetCatalog = store[next.id] ?? next.defaultFilterCatalog;
           final restored =
               (_perSourceFilters[next.id] ?? const SourceScopedFilterSnapshot())
                   .sanitizeFor(targetCatalog);
@@ -132,13 +128,13 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> {
     );
   }
 
-  Future<void> _warmCosAvCategories() async {
+  Future<void> _warmRemoteCategories(VideoDataSource dataSource) async {
     try {
-      final cats = await ref.read(cosApiClientProvider).getVideoCategories();
+      final cats = await dataSource.fetchRemoteCategories();
       if (ref.mounted && cats.isNotEmpty) {
         ref
             .read(sourceFilterCatalogStoreProvider.notifier)
-            .mergeCosAvCategories(cats);
+            .mergeRemoteCategories(dataSource.id, cats);
       }
     } catch (_) {}
   }
@@ -176,9 +172,8 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> {
       clearErrorMessage: true,
     );
 
-    if (dataSource.id == 'cosav' && !_cosCategoriesRequested) {
-      _cosCategoriesRequested = true;
-      unawaited(_warmCosAvCategories());
+    if (_warmedCategorySources.add(dataSource.id)) {
+      unawaited(_warmRemoteCategories(dataSource));
     }
 
     try {

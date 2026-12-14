@@ -36,7 +36,5 @@ export 'src/player_session_models.dart'
         applyBrightnessStep,
         clampPlayerSeekSeconds,
         formatPlaybackTimestamp,
-        isSuspiciousDurationCollapse,
         kPlayerAspectRatioLabels,
-        parsePlaybackDurationSeconds,
         syncInitialDeviceMedia;

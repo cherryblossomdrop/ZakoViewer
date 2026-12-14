@@ -1,6 +1,7 @@
 export 'src/catalog_repository.dart'
     show
         InMemoryCatalogRepository,
+        activeSourceFilterCatalogProvider,
         catalogRepositoryProvider,
         catalogVideosProvider,
         relatedVideosProvider,
@@ -33,6 +34,7 @@ export 'src/library_repositories.dart'
         downloadsRepositoryProvider,
         favoritesRepositoryProvider,
         historyRepositoryProvider;
+export 'src/source_line_loader.dart' show sourceLineLoaderProvider;
 export 'src/video_detail_remote_helper.dart'
     show fetchAndCacheRemoteVideoDetail, healVideoDurationOnProbe;
 export 'src/video_metadata_resolver.dart'

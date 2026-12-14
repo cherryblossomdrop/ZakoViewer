@@ -1,7 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
+import 'package:zako_viewer/data/source/source_api.dart';
 import 'seed_videos_data.dart';
 
 /// Contract for loading the video catalog from memory, network, or local cache.
@@ -139,4 +141,24 @@ final trendingVideosProvider =
   final current = ref.watch(videosByIdProvider)[videoId];
   if (current == null || current.trendingVideos.isEmpty) return const [];
   return List.unmodifiable(current.trendingVideos);
+});
+
+/// Active [SourceFilterCatalog] resolved dynamically for the current data source.
+final activeSourceFilterCatalogProvider = Provider<SourceFilterCatalog>((ref) {
+  final isLiveMode = ref.watch(liveNetworkModeProvider);
+  if (!isLiveMode) {
+    final catalog = ref.watch(catalogVideosProvider);
+    return buildOfflineFilterCatalog(catalog);
+  }
+
+  final activeSource = ref.watch(activeDataSourceProvider);
+  final configuredSourceId = ref.watch(
+    settingsProvider.select((s) => s.activeSourceId),
+  );
+  final store = ref.watch(sourceFilterCatalogStoreProvider);
+  final sourceId = activeSource?.id ??
+      (configuredSourceId.trim().isNotEmpty ? configuredSourceId.trim() : 'cosav');
+  return store[sourceId] ??
+      activeSource?.defaultFilterCatalog ??
+      defaultFilterCatalogForSource(sourceId);
 });

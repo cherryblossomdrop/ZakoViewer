@@ -4,9 +4,10 @@ export 'src/source_line_cache.dart'
     show
         FileSourceLineCacheStore,
         InMemorySourceLineCacheStore,
+        collectCandidateStreamLines,
+        collectCandidateStreamUrls,
+        dynamicCdnLineOptionsProvider,
         fetchingSourceLinesProvider,
-        isLegacyRegionCdnName,
         resolveVideoSourceId,
         sourceLineCacheProvider,
         sourceLineCacheStoreProvider;
-export 'src/source_line_loader.dart' show sourceLineLoaderProvider;

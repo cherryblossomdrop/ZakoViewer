@@ -23,6 +23,8 @@ enum MsnTimeRange {
 /// Immutable state for the MSN News Reader home feed.
 @immutable
 class MsnNewsState {
+  static const List<String> categories = kMsnCategories;
+
   const MsnNewsState({
     this.selectedCategory = '要闻',
     this.searchQuery = '',

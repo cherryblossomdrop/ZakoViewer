@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import 'package:zako_viewer/core/duration/duration_api.dart';
 import '../../../../core/player/player_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import '../../../../shared/widgets/player_gesture_surface.dart';

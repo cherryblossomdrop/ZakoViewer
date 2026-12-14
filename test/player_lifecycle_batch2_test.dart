@@ -48,6 +48,8 @@ class _SpyKernel implements PlayerKernel {
   @override
   Stream<bool> get bufferingStream => _buffering.stream;
   @override
+  Stream<int?> get bufferingSpeedStream => const Stream.empty();
+  @override
   Stream<bool> get completedStream => _done.stream;
   @override
   Stream<PlayerVideoSize> get videoSizeStream => _size.stream;

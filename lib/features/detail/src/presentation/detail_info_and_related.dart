@@ -10,6 +10,8 @@ import 'package:zako_viewer/core/share/share_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
+import '../../../player/player_api.dart' show promptAndEnqueueVideoDownload;
+import '../application/video_detail_notifier.dart';
 import '../../../../shared/widgets/folder_tree_dialog.dart';
 import '../../../../shared/widgets/zako_card.dart';
 import '../../../../shared/widgets/zako_controls.dart';
@@ -247,8 +249,15 @@ class DetailInfoAndActionsSection extends ConsumerWidget {
                         downloadTask.isCompleted ? '该视频已下载完成' : '视频正在下载队列中',
                       );
                     } else {
-                      ref.read(downloadsStoreProvider.notifier).addDownload(video);
-                      ZakoToast.show(context, '已加入下载队列');
+                      final preResolved = ref
+                          .read(videoDetailSessionProvider(video.id).notifier)
+                          .activeResolvedSource;
+                      promptAndEnqueueVideoDownload(
+                        context: context,
+                        ref: ref,
+                        video: video,
+                        preResolvedSource: preResolved,
+                      );
                     }
                   },
                 ),

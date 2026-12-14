@@ -8,11 +8,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/cover/cover_api.dart';
 import 'package:zako_viewer/core/download/download_api.dart';
+import 'package:zako_viewer/core/duration/duration_api.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/network/network_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
+import 'download_probe_service.dart';
 import 'library_repositories.dart';
 
 /// Maps a download exception to a concise, human-readable Chinese interruption reason.
@@ -132,12 +134,16 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
     DownloadTask task,
     File outputFile, {
     bool forceRefreshStream = false,
+    String? initialSelectedUrl,
+    Map<String, String> initialHeaders = const {},
   }) {
     unawaited(
       _launchLiveDownloadAsync(
         task,
         outputFile,
         forceRefreshStream: forceRefreshStream,
+        initialSelectedUrl: initialSelectedUrl,
+        initialHeaders: initialHeaders,
       ),
     );
   }
@@ -146,6 +152,8 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
     DownloadTask task,
     File outputFile, {
     bool forceRefreshStream = false,
+    String? initialSelectedUrl,
+    Map<String, String> initialHeaders = const {},
   }) async {
     final epoch = (_launchEpochs[task.videoId] ?? 0) + 1;
     _launchEpochs[task.videoId] = epoch;
@@ -176,9 +184,18 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
       }
     }
     final resolver = source?.streamResolver;
+    final parsedDur = parsePlaybackDurationSeconds(task.duration);
+    final durationHint = parsedDur > 0 ? parsedDur : null;
     try {
-      if (resolver != null &&
-          effectiveUrls.any((u) => !isDirectMediaUrl(u))) {
+      if (!forceRefreshStream &&
+          initialSelectedUrl != null &&
+          isHttpUrl(initialSelectedUrl)) {
+        effectiveUrls = [initialSelectedUrl];
+        headers.addAll(initialHeaders);
+      } else if (resolver != null &&
+          effectiveUrls.any(
+            (u) => !isDirectMediaUrl(u) || u.toLowerCase().contains('.m3u8'),
+          )) {
         final directNonHls = <String>[
           for (final u in effectiveUrls)
             if (isDirectMediaUrl(u) && !u.toLowerCase().contains('.m3u8')) u,
@@ -195,27 +212,31 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
             return;
           }
           final url = effectiveUrls[i];
-          if (isDirectMediaUrl(url)) {
-            if (!url.toLowerCase().contains('.m3u8')) {
-              resolvedDirectUrl = url;
-              break;
-            }
-            resolvedHlsUrl ??= url;
-            continue;
+          if (isDirectMediaUrl(url) && !url.toLowerCase().contains('.m3u8')) {
+            resolvedDirectUrl = url;
+            break;
           }
           final res = await resolver.resolve(
-            VideoStreamLine(name: 'STREAM ${i + 1}', url: url, isEmbed: true),
+            VideoStreamLine(
+              name: 'STREAM ${i + 1}',
+              url: url,
+              isEmbed: !isDirectMediaUrl(url),
+            ),
             cancelToken: resolveToken,
             forceRefresh: forceRefreshStream,
+            durationSeconds: durationHint,
           );
           if (res != null) {
-            if (!res.url.toLowerCase().contains('.m3u8')) {
-              resolvedDirectUrl = res.url;
+            final qualityUrl = selectQualityUrlFromResolved(res, task.quality);
+            final chosenUrl = qualityUrl ?? res.url;
+            if (!chosenUrl.toLowerCase().contains('.m3u8')) {
+              resolvedDirectUrl = chosenUrl;
               resolvedDirectHeaders = res.headers;
               break;
             }
-            resolvedHlsUrl ??= res.url;
+            resolvedHlsUrl ??= chosenUrl;
             resolvedHlsHeaders = res.headers;
+            if (qualityUrl != null) break;
           }
         }
         if (!ref.mounted ||
@@ -446,14 +467,27 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
     _commit(state.tasks.where((task) => !videoIds.contains(task.videoId)).toList());
   }
 
-  void addDownload(VideoItem video, {String resolution = '1080P'}) {
+  void addDownload(
+    VideoItem video, {
+    String resolution = '1080P',
+    String? qualityLabel,
+    String? selectedQualityUrl,
+    Map<String, String> extraHeaders = const {},
+    int? estimatedBytes,
+  }) {
     if (state.tasks.any((t) => t.videoId == video.id)) return;
     final cdnUrls = video.mp4Lines.isNotEmpty
         ? video.mp4Lines
         : (video.videoLines.isNotEmpty
             ? video.videoLines
             : [for (final l in video.namedLines) l.url]);
-    final liveDownload = ref.read(liveNetworkModeProvider) && cdnUrls.any(isHttpUrl);
+    final effectiveQuality =
+        (qualityLabel != null && qualityLabel.trim().isNotEmpty)
+        ? qualityLabel.trim()
+        : resolution;
+    final liveDownload = ref.read(liveNetworkModeProvider) &&
+        (cdnUrls.any(isHttpUrl) ||
+            (selectedQualityUrl != null && isHttpUrl(selectedQualityUrl)));
     final effectiveSourceId =
         _resolveTaskSource(video.id, video.sourceId)?.id ??
         (video.sourceId.trim().isNotEmpty ? video.sourceId.trim() : 'cosav');
@@ -467,13 +501,21 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
             fileKey: fileKey,
           )
         : './data/cache/downloads/${CoverCacheManager.sanitizeVideoId(fileKey)}.mp4';
+    final initialTotalBytes =
+        (estimatedBytes != null && estimatedBytes > 0) ? estimatedBytes : 0;
+    final initialSizeLabel = liveDownload
+        ? (initialTotalBytes > 0
+              ? '0 B / ${StorageByteFormatter.formatBytes(initialTotalBytes)}'
+              : '0 B')
+        : '0 MB / ${video.sizeLabel}';
     final task = DownloadTask(
       videoId: video.id,
       title: video.title,
       duration: video.duration,
-      sizeLabel: liveDownload ? '0 B' : '0 MB / ${video.sizeLabel}',
+      sizeLabel: initialSizeLabel,
       savePath: '$targetPath.part',
-      resolution: resolution,
+      resolution: effectiveQuality,
+      quality: effectiveQuality,
       progress: liveDownload ? 0.0 : 0.08,
       speedLabel: liveDownload ? '准备中...' : '8.5 MB/s',
       isCompleted: false,
@@ -482,6 +524,7 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
       coverUrl: video.coverUrl,
       author: video.author,
       viewsLabel: video.viewsLabel,
+      totalBytes: initialTotalBytes,
       status: liveDownload ? 'DOWNLOADING' : 'PENDING',
       cdnUrls: cdnUrls,
       sourceId: effectiveSourceId,
@@ -489,7 +532,7 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
     _commit([task, ...state.tasks]);
     ref.read(logsProvider.notifier).info(
       'DownloadsStore',
-      'Enqueued download: ${formatLogFields({'videoId': video.id, 'sourceId': effectiveSourceId, 'candidates': cdnUrls.length, 'live': liveDownload})}',
+      'Enqueued download: ${formatLogFields({'videoId': video.id, 'sourceId': effectiveSourceId, 'quality': effectiveQuality, 'candidates': cdnUrls.length, 'live': liveDownload})}',
     );
     if (liveDownload) {
       if (isHttpUrl(video.coverUrl)) {
@@ -508,7 +551,12 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
           ),
         );
       }
-      _launchLiveDownload(task, File(targetPath));
+      _launchLiveDownload(
+        task,
+        File(targetPath),
+        initialSelectedUrl: selectedQualityUrl,
+        initialHeaders: extraHeaders,
+      );
     }
   }
 }

@@ -204,8 +204,8 @@ class DownloadDao {
       'INSERT OR REPLACE INTO downloads '
       '(videoId, title, coverUrl, savePath, totalBytes, downloadedBytes, '
       'status, errorMessage, speedBps, activeNodesCount, createdAt, '
-      'completedAt, cdnUrlsJson, duration, author, viewsLabel, sourceId) '
-      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      'completedAt, cdnUrlsJson, duration, author, viewsLabel, sourceId, quality) '
+      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       variables: [
         Variable.withString(task.videoId),
         Variable.withString(task.title),
@@ -228,6 +228,7 @@ class DownloadDao {
         Variable.withString(task.author),
         Variable.withString(task.viewsLabel),
         Variable.withString(task.sourceId),
+        Variable.withString(task.quality),
       ],
     );
     _db.markTablesUpdated({_db.downloadsTable});

@@ -108,7 +108,8 @@ class DownloadTask {
     this.errorMessage = '',
     this.cdnUrls = const [],
     this.sourceId = 'cosav',
-  });
+    String? quality,
+  }) : quality = quality ?? resolution;
 
   final String videoId;
   final String title;
@@ -130,6 +131,7 @@ class DownloadTask {
   final String errorMessage;
   final List<String> cdnUrls;
   final String sourceId;
+  final String quality;
 
   bool get isError =>
       !isCompleted &&
@@ -156,14 +158,17 @@ class DownloadTask {
     String? errorMessage,
     List<String>? cdnUrls,
     String? sourceId,
+    String? quality,
   }) {
+    final nextQuality = quality ?? (resolution ?? this.quality);
+    final nextResolution = resolution ?? (quality ?? this.resolution);
     return DownloadTask(
       videoId: videoId ?? this.videoId,
       title: title ?? this.title,
       duration: duration ?? this.duration,
       sizeLabel: sizeLabel ?? this.sizeLabel,
       savePath: savePath ?? this.savePath,
-      resolution: resolution ?? this.resolution,
+      resolution: nextResolution,
       progress: progress ?? this.progress,
       speedLabel: speedLabel ?? this.speedLabel,
       isCompleted: isCompleted ?? this.isCompleted,
@@ -178,6 +183,7 @@ class DownloadTask {
       errorMessage: errorMessage ?? this.errorMessage,
       cdnUrls: cdnUrls ?? this.cdnUrls,
       sourceId: sourceId ?? this.sourceId,
+      quality: nextQuality,
     );
   }
 }

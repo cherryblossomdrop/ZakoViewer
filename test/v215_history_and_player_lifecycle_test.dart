@@ -43,6 +43,8 @@ class _SpyPlayerKernel implements PlayerKernel {
   @override
   Stream<bool> get bufferingStream => _bufferingCtrl.stream;
   @override
+  Stream<int?> get bufferingSpeedStream => const Stream.empty();
+  @override
   Stream<bool> get completedStream => _compCtrl.stream;
   @override
   Stream<PlayerVideoSize> get videoSizeStream => _sizeCtrl.stream;
@@ -115,12 +117,13 @@ class _CountingResolver implements StreamLineResolver {
     VideoStreamLine line, {
     CancelToken? cancelToken,
     bool forceRefresh = false,
+    int? durationSeconds,
   }) async {
     resolveCalls++;
     if (onResolve != null) return onResolve!(line, cancelToken);
-    return (
+    return const ResolvedStreamResult(
       url: 'https://cdn.example.com/resolved.mp4',
-      headers: const {'Referer': 'https://jav.guru/'},
+      headers: {'Referer': 'https://jav.guru/'},
     );
   }
 }
@@ -340,9 +343,9 @@ void main() {
 
       sub.close();
       container.dispose();
-      resolveGate.complete((
+      resolveGate.complete(const ResolvedStreamResult(
         url: 'https://cdn.example.com/late.m3u8',
-        headers: const {'Referer': 'https://jav.guru/'},
+        headers: {'Referer': 'https://jav.guru/'},
       ));
       await Future<void>.delayed(const Duration(milliseconds: 40));
 

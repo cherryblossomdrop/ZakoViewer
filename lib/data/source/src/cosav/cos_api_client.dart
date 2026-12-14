@@ -323,6 +323,9 @@ class CosAvDataSource extends VideoDataSource {
       };
 
   @override
+  Dio? get probeDio => _apiClient.dio;
+
+  @override
   Future<List<({String chid, String name})>> fetchRemoteCategories({
     CancelToken? cancelToken,
   }) =>

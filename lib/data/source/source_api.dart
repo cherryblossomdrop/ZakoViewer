@@ -10,11 +10,12 @@ export 'src/source_filter_catalog.dart'
         kDefaultCosAvFilterCatalog,
         kDefaultJavGuruFilterCatalog,
         sourceFilterCatalogStoreProvider;
+export 'src/stream_quality_models.dart'
+    show ResolvedStreamResult, StreamLineCapabilities, StreamQualityOption;
 export 'src/video_data_source.dart'
     show
         DataSourceException,
         DataSourceRegistry,
-        ResolvedStreamResult,
         StreamLineResolver,
         VideoDataSource,
         VideoPageResult,

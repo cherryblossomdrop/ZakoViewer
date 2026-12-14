@@ -8,6 +8,7 @@ import '../../../../core/player/player_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import '../../../../shared/widgets/zako_button.dart';
+import 'player_buffering_pill.dart';
 
 /// Returns `true` when [video] is marked VIP early-access and exposes no playable lines.
 bool isVideoVipEarlyAccessLocked(VideoItem? video) =>
@@ -43,6 +44,7 @@ class PlayerViewportCanvas extends StatelessWidget {
     this.videoController,
     this.fit = BoxFit.contain,
     this.isBuffering = false,
+    this.bufferingSpeedBytesPerSec,
     this.coverUrl = '',
     this.coverBlurEnabled = false,
     this.isVipLocked = false,
@@ -66,6 +68,7 @@ class PlayerViewportCanvas extends StatelessWidget {
   final PlayerVideoHandle? videoController;
   final BoxFit fit;
   final bool isBuffering;
+  final int? bufferingSpeedBytesPerSec;
   final String coverUrl;
   final bool coverBlurEnabled;
   final bool isVipLocked;
@@ -370,7 +373,13 @@ class PlayerViewportCanvas extends StatelessWidget {
           ),
         if (isBuffering && !showStatusOverlay)
           IgnorePointer(
-            child: Center(child: CircularProgressIndicator(color: tokens.badgeFgColor)),
+            child: Center(
+              child: isLocalPlayback
+                  ? CircularProgressIndicator(color: tokens.badgeFgColor)
+                  : PlayerBufferingSpeedPill(
+                      speedBytesPerSec: bufferingSpeedBytesPerSec,
+                    ),
+            ),
           ),
         if (showStatusOverlay)
           Positioned.fill(

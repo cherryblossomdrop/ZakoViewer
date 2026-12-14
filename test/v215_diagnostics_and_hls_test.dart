@@ -26,8 +26,12 @@ class _StubHlsResolver implements StreamLineResolver {
     VideoStreamLine line, {
     CancelToken? cancelToken,
     bool forceRefresh = false,
+    int? durationSeconds,
   }) async =>
-      (url: resolvedUrl, headers: const {'Referer': 'https://jav.guru/'});
+      ResolvedStreamResult(
+        url: resolvedUrl,
+        headers: const {'Referer': 'https://jav.guru/'},
+      );
 }
 
 class _StubHlsDataSource extends VideoDataSource {

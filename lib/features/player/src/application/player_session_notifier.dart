@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:zako_viewer/core/cdn/cdn_api.dart';
 import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/duration/duration_api.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
@@ -11,6 +12,7 @@ import 'package:zako_viewer/core/platform/platform_api.dart';
 import '../../../../core/player/player_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
+import 'package:zako_viewer/data/source/source_api.dart' show StreamQualityOption;
 import '../presentation/player_viewport.dart' show isVideoVipEarlyAccessLocked;
 import 'player_session_handoff_helper.dart';
 
@@ -24,7 +26,10 @@ class PlayerSessionNotifier extends Notifier<PlayerSessionState>
   final PlayerSessionArgs args;
   late HistoryRepository _historyRepo;
   VideoItem? _activeVideo;
+  ResolvedPlaybackSource? _activeResolvedSource;
   List<WatchHistoryEntry> _cachedHistoryEntries = const [];
+
+  ResolvedPlaybackSource? get activeResolvedSource => _activeResolvedSource;
   int _resolveGeneration = 0;
   bool _incognitoAtSession = false,
       _hasSavedPosition = false,
@@ -58,6 +63,7 @@ class PlayerSessionNotifier extends Notifier<PlayerSessionState>
     double? currentSeconds, double? bufferedSeconds, bool? isPrepared,
     PlayerVideoSize? videoSize, double? scrubSeconds, bool clearScrub = false,
     bool? isHorizontalSeeking, PlayerHudState? hud, bool clearHud = false,
+    int? bufferingSpeedBytesPerSec, bool clearBufferingSpeed = false,
   }) =>
       state = state.copyWith(
         isPlaying: isPlaying, isBuffering: isBuffering, isLocked: isLocked,
@@ -67,6 +73,8 @@ class PlayerSessionNotifier extends Notifier<PlayerSessionState>
         bufferedSeconds: bufferedSeconds, isPrepared: isPrepared, videoSize: videoSize,
         scrubSeconds: scrubSeconds, clearScrub: clearScrub,
         isHorizontalSeeking: isHorizontalSeeking, hud: hud, clearHud: clearHud,
+        bufferingSpeedBytesPerSec: bufferingSpeedBytesPerSec,
+        clearBufferingSpeed: clearBufferingSpeed,
       );
 
   @override
@@ -105,6 +113,7 @@ class PlayerSessionNotifier extends Notifier<PlayerSessionState>
     _releasedForReturn = false;
     _hasStartedPlayback = false;
     _isDisposed = false;
+    _activeResolvedSource = null;
     _resolveGeneration = 0;
     _pendingHandoffSeconds = null;
 
@@ -121,6 +130,7 @@ class PlayerSessionNotifier extends Notifier<PlayerSessionState>
       );
       if (handoff != null) {
         _adoptedFromHandoff = true;
+        _activeResolvedSource = handoff.resolvedSource;
         kernelController = handoff.controller..attachCallbacks(this, buildSessionKernelCallbacks());
         gestureMath.preLongPressSpeed = handoff.speed;
         final handoffTotal = handoff.totalSeconds > 0 ? handoff.totalSeconds : totalSeconds;
@@ -277,6 +287,7 @@ class PlayerSessionNotifier extends Notifier<PlayerSessionState>
       _releasedForReturn = true;
       sessionCoordinator.stageReturnHandoff(buildPlayerReturnHandoff(
         controller: ctrl, fromOwner: this, videoId: args.videoId, state: state,
+        resolvedSource: _activeResolvedSource,
       ));
       ctrl.detachCallbacks(this);
       return;
@@ -377,10 +388,18 @@ class PlayerSessionNotifier extends Notifier<PlayerSessionState>
       final targetSeconds = effectiveResume ?? state.currentSeconds;
       lastTrackedPositionSeconds = targetSeconds;
       _hasSavedPosition = _hasSavedPosition || targetSeconds > 0;
+      _activeResolvedSource = source;
+      final effectiveQualities = source.isLocalFile ? const <StreamQualityOption>[] : source.qualities;
       state = state.copyWith(
         hasKernel: true, isBuffering: false, isVipLocked: false, clearPlaybackError: true,
+        clearBufferingSpeed: true,
         currentSeconds: targetSeconds, isLocalFileOverride: source.isLocalFile,
         activeNodeLabel: source.selectedNode?.name, clearActiveNodeLabel: source.selectedNode == null,
+        availableQualities: effectiveQualities,
+        selectedQualityId: effectiveQualities.firstOrNull?.id,
+        clearSelectedQualityId: effectiveQualities.isEmpty,
+        resolvedEstimatedBytes: source.estimatedBytes,
+        clearResolvedEstimatedBytes: source.estimatedBytes == null,
       );
       final sourceId = _activeVideo?.sourceId ??
           (args.videoId.startsWith('jg_') ? 'javguru' : ref.read(settingsProvider).activeSourceId);
@@ -423,12 +442,60 @@ class PlayerSessionNotifier extends Notifier<PlayerSessionState>
   }
 
   void selectCdnNode(String node) {
-    state = state.copyWith(selectedCdnNode: node, activeNodeLabel: node, isVipLocked: false, clearPlaybackError: true);
+    _activeResolvedSource = null;
+    state = state.copyWith(
+      selectedCdnNode: node, activeNodeLabel: node, isVipLocked: false,
+      clearPlaybackError: true, availableQualities: const [],
+      clearSelectedQualityId: true, clearBufferingSpeed: true, clearResolvedEstimatedBytes: true,
+    );
     final controller = kernelController;
     if (controller != null) {
       controller.resetOpenedFlag();
       unawaited(_openResolvedSource(resumeSeconds: state.currentSeconds));
     }
+  }
+
+  /// Switches playback quality seamlessly while preserving current position and play state.
+  Future<void> selectQuality(String qualityId) async {
+    if (_isDisposed || !ref.mounted || state.isLocalPlayback) return;
+    final target = state.availableQualities.where((q) => q.id == qualityId).firstOrNull;
+    if (target == null || target.id == state.selectedQualityId) return;
+    final controller = kernelController;
+    final resumeSeconds = state.currentSeconds;
+    final wasPlaying = state.isPlaying;
+    state = state.copyWith(
+      selectedQualityId: target.id, isBuffering: true,
+      clearBufferingSpeed: true, clearPlaybackError: true,
+      resolvedEstimatedBytes: target.estimatedBytes,
+    );
+    showTransientHud(PlayerHudState(kind: PlayerHudKind.quality, label: '已切换至 ${target.label}'));
+    if (controller == null) return;
+    final currentSource = _activeResolvedSource ??
+        ResolvedPlaybackSource(
+          uriOrPath: target.url, isLocalFile: false, selectedNode: null,
+          qualities: state.availableQualities, estimatedBytes: target.estimatedBytes,
+        );
+    final nextSource = await ref.read(playbackSourceCoordinatorProvider).buildQualityOverrideSource(
+      videoId: args.videoId, currentSource: currentSource, quality: target,
+    );
+    if (_isDisposed || !ref.mounted || !identical(kernelController, controller) || !controller.isOwnedBy(this)) {
+      return;
+    }
+    _activeResolvedSource = nextSource;
+    controller.resetOpenedFlag();
+    final sourceId = resolveVideoSourceId(
+      _activeVideo,
+      videoId: args.videoId,
+      fallbackActiveSourceId: ref.read(settingsProvider).activeSourceId,
+    );
+    final opened = await controller.openResolvedSource(
+      source: nextSource, hwDecMode: ref.read(settingsProvider).hwDecMode,
+      autoPlay: wasPlaying && !_isDisposed,
+      resumeSeconds: resumeSeconds > 0 ? resumeSeconds : null, sourceId: sourceId,
+    );
+    if (_isDisposed || !ref.mounted || !opened) return;
+    if (state.playbackSpeed != 1.0) controller.setRate(state.playbackSpeed);
+    state = state.copyWith(isBuffering: controller.isBuffering);
   }
 
   void _cleanupSession() {

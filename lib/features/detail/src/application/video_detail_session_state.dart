@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:zako_viewer/core/duration/duration_api.dart';
 import '../../../../core/player/player_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
+import 'package:zako_viewer/data/source/source_api.dart' show StreamQualityOption;
 
 /// Returns whether [video] has at least one direct or named stream line.
 bool hasPlayableDetailStreams(VideoItem? video) =>
@@ -52,6 +53,10 @@ VideoDetailSessionState buildDetailStateFromReclaimedHandoff({
     selectedCdnNode: reclaimed.selectedCdnNode,
     activeNodeLabel: reclaimed.activeNodeLabel ?? fallbackNodeLabel,
     isLoadingDetail: isLoadingDetail,
+    availableQualities: reclaimed.availableQualities,
+    selectedQualityId: reclaimed.selectedQualityId,
+    bufferingSpeedBytesPerSec: reclaimed.bufferingSpeedBytesPerSec,
+    resolvedEstimatedBytes: reclaimed.resolvedEstimatedBytes,
   );
 }
 
@@ -61,6 +66,7 @@ FullscreenSessionHandoff buildDetailFullscreenHandoff({
   required Object fromOwner,
   required String videoId,
   required VideoDetailSessionState state,
+  ResolvedPlaybackSource? resolvedSource,
 }) {
   return FullscreenSessionHandoff(
     controller: controller,
@@ -76,6 +82,11 @@ FullscreenSessionHandoff buildDetailFullscreenHandoff({
     activeNodeLabel: state.activeNodeLabel,
     isLocalFileOverride: state.isLocalFileOverride,
     videoSize: state.videoSize,
+    availableQualities: state.availableQualities,
+    selectedQualityId: state.selectedQualityId,
+    bufferingSpeedBytesPerSec: state.bufferingSpeedBytesPerSec,
+    resolvedEstimatedBytes: state.resolvedEstimatedBytes,
+    resolvedSource: resolvedSource,
   );
 }
 
@@ -116,6 +127,11 @@ FullscreenSessionHandoff buildDetailFullscreenHandoff({
     videoSize: reclaimed.videoSize,
     isPrepared: reclaimed.controller.isPrepared,
     isPlaying: nextPlaying,
+    availableQualities: reclaimed.availableQualities,
+    selectedQualityId:
+        payload?.selectedQualityId ?? reclaimed.selectedQualityId,
+    bufferingSpeedBytesPerSec: reclaimed.bufferingSpeedBytesPerSec,
+    resolvedEstimatedBytes: reclaimed.resolvedEstimatedBytes,
   );
   return (
     nextState: nextState,
@@ -268,6 +284,10 @@ class VideoDetailSessionState implements PlayerSessionControlView {
     this.detailError,
     this.isVipLocked = false,
     this.playbackError,
+    this.availableQualities = const [],
+    this.selectedQualityId,
+    this.bufferingSpeedBytesPerSec,
+    this.resolvedEstimatedBytes,
   });
 
   final String videoId;
@@ -311,6 +331,22 @@ class VideoDetailSessionState implements PlayerSessionControlView {
   final String? detailError;
   final bool isVipLocked;
   final String? playbackError;
+  final List<StreamQualityOption> availableQualities;
+  final String? selectedQualityId;
+  final int? bufferingSpeedBytesPerSec;
+  final int? resolvedEstimatedBytes;
+
+  StreamQualityOption? get activeQuality {
+    if (availableQualities.isEmpty) return null;
+    if (selectedQualityId != null) {
+      for (final q in availableQualities) {
+        if (q.id == selectedQualityId) return q;
+      }
+    }
+    return availableQualities.first;
+  }
+
+  String? get activeQualityLabel => activeQuality?.label;
 
   @override
   bool get isOverlayVisible => showOverlay;
@@ -376,6 +412,13 @@ class VideoDetailSessionState implements PlayerSessionControlView {
     bool? isVipLocked,
     String? playbackError,
     bool clearPlaybackError = false,
+    List<StreamQualityOption>? availableQualities,
+    String? selectedQualityId,
+    bool clearSelectedQualityId = false,
+    int? bufferingSpeedBytesPerSec,
+    bool clearBufferingSpeed = false,
+    int? resolvedEstimatedBytes,
+    bool clearResolvedEstimatedBytes = false,
   }) {
     return VideoDetailSessionState(
       videoId: videoId,
@@ -410,6 +453,16 @@ class VideoDetailSessionState implements PlayerSessionControlView {
       isVipLocked: isVipLocked ?? this.isVipLocked,
       playbackError:
           clearPlaybackError ? null : (playbackError ?? this.playbackError),
+      availableQualities: availableQualities ?? this.availableQualities,
+      selectedQualityId: clearSelectedQualityId
+          ? null
+          : (selectedQualityId ?? this.selectedQualityId),
+      bufferingSpeedBytesPerSec: clearBufferingSpeed
+          ? null
+          : (bufferingSpeedBytesPerSec ?? this.bufferingSpeedBytesPerSec),
+      resolvedEstimatedBytes: clearResolvedEstimatedBytes
+          ? null
+          : (resolvedEstimatedBytes ?? this.resolvedEstimatedBytes),
     );
   }
 }

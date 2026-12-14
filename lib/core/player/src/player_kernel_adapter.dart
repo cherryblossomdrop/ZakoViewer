@@ -71,6 +71,7 @@ class PlayerKernelSessionController implements AudioExcludableSession {
       kernel.bufferStream.listen(_handleBuffer),
       kernel.playingStream.listen(_handlePlaying),
       kernel.bufferingStream.listen(_handleBuffering),
+      kernel.bufferingSpeedStream.listen(_handleBufferingSpeed),
       kernel.completedStream.listen((completed) {
         if (completed) _callbacks?.onCompleted();
       }),
@@ -109,6 +110,7 @@ class PlayerKernelSessionController implements AudioExcludableSession {
   double _probedDurationSeconds = 0.0;
   double _bufferedSeconds = 0.0;
   double playbackRate = 1.0;
+  int? _bufferingSpeedBytesPerSec;
   PlayerVideoSize? _videoSize;
 
   bool get isDisposed => _disposed;
@@ -117,6 +119,7 @@ class PlayerKernelSessionController implements AudioExcludableSession {
   bool get isPlaying => _isPlaying;
   bool get isBuffering => _isBuffering;
   double get bufferedSeconds => _bufferedSeconds;
+  int? get bufferingSpeedBytesPerSec => _bufferingSpeedBytesPerSec;
   PlayerVideoSize? get videoSize => _videoSize;
   PlayerVideoHandle? get videoController => _kernel?.videoController;
 
@@ -190,8 +193,15 @@ class PlayerKernelSessionController implements AudioExcludableSession {
     _isBuffering = buffering;
     _callbacks?.onBuffering?.call(buffering);
     if (!buffering) {
+      _bufferingSpeedBytesPerSec = null;
+      _callbacks?.onBufferingSpeed?.call(null);
       _tryMarkPrepared();
     }
+  }
+
+  void _handleBufferingSpeed(int? bytesPerSec) {
+    _bufferingSpeedBytesPerSec = bytesPerSec;
+    _callbacks?.onBufferingSpeed?.call(bytesPerSec);
   }
 
   void _handleVideoSize(PlayerVideoSize size) {
@@ -236,6 +246,7 @@ class PlayerKernelSessionController implements AudioExcludableSession {
     _openCompleted = false;
     _hasValidDuration = false;
     _isBuffering = false;
+    _bufferingSpeedBytesPerSec = null;
     _hasMediaProgress = false;
     _isPrepared = false;
     _probedDurationSeconds = 0.0;
@@ -303,6 +314,7 @@ class PlayerKernelSessionController implements AudioExcludableSession {
     _hasValidDuration = false;
     _isPrepared = false;
     _hasMediaProgress = false;
+    _bufferingSpeedBytesPerSec = null;
     _pendingSeekSeconds = null;
     _callbacks?.onPreparedChanged?.call(false);
   }

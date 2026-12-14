@@ -32,8 +32,11 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
 
   late HistoryRepository _historyRepo;
   VideoItem? _activeVideo;
+  ResolvedPlaybackSource? _activeResolvedSource;
   List<WatchHistoryEntry> _cachedHistoryEntries = const [];
   int _resolveGeneration = 0;
+
+  ResolvedPlaybackSource? get activeResolvedSource => _activeResolvedSource;
   bool _incognitoAtSession = false,
       _hasUserInteracted = false,
       _hasStartedPlayback = false,
@@ -69,6 +72,7 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
     double? currentSeconds, double? bufferedSeconds, bool? isPrepared,
     PlayerVideoSize? videoSize, double? scrubSeconds, bool clearScrub = false,
     bool? isHorizontalSeeking, PlayerHudState? hud, bool clearHud = false,
+    int? bufferingSpeedBytesPerSec, bool clearBufferingSpeed = false,
   }) =>
       state = state.copyWith(
         isPlaying: isPlaying, isBuffering: isBuffering, isLocked: isLocked,
@@ -78,6 +82,8 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
         bufferedSeconds: bufferedSeconds, isPrepared: isPrepared, videoSize: videoSize,
         scrubSeconds: scrubSeconds, clearScrub: clearScrub,
         isHorizontalSeeking: isHorizontalSeeking, hud: hud, clearHud: clearHud,
+        bufferingSpeedBytesPerSec: bufferingSpeedBytesPerSec,
+        clearBufferingSpeed: clearBufferingSpeed,
       );
 
   @override
@@ -113,6 +119,7 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
     _isInFullscreenHandoff = false;
     _isOpeningSource = false;
     _isDisposed = false;
+    _activeResolvedSource = null;
     _resolveGeneration = 0;
     lastTrackedPositionSeconds = 0.0;
     lastTrackedTotalSeconds = totalSeconds;
@@ -131,6 +138,7 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
     if (hasKernel) {
       final reclaimed = sessionCoordinator.claimReturnHandoff(videoId: videoId, newOwner: this);
       if (reclaimed != null) {
+        _activeResolvedSource = reclaimed.resolvedSource;
         kernelController = reclaimed.controller..attachCallbacks(this, buildSessionKernelCallbacks());
         gestureMath.preLongPressSpeed = reclaimed.speed;
         lastTrackedPositionSeconds = reclaimed.currentSeconds;
@@ -214,13 +222,21 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
       }
       final resolvedDur = source.resolvedDurationSeconds;
       if (resolvedDur != null && resolvedDur > 0 && state.totalSeconds <= 0) onProbedDuration(resolvedDur);
+      _activeResolvedSource = source;
+      final effectiveQualities = source.isLocalFile ? const <StreamQualityOption>[] : source.qualities;
       final effectiveResume = resumeSeconds ??
           ((_hasUserInteracted && state.currentSeconds > 0) ? state.currentSeconds : null);
       final shouldAutoPlay = state.isPlaying && !_isInFullscreenHandoff && !_isDisposed;
       state = state.copyWith(
         hasKernel: true, isBuffering: false, isVipLocked: false, clearPlaybackError: true,
+        clearBufferingSpeed: true,
         isLocalFileOverride: source.isLocalFile,
         activeNodeLabel: source.selectedNode?.name, clearActiveNodeLabel: source.selectedNode == null,
+        availableQualities: effectiveQualities,
+        selectedQualityId: effectiveQualities.firstOrNull?.id,
+        clearSelectedQualityId: effectiveQualities.isEmpty,
+        resolvedEstimatedBytes: source.estimatedBytes,
+        clearResolvedEstimatedBytes: source.estimatedBytes == null,
       );
       final sourceId = resolveVideoSourceId(
         video, videoId: videoId, fallbackActiveSourceId: ref.read(settingsProvider).activeSourceId,
@@ -394,12 +410,58 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
   void setSpeed(double speed) => applySessionSpeed(speed);
 
   void selectCdnNode(String node) {
-    state = state.copyWith(selectedCdnNode: node, activeNodeLabel: node, isVipLocked: false, clearPlaybackError: true);
+    _activeResolvedSource = null;
+    state = state.copyWith(
+      selectedCdnNode: node, activeNodeLabel: node, isVipLocked: false,
+      clearPlaybackError: true, availableQualities: const [],
+      clearSelectedQualityId: true, clearBufferingSpeed: true, clearResolvedEstimatedBytes: true,
+    );
     final controller = kernelController;
     if (controller != null && controller.hasOpened) {
       controller.resetOpenedFlag();
       unawaited(_openResolvedSource());
     }
+  }
+
+  /// Switches playback quality seamlessly while preserving current position and play state.
+  Future<void> selectQuality(String qualityId) async {
+    if (_isDisposed || !ref.mounted || state.isLocalPlayback) return;
+    final target = state.availableQualities.where((q) => q.id == qualityId).firstOrNull;
+    if (target == null || target.id == state.selectedQualityId) return;
+    final controller = kernelController;
+    final resumeSeconds = state.currentSeconds;
+    final wasPlaying = state.isPlaying;
+    state = state.copyWith(
+      selectedQualityId: target.id, isBuffering: true,
+      clearBufferingSpeed: true, clearPlaybackError: true,
+      resolvedEstimatedBytes: target.estimatedBytes,
+    );
+    showTransientHud(PlayerHudState(kind: PlayerHudKind.quality, label: '已切换至 ${target.label}'));
+    if (controller == null) return;
+    final currentSource = _activeResolvedSource ??
+        ResolvedPlaybackSource(
+          uriOrPath: target.url, isLocalFile: false, selectedNode: null,
+          qualities: state.availableQualities, estimatedBytes: target.estimatedBytes,
+        );
+    final nextSource = await ref.read(playbackSourceCoordinatorProvider).buildQualityOverrideSource(
+      videoId: videoId, currentSource: currentSource, quality: target,
+    );
+    if (_isDisposed || !ref.mounted || !identical(kernelController, controller) || !controller.isOwnedBy(this)) {
+      return;
+    }
+    _activeResolvedSource = nextSource;
+    controller.resetOpenedFlag();
+    final sourceId = resolveVideoSourceId(
+      _activeVideo, videoId: videoId, fallbackActiveSourceId: ref.read(settingsProvider).activeSourceId,
+    );
+    final opened = await controller.openResolvedSource(
+      source: nextSource, hwDecMode: ref.read(settingsProvider).hwDecMode,
+      autoPlay: wasPlaying && !_isInFullscreenHandoff && !_isDisposed,
+      resumeSeconds: resumeSeconds > 0 ? resumeSeconds : null, sourceId: sourceId,
+    );
+    if (_isDisposed || !ref.mounted || !opened) return;
+    if (state.speed != 1.0) controller.setRate(state.speed);
+    state = state.copyWith(isBuffering: controller.isBuffering);
   }
 
   void toggleCommentsExpanded() => state = state.copyWith(areCommentsExpanded: !state.areCommentsExpanded);
@@ -413,6 +475,7 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
     if (state.hasKernel && ctrl != null && ctrl.isOwnedBy(this)) {
       sessionCoordinator.stageFullscreenHandoff(buildDetailFullscreenHandoff(
         controller: ctrl, fromOwner: this, videoId: videoId, state: state,
+        resolvedSource: _activeResolvedSource,
       ));
     } else if (state.isPlaying) {
       state = state.copyWith(isPlaying: false);
@@ -459,6 +522,7 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
     );
 
     if (reclaimed != null) {
+      _activeResolvedSource = reclaimed.resolvedSource;
       kernelController = reclaimed.controller..attachCallbacks(this, buildSessionKernelCallbacks());
       final resolved = resolveDetailSyncFromReclaimedHandoff(state: state, reclaimed: reclaimed, payload: payload);
       gestureMath.preLongPressSpeed = resolved.speed;

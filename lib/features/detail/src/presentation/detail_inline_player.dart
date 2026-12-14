@@ -87,6 +87,9 @@ class DetailInlinePlayerSection extends ConsumerWidget {
       isLocalPlayback: session.isLocalPlayback,
       currentSelectedCdnNode: session.selectedCdnNode ?? session.activeNodeLabel,
       onSelectCdnNode: notifier.selectCdnNode,
+      availableQualities: session.availableQualities,
+      selectedQualityId: session.selectedQualityId,
+      onSelectQuality: notifier.selectQuality,
       onCancelAutoHide: notifier.cancelOverlayAutoHide,
       onScheduleAutoHide: notifier.scheduleOverlayAutoHide,
       onBeforeExternalLaunch: notifier.pauseForFullscreen,
@@ -130,6 +133,9 @@ class DetailInlinePlayerSection extends ConsumerWidget {
           hud: session.hud,
           isVipLocked: session.isVipLocked,
           playbackError: session.playbackError,
+          availableQualities: session.availableQualities,
+          selectedQualityId: session.selectedQualityId,
+          bufferingSpeedBytesPerSec: session.bufferingSpeedBytesPerSec,
         ),
         callbacks: ZakoPlayerStageCallbacks(
           onTap: notifier.toggleOverlay,
@@ -153,6 +159,7 @@ class DetailInlinePlayerSection extends ConsumerWidget {
           onBeginScrub: notifier.beginScrub,
           onCommitScrub: notifier.commitScrub,
           onSelectSpeed: notifier.setSpeed,
+          onSelectQuality: notifier.selectQuality,
           onToggleFullscreen: () => _openFullscreenPlayer(context, ref),
           onMoreAction: (action) =>
               _handleMoreAction(context, ref, session, action),

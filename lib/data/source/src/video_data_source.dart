@@ -11,9 +11,7 @@ import 'package:zako_viewer/data/models/models_api.dart';
 import 'cosav/cos_api_client.dart';
 import 'javguru/jav_guru_data_source.dart';
 import 'source_filter_catalog.dart';
-
-/// Resolved direct playback URL and required HTTP headers.
-typedef ResolvedStreamResult = ({String url, Map<String, String> headers});
+import 'stream_quality_models.dart';
 
 /// Contract for resolving indirect/embed stream URLs into playable media URLs.
 abstract interface class StreamLineResolver {
@@ -21,6 +19,7 @@ abstract interface class StreamLineResolver {
     VideoStreamLine line, {
     CancelToken? cancelToken,
     bool forceRefresh = false,
+    int? durationSeconds,
   });
 
   double? lookupCachedDurationSeconds(String rawLineUrl);
@@ -75,6 +74,30 @@ abstract class VideoDataSource {
 
   /// Optional lazy embed/redirect stream resolver owned by this source.
   StreamLineResolver? get streamResolver => null;
+
+  /// Whether this data source can expose multi-quality variants on supported lines.
+  bool get supportsQualitySelection => false;
+
+  /// Optional shared [Dio] client used for lightweight stream byte estimation.
+  Dio? get probeDio => null;
+
+  /// Estimates the byte size of [url] using `HEAD` + `Range: bytes=0-0` fallback.
+  Future<int?> estimateStreamBytes({
+    required String url,
+    Map<String, String> headers = const {},
+    int? durationSeconds,
+    int? bandwidth,
+    CancelToken? cancelToken,
+  }) {
+    return estimateDirectHttpStreamBytes(
+      url: url,
+      dio: probeDio,
+      headers: {...defaultStreamHeaders, ...headers},
+      durationSeconds: durationSeconds,
+      bandwidth: bandwidth,
+      cancelToken: cancelToken,
+    );
+  }
 
   /// Returns whether [videoId] belongs specifically to this source.
   bool ownsVideoId(String videoId) => false;

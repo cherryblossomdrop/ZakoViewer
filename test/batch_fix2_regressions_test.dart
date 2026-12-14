@@ -104,6 +104,7 @@ class _StubPlayerKernel implements PlayerKernel {
   @override Stream<Duration> get bufferStream => _buf.stream;
   @override Stream<bool> get playingStream => _play.stream;
   @override Stream<bool> get bufferingStream => _buffering.stream;
+  @override Stream<int?> get bufferingSpeedStream => const Stream.empty();
   @override Stream<bool> get completedStream => _done.stream;
   @override Stream<PlayerVideoSize> get videoSizeStream => const Stream.empty();
   @override VideoController? get videoController => null;

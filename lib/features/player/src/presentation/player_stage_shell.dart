@@ -6,6 +6,7 @@ import 'package:zako_viewer/core/config/config_api.dart';
 import '../../../../core/player/player_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
+import 'package:zako_viewer/data/source/source_api.dart' show StreamQualityOption;
 import '../../../../shared/widgets/player_gesture_surface.dart';
 import '../../../../shared/widgets/zako_toast.dart';
 import 'player_controls_and_hud.dart';
@@ -43,6 +44,9 @@ class ZakoPlayerStageData {
     this.hud,
     this.isVipLocked = false,
     this.playbackError,
+    this.availableQualities = const [],
+    this.selectedQualityId,
+    this.bufferingSpeedBytesPerSec,
   });
 
   final String videoId;
@@ -70,6 +74,9 @@ class ZakoPlayerStageData {
   final PlayerHudState? hud;
   final bool isVipLocked;
   final String? playbackError;
+  final List<StreamQualityOption> availableQualities;
+  final String? selectedQualityId;
+  final int? bufferingSpeedBytesPerSec;
 }
 
 /// Callback bundle wiring gestures, bars, and overlay controls to [ZakoPlayerStage].
@@ -106,6 +113,7 @@ class ZakoPlayerStageCallbacks {
     this.onRotateOrientation,
     this.onEscapePressed,
     this.onMouseDoubleClick,
+    this.onSelectQuality,
   });
 
   final VoidCallback onTap;
@@ -138,6 +146,7 @@ class ZakoPlayerStageCallbacks {
   final VoidCallback? onRotateOrientation;
   final VoidCallback? onEscapePressed;
   final VoidCallback? onMouseDoubleClick;
+  final ValueChanged<String>? onSelectQuality;
 }
 
 /// Unified video playback stage shared by inline detail & fullscreen players.
@@ -177,6 +186,23 @@ class ZakoPlayerStage extends ConsumerWidget {
     }
   }
 
+  Future<void> _openQualityDialog(BuildContext context) async {
+    if (data.availableQualities.length <= 1 || callbacks.onSelectQuality == null) {
+      return;
+    }
+    callbacks.onCancelAutoHide();
+    final nextId = await showStreamQualityDialog(
+      context: context,
+      qualities: data.availableQualities,
+      selectedQualityId: data.selectedQualityId,
+    );
+    if (!context.mounted) return;
+    if (nextId != null) {
+      callbacks.onSelectQuality!(nextId);
+    }
+    callbacks.onScheduleAutoHide();
+  }
+
   double _resolveViewportAspectRatio(BoxConstraints constraints) =>
       switch (data.aspectIndex) {
         0 => data.videoAspectRatio,
@@ -211,6 +237,16 @@ class ZakoPlayerStage extends ConsumerWidget {
     final isCdnTesting = ref.watch(cdnProbeProvider.select((p) => p.isTesting));
 
     final activeNode = data.activeNodeLabel ?? preferredCdnNode;
+    final hasMultiQuality = !data.isLocalPlayback &&
+        data.availableQualities.length > 1 &&
+        callbacks.onSelectQuality != null;
+    final activeQualityLabel = hasMultiQuality
+        ? (data.availableQualities
+                .where((q) => q.id == data.selectedQualityId)
+                .firstOrNull
+                ?.label ??
+            data.availableQualities.first.label)
+        : null;
     final sourceBadge = data.isLocalPlayback
         ? '本地缓存 · $defaultEngine'
         : '在线线路 · $activeNode · $hwDecMode';
@@ -222,6 +258,7 @@ class ZakoPlayerStage extends ConsumerWidget {
         hwDecMode: hwDecMode,
         isLocalPlayback: data.isLocalPlayback,
         includeVideoDetail: includeVideoDetailAction,
+        activeQualityLabel: activeQualityLabel,
       ),
       ...extraMoreMenuItems,
     ];
@@ -277,6 +314,7 @@ class ZakoPlayerStage extends ConsumerWidget {
               videoController: data.videoController,
               fit: playerBoxFitForAspect(data.aspectIndex),
               isBuffering: data.isBuffering,
+              bufferingSpeedBytesPerSec: data.bufferingSpeedBytesPerSec,
               coverUrl: data.video?.coverUrl ?? '',
               coverBlurEnabled: coverBlur,
               isVipLocked: data.isVipLocked,
@@ -362,6 +400,10 @@ class ZakoPlayerStage extends ConsumerWidget {
                           currentLabel: data.currentLabel,
                           durationLabel: data.durationLabel,
                           speed: data.speed,
+                          qualityLabel: activeQualityLabel,
+                          onOpenQualityDialog: hasMultiQuality
+                              ? () => _openQualityDialog(context)
+                              : null,
                           isFullscreen: isFullscreen,
                           useSafeArea: effectiveUseSafeArea,
                           onTogglePlayPause: callbacks.onTogglePlayPause,

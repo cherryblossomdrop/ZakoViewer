@@ -247,13 +247,14 @@ class DriftDownloadsRepository implements DownloadsRepository {
                     : (e.speedBps > 0
                           ? '${(e.speedBps / (1024 * 1024)).toStringAsFixed(1)} MB/s'
                           : '等待中')));
+    final effectiveQuality = e.quality.trim().isNotEmpty ? e.quality.trim() : '1080P';
     return DownloadTask(
       videoId: e.videoId,
       title: e.title,
       duration: DurationFormatter.format(e.duration),
       sizeLabel: sizeLabel,
       savePath: e.savePath,
-      resolution: '1080P',
+      resolution: effectiveQuality,
       progress: completed ? 1.0 : e.progress,
       speedLabel: speed,
       isCompleted: completed,
@@ -268,6 +269,7 @@ class DriftDownloadsRepository implements DownloadsRepository {
       errorMessage: errorReason,
       cdnUrls: _decodeCdnUrls(e.cdnUrlsJson),
       sourceId: _resolveSourceId(e.videoId, e.sourceId),
+      quality: effectiveQuality,
     );
   }
 
@@ -325,6 +327,7 @@ class DriftDownloadsRepository implements DownloadsRepository {
             author: task.author.isNotEmpty ? task.author : (prev?.author ?? ''),
             viewsLabel: task.viewsLabel.isNotEmpty ? task.viewsLabel : (prev?.viewsLabel ?? ''),
             sourceId: _resolveSourceId(task.videoId, task.sourceId, prev?.sourceId),
+            quality: task.quality.trim().isNotEmpty ? task.quality.trim() : (prev?.quality ?? ''),
           ),
         );
       }

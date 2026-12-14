@@ -48,6 +48,9 @@ class _FakePlayerKernel implements PlayerKernel {
   Stream<bool> get bufferingStream => bufferingController.stream;
 
   @override
+  Stream<int?> get bufferingSpeedStream => const Stream.empty();
+
+  @override
   Stream<bool> get completedStream => completedController.stream;
 
   @override

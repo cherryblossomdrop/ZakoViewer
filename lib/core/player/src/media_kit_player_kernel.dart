@@ -16,6 +16,7 @@ abstract interface class PlayerKernel {
   Stream<Duration> get bufferStream;
   Stream<bool> get playingStream;
   Stream<bool> get bufferingStream;
+  Stream<int?> get bufferingSpeedStream;
   Stream<bool> get completedStream;
   Stream<PlayerVideoSize> get videoSizeStream;
   PlayerVideoHandle? get videoController;
@@ -51,6 +52,11 @@ class MediaKitPlayerKernel implements PlayerKernel {
       _lastHeight = h;
       _emitVideoSize();
     });
+    _bufferingSub = _player.stream.buffering.listen((buffering) {
+      if (!buffering) {
+        _resetBufferingSpeed();
+      }
+    });
     _configureFuture = _applyLowLatencyProperties();
   }
 
@@ -66,13 +72,22 @@ class MediaKitPlayerKernel implements PlayerKernel {
   late final VideoController _controller;
   final StreamController<PlayerVideoSize> _videoSizeController =
       StreamController<PlayerVideoSize>.broadcast();
+  final StreamController<int?> _bufferingSpeedController =
+      StreamController<int?>.broadcast();
   StreamSubscription<int?>? _widthSub;
   StreamSubscription<int?>? _heightSub;
+  StreamSubscription<bool>? _bufferingSub;
+  Timer? _speedThrottleTimer;
+  DateTime? _lastSpeedEmitAt;
+  int? _pendingSpeed;
+  bool _hasPendingSpeed = false;
+  int? _lastEmittedSpeed;
   int? _lastWidth;
   int? _lastHeight;
   PlayerVideoSize? _lastEmittedSize;
   Future<void>? _configureFuture;
   bool _disposed = false;
+  bool _observingCacheSpeed = false;
 
   void _emitVideoSize() {
     if (_disposed) return;
@@ -110,7 +125,54 @@ class MediaKitPlayerKernel implements PlayerKernel {
         if (_disposed) return;
         await platform.setProperty(entry.key, entry.value);
       }
+      if (_disposed) return;
+      await platform.observeProperty('cache-speed', (raw) async {
+        _handleCacheSpeedRaw(raw);
+      });
+      _observingCacheSpeed = true;
     } catch (_) {}
+  }
+
+  void _handleCacheSpeedRaw(String raw) {
+    if (_disposed) return;
+    final parsed = double.tryParse(raw.trim());
+    final speed =
+        (parsed != null && parsed.isFinite && parsed > 0) ? parsed.round() : null;
+    final now = DateTime.now();
+    final last = _lastSpeedEmitAt;
+    if (last == null || now.difference(last) >= const Duration(milliseconds: 450)) {
+      _speedThrottleTimer?.cancel();
+      _speedThrottleTimer = null;
+      _hasPendingSpeed = false;
+      _lastSpeedEmitAt = now;
+      _emitBufferingSpeed(speed);
+      return;
+    }
+    _pendingSpeed = speed;
+    _hasPendingSpeed = true;
+    _speedThrottleTimer ??= Timer(const Duration(milliseconds: 450), () {
+      _speedThrottleTimer = null;
+      if (_disposed || !_hasPendingSpeed) return;
+      final pending = _pendingSpeed;
+      _hasPendingSpeed = false;
+      _lastSpeedEmitAt = DateTime.now();
+      _emitBufferingSpeed(pending);
+    });
+  }
+
+  void _emitBufferingSpeed(int? speed) {
+    if (_disposed || _bufferingSpeedController.isClosed) return;
+    if (_lastEmittedSpeed == speed) return;
+    _lastEmittedSpeed = speed;
+    _bufferingSpeedController.add(speed);
+  }
+
+  void _resetBufferingSpeed() {
+    _speedThrottleTimer?.cancel();
+    _speedThrottleTimer = null;
+    _hasPendingSpeed = false;
+    _lastSpeedEmitAt = null;
+    _emitBufferingSpeed(null);
   }
 
   @override
@@ -123,6 +185,8 @@ class MediaKitPlayerKernel implements PlayerKernel {
   Stream<bool> get playingStream => _player.stream.playing;
   @override
   Stream<bool> get bufferingStream => _player.stream.buffering;
+  @override
+  Stream<int?> get bufferingSpeedStream => _bufferingSpeedController.stream;
   @override
   Stream<bool> get completedStream => _player.stream.completed;
   @override
@@ -193,9 +257,24 @@ class MediaKitPlayerKernel implements PlayerKernel {
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
+    _speedThrottleTimer?.cancel();
+    _speedThrottleTimer = null;
+    _hasPendingSpeed = false;
     await _widthSub?.cancel();
     await _heightSub?.cancel();
+    await _bufferingSub?.cancel();
+    final platform = _player.platform;
+    if (_observingCacheSpeed && platform is NativePlayer) {
+      _observingCacheSpeed = false;
+      try {
+        await platform.unobserveProperty(
+          'cache-speed',
+          waitForInitialization: false,
+        );
+      } catch (_) {}
+    }
     await _videoSizeController.close();
+    await _bufferingSpeedController.close();
     try {
       await _player.stop();
     } catch (_) {}

@@ -7,13 +7,14 @@ import 'package:dio/dio.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/network/network_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
+import '../stream_quality_models.dart';
 import '../video_data_source.dart';
 import 'jav_guru_data_source.dart';
 import 'jav_guru_embed_decoders.dart';
+import 'jav_guru_hls_quality_helper.dart';
 
 typedef _CachedEntry = ({
-  String url,
-  Map<String, String> headers,
+  ResolvedStreamResult result,
   double? durationSeconds,
   DateTime cachedAt,
 });
@@ -60,7 +61,7 @@ class JavGuruStreamResolver implements StreamLineResolver {
     final entry = _cache.remove(key);
     if (entry == null || DateTime.now().difference(entry.cachedAt) >= _cacheTtl) return null;
     _cache[key] = entry;
-    return (url: entry.url, headers: entry.headers);
+    return entry.result;
   }
 
   void _putCached(String key, ResolvedStreamResult result, {double? durationSeconds}) {
@@ -69,8 +70,7 @@ class JavGuruStreamResolver implements StreamLineResolver {
       _cache.remove(_cache.keys.first);
     }
     _cache[key] = (
-      url: result.url,
-      headers: result.headers,
+      result: result,
       durationSeconds: durationSeconds ?? _durationCache[key],
       cachedAt: DateTime.now(),
     );
@@ -85,24 +85,38 @@ class JavGuruStreamResolver implements StreamLineResolver {
     _durationCache[rawUrl] = durationSeconds;
   }
 
-  /// Resolves [line] into a direct playable stream URL and required HTTP headers.
-  /// Returns `null` cleanly on timeout or extraction failure.
+  /// Resolves [line] into a direct playable stream URL, headers, quality list,
+  /// and estimated byte size. Returns `null` cleanly on timeout or failure.
   @override
   Future<ResolvedStreamResult?> resolve(
     VideoStreamLine line, {
     CancelToken? cancelToken,
     bool forceRefresh = false,
+    int? durationSeconds,
   }) async {
     final rawUrl = line.url.trim();
     if (!isHttpUrl(rawUrl)) return null;
+    if (durationSeconds != null && durationSeconds > 0 && !_durationCache.containsKey(rawUrl)) {
+      _recordDuration(rawUrl, durationSeconds.toDouble());
+    }
     final clearance = _readClearance();
     final baseHeaders = Map<String, String>.unmodifiable({'User-Agent': clearance.ua, ...line.headers});
-    if (isDirectMediaUrl(rawUrl)) return (url: rawUrl, headers: baseHeaders);
     if (forceRefresh) {
       _cache.remove(rawUrl);
     } else {
       final cached = _getCached(rawUrl);
       if (cached != null) return cached;
+    }
+    if (isDirectMediaUrl(rawUrl)) {
+      final enriched = await _enrichAndRecord(
+        rawLineUrl: rawUrl,
+        url: rawUrl,
+        headers: baseHeaders,
+        knownDurationSeconds: _durationCache[rawUrl] ?? durationSeconds?.toDouble(),
+        cancelToken: cancelToken,
+      );
+      _putCached(rawUrl, enriched, durationSeconds: _durationCache[rawUrl]);
+      return enriched;
     }
 
     try {
@@ -114,16 +128,25 @@ class JavGuruStreamResolver implements StreamLineResolver {
         if (unwrapped == null || unwrapped.isEmpty) return null;
         targetUrl = unwrapped;
         if (isDirectMediaUrl(targetUrl)) {
-          final res = (
+          final headers = Map<String, String>.unmodifiable({...baseHeaders, 'Referer': 'https://jav.guru/'});
+          final res = await _enrichAndRecord(
+            rawLineUrl: rawUrl,
             url: targetUrl,
-            headers: Map<String, String>.unmodifiable({...baseHeaders, 'Referer': 'https://jav.guru/'}),
+            headers: headers,
+            knownDurationSeconds: _durationCache[rawUrl] ?? durationSeconds?.toDouble(),
+            cancelToken: cancelToken,
           );
-          _putCached(rawUrl, res);
+          _putCached(rawUrl, res, durationSeconds: _durationCache[rawUrl]);
           return res;
         }
       }
       final extracted = await _extractFromEmbedPage(
-        targetUrl, rawLineUrl: rawUrl, ua: clearance.ua, baseHeaders: baseHeaders, cancelToken: cancelToken,
+        targetUrl,
+        rawLineUrl: rawUrl,
+        ua: clearance.ua,
+        baseHeaders: baseHeaders,
+        knownDurationSeconds: _durationCache[rawUrl] ?? durationSeconds?.toDouble(),
+        cancelToken: cancelToken,
       );
       if (extracted != null) _putCached(rawUrl, extracted, durationSeconds: _durationCache[rawUrl]);
       return extracted;
@@ -131,6 +154,25 @@ class JavGuruStreamResolver implements StreamLineResolver {
       onLog?.call(ZakoLogLevel.warn, _tag, 'Stream resolve failed for ${line.name}: $e');
       return null;
     }
+  }
+
+  Future<ResolvedStreamResult> _enrichAndRecord({
+    required String rawLineUrl,
+    required String url,
+    required Map<String, String> headers,
+    double? knownDurationSeconds,
+    CancelToken? cancelToken,
+  }) async {
+    final enriched = await JavGuruHlsQualityHelper.enrichResolvedStream(
+      dio: dio,
+      url: url,
+      headers: headers,
+      knownDurationSeconds: _durationCache[rawLineUrl] ?? knownDurationSeconds,
+      cancelToken: cancelToken,
+      onLog: onLog,
+    );
+    _recordDuration(rawLineUrl, enriched.discoveredDurationSeconds);
+    return enriched.result;
   }
 
   Future<String?> _unwrapJavGuruRedirector(
@@ -215,6 +257,7 @@ class JavGuruStreamResolver implements StreamLineResolver {
     required String rawLineUrl,
     required String ua,
     required Map<String, String> baseHeaders,
+    double? knownDurationSeconds,
     CancelToken? cancelToken,
   }) async {
     var currentUrl = startUrl;
@@ -247,18 +290,38 @@ class JavGuruStreamResolver implements StreamLineResolver {
       }
       for (final corpus in corpora) {
         final voe = JavGuruEmbedDecoders.decodeVoeEmbedStream(corpus);
-        if (voe != null) return (url: voe, headers: playbackHeaders);
+        if (voe != null) {
+          return _enrichAndRecord(
+            rawLineUrl: rawLineUrl, url: voe, headers: playbackHeaders,
+            knownDurationSeconds: knownDurationSeconds, cancelToken: cancelToken,
+          );
+        }
         final direct = JavGuruEmbedDecoders.matchDirectOrJsonStream(corpus, embedOrigin);
-        if (direct != null) return (url: direct, headers: playbackHeaders);
+        if (direct != null) {
+          return _enrichAndRecord(
+            rawLineUrl: rawLineUrl, url: direct, headers: playbackHeaders,
+            knownDurationSeconds: knownDurationSeconds, cancelToken: cancelToken,
+          );
+        }
         final tape = JavGuruEmbedDecoders.matchStreamtape(corpus, embedOrigin);
-        if (tape != null) return (url: tape, headers: playbackHeaders);
+        if (tape != null) {
+          return _enrichAndRecord(
+            rawLineUrl: rawLineUrl, url: tape, headers: playbackHeaders,
+            knownDurationSeconds: knownDurationSeconds, cancelToken: cancelToken,
+          );
+        }
       }
 
       if (corpora.any((c) => c.contains('/api/stream'))) {
         final vidaraUrl = await _resolveVidaraApiStream(
           embedOrigin: embedOrigin, effectiveUri: effectiveUri, ua: ua, cancelToken: cancelToken,
         );
-        if (vidaraUrl != null) return (url: vidaraUrl, headers: playbackHeaders);
+        if (vidaraUrl != null) {
+          return _enrichAndRecord(
+            rawLineUrl: rawLineUrl, url: vidaraUrl, headers: playbackHeaders,
+            knownDurationSeconds: knownDurationSeconds, cancelToken: cancelToken,
+          );
+        }
       }
       for (final corpus in corpora) {
         final doodPath = _doodPassRe.firstMatch(corpus)?.group(1);
@@ -267,14 +330,22 @@ class JavGuruStreamResolver implements StreamLineResolver {
             embedOrigin: embedOrigin, embedUrl: effectiveUri.toString(),
             passPath: doodPath, ua: ua, cancelToken: cancelToken,
           );
-          if (doodUrl != null) return (url: doodUrl, headers: playbackHeaders);
+          if (doodUrl != null) {
+            return _enrichAndRecord(
+              rawLineUrl: rawLineUrl, url: doodUrl, headers: playbackHeaders,
+              knownDurationSeconds: knownDurationSeconds, cancelToken: cancelToken,
+            );
+          }
         }
       }
 
       final nextHop = _extractRedirectFromHtml(effectiveUri.toString(), rawHtml);
       if (nextHop == null || nextHop == currentUrl) break;
       if (isDirectMediaUrl(nextHop) && !JavGuruEmbedDecoders.isIgnoredMediaUrl(nextHop)) {
-        return (url: nextHop, headers: playbackHeaders);
+        return _enrichAndRecord(
+          rawLineUrl: rawLineUrl, url: nextHop, headers: playbackHeaders,
+          knownDurationSeconds: knownDurationSeconds, cancelToken: cancelToken,
+        );
       }
       referer = '$embedOrigin/';
       currentUrl = nextHop;

@@ -13,6 +13,7 @@ import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import '../../../../shared/widgets/zako_toast.dart';
 import '../application/player_session_notifier.dart';
 import 'player_dialogs.dart';
+import 'player_more_menu.dart' show PlayerMoreMenuItem;
 import 'player_stage_shell.dart';
 
 /// Fullscreen immersive player screen backed by [playerSessionProvider].
@@ -152,6 +153,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
       speed: session.playbackSpeed,
       aspectIndex: session.aspectIndex,
       selectedCdnNode: session.selectedCdnNode ?? session.activeNodeLabel,
+      selectedQualityId: session.selectedQualityId,
       isPlaying: session.isPlaying,
     );
     context.canPop()
@@ -223,13 +225,27 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
     PlayerSessionState session,
     String action,
     VideoItem? video,
-  ) {
+  ) async {
     if (action == 'detail') {
       notifier.pauseForRouteCovered();
-      context.push('/video/$_activeVideoId');
-      return Future<void>.value();
+      await context.push('/video/$_activeVideoId');
+      return;
     }
-    return executeSharedPlayerMoreAction(
+    if (action == 'download' && video != null) {
+      notifier.cancelControlsAutoHide();
+      try {
+        await promptAndEnqueueVideoDownload(
+          context: context,
+          ref: ref,
+          video: video,
+          preResolvedSource: notifier.activeResolvedSource,
+        );
+      } finally {
+        if (mounted) notifier.scheduleControlsAutoHide();
+      }
+      return;
+    }
+    await executeSharedPlayerMoreAction(
       context: context,
       ref: ref,
       action: action,
@@ -240,6 +256,9 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
       forceOnline: _activeForceOnline,
       currentSelectedCdnNode: session.selectedCdnNode ?? session.activeNodeLabel,
       onSelectCdnNode: notifier.selectCdnNode,
+      availableQualities: session.availableQualities,
+      selectedQualityId: session.selectedQualityId,
+      onSelectQuality: notifier.selectQuality,
       onCancelAutoHide: notifier.cancelControlsAutoHide,
       onScheduleAutoHide: notifier.scheduleControlsAutoHide,
     );
@@ -278,6 +297,14 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
           useSafeArea: true,
           autofocus: true,
           includeVideoDetailAction: true,
+          extraMoreMenuItems: [
+            if (!session.isLocalPlayback && video != null)
+              PlayerMoreMenuItem(
+                id: 'download',
+                label: '离线下载',
+                icon: AppIcons.of(context).downloadOffline,
+              ),
+          ],
           data: ZakoPlayerStageData(
             videoId: _activeVideoId,
             video: video,
@@ -304,6 +331,9 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
             hud: session.hud,
             isVipLocked: session.isVipLocked,
             playbackError: session.playbackError,
+            availableQualities: session.availableQualities,
+            selectedQualityId: session.selectedQualityId,
+            bufferingSpeedBytesPerSec: session.bufferingSpeedBytesPerSec,
           ),
           callbacks: ZakoPlayerStageCallbacks(
             onTap: notifier.toggleControls,
@@ -327,6 +357,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
             onBeginScrub: notifier.beginScrub,
             onCommitScrub: notifier.commitScrub,
             onSelectSpeed: notifier.setPlaybackSpeed,
+            onSelectQuality: notifier.selectQuality,
             onToggleFullscreen: _exitPlayer,
             onMoreAction: (action) =>
                 _handleMoreMenu(notifier, session, action, video),

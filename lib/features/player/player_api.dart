@@ -4,17 +4,21 @@ export 'src/application/player_session_notifier.dart'
         playerSessionProvider;
 export 'src/presentation/cdn_node_selector_dialog.dart'
     show CdnProbeNotifier, cdnProbeProvider;
+export 'src/presentation/player_buffering_pill.dart'
+    show PlayerBufferingSpeedPill, formatBufferingSpeedLabel;
 export 'src/presentation/player_controls_and_hud.dart'
     show
         PlayerBottomControls,
         PlayerLockOverlayButton,
         PlayerTopBar,
+        QualityBadge,
         SpeedBadge;
 export 'src/presentation/player_gesture_hud.dart' show GestureHudOverlay;
 export 'src/presentation/player_dialogs.dart'
     show
         executeSharedPlayerMoreAction,
         playerHudIconFor,
+        promptAndEnqueueVideoDownload,
         showPlayerHwDecDialog;
 export 'src/presentation/player_more_menu.dart'
     show PlayerMoreMenuButton, PlayerMoreMenuItem;

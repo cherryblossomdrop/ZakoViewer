@@ -5,11 +5,14 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:zako_viewer/core/cdn/cdn_api.dart';
 import 'package:zako_viewer/core/config/config_api.dart';
+import 'package:zako_viewer/core/cover/cover_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
 import '../../../../core/player/player_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
+import 'package:zako_viewer/data/source/source_api.dart' show StreamQualityOption;
+import '../../../../shared/widgets/download_confirm_dialog.dart';
 import '../../../../shared/widgets/folder_tree_dialog.dart';
 import '../../../../shared/widgets/zako_adaptive_overlay.dart';
 import '../../../../shared/widgets/zako_button.dart';
@@ -47,6 +50,7 @@ IconData playerHudIconFor(
   PlayerHudKind.brightness => icons.brightness,
   PlayerHudKind.volume => icons.volume,
   PlayerHudKind.speedBoost => icons.speed,
+  PlayerHudKind.quality => icons.tune,
 };
 
 /// Resolves playable source and launches the user's preferred external player.
@@ -86,7 +90,8 @@ Future<void> launchExternalVideoPlayer({
   ZakoToast.show(context, launched ? '已唤起外部播放器' : '未检测到可用的外部播放器');
 }
 
-/// Builds the 7-item (inline) or 8-item (fullscreen) player overflow menu.
+/// Builds the 7-item (inline) or 8-item (fullscreen) player overflow menu,
+/// optionally appending a quality selector item when the active stream offers >1 variant.
 List<PlayerMoreMenuItem> buildPlayerMoreMenuItems({
   required AppIconSet icons,
   required bool isCdnTesting,
@@ -94,6 +99,7 @@ List<PlayerMoreMenuItem> buildPlayerMoreMenuItems({
   required String hwDecMode,
   bool isLocalPlayback = false,
   bool includeVideoDetail = false,
+  String? activeQualityLabel,
 }) => [
   PlayerMoreMenuItem(id: 'favorite', label: '加入收藏', icon: icons.addToFavorite),
   PlayerMoreMenuItem(id: 'watch_later', label: '稍后再看', icon: icons.watchLater),
@@ -107,6 +113,13 @@ List<PlayerMoreMenuItem> buildPlayerMoreMenuItems({
       icon: icons.speedTest,
     ),
   PlayerMoreMenuItem(id: 'cdn_select', label: '节点选择', icon: icons.cdnNode),
+  if (!isLocalPlayback && activeQualityLabel != null)
+    PlayerMoreMenuItem(
+      id: 'quality',
+      label: '画质选择',
+      subtitle: '当前: $activeQualityLabel',
+      icon: icons.tune,
+    ),
   PlayerMoreMenuItem(
     id: 'engine',
     label: '播放内核',
@@ -133,6 +146,9 @@ Future<void> executeSharedPlayerMoreAction({
   required ValueChanged<String> onSelectCdnNode,
   required VoidCallback onCancelAutoHide,
   required VoidCallback onScheduleAutoHide,
+  List<StreamQualityOption> availableQualities = const [],
+  String? selectedQualityId,
+  ValueChanged<String>? onSelectQuality,
   String localPath = '',
   bool forceOnline = false,
   VoidCallback? onBeforeExternalLaunch,
@@ -207,6 +223,17 @@ Future<void> executeSharedPlayerMoreAction({
           onSelectCdnNode(selected);
           ZakoToast.show(context, '已切换线路: $selected');
         }
+      case 'quality':
+        if (availableQualities.length > 1 && onSelectQuality != null) {
+          final picked = await showStreamQualityDialog(
+            context: context,
+            qualities: availableQualities,
+            selectedQualityId: selectedQualityId,
+          );
+          if (picked != null && context.mounted) {
+            onSelectQuality(picked);
+          }
+        }
       case 'engine':
         await showPlayerEngineDialog(context: context, ref: ref);
       case 'hwdec':
@@ -215,6 +242,152 @@ Future<void> executeSharedPlayerMoreAction({
   } finally {
     if (context.mounted) onScheduleAutoHide();
   }
+}
+
+/// Prompts source-driven quality/size confirmation and enqueues [video] for offline download.
+Future<void> promptAndEnqueueVideoDownload({
+  required BuildContext context,
+  required WidgetRef ref,
+  required VideoItem video,
+  ResolvedPlaybackSource? preResolvedSource,
+}) async {
+  final existing = ref
+      .read(downloadsStoreProvider)
+      .tasks
+      .where((t) => t.videoId == video.id)
+      .firstOrNull;
+  if (existing != null) {
+    ZakoToast.show(
+      context,
+      existing.isCompleted ? '该视频已下载完成' : '视频正在下载队列中',
+    );
+    return;
+  }
+
+  final probeService = ref.read(downloadProbeServiceProvider);
+  final supportsQuality = probeService.supportsQualitySelectionFor(video);
+  final preQualities =
+      (preResolvedSource != null && !preResolvedSource.isLocalFile)
+      ? preResolvedSource.qualities
+      : const <StreamQualityOption>[];
+  final preUrl = (preResolvedSource != null && !preResolvedSource.isLocalFile)
+      ? (preResolvedSource.selectedNode?.url ?? preResolvedSource.uriOrPath)
+      : null;
+  final preHeaders =
+      (preResolvedSource != null && !preResolvedSource.isLocalFile)
+      ? preResolvedSource.headers
+      : const <String, String>{};
+  final preBytes =
+      (preResolvedSource != null && !preResolvedSource.isLocalFile)
+      ? preResolvedSource.estimatedBytes
+      : null;
+
+  ZakoDownloadProbeSnapshot toSnapshot(DownloadProbeResult r) =>
+      ZakoDownloadProbeSnapshot(
+        supportsQualitySelection: r.supportsQualitySelection,
+        qualities: [
+          for (final q in r.qualities)
+            ZakoDownloadQualityChoice(
+              id: q.id,
+              label: q.label,
+              url: q.url,
+              estimatedBytes: q.estimatedBytes,
+              isAuto: q.isAuto,
+            ),
+        ],
+        resolvedUrl: r.resolvedUrl,
+        headers: r.headers,
+        estimatedBytes: r.estimatedBytes,
+      );
+
+  ZakoDownloadProbeSnapshot? initialSnapshot;
+  final preConcrete = [for (final q in preQualities) if (!q.isAuto) q];
+  if ((supportsQuality && preConcrete.length > 1) ||
+      (!supportsQuality && preBytes != null && preBytes > 0)) {
+    initialSnapshot = toSnapshot(
+      DownloadProbeResult(
+        supportsQualitySelection: supportsQuality && preConcrete.length > 1,
+        qualities: preQualities,
+        resolvedUrl: preConcrete.firstOrNull?.url ?? preUrl,
+        headers: preHeaders,
+        estimatedBytes: preConcrete.firstOrNull?.estimatedBytes ?? preBytes,
+      ),
+    );
+  }
+
+  VideoItem? detailVideo;
+  final confirmed = await showZakoDownloadConfirmDialog(
+    context: context,
+    videoTitle: video.title,
+    supportsQualitySelection: supportsQuality,
+    initialSnapshot: initialSnapshot,
+    onProbe: () async {
+      final probed = await probeService.probeForDownload(
+        video: video,
+        preResolvedQualities: preQualities,
+        preResolvedUrl: preUrl,
+        preResolvedHeaders: preHeaders,
+        preResolvedEstimatedBytes: preBytes,
+      );
+      detailVideo = probed.resolvedVideo;
+      return toSnapshot(probed);
+    },
+  );
+  if (confirmed == null || !context.mounted) return;
+  ref.read(downloadsStoreProvider.notifier).addDownload(
+    detailVideo ?? video,
+    qualityLabel: confirmed.qualityLabel,
+    selectedQualityUrl: confirmed.selectedUrl,
+    extraHeaders: confirmed.headers,
+    estimatedBytes: confirmed.estimatedBytes,
+  );
+  ZakoToast.show(context, '已加入下载队列');
+}
+
+/// Opens the stream quality selector dialog and returns the selected quality ID.
+Future<String?> showStreamQualityDialog({
+  required BuildContext context,
+  required List<StreamQualityOption> qualities,
+  required String? selectedQualityId,
+}) {
+  final tokens = AppTokens.of(context);
+  final effectiveId = selectedQualityId ?? qualities.firstOrNull?.id;
+  return showDialog<String>(
+    context: context,
+    barrierColor: tokens.overlayScrimColor,
+    builder: (dialogContext) => ZakoDialogShell(
+      title: '选择画质',
+      content: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: tokens.dialogMaxWidth * 0.9),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final quality in qualities)
+                ZakoDialogOptionTile(
+                  title: quality.label,
+                  subtitle: quality.isAuto
+                      ? '根据网络自动选择'
+                      : (quality.estimatedBytes != null &&
+                              quality.estimatedBytes! > 0
+                          ? '约 ${StorageByteFormatter.formatBytes(quality.estimatedBytes!)}'
+                          : null),
+                  selected: quality.id == effectiveId,
+                  onTap: () => Navigator.of(dialogContext).pop(quality.id),
+                ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        ZakoButton(
+          label: '关闭弹窗',
+          variant: ZakoButtonVariant.ghost,
+          onPressed: () => Navigator.of(dialogContext).pop(),
+        ),
+      ],
+    ),
+  );
 }
 
 /// Opens the playback speed selector dialog and returns the selected speed.

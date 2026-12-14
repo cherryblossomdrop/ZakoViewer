@@ -8,6 +8,12 @@ export 'src/catalog_repository.dart'
         remoteVideosCacheProvider,
         trendingVideosProvider,
         videosByIdProvider;
+export 'src/download_probe_service.dart'
+    show
+        DownloadProbeResult,
+        DownloadProbeService,
+        downloadProbeServiceProvider,
+        selectQualityUrlFromResolved;
 export 'src/downloads_store_notifier.dart'
     show
         completedDownloadsProvider,

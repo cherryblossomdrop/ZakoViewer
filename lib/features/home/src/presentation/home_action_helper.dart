@@ -5,6 +5,7 @@ import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
+import '../../../../shared/widgets/download_confirm_dialog.dart';
 import '../../../../shared/widgets/folder_tree_dialog.dart';
 import '../../../../shared/widgets/local_file_info_dialog.dart';
 import '../../../../shared/widgets/video_action_menu.dart';
@@ -145,10 +146,22 @@ abstract final class HomeFeedHelpers {
     Offset? globalPosition,
   }) {
     final isCached = completedTask != null;
+    final hasDownloadTask = isCached ||
+        ref.read(downloadsStoreProvider).tasks.any((t) => t.videoId == item.id);
     final excluded = {
       BaseVideoMenuAction.batchSelect,
       if (!isCached) BaseVideoMenuAction.fileInfo,
     };
+
+    final extraActions = <VideoMenuAction>[
+      if (!hasDownloadTask)
+        VideoMenuAction(
+          id: 'offline_download',
+          label: '离线下载',
+          icon: AppIcons.of(context).downloadOffline,
+          onSelected: () => _confirmAndDownload(context, ref, item),
+        ),
+    ];
 
     final deleteAction = isCached
         ? VideoMenuAction(
@@ -223,7 +236,52 @@ abstract final class HomeFeedHelpers {
       subtitle: subtitleParts.isEmpty ? null : subtitleParts.join(' · '),
       excluded: excluded,
       onBaseAction: onBaseAction,
+      extraActions: extraActions,
       destructiveAction: deleteAction,
     );
+  }
+
+  static Future<void> _confirmAndDownload(
+    BuildContext context,
+    WidgetRef ref,
+    VideoItem item,
+  ) async {
+    final probeService = ref.read(downloadProbeServiceProvider);
+    final supportsQuality = probeService.supportsQualitySelectionFor(item);
+    VideoItem? detailVideo;
+    final confirmed = await showZakoDownloadConfirmDialog(
+      context: context,
+      videoTitle: item.title,
+      supportsQualitySelection: supportsQuality,
+      onProbe: () async {
+        final probed = await probeService.probeForDownload(video: item);
+        detailVideo = probed.resolvedVideo;
+        return ZakoDownloadProbeSnapshot(
+          supportsQualitySelection: probed.supportsQualitySelection,
+          qualities: [
+            for (final q in probed.qualities)
+              ZakoDownloadQualityChoice(
+                id: q.id,
+                label: q.label,
+                url: q.url,
+                estimatedBytes: q.estimatedBytes,
+                isAuto: q.isAuto,
+              ),
+          ],
+          resolvedUrl: probed.resolvedUrl,
+          headers: probed.headers,
+          estimatedBytes: probed.estimatedBytes,
+        );
+      },
+    );
+    if (confirmed == null || !context.mounted) return;
+    ref.read(downloadsStoreProvider.notifier).addDownload(
+      detailVideo ?? item,
+      qualityLabel: confirmed.qualityLabel,
+      selectedQualityUrl: confirmed.selectedUrl,
+      extraHeaders: confirmed.headers,
+      estimatedBytes: confirmed.estimatedBytes,
+    );
+    ZakoToast.show(context, '已加入下载队列');
   }
 }

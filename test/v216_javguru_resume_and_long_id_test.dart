@@ -47,7 +47,10 @@ class _CountingHlsResolver implements StreamLineResolver {
   double? lookupCachedDurationSeconds(String rawLineUrl) => null;
   @override
   Future<ResolvedStreamResult?> resolve(
-    VideoStreamLine line, {CancelToken? cancelToken, bool forceRefresh = false,
+    VideoStreamLine line, {
+    CancelToken? cancelToken,
+    bool forceRefresh = false,
+    int? durationSeconds,
   }) {
     forceRefreshCalls.add(forceRefresh);
     return onResolve(line, cancelToken, forceRefresh);
@@ -180,7 +183,7 @@ void main() {
       var resolveRound = 0;
       final resolver = _CountingHlsResolver((line, cancelToken, forceRefresh) async {
         resolveRound++;
-        return (
+        return ResolvedStreamResult(
           url: '$baseUrl/master.m3u8?tok=v$resolveRound',
           headers: const {'User-Agent': 'ZakoTestUA/1.0', 'Referer': 'https://embed.example/', 'Origin': 'https://embed.example'},
         );
@@ -335,7 +338,10 @@ void main() {
       final resolver = _CountingHlsResolver((line, cancelToken, forceRefresh) async {
         resolveCount++;
         returnHtmlPlaylist = resolveCount == 1;
-        return (url: '$baseUrl/bad.m3u8?try=$resolveCount', headers: const {'Referer': 'https://embed.example/'});
+        return ResolvedStreamResult(
+          url: '$baseUrl/bad.m3u8?try=$resolveCount',
+          headers: const {'Referer': 'https://embed.example/'},
+        );
       });
 
       final container = ProviderContainer(
@@ -378,6 +384,12 @@ void main() {
       dio.interceptors.add(
         InterceptorsWrapper(
           onRequest: (options, handler) {
+            if (options.uri.path.endsWith('.m3u8')) {
+              handler.resolve(
+                Response<String>(requestOptions: options, statusCode: 404, data: ''),
+              );
+              return;
+            }
             hits++;
             handler.resolve(
               Response<String>(

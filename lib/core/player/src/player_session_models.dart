@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 
 import 'package:zako_viewer/core/platform/platform_api.dart';
+import 'package:zako_viewer/data/source/source_api.dart' show StreamQualityOption;
 
 /// Contract for any playback controller that can be paused by global audio exclusion.
 abstract interface class AudioExcludableSession {
@@ -87,6 +88,7 @@ class PlayerKernelCallbacks {
     required this.onPlaying,
     required this.onCompleted,
     this.onBuffering,
+    this.onBufferingSpeed,
     this.onVideoSize,
     this.onPreparedChanged,
     this.onPendingSeekFlushed,
@@ -99,6 +101,7 @@ class PlayerKernelCallbacks {
   final void Function(bool playing) onPlaying;
   final void Function() onCompleted;
   final void Function(bool buffering)? onBuffering;
+  final void Function(int? bytesPerSec)? onBufferingSpeed;
   final void Function(PlayerVideoSize size)? onVideoSize;
   final void Function(bool prepared)? onPreparedChanged;
   final void Function(double targetSeconds)? onPendingSeekFlushed;
@@ -114,6 +117,7 @@ PlayerKernelCallbacks buildPlayerKernelCallbacks({
   required ValueChanged<double> onBuffer,
   required ValueChanged<bool> onPlaying,
   required ValueChanged<bool> onBuffering,
+  ValueChanged<int?>? onBufferingSpeed,
   required ValueChanged<PlayerVideoSize> onVideoSize,
   required ValueChanged<bool> onPreparedChanged,
   required ValueChanged<double> onPendingSeekFlushed,
@@ -137,6 +141,11 @@ PlayerKernelCallbacks buildPlayerKernelCallbacks({
     onBuffering: (b) {
       if (isMounted()) onBuffering(b);
     },
+    onBufferingSpeed: onBufferingSpeed == null
+        ? null
+        : (speed) {
+            if (isMounted()) onBufferingSpeed(speed);
+          },
     onVideoSize: (size) {
       if (isMounted()) onVideoSize(size);
     },
@@ -240,7 +249,7 @@ class PlayerSessionArgs {
   int get hashCode => Object.hash(videoId, localPath, forceOnline);
 }
 
-enum PlayerHudKind { play, pause, lock, unlock, seek, brightness, volume, speedBoost }
+enum PlayerHudKind { play, pause, lock, unlock, seek, brightness, volume, speedBoost, quality }
 
 @immutable
 class PlayerHudState {
@@ -260,6 +269,7 @@ class PlayerFullscreenReturnPayload {
     required this.speed,
     required this.aspectIndex,
     this.selectedCdnNode,
+    this.selectedQualityId,
     this.isPlaying = false,
   });
 
@@ -268,6 +278,7 @@ class PlayerFullscreenReturnPayload {
   final double speed;
   final int aspectIndex;
   final String? selectedCdnNode;
+  final String? selectedQualityId;
   final bool isPlaying;
 }
 
@@ -285,6 +296,10 @@ class PlayerSessionState implements PlayerSessionControlView {
     this.scrubSeconds, this.isHorizontalSeeking = false, this.hud,
     this.selectedCdnNode, this.activeNodeLabel, this.softwareBrightnessVeil = false,
     this.isVipLocked = false, this.playbackError,
+    this.availableQualities = const [],
+    this.selectedQualityId,
+    this.bufferingSpeedBytesPerSec,
+    this.resolvedEstimatedBytes,
   });
 
   final PlayerSessionArgs args;
@@ -323,6 +338,22 @@ class PlayerSessionState implements PlayerSessionControlView {
   final double? scrubSeconds;
   final PlayerHudState? hud;
   final String? selectedCdnNode, activeNodeLabel, playbackError;
+  final List<StreamQualityOption> availableQualities;
+  final String? selectedQualityId;
+  final int? bufferingSpeedBytesPerSec;
+  final int? resolvedEstimatedBytes;
+
+  StreamQualityOption? get activeQuality {
+    if (availableQualities.isEmpty) return null;
+    if (selectedQualityId != null) {
+      for (final q in availableQualities) {
+        if (q.id == selectedQualityId) return q;
+      }
+    }
+    return availableQualities.first;
+  }
+
+  String? get activeQualityLabel => activeQuality?.label;
 
   @override
   bool get isOverlayVisible => showControls;
@@ -350,6 +381,13 @@ class PlayerSessionState implements PlayerSessionControlView {
     bool? isHorizontalSeeking, PlayerHudState? hud, bool clearHud = false,
     String? selectedCdnNode, String? activeNodeLabel, bool clearActiveNodeLabel = false,
     bool? softwareBrightnessVeil, bool? isVipLocked, String? playbackError, bool clearPlaybackError = false,
+    List<StreamQualityOption>? availableQualities,
+    String? selectedQualityId,
+    bool clearSelectedQualityId = false,
+    int? bufferingSpeedBytesPerSec,
+    bool clearBufferingSpeed = false,
+    int? resolvedEstimatedBytes,
+    bool clearResolvedEstimatedBytes = false,
   }) {
     return PlayerSessionState(
       args: args, isPlaying: isPlaying ?? this.isPlaying,
@@ -373,6 +411,16 @@ class PlayerSessionState implements PlayerSessionControlView {
       softwareBrightnessVeil: softwareBrightnessVeil ?? this.softwareBrightnessVeil,
       isVipLocked: isVipLocked ?? this.isVipLocked,
       playbackError: clearPlaybackError ? null : (playbackError ?? this.playbackError),
+      availableQualities: availableQualities ?? this.availableQualities,
+      selectedQualityId: clearSelectedQualityId
+          ? null
+          : (selectedQualityId ?? this.selectedQualityId),
+      bufferingSpeedBytesPerSec: clearBufferingSpeed
+          ? null
+          : (bufferingSpeedBytesPerSec ?? this.bufferingSpeedBytesPerSec),
+      resolvedEstimatedBytes: clearResolvedEstimatedBytes
+          ? null
+          : (resolvedEstimatedBytes ?? this.resolvedEstimatedBytes),
     );
   }
 }

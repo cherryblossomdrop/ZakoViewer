@@ -8,6 +8,7 @@ export 'src/playback_queue_provider.dart'
 export 'src/playback_source_coordinator.dart'
     show
         PlaybackSourceCoordinator,
+        ResolvedPlaybackSource,
         playbackSourceCoordinatorProvider;
 export 'src/media_kit_player_kernel.dart'
     show MediaKitPlayerKernel, PlayerKernel, PlayerKernelFactory;

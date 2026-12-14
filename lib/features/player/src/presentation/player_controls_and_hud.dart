@@ -48,6 +48,44 @@ class SpeedBadge extends StatelessWidget {
   }
 }
 
+/// Translucent borderless pill displaying active stream quality (e.g. `1080P`).
+class QualityBadge extends StatelessWidget {
+  const QualityBadge({
+    super.key,
+    required this.label,
+    required this.onTap,
+  });
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
+    final theme = Theme.of(context);
+
+    return ZakoCard(
+      borderRadius: BorderRadius.circular(tokens.pillRadius),
+      backgroundColor: tokens.badgeBgColor.withValues(alpha: 0.56),
+      borderColor: tokens.transparent,
+      borderWidth: 0,
+      shadows: const [],
+      padding: EdgeInsets.symmetric(
+        horizontal: tokens.sm,
+        vertical: tokens.xs,
+      ),
+      onTap: onTap,
+      child: Text(
+        label,
+        style: theme.textTheme.labelMedium?.copyWith(
+          color: tokens.badgeFgColor,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+}
+
 /// Left-center circular screen lock/unlock button shared by inline & fullscreen players.
 class PlayerLockOverlayButton extends StatelessWidget {
   const PlayerLockOverlayButton({
@@ -291,6 +329,8 @@ class PlayerBottomControls extends StatelessWidget {
     required this.onSeekEnd,
     required this.onOpenSpeedDialog,
     required this.onToggleFullscreen,
+    this.qualityLabel,
+    this.onOpenQualityDialog,
     this.onSkipPrevious,
     this.onSkipNext,
     this.onRotateOrientation,
@@ -309,6 +349,8 @@ class PlayerBottomControls extends StatelessWidget {
   final ValueChanged<double> onSeekEnd;
   final VoidCallback onOpenSpeedDialog;
   final VoidCallback onToggleFullscreen;
+  final String? qualityLabel;
+  final VoidCallback? onOpenQualityDialog;
   final VoidCallback? onSkipPrevious;
   final VoidCallback? onSkipNext;
   final VoidCallback? onRotateOrientation;
@@ -388,6 +430,13 @@ class PlayerBottomControls extends StatelessWidget {
                     ),
                   ),
                   SizedBox(width: gap),
+                  if (qualityLabel != null && onOpenQualityDialog != null) ...[
+                    QualityBadge(
+                      label: qualityLabel!,
+                      onTap: onOpenQualityDialog!,
+                    ),
+                    SizedBox(width: gap),
+                  ],
                   SpeedBadge(
                     speed: speed,
                     onTap: onOpenSpeedDialog,

@@ -59,6 +59,7 @@ mixin PlayerSessionControlMixin<S extends PlayerSessionControlView> on Notifier<
     double? currentSeconds, double? bufferedSeconds, bool? isPrepared,
     PlayerVideoSize? videoSize, double? scrubSeconds, bool clearScrub = false,
     bool? isHorizontalSeeking, PlayerHudState? hud, bool clearHud = false,
+    int? bufferingSpeedBytesPerSec, bool clearBufferingSpeed = false,
   });
 
   @protected
@@ -93,7 +94,14 @@ mixin PlayerSessionControlMixin<S extends PlayerSessionControlView> on Notifier<
         onDuration: onProbedDuration,
         onBuffer: (buf) => updateControlState(bufferedSeconds: buf),
         onPlaying: (playing) => updateControlState(isPlaying: playing),
-        onBuffering: (b) => updateControlState(isBuffering: b),
+        onBuffering: (b) => updateControlState(
+          isBuffering: b,
+          clearBufferingSpeed: !b,
+        ),
+        onBufferingSpeed: (bps) => updateControlState(
+          bufferingSpeedBytesPerSec: bps,
+          clearBufferingSpeed: bps == null,
+        ),
         onVideoSize: (size) => updateControlState(videoSize: size),
         onPreparedChanged: (prepared) => updateControlState(isPrepared: prepared),
         onPendingSeekFlushed: seekBounceGuard.arm,

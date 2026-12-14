@@ -40,6 +40,8 @@ class _TestPlayerKernel implements PlayerKernel {
   @override
   Stream<bool> get bufferingStream => _buffering.stream;
   @override
+  Stream<int?> get bufferingSpeedStream => const Stream.empty();
+  @override
   Stream<bool> get completedStream => _done.stream;
   @override
   Stream<PlayerVideoSize> get videoSizeStream => const Stream.empty();
@@ -397,11 +399,12 @@ void main() {
       expect(first!.url, 'https://cdn.streamhost.example/master.m3u8');
       expect(first.headers['Referer'], 'https://embed.streamhost.example/');
       expect(first.headers['Origin'], 'https://embed.streamhost.example');
-      expect(httpCalls, 3);
+      // 3 embed/redirector hops + 1 HLS variant probe on master.m3u8.
+      expect(httpCalls, 4);
 
       final second = await resolver.resolve(detail.namedLines.first);
       expect(second?.url, first.url);
-      expect(httpCalls, 3);
+      expect(httpCalls, 4);
     });
 
     test('6. Happy-Eyeballs fast startup race cancels slow node & caches winning host', () async {

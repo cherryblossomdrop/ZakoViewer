@@ -31,6 +31,10 @@ PlayerSessionState buildPlayerStateFromAdoptedHandoff({
     isLocalFileOverride: handoff.isLocalFileOverride,
     selectedCdnNode: handoff.selectedCdnNode,
     activeNodeLabel: handoff.activeNodeLabel ?? fallbackNodeLabel,
+    availableQualities: handoff.availableQualities,
+    selectedQualityId: handoff.selectedQualityId,
+    bufferingSpeedBytesPerSec: handoff.bufferingSpeedBytesPerSec,
+    resolvedEstimatedBytes: handoff.resolvedEstimatedBytes,
   );
 }
 
@@ -40,6 +44,7 @@ FullscreenSessionHandoff buildPlayerReturnHandoff({
   required Object fromOwner,
   required String videoId,
   required PlayerSessionState state,
+  ResolvedPlaybackSource? resolvedSource,
 }) {
   return FullscreenSessionHandoff(
     controller: controller,
@@ -55,6 +60,11 @@ FullscreenSessionHandoff buildPlayerReturnHandoff({
     activeNodeLabel: state.activeNodeLabel,
     isLocalFileOverride: state.isLocalFileOverride,
     videoSize: state.videoSize,
+    availableQualities: state.availableQualities,
+    selectedQualityId: state.selectedQualityId,
+    bufferingSpeedBytesPerSec: state.bufferingSpeedBytesPerSec,
+    resolvedEstimatedBytes: state.resolvedEstimatedBytes,
+    resolvedSource: resolvedSource,
   );
 }
 

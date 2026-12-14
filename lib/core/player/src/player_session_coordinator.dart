@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:zako_viewer/core/logger/logger_api.dart';
+import 'package:zako_viewer/data/source/source_api.dart' show StreamQualityOption;
+import 'playback_source_coordinator.dart' show ResolvedPlaybackSource;
 import 'player_kernel_adapter.dart';
 
 /// Snapshot of a live playback session transferred seamlessly between
@@ -24,6 +26,11 @@ class FullscreenSessionHandoff {
     this.activeNodeLabel,
     this.isLocalFileOverride,
     this.videoSize,
+    this.availableQualities = const [],
+    this.selectedQualityId,
+    this.bufferingSpeedBytesPerSec,
+    this.resolvedEstimatedBytes,
+    this.resolvedSource,
   });
 
   final PlayerKernelSessionController controller;
@@ -39,6 +46,11 @@ class FullscreenSessionHandoff {
   final String? activeNodeLabel;
   final bool? isLocalFileOverride;
   final PlayerVideoSize? videoSize;
+  final List<StreamQualityOption> availableQualities;
+  final String? selectedQualityId;
+  final int? bufferingSpeedBytesPerSec;
+  final int? resolvedEstimatedBytes;
+  final ResolvedPlaybackSource? resolvedSource;
 }
 
 class _RegisteredPlaybackSession {

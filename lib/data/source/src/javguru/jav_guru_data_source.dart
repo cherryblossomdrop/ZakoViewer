@@ -9,6 +9,7 @@ import 'package:zako_viewer/data/models/models_api.dart';
 import '../source_filter_catalog.dart';
 import '../video_data_source.dart';
 import 'jav_guru_dom_helpers.dart';
+import 'jav_guru_hls_quality_helper.dart';
 import 'jav_guru_parser.dart';
 import 'jav_guru_stream_resolver.dart';
 
@@ -63,11 +64,46 @@ class JavGuruDataSource extends VideoDataSource {
   bool ownsVideoId(String videoId) => videoId.startsWith('jg_');
 
   @override
+  bool get supportsQualitySelection => true;
+
+  @override
+  Dio? get probeDio => dio;
+
+  @override
   StreamLineResolver? get streamResolver => _streamResolver ??= JavGuruStreamResolver(
         dio: dio,
         clearanceReader: clearanceReader,
         onLog: onLog,
       );
+
+  @override
+  Future<int?> estimateStreamBytes({
+    required String url,
+    Map<String, String> headers = const {},
+    int? durationSeconds,
+    int? bandwidth,
+    CancelToken? cancelToken,
+  }) {
+    final clearance = clearanceReader();
+    final ua = clearance.userAgent.trim().isNotEmpty
+        ? clearance.userAgent.trim()
+        : kDefaultNetworkUserAgent;
+    final cookie = clearance.cookie.trim();
+    final mergedHeaders = <String, String>{
+      'User-Agent': ua,
+      'Referer': '$_cleanBaseUrl/',
+      if (cookie.isNotEmpty) 'Cookie': cookie,
+      ...headers,
+    };
+    return JavGuruHlsQualityHelper.estimateHlsUrlBytes(
+      dio: dio,
+      url: url,
+      headers: mergedHeaders,
+      durationSeconds: durationSeconds,
+      bandwidth: bandwidth,
+      cancelToken: cancelToken,
+    );
+  }
 
   String get _cleanBaseUrl => baseUrl.endsWith('/')
       ? baseUrl.substring(0, baseUrl.length - 1)

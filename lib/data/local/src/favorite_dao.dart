@@ -29,29 +29,6 @@ class FavoriteDao {
         .map((rows) => rows.map(FavoriteItemEntity.fromRow).toList());
   }
 
-  Stream<List<FavoriteItemEntity>> watchItemsInFolder(int folderId) {
-    return _db
-        .customSelect(
-          'SELECT * FROM favorite_items WHERE folderId = ? '
-          'ORDER BY addedAt DESC, id DESC',
-          variables: [Variable.withInt(folderId)],
-          readsFrom: {_db.favoriteItemsTable},
-        )
-        .watch()
-        .map((rows) => rows.map(FavoriteItemEntity.fromRow).toList());
-  }
-
-  Stream<bool> watchIsFavorite(String videoId) {
-    return _db
-        .customSelect(
-          'SELECT COUNT(*) AS cnt FROM favorite_items WHERE videoId = ?',
-          variables: [Variable.withString(videoId)],
-          readsFrom: {_db.favoriteItemsTable},
-        )
-        .watchSingle()
-        .map((row) => row.read<int>('cnt') > 0);
-  }
-
   Future<List<FavoriteFolderEntity>> getAllFolders() async {
     final rows = await _db
         .customSelect(
@@ -95,17 +72,6 @@ class FavoriteDao {
     );
   }
 
-  Future<FavoriteFolderEntity?> getFolderById(int folderId) async {
-    final rows = await _db
-        .customSelect(
-          'SELECT * FROM favorite_folders WHERE id = ? LIMIT 1',
-          variables: [Variable.withInt(folderId)],
-        )
-        .get();
-    if (rows.isEmpty) return null;
-    return FavoriteFolderEntity.fromRow(rows.first);
-  }
-
   Future<int> insertFolder({
     int? parentId,
     required String name,
@@ -135,22 +101,6 @@ class FavoriteDao {
         Variable.withString(newName),
         Variable.withInt(now),
         Variable.withInt(folderId),
-      ],
-    );
-    _db.markTablesUpdated({_db.favoriteFoldersTable});
-  }
-
-  Future<void> moveFolders(List<int> folderIds, int targetParentId) async {
-    if (folderIds.isEmpty) return;
-    final now = DateTime.now().millisecondsSinceEpoch;
-    final placeholders = List.filled(folderIds.length, '?').join(', ');
-    await _db.customUpdate(
-      'UPDATE favorite_folders SET parentId = ?, updatedAt = ? '
-      'WHERE id IN ($placeholders) AND parentId IS NOT NULL',
-      variables: [
-        Variable.withInt(targetParentId),
-        Variable.withInt(now),
-        for (final id in folderIds) Variable.withInt(id),
       ],
     );
     _db.markTablesUpdated({_db.favoriteFoldersTable});
@@ -244,37 +194,6 @@ class FavoriteDao {
     await _db.customUpdate(
       'UPDATE favorite_items SET title = ? WHERE id = ?',
       variables: [Variable.withString(newTitle), Variable.withInt(itemId)],
-    );
-    _db.markTablesUpdated({_db.favoriteItemsTable});
-  }
-
-  Future<void> moveItems(List<int> itemIds, int targetFolderId) async {
-    if (itemIds.isEmpty) return;
-    final placeholders = List.filled(itemIds.length, '?').join(', ');
-    await _db.customUpdate(
-      'UPDATE favorite_items SET folderId = ? WHERE id IN ($placeholders)',
-      variables: [
-        Variable.withInt(targetFolderId),
-        for (final id in itemIds) Variable.withInt(id),
-      ],
-    );
-    _db.markTablesUpdated({_db.favoriteItemsTable});
-  }
-
-  Future<void> deleteItemsByIds(List<int> itemIds) async {
-    if (itemIds.isEmpty) return;
-    final placeholders = List.filled(itemIds.length, '?').join(', ');
-    await _db.customUpdate(
-      'DELETE FROM favorite_items WHERE id IN ($placeholders)',
-      variables: [for (final id in itemIds) Variable.withInt(id)],
-    );
-    _db.markTablesUpdated({_db.favoriteItemsTable});
-  }
-
-  Future<void> deleteItem(int folderId, String videoId) async {
-    await _db.customUpdate(
-      'DELETE FROM favorite_items WHERE folderId = ? AND videoId = ?',
-      variables: [Variable.withInt(folderId), Variable.withString(videoId)],
     );
     _db.markTablesUpdated({_db.favoriteItemsTable});
   }

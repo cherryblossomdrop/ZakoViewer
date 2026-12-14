@@ -205,26 +205,6 @@ class ZakoDialogShell extends StatelessWidget {
   }
 }
 
-/// Shows a width-bounded dialog constrained by [AppTokens.dialogMaxWidth].
-Future<T?> showZakoDialog<T>({
-  required BuildContext context,
-  required WidgetBuilder builder,
-  bool barrierDismissible = true,
-}) {
-  final tokens = AppTokens.of(context);
-  return showDialog<T>(
-    context: context,
-    barrierDismissible: barrierDismissible,
-    barrierColor: tokens.overlayScrimColor,
-    builder: (dialogContext) => Center(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: tokens.dialogMaxWidth),
-        child: builder(dialogContext),
-      ),
-    ),
-  );
-}
-
 /// Shows a bottom sheet on compact screens (< 600dp) or a centered width-bounded
 /// dialog on wider screens, enforcing [AppTokens.sheetMaxWidth].
 Future<T?> showZakoAdaptiveOverlay<T>({

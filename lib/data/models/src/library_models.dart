@@ -135,8 +135,6 @@ class DownloadTask {
       !isCompleted &&
       (status == 'FAILED' || status == 'ERROR' || errorMessage.isNotEmpty);
 
-  bool get isStopped => isPaused || isError;
-
   DownloadTask copyWith({
     String? videoId,
     String? title,

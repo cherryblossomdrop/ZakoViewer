@@ -61,11 +61,6 @@ class DownloadsStoreState {
   const DownloadsStoreState({required this.tasks});
 
   final List<DownloadTask> tasks;
-
-  Set<String> get completedVideoIds => {
-    for (final task in tasks)
-      if (task.isCompleted) task.videoId,
-  };
 }
 
 /// Manages active, paused, and completed offline download tasks.

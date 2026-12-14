@@ -116,7 +116,7 @@ Future<void> showAdaptiveVideoActionMenu({
   VideoMenuAction? destructiveAction,
 }) {
   if (globalPosition != null) {
-    return showStandardVideoContextMenu(
+    return _showStandardVideoContextMenu(
       context: context,
       globalPosition: globalPosition,
       title: title,
@@ -126,7 +126,7 @@ Future<void> showAdaptiveVideoActionMenu({
       destructiveAction: destructiveAction,
     );
   }
-  return showStandardVideoActionSheet(
+  return _showStandardVideoActionSheet(
     context: context,
     title: title,
     subtitle: subtitle,
@@ -138,7 +138,7 @@ Future<void> showAdaptiveVideoActionMenu({
 }
 
 /// Displays the unified Zygote video action menu as MD3 bottom sheet or WinUI flyout.
-Future<void> showStandardVideoActionSheet({
+Future<void> _showStandardVideoActionSheet({
   required BuildContext context,
   required String title,
   String? subtitle,
@@ -266,7 +266,7 @@ const Set<BaseVideoMenuAction> _kBatchDefaultExcluded = {
 };
 
 /// Displays the unified Zygote video action menu anchored near [globalPosition].
-Future<void> showStandardVideoContextMenu({
+Future<void> _showStandardVideoContextMenu({
   required BuildContext context,
   required Offset globalPosition,
   required String title,

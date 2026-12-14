@@ -242,14 +242,6 @@ class DownloadDao {
     _db.markTablesUpdated({_db.downloadsTable});
   }
 
-  Future<void> updateStatus(String videoId, String status) async {
-    await _db.customUpdate(
-      'UPDATE downloads SET status = ? WHERE videoId = ?',
-      variables: [Variable.withString(status), Variable.withString(videoId)],
-    );
-    _db.markTablesUpdated({_db.downloadsTable});
-  }
-
   Future<void> updateSavePath(String videoId, String savePath) async {
     await _db.customUpdate(
       'UPDATE downloads SET savePath = ? WHERE videoId = ?',

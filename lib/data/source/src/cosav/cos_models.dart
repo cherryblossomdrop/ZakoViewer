@@ -83,11 +83,6 @@ class CosComment {
           ? username!
           : (nickname ?? '匿名用户');
 
-  String get displayAvatar =>
-      (userAvatar != null && userAvatar!.isNotEmpty)
-          ? userAvatar!
-          : (avatar ?? '');
-
   String get displayContent =>
       (comment != null && comment!.isNotEmpty)
           ? comment!

@@ -6,8 +6,6 @@ import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/share/share_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
 import '../../../../shared/widgets/zako_button.dart';
-import '../../../../shared/widgets/zako_page_topbar.dart';
-import '../../../../shared/widgets/zako_shell_scaffold.dart';
 import '../../../../shared/widgets/zako_toast.dart';
 import 'settings_tile_widgets.dart';
 
@@ -23,22 +21,13 @@ class ShareSettingsPage extends ConsumerWidget {
     final colorScheme = theme.colorScheme;
     final settings = ref.watch(settingsProvider);
     final notifier = ref.read(settingsProvider.notifier);
-    final bottomInset = ZakoShellInsets.bottomOf(context);
 
     final sampleText = ShareCipherCodec.encode('55519');
 
-    return Scaffold(
-      backgroundColor: tokens.surfaceColor,
-      appBar: const ZakoPageTopBar(title: '分享设置'),
-      body: ListView(
-        padding: EdgeInsets.fromLTRB(
-          tokens.lg,
-          tokens.md,
-          tokens.lg,
-          bottomInset + tokens.xl,
-        ),
-        children: [
-          SettingsGroupColumn(
+    return SettingsPageScaffold(
+      title: '分享设置',
+      children: [
+        SettingsGroupColumn(
             title: '链接分享',
             children: [
               SettingsSwitchTile(
@@ -104,8 +93,7 @@ class ShareSettingsPage extends ConsumerWidget {
               ),
             ],
           ),
-        ],
-      ),
+      ],
     );
   }
 }

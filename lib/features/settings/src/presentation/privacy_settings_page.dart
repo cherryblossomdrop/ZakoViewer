@@ -5,8 +5,6 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
-import '../../../../shared/widgets/zako_page_topbar.dart';
-import '../../../../shared/widgets/zako_shell_scaffold.dart';
 import '../../../../shared/widgets/zako_toast.dart';
 import 'settings_tile_widgets.dart';
 
@@ -21,20 +19,11 @@ class PrivacySettingsPage extends ConsumerWidget {
     final hasEverUnlocked = ref.watch(hasEverUnlockedProvider);
     final settings = ref.watch(settingsProvider);
     final notifier = ref.read(settingsProvider.notifier);
-    final bottomInset = ZakoShellInsets.bottomOf(context);
 
-    return Scaffold(
-      backgroundColor: tokens.surfaceColor,
-      appBar: const ZakoPageTopBar(title: '隐私设置'),
-      body: ListView(
-        padding: EdgeInsets.fromLTRB(
-          tokens.lg,
-          tokens.md,
-          tokens.lg,
-          bottomInset + tokens.xl,
-        ),
-        children: [
-          if (!hasEverUnlocked)
+    return SettingsPageScaffold(
+      title: '隐私设置',
+      children: [
+        if (!hasEverUnlocked)
             SettingsGroupColumn(
               title: '阅读隐私',
               children: [
@@ -103,7 +92,6 @@ class PrivacySettingsPage extends ConsumerWidget {
                 ),
               ],
             ),
-            SizedBox(height: tokens.sectionGap),
             SettingsGroupColumn(
               title: '资讯模式',
               children: [
@@ -117,8 +105,7 @@ class PrivacySettingsPage extends ConsumerWidget {
               ],
             ),
           ],
-        ],
-      ),
+      ],
     );
   }
 }

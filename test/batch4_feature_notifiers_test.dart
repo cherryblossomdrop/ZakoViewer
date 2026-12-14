@@ -179,7 +179,7 @@ void main() {
       );
 
       detailNotifier.beginScrub(100);
-      detailNotifier.updateScrub(120);
+      detailNotifier.beginScrub(120);
       expect(container.read(videoDetailSessionProvider('v01')).displaySeconds, 120);
       detailNotifier.commitScrub(125);
       expect(container.read(videoDetailSessionProvider('v01')).currentSeconds, 125);

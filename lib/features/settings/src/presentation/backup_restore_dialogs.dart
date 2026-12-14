@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as path;
@@ -10,8 +9,7 @@ import '../../../../shared/widgets/zako_adaptive_overlay.dart';
 import '../../../../shared/widgets/zako_button.dart';
 import '../../../../shared/widgets/zako_card.dart';
 import '../../../../shared/widgets/zako_confirm_dialog.dart';
-import '../../../../shared/widgets/zako_controls.dart';
-import '../../../../shared/widgets/zako_toast.dart';
+import '../../../../shared/widgets/zako_task_dialogs.dart';
 import '../application/backup_restore_notifier.dart';
 
 /// Non-dismissible progress modal blocking accidental back/dismiss during large
@@ -26,69 +24,20 @@ class BackupProgressDialog extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final tokens = AppTokens.of(context);
     final icons = AppIcons.of(context);
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
     final statusText = ref.watch(backupRestoreProvider.select((s) => s.statusText));
     final detail = ref.watch(backupRestoreProvider.select((s) => s.progressDetail));
     final progress = ref.watch(backupRestoreProvider.select((s) => s.progress));
     final percent = (progress * 100).clamp(0, 100).round();
 
-    return PopScope(
-      canPop: false,
-      child: ZakoDialogShell(
-        icon: icons.backup,
-        title: title,
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    statusText.isEmpty ? '正在处理归档…' : statusText,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      fontWeight: tokens.emphasisWeight,
-                    ),
-                  ),
-                ),
-                SizedBox(width: tokens.sm),
-                Text(
-                  '$percent%',
-                  style: theme.textTheme.labelLarge?.copyWith(
-                    color: colorScheme.primary,
-                    fontWeight: tokens.headingWeight,
-                  ),
-                ),
-              ],
-            ),
-            SizedBox(height: tokens.md),
-            ZakoProgressBar(value: progress > 0.01 ? progress : null),
-            if (detail.trim().isNotEmpty) ...[
-              SizedBox(height: tokens.sm),
-              Text(
-                detail,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  fontFamily: 'monospace',
-                  color: colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ],
-            SizedBox(height: tokens.md),
-            Text(
-              '请勿关闭应用或切换后台，较大归档处理可能需要数十秒…',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ],
-        ),
-        actions: const [],
-      ),
+    return ZakoBlockingProgressDialog(
+      icon: icons.backup,
+      title: title,
+      stageText: statusText.isEmpty ? '正在处理归档…' : statusText,
+      trailingLabel: '$percent%',
+      progressValue: progress > 0.01 ? progress : null,
+      detailText: detail,
+      footerHint: '请勿关闭应用或切换后台，较大归档处理可能需要数十秒…',
     );
   }
 }
@@ -216,93 +165,24 @@ Future<void> showBackupExportResultDialog({
     );
   }
 
-  final shareLabel = bridge.supportsSystemShareSheet ? '分享备份' : '打开目录';
-  return showDialog<void>(
+  return showZakoFileExportResultDialog(
     context: context,
-    barrierColor: tokens.overlayScrimColor,
-    builder: (dialogContext) => ZakoDialogShell(
-      icon: icons.backup,
-      title: '备份导出成功',
-      titleTrailing: ZakoIconButton(
-        icon: icons.close,
-        tooltip: '关闭弹窗',
-        iconSize: tokens.iconMd,
-        iconColor: colorScheme.onSurfaceVariant,
-        buttonSize: tokens.filterButtonSize,
-        onPressed: () => Navigator.of(dialogContext).pop(),
+    icon: icons.backup,
+    title: '备份导出成功',
+    displayPath: displayPath,
+    shareTarget: shareTarget,
+    bridge: bridge,
+    mimeType: 'application/zip',
+    shareSheetLabel: '分享备份',
+    shareTitle: '分享备份归档',
+    shareFailureToast: '未找到可分享备份的系统应用',
+    copyToast: '已复制备份路径',
+    headerWidget: Text(
+      '收藏目录 ${result!.folderCount} 个 · 收藏视频 ${result.favoriteItemCount} 条 · '
+      '封面 ${result.coverCount} 张 · 离线视频 ${result.videoCount} 个',
+      style: theme.textTheme.bodySmall?.copyWith(
+        color: colorScheme.onSurfaceVariant,
       ),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            '收藏目录 ${result!.folderCount} 个 · 收藏视频 ${result.favoriteItemCount} 条 · '
-            '封面 ${result.coverCount} 张 · 离线视频 ${result.videoCount} 个',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: colorScheme.onSurfaceVariant,
-            ),
-          ),
-          SizedBox(height: tokens.sm),
-          ZakoCard(
-            borderRadius: BorderRadius.circular(tokens.cardInnerRadius),
-            backgroundColor: tokens.controlFillColor,
-            padding: EdgeInsets.all(tokens.sm),
-            onTap: () async {
-              await Clipboard.setData(ClipboardData(text: displayPath));
-              if (dialogContext.mounted) {
-                ZakoToast.show(dialogContext, '已复制备份路径');
-              }
-            },
-            child: Row(
-              children: [
-                Expanded(
-                  child: SelectableText(
-                    displayPath,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      fontFamily: 'monospace',
-                      color: colorScheme.primary,
-                    ),
-                  ),
-                ),
-                SizedBox(width: tokens.xs),
-                Icon(icons.copy, size: tokens.iconSm, color: colorScheme.primary),
-              ],
-            ),
-          ),
-        ],
-      ),
-      actions: [
-        ZakoButton(
-          label: '复制路径',
-          variant: ZakoButtonVariant.tonal,
-          compact: true,
-          expand: true,
-          onPressed: () async {
-            await Clipboard.setData(ClipboardData(text: displayPath));
-            if (dialogContext.mounted) {
-              ZakoToast.show(dialogContext, '已复制备份路径');
-            }
-          },
-        ),
-        ZakoButton(
-          label: shareLabel,
-          variant: ZakoButtonVariant.filled,
-          compact: true,
-          expand: true,
-          onPressed: () async {
-            Navigator.of(dialogContext).pop();
-            final ok = await bridge.shareExportedFile(
-              shareTarget: shareTarget,
-              mimeType: 'application/zip',
-              title: '分享备份归档',
-            );
-            if (!ok && context.mounted) {
-              ZakoToast.show(context, '未找到可分享备份的系统应用');
-            }
-          },
-        ),
-      ],
-      singleRowActions: true,
     ),
   );
 }

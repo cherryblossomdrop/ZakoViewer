@@ -8,8 +8,6 @@ import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
 import '../../../../shared/widgets/zako_button.dart';
-import '../../../../shared/widgets/zako_page_topbar.dart';
-import '../../../../shared/widgets/zako_shell_scaffold.dart';
 import '../../../../shared/widgets/zako_toast.dart';
 import '../../../downloads/downloads_api.dart';
 import 'settings_tile_widgets.dart';
@@ -85,7 +83,6 @@ class _DownloadSettingsPageState extends ConsumerState<DownloadSettingsPage>
     final settings = ref.watch(settingsProvider);
     final sources = ref.watch(dataSourceRegistryProvider).allSources;
     final notifier = ref.read(settingsProvider.notifier);
-    final bottomInset = ZakoShellInsets.bottomOf(context);
 
     final activeDownloadDir = ref.watch(resolvedDownloadDirProvider);
     final optimalBySource = settings.optimalDownloadThreadsBySource;
@@ -103,18 +100,10 @@ class _DownloadSettingsPageState extends ConsumerState<DownloadSettingsPage>
         _buildThreadOption(n, sources, optimalBySource),
     ];
 
-    return Scaffold(
-      backgroundColor: tokens.surfaceColor,
-      appBar: const ZakoPageTopBar(title: '下载设置'),
-      body: ListView(
-        padding: EdgeInsets.fromLTRB(
-          tokens.lg,
-          tokens.md,
-          tokens.lg,
-          bottomInset + tokens.xl,
-        ),
-        children: [
-          SettingsGroupColumn(
+    return SettingsPageScaffold(
+      title: '下载设置',
+      children: [
+        SettingsGroupColumn(
             title: '存储权限',
             children: [
               SettingsSegmentedCard(
@@ -176,9 +165,8 @@ class _DownloadSettingsPageState extends ConsumerState<DownloadSettingsPage>
               ),
             ],
           ),
-          SizedBox(height: tokens.sectionGap),
-          SettingsGroupColumn(
-            title: '下载路径',
+        SettingsGroupColumn(
+          title: '下载路径',
             children: [
               SettingsSegmentedCard(
                 borderRadius: segmentedSettingsRadius(tokens, 0, 2),
@@ -230,8 +218,7 @@ class _DownloadSettingsPageState extends ConsumerState<DownloadSettingsPage>
               ),
             ],
           ),
-        ],
-      ),
+      ],
     );
   }
 

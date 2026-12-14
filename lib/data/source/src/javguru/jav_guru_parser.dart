@@ -5,6 +5,7 @@ import 'package:html/dom.dart';
 import 'package:html/parser.dart' as html_parser;
 
 import 'package:zako_viewer/core/duration/duration_api.dart';
+import 'package:zako_viewer/core/network/network_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'jav_guru_dom_helpers.dart';
 
@@ -28,7 +29,6 @@ abstract final class JavGuruParser {
   );
   static final _iframeVarRegex = RegExp(r'''iframe_url\s*[:=]\s*['"]([^'"]+)['"]''', caseSensitive: false);
   static final _atobRegex = RegExp(r'''atob\(\s*['"]([A-Za-z0-9+/=_-]+)['"]\s*\)''', caseSensitive: false);
-  static final _directMediaRegex = RegExp(r'\.(?:m3u8|mp4|webm|mkv|ts)(?:$|[?#&])', caseSensitive: false);
   static final _searchParamRe = RegExp(r'[?&][a-z]d=', caseSensitive: false);
 
   /// Detects Cloudflare human verification responses from status, headers, or HTML.
@@ -55,19 +55,6 @@ abstract final class JavGuruParser {
         (lower.contains('cf-turnstile') && lower.contains('challenge-platform'));
   }
 
-  /// Encodes a `jav.guru` URL or relative path into a route-safe `jg_` ID.
-  static String encodeVideoId(String rawUrlOrPath) => JavGuruDomHelpers.encodeVideoId(rawUrlOrPath);
-
-  /// Decodes a `jg_`-prefixed route ID back into its relative `jav.guru` path.
-  static String decodeVideoPath(String id) => JavGuruDomHelpers.decodeVideoPath(id);
-
-  /// Reconstructs the canonical detail page URL from a [VideoItem.id].
-  static String buildDetailUrl(String id, {String baseUrl = defaultBaseUrl}) =>
-      JavGuruDomHelpers.buildDetailUrl(id, baseUrl: baseUrl);
-
-  static Future<List<VideoItem>> parseListAsync(String htmlString) =>
-      Isolate.run(() => _parseListSync(htmlString));
-
   static Future<({List<VideoItem> items, bool hasNextPage})> parseListWithPaginationAsync(String htmlString) =>
       Isolate.run(() => _parseListWithPaginationSync(htmlString));
 
@@ -84,9 +71,6 @@ abstract final class JavGuruParser {
 
   static Future<VideoItem?> parseDetailAsync(String id, String htmlString) =>
       Isolate.run(() => _parseDetailSync(id, htmlString));
-
-  static List<VideoItem> _parseListSync(String htmlString) =>
-      htmlString.trim().isEmpty ? const [] : _parseListDocItems(html_parser.parse(htmlString));
 
   static ({List<VideoItem> items, bool hasNextPage}) _parseListWithPaginationSync(String htmlString) {
     if (htmlString.trim().isEmpty) return (items: const [], hasNextPage: false);
@@ -135,7 +119,7 @@ abstract final class JavGuruParser {
     final seenIds = <String>{};
     for (final node in containers) {
       final link = JavGuruDomHelpers.findPrimaryLink(node);
-      final id = encodeVideoId(link?.attributes['href'] ?? '');
+      final id = JavGuruDomHelpers.encodeVideoId(link?.attributes['href'] ?? '');
       if (id.isEmpty || !seenIds.add(id)) continue;
 
       final img = node.querySelector('.imgg img') ?? node.querySelector('img');
@@ -240,7 +224,7 @@ abstract final class JavGuruParser {
     final normalizedDuration = DurationFormatter.format(duration);
     final tagList = List<String>.unmodifiable(tags);
     return VideoItem(
-      id: id.startsWith(JavGuruDomHelpers.idPrefix) ? id : encodeVideoId(id),
+      id: id.startsWith(JavGuruDomHelpers.idPrefix) ? id : JavGuruDomHelpers.encodeVideoId(id),
       title: title.isNotEmpty ? title : id,
       barcode: barcode, author: author,
       viewsCount: JavGuruDomHelpers.parseViewsCount(viewsLabel), viewsLabel: viewsLabel,
@@ -307,7 +291,7 @@ abstract final class JavGuruParser {
         VideoStreamLine(
           name: _inferStreamName(resolvedUrls[i], i),
           url: resolvedUrls[i],
-          isEmbed: !_isDirectMediaUrl(resolvedUrls[i]),
+          isEmbed: !isDirectMediaUrl(resolvedUrls[i]),
         ),
     ];
     return (
@@ -374,7 +358,7 @@ abstract final class JavGuruParser {
       final url = entry.url ?? (remIdx < remaining.length ? remaining[remIdx++] : null);
       if (url == null || !seenUrls.add(url)) continue;
       final name = entry.label.isNotEmpty ? entry.label : _inferStreamName(url, lines.length);
-      lines.add(VideoStreamLine(name: name, url: url, isEmbed: !_isDirectMediaUrl(url)));
+      lines.add(VideoStreamLine(name: name, url: url, isEmbed: !isDirectMediaUrl(url)));
     }
     return lines;
   }
@@ -395,11 +379,6 @@ abstract final class JavGuruParser {
     if (val.startsWith('http://') || val.startsWith('https://')) return val;
     if (val.startsWith('/')) return JavGuruDomHelpers.resolveUrl(val);
     return _tryDecodeBase64(val);
-  }
-
-  static bool _isDirectMediaUrl(String url) {
-    final uri = Uri.tryParse(url);
-    return _directMediaRegex.hasMatch(uri != null ? '${uri.path}?${uri.query}' : url);
   }
 
   static String _inferStreamName(String url, int index) {

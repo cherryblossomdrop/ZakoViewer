@@ -498,8 +498,6 @@ class PlayerSessionNotifier extends Notifier<PlayerSessionState> {
     state = state.copyWith(scrubSeconds: clampPlayerSeekSeconds(seconds, state.totalSeconds));
   }
 
-  void updateScrub(double seconds) => beginScrub(seconds);
-
   void commitScrub(double seconds) {
     if (!_canSeekNow) return;
     _commitSeekTarget(clampPlayerSeekSeconds(seconds, state.totalSeconds));

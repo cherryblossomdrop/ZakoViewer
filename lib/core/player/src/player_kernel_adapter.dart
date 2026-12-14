@@ -337,20 +337,15 @@ class PlayerKernelSessionController implements AudioExcludableSession {
   bool? isLocalFile;
   String? activeNodeLabel;
   double? _pendingSeekSeconds;
-  double _currentPositionSeconds = 0.0;
   double _probedDurationSeconds = 0.0;
   double _bufferedSeconds = 0.0;
   double playbackRate = 1.0;
   PlayerVideoSize? _videoSize;
 
-  bool get isAttached => _kernel != null;
   bool get hasOpened => _opened;
   bool get isPrepared => _isPrepared;
   bool get isPlaying => _isPlaying;
   bool get isBuffering => _isBuffering;
-  double? get pendingSeekSeconds => _pendingSeekSeconds;
-  double get currentPositionSeconds => _currentPositionSeconds;
-  double get probedDurationSeconds => _probedDurationSeconds;
   double get bufferedSeconds => _bufferedSeconds;
   PlayerVideoSize? get videoSize => _videoSize;
   PlayerVideoHandle? get videoController => _kernel?.videoController;
@@ -381,7 +376,6 @@ class PlayerKernelSessionController implements AudioExcludableSession {
     if (!_isPrepared && _pendingSeekSeconds != null) {
       return;
     }
-    _currentPositionSeconds = sec;
     _callbacks?.onPosition(sec);
   }
 
@@ -445,7 +439,6 @@ class PlayerKernelSessionController implements AudioExcludableSession {
       final clamped = _probedDurationSeconds > 0
           ? pending.clamp(0.0, _probedDurationSeconds)
           : math.max(0.0, pending);
-      _currentPositionSeconds = clamped;
       _callbacks?.onPendingSeekFlushed?.call(clamped);
       unawaited(
         _kernel?.seek(Duration(milliseconds: (clamped * 1000).round())),
@@ -530,7 +523,6 @@ class PlayerKernelSessionController implements AudioExcludableSession {
     final clamped = _probedDurationSeconds > 0
         ? safe.clamp(0.0, _probedDurationSeconds)
         : safe;
-    _currentPositionSeconds = clamped;
     unawaited(_kernel?.seek(Duration(milliseconds: (clamped * 1000).round())));
   }
 

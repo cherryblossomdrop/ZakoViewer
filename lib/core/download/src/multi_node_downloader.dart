@@ -74,8 +74,6 @@ class MultiNodeDownloader {
     onLog?.call(level, _tag, message);
   }
 
-  bool isDownloading(String videoId) => _active.containsKey(videoId);
-
   /// Pauses an active download, retaining `.part` and `.meta` for resumption.
   void pauseDownload(String videoId) {
     final control = _active[videoId];

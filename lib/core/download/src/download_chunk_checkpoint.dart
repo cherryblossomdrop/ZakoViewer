@@ -418,69 +418,6 @@ class DownloadChunkCheckpoint {
       ..addAll(retained);
   }
 
-  /// Preserves completed chunks (and completed prefixes of partial chunks),
-  /// coalesces adjacent incomplete intervals, and re-slices them into up to
-  /// [nextThreads] chunks after a server concurrency rejection.
-  static List<DownloadChunk> coalesceAndResliceIncomplete({
-    required List<DownloadChunk> chunks,
-    required int nextThreads,
-    required List<String> fallbackUrls,
-  }) {
-    final completedIntervals = <(int, int)>[];
-    final rawIntervals = <(int, int)>[];
-
-    for (final chunk in chunks) {
-      if (chunk.totalBytes <= 0) continue;
-      if (chunk.isCompleted) {
-        completedIntervals.add((chunk.startByte, chunk.endByte));
-        continue;
-      }
-      if (chunk.downloadedBytes > 0) {
-        completedIntervals.add((chunk.startByte, chunk.nextByte - 1));
-      }
-      if (chunk.nextByte <= chunk.endByte) {
-        rawIntervals.add((chunk.nextByte, chunk.endByte));
-      }
-    }
-
-    final mergedCompleted = _mergeIntervals(completedIntervals);
-    var idx = 0;
-    final completed = <DownloadChunk>[
-      for (final span in mergedCompleted)
-        DownloadChunk(
-          chunkIndex: idx++,
-          startByte: span.$1,
-          endByte: span.$2,
-          downloadedBytes: span.$2 - span.$1 + 1,
-          assignedCdnUrl: fallbackUrls.isEmpty
-              ? ''
-              : fallbackUrls[idx % fallbackUrls.length],
-        ),
-    ];
-
-    if (rawIntervals.isEmpty) {
-      chunks
-        ..clear()
-        ..addAll(completed);
-      return const [];
-    }
-
-    final merged = _mergeIntervals(rawIntervals);
-    final totalRemaining = merged.fold<int>(0, (s, r) => s + (r.$2 - r.$1 + 1));
-    final newIncomplete = partitionByteRanges(
-      ranges: merged,
-      targetSlices: math.min(math.max(1, nextThreads), totalRemaining),
-      startChunkIndex: idx,
-      fallbackUrls: fallbackUrls,
-    );
-
-    chunks
-      ..clear()
-      ..addAll(completed)
-      ..addAll(newIncomplete);
-    return newIncomplete;
-  }
-
   /// Partitions [ranges] evenly into up to [targetSlices] [DownloadChunk] items.
   static List<DownloadChunk> partitionByteRanges({
     required List<(int, int)> ranges,

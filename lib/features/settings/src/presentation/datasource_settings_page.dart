@@ -11,8 +11,6 @@ import 'package:zako_viewer/data/source/source_api.dart';
 import '../../../../shared/widgets/web_challenge_dialog.dart';
 import '../../../../shared/widgets/zako_button.dart';
 import '../../../../shared/widgets/zako_confirm_dialog.dart';
-import '../../../../shared/widgets/zako_page_topbar.dart';
-import '../../../../shared/widgets/zako_shell_scaffold.dart';
 import '../../../../shared/widgets/zako_toast.dart';
 import 'settings_tile_widgets.dart';
 
@@ -94,25 +92,16 @@ class _DataSourceSettingsPageState
     );
     final preferredNode = settings.preferredNodeForSource(settings.activeSourceId);
     final notifier = ref.read(settingsProvider.notifier);
-    final bottomInset = ZakoShellInsets.bottomOf(context);
     final registry = ref.watch(dataSourceRegistryProvider);
     final availableSources = registry.allSources;
     final challengeSources = registry.webChallengeSources;
     final groupItemCount = 3 + challengeSources.length;
     final isNarrow = MediaQuery.sizeOf(context).width < tokens.sheetMaxWidth;
 
-    return Scaffold(
-      backgroundColor: tokens.surfaceColor,
-      appBar: const ZakoPageTopBar(title: '源站设置'),
-      body: ListView(
-        padding: EdgeInsets.fromLTRB(
-          tokens.lg,
-          tokens.md,
-          tokens.lg,
-          bottomInset + tokens.xl,
-        ),
-        children: [
-          SettingsGroupColumn(
+    return SettingsPageScaffold(
+      title: '源站设置',
+      children: [
+        SettingsGroupColumn(
             title: '视频数据源',
             children: [
               SettingsOptionSelectorTile<String>(
@@ -250,9 +239,8 @@ class _DataSourceSettingsPageState
                 ),
             ],
           ),
-          SizedBox(height: tokens.sectionGap),
-          SettingsGroupColumn(
-            title: '流媒体线路',
+        SettingsGroupColumn(
+          title: '流媒体线路',
             children: [
               SettingsSwitchTile(
                 title: '自动测速选优',
@@ -299,8 +287,7 @@ class _DataSourceSettingsPageState
                 ),
             ],
           ),
-        ],
-      ),
+      ],
     );
   }
 }

@@ -186,9 +186,6 @@ class AppIconSet {
   final IconData downloading;
   final IconData downloadDone;
   final IconData watchLaterSelected;
-
-  /// Backwards-compatible alias for [vip].
-  IconData get vipBadge => vip;
 }
 
 /// Centralized semantic icon tokens; feature code must never import raw icon sets.

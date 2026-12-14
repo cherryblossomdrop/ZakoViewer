@@ -89,19 +89,6 @@ class CoverCacheManager {
     ];
   }
 
-  /// Synchronously locates an existing non-empty cached cover file if present.
-  File? findExistingCoverSync(String videoId) {
-    if (cacheDir.isEmpty || videoId.trim().isEmpty) return null;
-    for (final candidate in _candidateCoverFiles(videoId)) {
-      try {
-        if (candidate.existsSync() && candidate.lengthSync() > 0) {
-          return candidate;
-        }
-      } catch (_) {}
-    }
-    return null;
-  }
-
   /// Asynchronously locates an existing non-empty cached cover file (`.jpg`/`.png`).
   Future<File?> findExistingCover(String videoId) async {
     if (cacheDir.isEmpty || videoId.trim().isEmpty) return null;

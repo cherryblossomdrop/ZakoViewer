@@ -4,12 +4,6 @@ import 'package:zako_viewer/core/duration/duration_api.dart';
 import '../../../../core/player/player_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 
-int parseDetailDurationSeconds(String duration) =>
-    parsePlaybackDurationSeconds(duration);
-
-String formatDetailTimestamp(double seconds) =>
-    formatPlaybackTimestamp(seconds);
-
 /// Returns whether [video] has at least one direct or named stream line.
 bool hasPlayableDetailStreams(VideoItem? video) =>
     video != null &&
@@ -209,7 +203,7 @@ applyLoadedRemoteDetailState({
   final applyNode = !kernelHasOpened &&
       state.selectedCdnNode == null &&
       preferredNodeName != null;
-  final parsed = parseDetailDurationSeconds(normalized.duration);
+  final parsed = parsePlaybackDurationSeconds(normalized.duration);
   final nextTotal = parsed > 0 ? parsed.toDouble() : state.totalSeconds;
   final nextState = state.copyWith(
     totalSeconds: nextTotal,
@@ -370,8 +364,8 @@ class VideoDetailSessionState {
   double get bufferedProgress =>
       totalSeconds > 0 ? (bufferedSeconds / totalSeconds).clamp(0.0, 1.0) : 0.0;
 
-  String get formattedCurrent => formatDetailTimestamp(displaySeconds);
-  String get formattedTotal => formatDetailTimestamp(totalSeconds);
+  String get formattedCurrent => formatPlaybackTimestamp(displaySeconds);
+  String get formattedTotal => formatPlaybackTimestamp(totalSeconds);
   String formattedDurationLabel(String fallbackDuration) {
     if (totalSeconds > 0) return formattedTotal;
     final normalized = DurationFormatter.format(fallbackDuration);

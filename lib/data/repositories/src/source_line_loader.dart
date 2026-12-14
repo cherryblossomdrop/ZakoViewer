@@ -25,11 +25,6 @@ class SourceLineLoader {
   final Map<String, Future<List<String>>> _inflight = {};
   final Map<String, DateTime> _failedUntil = {};
 
-  void resetFailureCooldown(String sourceId) {
-    final normalized = sourceId.trim().isEmpty ? 'cosav' : sourceId.trim();
-    _failedUntil.remove(normalized);
-  }
-
   Future<List<String>> ensureLinesLoaded(
     String sourceId, {
     bool forceRetry = false,

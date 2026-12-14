@@ -21,9 +21,6 @@ export '../application/home_feed_notifier.dart'
 
 /// Pure filtering, sorting, and Zygote menu helpers for [HomePage].
 abstract final class HomeFeedHelpers {
-  static int durationToSeconds(String duration) =>
-      parseHomeDurationSeconds(duration);
-
   static String shortPublishDate(String publishDate) {
     final parts = publishDate.split('-');
     return parts.length == 3 ? '${parts[1]}-${parts[2]}' : publishDate;
@@ -50,28 +47,6 @@ abstract final class HomeFeedHelpers {
       isVipEarlyAccess: item.isVip,
       posterSeed: item.posterSeed,
       coverUrl: item.coverUrl,
-    );
-  }
-
-  static List<VideoItem> filterAndSort({
-    required List<VideoItem> catalog,
-    required String searchQuery,
-    required String selectedCategory,
-    String selectedTag = '',
-    required bool includeVip,
-    required HomeTimeRange timeRange,
-    required HomeSortDimension sortDimension,
-    required HomeSortDirection sortDirection,
-  }) {
-    return filterAndSortHomeVideos(
-      catalog: catalog,
-      searchQuery: searchQuery,
-      selectedCategory: selectedCategory,
-      selectedTag: selectedTag,
-      includeVip: includeVip,
-      timeRange: timeRange,
-      sortDimension: sortDimension,
-      sortDirection: sortDirection,
     );
   }
 

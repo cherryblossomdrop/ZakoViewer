@@ -8,6 +8,7 @@ import 'package:zako_viewer/core/webview/webview_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import '../source_filter_catalog.dart';
 import '../video_data_source.dart';
+import 'jav_guru_dom_helpers.dart';
 import 'jav_guru_parser.dart';
 import 'jav_guru_stream_resolver.dart';
 
@@ -125,7 +126,7 @@ class JavGuruDataSource extends VideoDataSource {
     String id, {
     CancelToken? cancelToken,
   }) async {
-    final detailUrl = JavGuruParser.buildDetailUrl(id, baseUrl: _cleanBaseUrl);
+    final detailUrl = JavGuruDomHelpers.buildDetailUrl(id, baseUrl: _cleanBaseUrl);
     final html = await _fetchHtml(detailUrl, cancelToken: cancelToken);
     return JavGuruParser.parseDetailAsync(id, html);
   }

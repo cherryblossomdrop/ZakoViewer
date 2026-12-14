@@ -29,7 +29,6 @@ class PlayerVideoSize {
 
   bool get isValid => width > 0 && height > 0;
   bool get isPortrait => isValid && height > width;
-  bool get isLandscape => !isPortrait;
   double get aspectRatio => isValid ? width / height : (16.0 / 9.0);
 
   @override

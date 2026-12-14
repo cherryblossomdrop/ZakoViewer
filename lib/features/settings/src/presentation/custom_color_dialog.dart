@@ -4,6 +4,7 @@ import 'package:zako_viewer/core/theme/theme_api.dart';
 import '../../../../shared/widgets/zako_adaptive_overlay.dart';
 import '../../../../shared/widgets/zako_button.dart';
 import '../../../../shared/widgets/zako_controls.dart';
+import 'settings_tile_widgets.dart';
 
 /// Shows an HSV custom seed color picker dialog and returns the chosen ARGB int.
 Future<int?> showCustomColorDialog(
@@ -52,11 +53,6 @@ class _CustomColorDialogState extends State<_CustomColorDialog> {
     _value = hsv.value;
   }
 
-  String _formatHex(Color color) {
-    final argb = color.toARGB32() & 0x00FFFFFF;
-    return '#${argb.toRadixString(16).padLeft(6, '0').toUpperCase()}';
-  }
-
   @override
   Widget build(BuildContext context) {
     final tokens = AppTokens.of(context);
@@ -65,7 +61,7 @@ class _CustomColorDialogState extends State<_CustomColorDialog> {
     final colorScheme = theme.colorScheme;
     final previewColor =
         HSVColor.fromAHSV(1.0, _hue, _saturation, _value).toColor();
-    final hexLabel = _formatHex(previewColor);
+    final hexLabel = formatHexColor(previewColor);
 
     return ZakoDialogShell(
       icon: icons.palette,

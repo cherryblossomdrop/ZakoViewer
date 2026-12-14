@@ -1,9 +1,83 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
 import '../../../../shared/widgets/zako_card.dart';
+import '../../../../shared/widgets/zako_confirm_dialog.dart';
 import '../../../../shared/widgets/zako_controls.dart';
 import '../../../../shared/widgets/zako_dropdown.dart';
+import '../../../../shared/widgets/zako_page_topbar.dart';
+import '../../../../shared/widgets/zako_shell_scaffold.dart';
+import '../../../../shared/widgets/zako_toast.dart';
+
+/// Standard scrollable subpage scaffold for settings screens.
+class SettingsPageScaffold extends StatelessWidget {
+  const SettingsPageScaffold({
+    super.key,
+    required this.title,
+    this.actions = const [],
+    required this.children,
+  });
+
+  final String title;
+  final List<Widget> actions;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
+    final bottomInset = ZakoShellInsets.bottomOf(context);
+    return Scaffold(
+      backgroundColor: tokens.surfaceColor,
+      appBar: ZakoPageTopBar(title: title, actions: actions),
+      body: ListView(
+        padding: EdgeInsets.fromLTRB(
+          tokens.lg,
+          tokens.md,
+          tokens.lg,
+          bottomInset + tokens.xl,
+        ),
+        children: [
+          for (var i = 0; i < children.length; i++) ...[
+            if (i > 0) SizedBox(height: tokens.sectionGap),
+            children[i],
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Prompts for confirmation and clears cached images, stream temp files, and network cache.
+Future<void> confirmClearAppCache(
+  BuildContext context,
+  WidgetRef ref,
+  String cacheSizeLabel, {
+  required bool isUnlocked,
+}) async {
+  final sizeLine = (cacheSizeLabel.isNotEmpty && cacheSizeLabel != '0 B')
+      ? '\n\n当前缓存大小：$cacheSizeLabel'
+      : '';
+  final confirmed = await showZakoConfirmDialog(
+    context: context,
+    title: '清理应用缓存',
+    message: isUnlocked
+        ? '确定要清理图片缓存、临时流媒体缓存及网络缓存吗？$sizeLine\n\n（个人设置、收藏夹与已下载的本地视频不会被删除）'
+        : '确定要清理资讯图片缓存及网络临时缓存吗？$sizeLine\n\n（个人设置与已收藏资讯不会被删除）',
+    cancelLabel: '取消操作',
+    confirmLabel: '确认清理',
+  );
+  if (!confirmed || !context.mounted) return;
+  ref.read(settingsProvider.notifier).clearCache();
+  ZakoToast.show(context, '已清理应用缓存');
+}
+
+/// Formats [color] as `#RRGGBB` uppercase hex string.
+String formatHexColor(Color color) {
+  final argb = color.toARGB32() & 0x00FFFFFF;
+  return '#${argb.toRadixString(16).padLeft(6, '0').toUpperCase()}';
+}
 
 /// Computes MD3E segmented or WinUI uniform border radius using design tokens.
 BorderRadius segmentedSettingsRadius(AppTokens tokens, int index, int count) {

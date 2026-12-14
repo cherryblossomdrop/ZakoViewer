@@ -315,8 +315,6 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
   void setMsnModeEnabled(bool value) =>
       _commit(state.copyWith(msnModeEnabled: value));
 
-  void lockToSfwMode() => setMsnModeEnabled(true);
-
   void setCosAvEnabled(bool value) =>
       _commit(state.copyWith(cosAvEnabled: value));
 

@@ -65,8 +65,6 @@ class PlayerSessionCoordinator implements PlaybackSessionRegistry {
   final Set<Object> _aliveOwners = Set<Object>.identity();
   String? _activeAudioSessionId;
 
-  String? get activeAudioSessionId => _activeAudioSessionId;
-
   void registerOwnerAlive(Object owner) {
     _aliveOwners.add(owner);
   }
@@ -74,8 +72,6 @@ class PlayerSessionCoordinator implements PlaybackSessionRegistry {
   void markOwnerDisposed(Object owner) {
     _aliveOwners.remove(owner);
   }
-
-  bool isOwnerAlive(Object owner) => _aliveOwners.contains(owner);
 
   @override
   void registerAudioSession(AudioExcludableSession session) {

@@ -11,9 +11,7 @@ import 'package:zako_viewer/core/theme/theme_api.dart';
 import '../../../../shared/widgets/log_export_result_dialog.dart';
 import '../../../../shared/widgets/zako_adaptive_overlay.dart';
 import '../../../../shared/widgets/zako_button.dart';
-import '../../../../shared/widgets/zako_page_topbar.dart';
 import '../../../../shared/widgets/zako_profile_widgets.dart';
-import '../../../../shared/widgets/zako_shell_scaffold.dart';
 import '../../../../shared/widgets/zako_toast.dart';
 import '../application/diagnostics_and_unlock_notifier.dart';
 import 'settings_tile_widgets.dart';
@@ -151,20 +149,11 @@ class AboutPage extends ConsumerWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final isUnlocked = ref.watch(isAppUnlockedProvider);
-    final bottomInset = ZakoShellInsets.bottomOf(context);
 
-    return Scaffold(
-      backgroundColor: tokens.surfaceColor,
-      appBar: const ZakoPageTopBar(title: '关于应用'),
-      body: ListView(
-        padding: EdgeInsets.fromLTRB(
-          tokens.lg,
-          tokens.md,
-          tokens.lg,
-          bottomInset + tokens.xl,
-        ),
-        children: [
-          SettingsSegmentedCard(
+    return SettingsPageScaffold(
+      title: '关于应用',
+      children: [
+        SettingsSegmentedCard(
             borderRadius: BorderRadius.circular(tokens.heroCardRadius),
             colorOverride: tokens.heroCardColor,
             padding: EdgeInsets.all(tokens.xl),
@@ -211,7 +200,6 @@ class AboutPage extends ConsumerWidget {
               ],
             ),
           ),
-          SizedBox(height: tokens.sectionGap),
           ZakoSettingsGroup(
             title: '项目信息',
             items: [
@@ -248,7 +236,6 @@ class AboutPage extends ConsumerWidget {
               ),
             ],
           ),
-          SizedBox(height: tokens.sectionGap),
           ZakoSettingsGroup(
             title: '诊断与排错',
             items: [
@@ -268,8 +255,7 @@ class AboutPage extends ConsumerWidget {
               ),
             ],
           ),
-        ],
-      ),
+      ],
     );
   }
 }

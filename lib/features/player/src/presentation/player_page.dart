@@ -555,10 +555,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
                           onTogglePlayPause: notifier.togglePlayPause,
                           onSeekChanged: (ratio) {
                             if (session.totalSeconds <= 0) return;
-                            final sec = ratio * session.totalSeconds;
-                            session.scrubSeconds == null
-                                ? notifier.beginScrub(sec)
-                                : notifier.updateScrub(sec);
+                            notifier.beginScrub(ratio * session.totalSeconds);
                           },
                           onSeekEnd: (ratio) {
                             if (session.totalSeconds <= 0) return;

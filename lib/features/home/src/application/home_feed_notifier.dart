@@ -376,9 +376,6 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> {
     if (ref.read(liveNetworkModeProvider)) unawaited(refreshLiveFeed());
   }
 
-  /// Toggles [tag] on or off without mutating [HomeFeedState.searchQuery].
-  void toggleTag(String tag) => selectTag(state.selectedTag == tag ? '' : tag);
-
   void applyFilter({
     String? category,
     String? tag,

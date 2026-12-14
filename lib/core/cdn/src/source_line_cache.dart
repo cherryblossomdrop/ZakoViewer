@@ -269,12 +269,6 @@ class SourceLineCacheNotifier extends Notifier<Map<String, List<String>>> {
     return ref.watch(sourceLineCacheStoreProvider).current;
   }
 
-  List<String> linesFor(String sourceId) {
-    final normalized = sourceId.trim();
-    if (normalized.isEmpty) return const [];
-    return state[normalized] ?? const [];
-  }
-
   void recordLines(String sourceId, Iterable<String> rawNames) {
     final normalizedId = sourceId.trim();
     if (normalizedId.isEmpty) return;

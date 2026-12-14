@@ -42,12 +42,6 @@ class CdnNode {
     return '$speedBps B/s';
   }
 
-  String get displayMetric {
-    if (testSuccess) return '$displayLatency | $displaySpeed';
-    if (isTesting) return '测速中...';
-    return '未测速';
-  }
-
   CdnNode copyWith({
     int? index,
     String? name,

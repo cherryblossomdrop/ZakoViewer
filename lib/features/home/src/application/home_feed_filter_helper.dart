@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:zako_viewer/core/duration/duration_api.dart';
 import 'package:zako_viewer/core/search/search_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
@@ -324,20 +325,6 @@ resolveRemoteFeedQueryParams(
   return (keyword: keyword, order: order, channel: channel, tags: tags);
 }
 
-/// Parses `MM:SS` or `HH:MM:SS` duration labels into total seconds.
-int parseHomeDurationSeconds(String duration) {
-  final parts = duration.split(':');
-  if (parts.length == 2) {
-    return (int.tryParse(parts[0]) ?? 0) * 60 + (int.tryParse(parts[1]) ?? 0);
-  }
-  if (parts.length == 3) {
-    return (int.tryParse(parts[0]) ?? 0) * 3600 +
-        (int.tryParse(parts[1]) ?? 0) * 60 +
-        (int.tryParse(parts[2]) ?? 0);
-  }
-  return 0;
-}
-
 /// Filters and sorts offline [catalog] using compound boolean search query semantics.
 List<VideoItem> filterAndSortHomeVideos({
   required List<VideoItem> catalog,
@@ -422,9 +409,9 @@ void sortHomeVideoItems(
       HomeSortDimension.views => a.viewsCount.compareTo(b.viewsCount),
       HomeSortDimension.publishDate => a.publishDate.compareTo(b.publishDate),
       HomeSortDimension.duration =>
-        parseHomeDurationSeconds(
+        parsePlaybackDurationSeconds(
           a.duration,
-        ).compareTo(parseHomeDurationSeconds(b.duration)),
+        ).compareTo(parsePlaybackDurationSeconds(b.duration)),
     };
     return sortDirection == HomeSortDirection.desc ? -cmp : cmp;
   });

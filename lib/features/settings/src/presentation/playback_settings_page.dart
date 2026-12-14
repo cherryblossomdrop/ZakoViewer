@@ -6,8 +6,6 @@ import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
 import '../../../../shared/widgets/zako_adaptive_overlay.dart';
 import '../../../../shared/widgets/zako_button.dart';
-import '../../../../shared/widgets/zako_page_topbar.dart';
-import '../../../../shared/widgets/zako_shell_scaffold.dart';
 import '../../../../shared/widgets/zako_toast.dart';
 import 'settings_tile_widgets.dart';
 
@@ -122,20 +120,11 @@ class PlaybackSettingsPage extends ConsumerWidget {
       ),
     );
     final notifier = ref.read(settingsProvider.notifier);
-    final bottomInset = ZakoShellInsets.bottomOf(context);
 
-    return Scaffold(
-      backgroundColor: tokens.surfaceColor,
-      appBar: const ZakoPageTopBar(title: '播放设置'),
-      body: ListView(
-        padding: EdgeInsets.fromLTRB(
-          tokens.lg,
-          tokens.md,
-          tokens.lg,
-          bottomInset + tokens.xl,
-        ),
-        children: [
-          SettingsGroupColumn(
+    return SettingsPageScaffold(
+      title: '播放设置',
+      children: [
+        SettingsGroupColumn(
             title: '手势与倍速',
             children: [
               SettingsOptionSelectorTile<double>(
@@ -172,9 +161,8 @@ class PlaybackSettingsPage extends ConsumerWidget {
               ),
             ],
           ),
-          SizedBox(height: tokens.sectionGap),
-          SettingsGroupColumn(
-            title: '内核与解码',
+        SettingsGroupColumn(
+          title: '内核与解码',
             children: [
               SettingsOptionSelectorTile<String>(
                 title: '默认播放内核',
@@ -216,9 +204,8 @@ class PlaybackSettingsPage extends ConsumerWidget {
               ),
             ],
           ),
-          SizedBox(height: tokens.sectionGap),
-          SettingsGroupColumn(
-            title: '外部播放器',
+        SettingsGroupColumn(
+          title: '外部播放器',
             children: [
               SettingsSegmentedCard(
                 borderRadius: segmentedSettingsRadius(tokens, 0, 1),
@@ -274,8 +261,7 @@ class PlaybackSettingsPage extends ConsumerWidget {
               ),
             ],
           ),
-        ],
-      ),
+      ],
     );
   }
 }

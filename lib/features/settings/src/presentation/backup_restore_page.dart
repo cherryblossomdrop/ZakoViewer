@@ -11,8 +11,6 @@ import '../../../../shared/widgets/zako_card.dart';
 import '../../../../shared/widgets/zako_confirm_dialog.dart';
 import '../../../../shared/widgets/zako_controls.dart';
 import '../../../../shared/widgets/zako_file_browser_dialog.dart';
-import '../../../../shared/widgets/zako_page_topbar.dart';
-import '../../../../shared/widgets/zako_shell_scaffold.dart';
 import '../../../../shared/widgets/zako_toast.dart';
 import '../application/backup_restore_notifier.dart';
 import 'backup_restore_dialogs.dart';
@@ -184,61 +182,50 @@ class _BackupRestorePageState extends ConsumerState<BackupRestorePage>
     final paths = ref.watch(storagePathsProvider);
     final backupState = ref.watch(backupRestoreProvider);
     final notifier = ref.read(backupRestoreProvider.notifier);
-    final bottomInset = ZakoShellInsets.bottomOf(context);
     final displayBackupDir = paths.publicBackupsDisplayDir.trim().isNotEmpty
         ? paths.publicBackupsDisplayDir.trim()
         : (paths.cacheDir.isNotEmpty
               ? '${paths.cacheDir}/backups'
               : './data/exports/Backups');
 
-    return Scaffold(
-      backgroundColor: tokens.surfaceColor,
-      appBar: const ZakoPageTopBar(title: '备份还原'),
-      body: ListView(
-        padding: EdgeInsets.fromLTRB(
-          tokens.lg,
-          tokens.md,
-          tokens.lg,
-          bottomInset + tokens.xl,
-        ),
-        children: [
-          if (!storageBridge.isPortableMode && !_hasStoragePermission) ...[
-            SettingsGroupColumn(
-              title: '存储权限',
-              children: [
-                SettingsSegmentedCard(
-                  borderRadius: segmentedSettingsRadius(tokens, 0, 1),
-                  child: Row(
-                    children: [
-                      Icon(
-                        icons.warning,
-                        size: tokens.iconMd,
-                        color: tokens.dangerColor,
-                      ),
-                      SizedBox(width: tokens.sm),
-                      Expanded(
-                        child: Text(
-                          '读取公共下载目录中的备份文件需要授予存储访问权限',
-                          style: theme.textTheme.bodySmall,
-                        ),
-                      ),
-                      SizedBox(width: tokens.sm),
-                      ZakoButton(
-                        label: '授权访问',
-                        variant: ZakoButtonVariant.filled,
-                        compact: true,
-                        onPressed: _checkingPermission
-                            ? null
-                            : _requestStoragePermission,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            SizedBox(height: tokens.sectionGap),
-          ],
+    return SettingsPageScaffold(
+      title: '备份还原',
+      children: [
+        if (!storageBridge.isPortableMode && !_hasStoragePermission)
           SettingsGroupColumn(
+            title: '存储权限',
+            children: [
+              SettingsSegmentedCard(
+                borderRadius: segmentedSettingsRadius(tokens, 0, 1),
+                child: Row(
+                  children: [
+                    Icon(
+                      icons.warning,
+                      size: tokens.iconMd,
+                      color: tokens.dangerColor,
+                    ),
+                    SizedBox(width: tokens.sm),
+                    Expanded(
+                      child: Text(
+                        '读取公共下载目录中的备份文件需要授予存储访问权限',
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ),
+                    SizedBox(width: tokens.sm),
+                    ZakoButton(
+                      label: '授权访问',
+                      variant: ZakoButtonVariant.filled,
+                      compact: true,
+                      onPressed: _checkingPermission
+                          ? null
+                          : _requestStoragePermission,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        SettingsGroupColumn(
             title: '导出备份',
             children: [
               SettingsSegmentedCard(
@@ -357,9 +344,8 @@ class _BackupRestorePageState extends ConsumerState<BackupRestorePage>
               ),
             ],
           ),
-          SizedBox(height: tokens.sectionGap),
-          SettingsGroupColumn(
-            title: '恢复备份',
+        SettingsGroupColumn(
+          title: '恢复备份',
             children: [
               SettingsSegmentedCard(
                 borderRadius: segmentedSettingsRadius(tokens, 0, 1),
@@ -394,8 +380,7 @@ class _BackupRestorePageState extends ConsumerState<BackupRestorePage>
               ),
             ],
           ),
-        ],
-      ),
+      ],
     );
   }
 }

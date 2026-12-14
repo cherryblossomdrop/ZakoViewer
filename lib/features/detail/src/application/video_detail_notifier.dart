@@ -94,7 +94,7 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState> {
     final dataSource = ref.watch(activeDataSourceProvider);
     final kernelFactory = ref.read(playerKernelFactoryProvider);
     final hasKernel = kernelFactory != null;
-    final parsed = parseDetailDurationSeconds(existing?.duration ?? '');
+    final parsed = parsePlaybackDurationSeconds(existing?.duration ?? '');
     final totalSeconds = parsed > 0 ? parsed.toDouble() : ((!liveMode && !hasKernel) ? 522.0 : 0.0);
     _hasUserInteracted = false;
     _hasUserAdjustedBrightness = false;
@@ -160,7 +160,7 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState> {
   }
 
   void _applyProbedDuration(double total) {
-    final knownSec = math.max(state.totalSeconds, parseDetailDurationSeconds(_activeVideo?.duration ?? '').toDouble());
+    final knownSec = math.max(state.totalSeconds, parsePlaybackDurationSeconds(_activeVideo?.duration ?? '').toDouble());
     if (isSuspiciousDurationCollapse(probedSeconds: total, knownSeconds: knownSec)) return;
     _lastTotalSeconds = total;
     state = state.copyWith(totalSeconds: total);
@@ -411,8 +411,6 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState> {
     state = state.copyWith(scrubSeconds: clampPlayerSeekSeconds(seconds, state.totalSeconds));
   }
 
-  void updateScrub(double seconds) => beginScrub(seconds);
-
   void commitScrub(double seconds) {
     if (!_canSeekNow) return;
     _commitSeekTarget(clampPlayerSeekSeconds(seconds, state.totalSeconds));
@@ -445,8 +443,6 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState> {
     _showTransientHud(_gesture.cumulativeSeekHud(anchor, next, state.totalSeconds));
     scheduleOverlayAutoHide();
   }
-
-  void seekByDelta(double deltaSeconds) => seekBySeconds(deltaSeconds);
 
   void beginVerticalAdjust(bool isLeftSide) {
     if (!state.isLocked && ref.read(settingsProvider).swipeBrightnessVolume) {

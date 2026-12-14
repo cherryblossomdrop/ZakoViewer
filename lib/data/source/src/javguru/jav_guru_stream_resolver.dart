@@ -5,7 +5,6 @@ import 'dart:math';
 import 'package:dio/dio.dart';
 
 import 'package:zako_viewer/core/logger/logger_api.dart';
-import 'package:zako_viewer/core/network/network_api.dart' as net;
 import 'package:zako_viewer/core/network/network_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import '../video_data_source.dart';
@@ -46,9 +45,6 @@ class JavGuruStreamResolver implements StreamLineResolver {
   );
   static final _metaRe = RegExp(r'''meta[^>]+http-equiv=['"]refresh['"][^>]+url=([^'">\s]+)''', caseSensitive: false);
   static final _doodPassRe = RegExp(r'''(/pass_md5/[^'"]+)''', caseSensitive: false);
-
-  /// Returns `true` when [url] already points to a direct media stream/file.
-  static bool isDirectMediaUrl(String url) => net.isDirectMediaUrl(url);
 
   /// Returns a cached embed-exposed duration in seconds for [rawLineUrl], if any.
   @override

@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
@@ -236,34 +235,6 @@ void persistWatchHistoryProgress({
       if (entry.videoId != video.id) entry,
   ];
   unawaited(historyRepository.saveEntries(nextEntries));
-}
-
-/// Rebindable callback bundle for [PlayerKernelSessionController].
-@immutable
-class PlayerKernelCallbacks {
-  const PlayerKernelCallbacks({
-    required this.onPosition,
-    required this.onDuration,
-    required this.onBuffer,
-    required this.onPlaying,
-    required this.onCompleted,
-    this.onBuffering,
-    this.onVideoSize,
-    this.onPreparedChanged,
-    this.onPendingSeekFlushed,
-    this.onAudioExcluded,
-  });
-
-  final void Function(double seconds) onPosition;
-  final void Function(double totalSeconds) onDuration;
-  final void Function(double bufferedSeconds) onBuffer;
-  final void Function(bool playing) onPlaying;
-  final void Function() onCompleted;
-  final void Function(bool buffering)? onBuffering;
-  final void Function(PlayerVideoSize size)? onVideoSize;
-  final void Function(bool prepared)? onPreparedChanged;
-  final void Function(double targetSeconds)? onPendingSeekFlushed;
-  final void Function()? onAudioExcluded;
 }
 
 /// Shared lifecycle controller binding a [PlayerKernel] to a Riverpod notifier.

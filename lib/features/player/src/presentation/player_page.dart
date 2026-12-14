@@ -4,21 +4,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:zako_viewer/core/cdn/cdn_api.dart';
 import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
 import '../../../../core/player/player_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
-import '../../../../shared/widgets/folder_tree_dialog.dart';
-import '../../../../shared/widgets/player_gesture_surface.dart';
 import '../../../../shared/widgets/zako_toast.dart';
 import '../application/player_session_notifier.dart';
-import 'player_controls_and_hud.dart';
 import 'player_dialogs.dart';
-import 'player_gesture_hud.dart';
-import 'player_viewport.dart';
+import 'player_stage_shell.dart';
 
 /// Fullscreen immersive player screen backed by [playerSessionProvider].
 class PlayerPage extends ConsumerStatefulWidget {
@@ -223,138 +218,37 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
     });
   }
 
-  Future<void> _openCdnDialog(
-    PlayerSessionNotifier notifier,
-    PlayerSessionState session,
-    VideoItem? video,
-  ) async {
-    notifier.cancelControlsAutoHide();
-    final sourceId = resolveVideoSourceId(
-      video,
-      videoId: _activeVideoId,
-      fallbackActiveSourceId: ref.read(settingsProvider).activeSourceId,
-    );
-    final selected = await showCdnNodeSelectorDialog(
-      context: context,
-      ref: ref,
-      isLocalPlayback: session.isLocalPlayback,
-      candidateLines: PlaybackSourceCoordinator.collectCandidateLines(video),
-      currentSelectedNode: session.selectedCdnNode ?? session.activeNodeLabel,
-      sourceId: sourceId,
-    );
-    if (selected != null && mounted) {
-      notifier.selectCdnNode(selected);
-      ZakoToast.show(context, '已切换线路: $selected');
-    }
-    notifier.scheduleControlsAutoHide();
-  }
-
-  Future<void> _openSpeedDialog(
-    PlayerSessionNotifier notifier,
-    double currentSpeed,
-  ) async {
-    notifier.cancelControlsAutoHide();
-    final next = await showPlaybackSpeedDialog(
-      context: context,
-      currentSpeed: currentSpeed,
-    );
-    if (next != null && mounted) {
-      notifier.setPlaybackSpeed(next);
-      ZakoToast.show(context, '已切换倍速: ${next}x');
-    } else {
-      notifier.scheduleControlsAutoHide();
-    }
-  }
-
   Future<void> _handleMoreMenu(
     PlayerSessionNotifier notifier,
     PlayerSessionState session,
     String action,
     VideoItem? video,
-  ) async {
-    notifier.cancelControlsAutoHide();
-    try {
-      switch (action) {
-        case 'favorite':
-          await pickFavoriteFolderId(
-            context: context,
-            folders: ref.read(favoritesStoreProvider).folders,
-            onCreateFolder: (name, parentId) => ref
-                .read(favoritesStoreProvider.notifier)
-                .createFolder(name, parentId: parentId),
-            onSelected: (folderId) => ref
-                .read(favoritesStoreProvider.notifier)
-                .addVideoToFolder(_activeVideoId, folderId),
-            successToast: '已加入收藏夹',
-          );
-        case 'watch_later':
-          if (video != null) {
-            ref.read(watchLaterStoreProvider.notifier).add(video);
-            ZakoToast.show(context, '已加入稍后再看');
-          }
-        case 'detail':
-          context.push('/video/$_activeVideoId');
-        case 'external':
-          await launchExternalVideoPlayer(
-            context: context,
-            ref: ref,
-            videoId: _activeVideoId,
-            video: video,
-            localPath: _activeLocalPath,
-            forceOnline: _activeForceOnline,
-            selectedCdnNode: session.selectedCdnNode ?? session.activeNodeLabel,
-          );
-        case 'cdn_speed_test':
-          final lines = PlaybackSourceCoordinator.collectCandidateLines(video);
-          final sourceId = resolveVideoSourceId(
-            video,
-            videoId: _activeVideoId,
-            fallbackActiveSourceId: ref.read(settingsProvider).activeSourceId,
-          );
-          if (lines.isEmpty) {
-            ZakoToast.show(context, '当前视频暂无可测速在线线路');
-          } else {
-            ZakoToast.show(context, '正在测速选线...');
-            final best = await ref.read(cdnProbeProvider.notifier).runSpeedTest(
-              isLocalPlayback: session.isLocalPlayback,
-              candidateLines: lines,
-              sourceId: sourceId,
-            );
-            if (best != null && mounted) {
-              notifier.selectCdnNode(best);
-              ZakoToast.show(context, '已优选最快线路: $best');
-            }
-          }
-        case 'cdn_select':
-          await _openCdnDialog(notifier, session, video);
-          return;
-        case 'engine':
-          await showPlayerEngineDialog(context: context, ref: ref);
-        case 'hwdec':
-          await showPlayerHwDecDialog(context: context, ref: ref);
-      }
-    } finally {
+  ) {
+    if (action == 'detail') {
+      notifier.cancelControlsAutoHide();
+      context.push('/video/$_activeVideoId');
       if (mounted) notifier.scheduleControlsAutoHide();
+      return Future<void>.value();
     }
+    return executeSharedPlayerMoreAction(
+      context: context,
+      ref: ref,
+      action: action,
+      videoId: _activeVideoId,
+      video: video,
+      isLocalPlayback: session.isLocalPlayback,
+      localPath: _activeLocalPath,
+      forceOnline: _activeForceOnline,
+      currentSelectedCdnNode: session.selectedCdnNode ?? session.activeNodeLabel,
+      onSelectCdnNode: notifier.selectCdnNode,
+      onCancelAutoHide: notifier.cancelControlsAutoHide,
+      onScheduleAutoHide: notifier.scheduleControlsAutoHide,
+    );
   }
-
-  double _viewportAspectRatio(
-    int aspectIndex,
-    BoxConstraints constraints,
-    double naturalAspectRatio,
-  ) =>
-      switch (aspectIndex) {
-        0 => naturalAspectRatio,
-        1 => constraints.maxWidth /
-            (constraints.maxHeight > 0 ? constraints.maxHeight : 1),
-        2 => 16.0 / 9.0,
-        _ => 4.0 / 3.0,
-      };
 
   @override
   Widget build(BuildContext context) {
     final tokens = AppTokens.of(context);
-    final icons = AppIcons.of(context);
     ref.listen<PlayerVideoSize?>(
       playerSessionProvider(_sessionArgs).select((s) => s.videoSize),
       (_, next) {
@@ -367,47 +261,10 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
     final notifier = ref.read(playerSessionProvider(_sessionArgs).notifier);
 
     final liveMode = ref.watch(liveNetworkModeProvider);
-    final coverBlur = ref.watch(coverBlurEnabledProvider);
     final windowBridge = ref.watch(windowBridgeProvider);
     final neighbors = ref.watch(playbackNeighborsProvider(_activeVideoId));
     final video = ref.watch(videosByIdProvider)[_activeVideoId] ??
         (liveMode ? null : ref.watch(catalogVideosProvider).firstOrNull);
-    final videoSourceId = resolveVideoSourceId(
-      video,
-      videoId: _activeVideoId,
-      fallbackActiveSourceId: ref.read(settingsProvider).activeSourceId,
-    );
-    final (defaultEngine, preferredCdnNode, hwDecMode, swipeBrightnessVolume) =
-        ref.watch(
-          settingsProvider.select(
-            (s) => (
-              s.defaultEngine,
-              s.preferredNodeForSource(videoSourceId),
-              s.hwDecMode,
-              s.swipeBrightnessVolume,
-            ),
-          ),
-        );
-    final isCdnTesting = ref.watch(cdnProbeProvider.select((p) => p.isTesting));
-
-    final activeNode = session.activeNodeLabel ?? preferredCdnNode;
-    final sourceBadge = session.isLocalPlayback
-        ? '本地缓存 · $defaultEngine'
-        : '在线线路 · $activeNode · $hwDecMode';
-    final moreMenuItems = buildPlayerMoreMenuItems(
-      icons: icons,
-      isCdnTesting: isCdnTesting,
-      defaultEngine: defaultEngine,
-      hwDecMode: hwDecMode,
-      isLocalPlayback: session.isLocalPlayback,
-      includeVideoDetail: true,
-    );
-    final showStatusOverlay =
-        session.isVipLocked || session.playbackError != null;
-    final showTopBar =
-        showStatusOverlay || (session.showControls && !session.isLocked);
-    final showBottomControls =
-        !showStatusOverlay && session.showControls && !session.isLocked;
     final opaqueBlack = tokens.badgeBgColor.withValues(alpha: 1.0);
 
     return PopScope(
@@ -417,19 +274,42 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
       },
       child: Scaffold(
         backgroundColor: opaqueBlack,
-        body: LayoutBuilder(
-        builder: (_, constraints) {
-          return PlayerGestureSurface(
+        body: ZakoPlayerStage(
+          isFullscreen: true,
+          useSafeArea: true,
+          autofocus: true,
+          includeVideoDetailAction: true,
+          data: ZakoPlayerStageData(
+            videoId: _activeVideoId,
+            video: video,
+            title: video?.title ?? '正在播放',
+            localPath: _activeLocalPath,
+            isLocalPlayback: session.isLocalPlayback,
+            activeNodeLabel: session.activeNodeLabel,
+            videoController: notifier.videoController,
+            isPlaying: session.isPlaying,
+            isBuffering: session.isBuffering,
             isLocked: session.isLocked,
-            swipeBrightnessVolumeEnabled: swipeBrightnessVolume,
-            autofocus: true,
+            showControls: session.showControls,
+            aspectIndex: session.aspectIndex,
+            aspectLabel: session.aspectLabel,
+            videoAspectRatio: session.videoAspectRatio,
+            speed: session.playbackSpeed,
+            brightness: session.brightness,
+            softwareBrightnessVeil: session.softwareBrightnessVeil,
+            totalSeconds: session.totalSeconds,
+            progress: session.progress,
+            bufferedProgress: session.bufferedProgress,
+            currentLabel: session.formattedCurrent,
+            durationLabel: session.formattedDurationLabel(video?.duration ?? ''),
+            hud: session.hud,
+            isVipLocked: session.isVipLocked,
+            playbackError: session.playbackError,
+          ),
+          callbacks: ZakoPlayerStageCallbacks(
             onTap: notifier.toggleControls,
-            onDoubleTapLeft: () => notifier.seekBySeconds(-10.0),
             onDoubleTapCenter: notifier.handleDoubleTap,
-            onDoubleTapRight: () => notifier.seekBySeconds(10.0),
-            onMouseDoubleClick: () {
-              if (!session.isLocked) _exitPlayer();
-            },
+            onSeekBySeconds: notifier.seekBySeconds,
             onLongPressStart: notifier.startLongPressSpeed,
             onLongPressEnd: notifier.stopLongPressSpeed,
             onVerticalDragStart: notifier.beginVerticalAdjust,
@@ -440,152 +320,31 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
             onBrightnessStep: notifier.stepBrightness,
             onVolumeStep: notifier.stepVolume,
             onTogglePlayPause: notifier.togglePlayPause,
-            onSeekStepSeconds: notifier.seekBySeconds,
             onPointerHover: notifier.onPointerHover,
-            onEscapePressed: _exitPlayer,
-            videoChild: PlayerViewportCanvas(
-              aspectRatio: _viewportAspectRatio(
-                session.aspectIndex,
-                constraints,
-                session.videoAspectRatio,
-              ),
-              fillViewport: session.aspectIndex == 1,
-              brightness: session.brightness,
-              isPlaying: session.isPlaying,
-              videoId: _activeVideoId,
-              video: video,
-              isLocalPlayback: session.isLocalPlayback,
-              localPath: _activeLocalPath,
-              opaqueBlack: opaqueBlack,
-              softwareBrightnessVeil: session.softwareBrightnessVeil,
-              videoController: notifier.videoController,
-              fit: playerBoxFitForAspect(session.aspectIndex),
-              isBuffering: session.isBuffering,
-              coverUrl: video?.coverUrl ?? '',
-              coverBlurEnabled: coverBlur,
-              isVipLocked: session.isVipLocked,
-              vipUnlockDays: video?.vipUnlockDays,
-              playbackError: session.playbackError,
-              onRetry: notifier.retryPlayback,
-              reserveTopBarSpace: true,
-              useSafeArea: true,
-            ),
-            hudChild: session.hud == null
+            onToggleLock: notifier.toggleLock,
+            onRetry: notifier.retryPlayback,
+            onBack: _exitPlayer,
+            onCycleAspectRatio: notifier.cycleAspectRatio,
+            onBeginScrub: notifier.beginScrub,
+            onCommitScrub: notifier.commitScrub,
+            onSelectSpeed: notifier.setPlaybackSpeed,
+            onToggleFullscreen: _exitPlayer,
+            onMoreAction: (action) =>
+                _handleMoreMenu(notifier, session, action, video),
+            onCancelAutoHide: notifier.cancelControlsAutoHide,
+            onScheduleAutoHide: notifier.scheduleControlsAutoHide,
+            onSkipPrevious: neighbors.previous == null
                 ? null
-                : GestureHudOverlay(
-                    key: ValueKey(session.hud!.kind),
-                    kind: session.hud!.kind,
-                    icon: playerHudIconFor(
-                      icons,
-                      session.hud!.kind,
-                      session.isPlaying,
-                    ),
-                    label: session.hud!.label,
-                    progress: session.hud!.progress,
-                    topBarVisible: showTopBar,
-                    useSafeArea: true,
-                  ),
-            overlayChild: Stack(
-              fit: StackFit.expand,
-              children: [
-                if (!showStatusOverlay)
-                  AnimatedOpacity(
-                    opacity: session.showControls ? 1.0 : 0.0,
-                    duration: AppMotion.fast,
-                    child: IgnorePointer(
-                      ignoring: !session.showControls,
-                      child: PlayerLockOverlayButton(
-                        isLocked: session.isLocked,
-                        onToggleLock: notifier.toggleLock,
-                      ),
-                    ),
-                  ),
-                Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  child: AnimatedOpacity(
-                    opacity: showTopBar ? 1.0 : 0.0,
-                    duration: AppMotion.fast,
-                    child: IgnorePointer(
-                      ignoring: !showTopBar,
-                      child: PlayerTopBar(
-                        title: video?.title ?? '正在播放',
-                        sourceBadge: sourceBadge,
-                        aspectRatioLabel: session.aspectLabel,
-                        isLocalPlayback: session.isLocalPlayback,
-                        onBack: _exitPlayer,
-                        onCycleAspectRatio: () => ZakoToast.show(
-                          context,
-                          '画面比例: ${notifier.cycleAspectRatio()}',
-                        ),
-                        moreMenuItems: moreMenuItems,
-                        onMoreAction: (action) => _handleMoreMenu(
-                          notifier,
-                          session,
-                          action,
-                          video,
-                        ),
-                        onMenuOpened: notifier.cancelControlsAutoHide,
-                        onMenuClosed: notifier.scheduleControlsAutoHide,
-                      ),
-                    ),
-                  ),
-                ),
-                if (!showStatusOverlay)
-                  Positioned(
-                    bottom: 0,
-                    left: 0,
-                    right: 0,
-                    child: AnimatedOpacity(
-                      opacity: showBottomControls ? 1.0 : 0.0,
-                      duration: AppMotion.fast,
-                      child: IgnorePointer(
-                        ignoring: !showBottomControls,
-                        child: PlayerBottomControls(
-                          progress: session.progress,
-                          bufferedProgress: session.bufferedProgress,
-                          isPlaying: session.isPlaying,
-                          currentLabel: session.formattedCurrent,
-                          durationLabel: session.formattedDurationLabel(video?.duration ?? ''),
-                          speed: session.playbackSpeed,
-                          onTogglePlayPause: notifier.togglePlayPause,
-                          onSeekChanged: (ratio) {
-                            if (session.totalSeconds <= 0) return;
-                            notifier.beginScrub(ratio * session.totalSeconds);
-                          },
-                          onSeekEnd: (ratio) {
-                            if (session.totalSeconds <= 0) return;
-                            notifier.commitScrub(ratio * session.totalSeconds);
-                          },
-                          onOpenSpeedDialog: () =>
-                              _openSpeedDialog(notifier, session.playbackSpeed),
-                          onToggleFullscreen: _exitPlayer,
-                          onSkipPrevious: neighbors.previous == null
-                              ? null
-                              : () => _switchToNeighbor(
-                                    neighbors.previous!,
-                                    session,
-                                  ),
-                          onSkipNext: neighbors.next == null
-                              ? null
-                              : () => _switchToNeighbor(
-                                    neighbors.next!,
-                                    session,
-                                  ),
-                          onRotateOrientation:
-                              windowBridge.supportsScreenOrientation
-                                  ? _toggleScreenOrientation
-                                  : null,
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          );
-        },
-      ),
+                : () => _switchToNeighbor(neighbors.previous!, session),
+            onSkipNext: neighbors.next == null
+                ? null
+                : () => _switchToNeighbor(neighbors.next!, session),
+            onRotateOrientation: windowBridge.supportsScreenOrientation
+                ? _toggleScreenOrientation
+                : null,
+            onEscapePressed: _exitPlayer,
+          ),
+        ),
       ),
     );
   }

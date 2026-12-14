@@ -3,15 +3,19 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:zako_viewer/core/cdn/cdn_api.dart';
 import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
 import '../../../../core/player/player_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
+import 'package:zako_viewer/data/repositories/repositories_api.dart';
+import '../../../../shared/widgets/folder_tree_dialog.dart';
 import '../../../../shared/widgets/zako_adaptive_overlay.dart';
 import '../../../../shared/widgets/zako_button.dart';
 import '../../../../shared/widgets/zako_select_tile.dart';
 import '../../../../shared/widgets/zako_toast.dart';
+import 'cdn_node_selector_dialog.dart';
 import 'player_more_menu.dart';
 
 export 'cdn_node_selector_dialog.dart';
@@ -116,6 +120,102 @@ List<PlayerMoreMenuItem> buildPlayerMoreMenuItems({
     icon: icons.hwDec,
   ),
 ];
+
+/// Executes the 7 shared overflow menu actions used by both inline & fullscreen players.
+Future<void> executeSharedPlayerMoreAction({
+  required BuildContext context,
+  required WidgetRef ref,
+  required String action,
+  required String videoId,
+  required VideoItem? video,
+  required bool isLocalPlayback,
+  required String? currentSelectedCdnNode,
+  required ValueChanged<String> onSelectCdnNode,
+  required VoidCallback onCancelAutoHide,
+  required VoidCallback onScheduleAutoHide,
+  String localPath = '',
+  bool forceOnline = false,
+  VoidCallback? onBeforeExternalLaunch,
+}) async {
+  onCancelAutoHide();
+  try {
+    switch (action) {
+      case 'favorite':
+        await pickFavoriteFolderId(
+          context: context,
+          folders: ref.read(favoritesStoreProvider).folders,
+          onCreateFolder: (name, parentId) => ref
+              .read(favoritesStoreProvider.notifier)
+              .createFolder(name, parentId: parentId),
+          onSelected: (folderId) => ref
+              .read(favoritesStoreProvider.notifier)
+              .addVideoToFolder(videoId, folderId),
+          successToast: '已加入收藏夹',
+        );
+      case 'watch_later':
+        if (video != null) {
+          ref.read(watchLaterStoreProvider.notifier).add(video);
+          ZakoToast.show(context, '已加入稍后再看');
+        }
+      case 'external':
+        onBeforeExternalLaunch?.call();
+        await launchExternalVideoPlayer(
+          context: context,
+          ref: ref,
+          videoId: videoId,
+          video: video,
+          localPath: localPath,
+          forceOnline: forceOnline,
+          selectedCdnNode: currentSelectedCdnNode,
+        );
+      case 'cdn_speed_test':
+        final lines = PlaybackSourceCoordinator.collectCandidateLines(video);
+        final sourceId = resolveVideoSourceId(
+          video,
+          videoId: videoId,
+          fallbackActiveSourceId: ref.read(settingsProvider).activeSourceId,
+        );
+        if (lines.isEmpty) {
+          ZakoToast.show(context, '当前视频暂无可测速在线线路');
+        } else {
+          ZakoToast.show(context, '正在测速选线...');
+          final best = await ref.read(cdnProbeProvider.notifier).runSpeedTest(
+            isLocalPlayback: isLocalPlayback,
+            candidateLines: lines,
+            sourceId: sourceId,
+          );
+          if (best != null && context.mounted) {
+            onSelectCdnNode(best);
+            ZakoToast.show(context, '已优选最快线路: $best');
+          }
+        }
+      case 'cdn_select':
+        final sourceId = resolveVideoSourceId(
+          video,
+          videoId: videoId,
+          fallbackActiveSourceId: ref.read(settingsProvider).activeSourceId,
+        );
+        final selected = await showCdnNodeSelectorDialog(
+          context: context,
+          ref: ref,
+          isLocalPlayback: isLocalPlayback,
+          candidateLines: PlaybackSourceCoordinator.collectCandidateLines(video),
+          currentSelectedNode: currentSelectedCdnNode,
+          sourceId: sourceId,
+        );
+        if (selected != null && context.mounted) {
+          onSelectCdnNode(selected);
+          ZakoToast.show(context, '已切换线路: $selected');
+        }
+      case 'engine':
+        await showPlayerEngineDialog(context: context, ref: ref);
+      case 'hwdec':
+        await showPlayerHwDecDialog(context: context, ref: ref);
+    }
+  } finally {
+    if (context.mounted) onScheduleAutoHide();
+  }
+}
 
 /// Opens the playback speed selector dialog and returns the selected speed.
 Future<double?> showPlaybackSpeedDialog({

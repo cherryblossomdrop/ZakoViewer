@@ -77,6 +77,84 @@ double clampPlayerSeekSeconds(double seconds, double totalSeconds) =>
   return (nextSeconds: advanced, completed: false);
 }
 
+/// Rebindable callback bundle for `PlayerKernelSessionController`.
+@immutable
+class PlayerKernelCallbacks {
+  const PlayerKernelCallbacks({
+    required this.onPosition,
+    required this.onDuration,
+    required this.onBuffer,
+    required this.onPlaying,
+    required this.onCompleted,
+    this.onBuffering,
+    this.onVideoSize,
+    this.onPreparedChanged,
+    this.onPendingSeekFlushed,
+    this.onAudioExcluded,
+  });
+
+  final void Function(double seconds) onPosition;
+  final void Function(double totalSeconds) onDuration;
+  final void Function(double bufferedSeconds) onBuffer;
+  final void Function(bool playing) onPlaying;
+  final void Function() onCompleted;
+  final void Function(bool buffering)? onBuffering;
+  final void Function(PlayerVideoSize size)? onVideoSize;
+  final void Function(bool prepared)? onPreparedChanged;
+  final void Function(double targetSeconds)? onPendingSeekFlushed;
+  final void Function()? onAudioExcluded;
+}
+
+/// Builds [PlayerKernelCallbacks] wired to mounted & seek-ignore guards.
+PlayerKernelCallbacks buildPlayerKernelCallbacks({
+  required bool Function() isMounted,
+  required bool Function() shouldIgnorePosition,
+  required ValueChanged<double> onPosition,
+  required ValueChanged<double> onDuration,
+  required ValueChanged<double> onBuffer,
+  required ValueChanged<bool> onPlaying,
+  required ValueChanged<bool> onBuffering,
+  required ValueChanged<PlayerVideoSize> onVideoSize,
+  required ValueChanged<bool> onPreparedChanged,
+  required ValueChanged<double> onPendingSeekFlushed,
+  required VoidCallback onAudioExcluded,
+  required VoidCallback onCompleted,
+}) {
+  return PlayerKernelCallbacks(
+    onPosition: (sec) {
+      if (!isMounted() || shouldIgnorePosition()) return;
+      onPosition(sec);
+    },
+    onDuration: (total) {
+      if (isMounted()) onDuration(total);
+    },
+    onBuffer: (buf) {
+      if (isMounted()) onBuffer(buf);
+    },
+    onPlaying: (playing) {
+      if (isMounted()) onPlaying(playing);
+    },
+    onBuffering: (b) {
+      if (isMounted()) onBuffering(b);
+    },
+    onVideoSize: (size) {
+      if (isMounted()) onVideoSize(size);
+    },
+    onPreparedChanged: (prepared) {
+      if (isMounted()) onPreparedChanged(prepared);
+    },
+    onPendingSeekFlushed: (target) {
+      if (isMounted()) onPendingSeekFlushed(target);
+    },
+    onAudioExcluded: () {
+      if (isMounted()) onAudioExcluded();
+    },
+    onCompleted: () {
+      if (isMounted()) onCompleted();
+    },
+  );
+}
+
 /// Reads initial system brightness and volume when live mode starts.
 Future<void> syncInitialDeviceMedia({
   required PlatformMediaControlBridge bridge,

@@ -42,7 +42,7 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState> {
   PlayerVideoHandle? get videoController => _kernelController?.videoController;
   bool get _canSeekNow => !state.hasKernel || state.isPrepared || state.totalSeconds > 0;
 
-  PlayerKernelCallbacks _buildKernelCallbacks() => buildDetailKernelCallbacks(
+  PlayerKernelCallbacks _buildKernelCallbacks() => buildPlayerKernelCallbacks(
         isMounted: () => ref.mounted,
         shouldIgnorePosition: () => state.isHorizontalSeeking || state.scrubSeconds != null,
         onPosition: (sec) {

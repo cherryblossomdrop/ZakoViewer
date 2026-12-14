@@ -1,5 +1,3 @@
-import 'package:flutter/foundation.dart';
-
 import 'package:zako_viewer/core/duration/duration_api.dart';
 import '../../../../core/player/player_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
@@ -133,56 +131,6 @@ PlayerSessionState applyMissingPlayerSourceState(
     isBuffering: false,
     isVipLocked: false,
     playbackError: '当前线路解析失败，请切换节点或重试',
-  );
-}
-
-/// Builds [PlayerKernelCallbacks] delegating kernel events back to the notifier.
-PlayerKernelCallbacks buildFullscreenKernelCallbacks({
-  required bool Function() isMounted,
-  required bool Function() shouldIgnorePosition,
-  required ValueChanged<double> onPosition,
-  required ValueChanged<double> onDuration,
-  required ValueChanged<double> onBuffer,
-  required ValueChanged<bool> onPlaying,
-  required ValueChanged<bool> onBuffering,
-  required ValueChanged<PlayerVideoSize> onVideoSize,
-  required ValueChanged<bool> onPreparedChanged,
-  required ValueChanged<double> onPendingSeekFlushed,
-  required VoidCallback onAudioExcluded,
-  required VoidCallback onCompleted,
-}) {
-  return PlayerKernelCallbacks(
-    onPosition: (sec) {
-      if (!isMounted() || shouldIgnorePosition()) return;
-      onPosition(sec);
-    },
-    onDuration: (total) {
-      if (isMounted()) onDuration(total);
-    },
-    onBuffer: (buf) {
-      if (isMounted()) onBuffer(buf);
-    },
-    onPlaying: (playing) {
-      if (isMounted()) onPlaying(playing);
-    },
-    onBuffering: (b) {
-      if (isMounted()) onBuffering(b);
-    },
-    onVideoSize: (size) {
-      if (isMounted()) onVideoSize(size);
-    },
-    onPreparedChanged: (prepared) {
-      if (isMounted()) onPreparedChanged(prepared);
-    },
-    onPendingSeekFlushed: (target) {
-      if (isMounted()) onPendingSeekFlushed(target);
-    },
-    onAudioExcluded: () {
-      if (isMounted()) onAudioExcluded();
-    },
-    onCompleted: () {
-      if (isMounted()) onCompleted();
-    },
   );
 }
 

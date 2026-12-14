@@ -1,7 +1,7 @@
 import 'dart:convert';
 
-const String kAppVersionName = '2.1.0';
-const int kAppBuildNumber = 96;
+const String kAppVersionName = '2.1.1';
+const int kAppBuildNumber = 97;
 const String kAppDisplayVersion = '版本 $kAppVersionName ($kAppBuildNumber)';
 
 /// Base64 unlock cipher derived strictly from [kAppVersionName].

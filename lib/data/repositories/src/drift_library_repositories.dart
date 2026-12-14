@@ -241,12 +241,13 @@ class DriftDownloadsRepository implements DownloadsRepository {
     final speed = completed
         ? '已完成'
         : (failed
-              ? errorReason
-              : (paused
-                    ? '已暂停'
-                    : (e.speedBps > 0
-                          ? '${(e.speedBps / (1024 * 1024)).toStringAsFixed(1)} MB/s'
-                          : '等待中')));
+            ? errorReason
+            : (paused
+                ? '已暂停'
+                : (e.speedBps > 0 ? '${StorageByteFormatter.formatBytes(e.speedBps)}/s' : '排队等待')));
+    final phase = completed
+        ? DownloadTaskPhase.completed
+        : (failed ? DownloadTaskPhase.failed : (paused ? DownloadTaskPhase.paused : DownloadTaskPhase.queued));
     final effectiveQuality = e.quality.trim().isNotEmpty ? e.quality.trim() : '1080P';
     return DownloadTask(
       videoId: e.videoId,
@@ -270,6 +271,8 @@ class DriftDownloadsRepository implements DownloadsRepository {
       cdnUrls: _decodeCdnUrls(e.cdnUrlsJson),
       sourceId: _resolveSourceId(e.videoId, e.sourceId),
       quality: effectiveQuality,
+      speedBytesPerSec: (completed || failed || paused) ? 0 : e.speedBps,
+      phase: phase,
     );
   }
 

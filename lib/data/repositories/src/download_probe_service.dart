@@ -8,6 +8,7 @@ import 'package:zako_viewer/core/network/network_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
+import 'download_runtime_helpers.dart';
 
 /// Resolved download options and estimated byte size for a [VideoItem].
 @immutable
@@ -222,19 +223,21 @@ class DownloadProbeService {
 
     final resolver = source?.streamResolver;
     if (resolver != null) {
-      for (final line in ordered) {
-        if (cancelToken?.isCancelled == true) break;
-        final needsResolve = line.isEmbed ||
-            !isDirectMediaUrl(line.url) ||
-            line.url.toLowerCase().contains('.m3u8');
-        if (!needsResolve) continue;
-
-        final resolved = await resolver.resolve(
-          line,
-          cancelToken: cancelToken,
-          durationSeconds: durationSeconds,
-        );
-        if (resolved == null) continue;
+      final resolveCandidates = [
+        for (final line in ordered)
+          if (line.isEmbed ||
+              !isDirectMediaUrl(line.url) ||
+              line.url.toLowerCase().contains('.m3u8'))
+            line,
+      ];
+      final won = await resolveStreamLineFastWin(
+        lines: resolveCandidates,
+        resolver: resolver,
+        durationSeconds: durationSeconds,
+        cancelToken: cancelToken,
+      );
+      if (won != null) {
+        final resolved = won.resolved;
         final merged = Map<String, String>.unmodifiable({
           ...baseHeaders,
           ...resolved.headers,
@@ -249,7 +252,8 @@ class DownloadProbeService {
             qualities: resolved.qualities,
             resolvedUrl: concrete.first.url,
             headers: merged,
-            estimatedBytes: concrete.first.estimatedBytes ?? resolved.estimatedBytes,
+            estimatedBytes:
+                concrete.first.estimatedBytes ?? resolved.estimatedBytes,
             resolvedVideo: effectiveVideo,
           );
         }

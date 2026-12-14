@@ -2,6 +2,7 @@ export 'src/library_models.dart'
     show
         CompletedDownloadsIndex,
         DownloadTask,
+        DownloadTaskPhase,
         FavoriteFolder,
         FavoriteVideo,
         WatchHistoryEntry;

@@ -84,6 +84,17 @@ class FavoriteVideo {
   }
 }
 
+/// Execution stage of a [DownloadTask].
+enum DownloadTaskPhase {
+  queued,
+  resolving,
+  connecting,
+  downloading,
+  paused,
+  completed,
+  failed,
+}
+
 /// Download task entry for Downloads screen and local cache matching.
 @immutable
 class DownloadTask {
@@ -109,7 +120,22 @@ class DownloadTask {
     this.cdnUrls = const [],
     this.sourceId = 'cosav',
     String? quality,
-  }) : quality = quality ?? resolution;
+    this.speedBytesPerSec = 0,
+    DownloadTaskPhase? phase,
+  }) : quality = quality ?? resolution,
+       phase =
+           phase ??
+           (isCompleted
+               ? DownloadTaskPhase.completed
+               : ((status == 'FAILED' ||
+                         status == 'ERROR' ||
+                         errorMessage != '')
+                     ? DownloadTaskPhase.failed
+                     : ((isPaused || status == 'PAUSED')
+                           ? DownloadTaskPhase.paused
+                           : (status == 'DOWNLOADING'
+                                 ? DownloadTaskPhase.downloading
+                                 : DownloadTaskPhase.queued))));
 
   final String videoId;
   final String title;
@@ -132,6 +158,8 @@ class DownloadTask {
   final List<String> cdnUrls;
   final String sourceId;
   final String quality;
+  final int speedBytesPerSec;
+  final DownloadTaskPhase phase;
 
   bool get isError =>
       !isCompleted &&
@@ -159,9 +187,26 @@ class DownloadTask {
     List<String>? cdnUrls,
     String? sourceId,
     String? quality,
+    int? speedBytesPerSec,
+    DownloadTaskPhase? phase,
   }) {
     final nextQuality = quality ?? (resolution ?? this.quality);
     final nextResolution = resolution ?? (quality ?? this.resolution);
+    final nextCompleted = isCompleted ?? this.isCompleted;
+    final nextPaused = isPaused ?? this.isPaused;
+    final nextStatus = status ?? this.status;
+    final nextError = errorMessage ?? this.errorMessage;
+    final nextPhase =
+        phase ??
+        (nextCompleted
+            ? DownloadTaskPhase.completed
+            : ((nextStatus == 'FAILED' ||
+                      nextStatus == 'ERROR' ||
+                      nextError.isNotEmpty)
+                  ? DownloadTaskPhase.failed
+                  : ((nextPaused || nextStatus == 'PAUSED')
+                        ? DownloadTaskPhase.paused
+                        : this.phase)));
     return DownloadTask(
       videoId: videoId ?? this.videoId,
       title: title ?? this.title,
@@ -171,19 +216,21 @@ class DownloadTask {
       resolution: nextResolution,
       progress: progress ?? this.progress,
       speedLabel: speedLabel ?? this.speedLabel,
-      isCompleted: isCompleted ?? this.isCompleted,
-      isPaused: isPaused ?? this.isPaused,
+      isCompleted: nextCompleted,
+      isPaused: nextPaused,
       posterSeed: posterSeed ?? this.posterSeed,
       coverUrl: coverUrl ?? this.coverUrl,
       author: author ?? this.author,
       viewsLabel: viewsLabel ?? this.viewsLabel,
       totalBytes: totalBytes ?? this.totalBytes,
       downloadedBytes: downloadedBytes ?? this.downloadedBytes,
-      status: status ?? this.status,
-      errorMessage: errorMessage ?? this.errorMessage,
+      status: nextStatus,
+      errorMessage: nextError,
       cdnUrls: cdnUrls ?? this.cdnUrls,
       sourceId: sourceId ?? this.sourceId,
       quality: nextQuality,
+      speedBytesPerSec: speedBytesPerSec ?? this.speedBytesPerSec,
+      phase: nextPhase,
     );
   }
 }

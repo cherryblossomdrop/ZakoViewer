@@ -10,6 +10,7 @@ import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'download_chunk_checkpoint.dart';
 import 'download_content_validator.dart';
 import 'download_migration_helper.dart';
+import 'download_speed_meter.dart';
 import 'hls_playlist_parser.dart';
 
 /// Downloads HLS (`.m3u8`) streams by resolving Master/Media playlists, fetching
@@ -21,14 +22,21 @@ class HlsStreamDownloader {
     this.onLog,
     this.streamIdleTimeout = const Duration(seconds: 25),
     this.minValidBytes = kDefaultMinValidMediaBytes,
+    this.maxWorkers = defaultMaxWorkers,
+    this.progressReportInterval = const Duration(milliseconds: 500),
+    this.retryBaseDelay = const Duration(milliseconds: 500),
   });
 
   static const String _tag = 'HlsStreamDownloader';
+  static const int defaultMaxWorkers = 4;
 
   final Dio dio;
   final DownloaderDiagnosticLogger? onLog;
   final Duration streamIdleTimeout;
   final int minValidBytes;
+  final int maxWorkers;
+  final Duration progressReportInterval;
+  final Duration retryBaseDelay;
 
   void _log(ZakoLogLevel level, String message) {
     onLog?.call(level, _tag, message);
@@ -45,17 +53,28 @@ class HlsStreamDownloader {
     required CancelToken cancelToken,
     required bool Function() isCancelled,
     required DownloaderProgressCallback onProgress,
+    int initialEstimatedBytes = 0,
   }) async {
     final safeOutput = resolveSafeDownloadFile(outputFile, videoId: videoId);
     final tmpDir = resolveHlsTempDirectory(safeOutput, videoId: videoId);
     var reachedMergeStage = false;
+    final sessionToken = CancelToken();
+    unawaited(
+      cancelToken.whenCancel.then((e) {
+        if (!sessionToken.isCancelled) {
+          sessionToken.cancel(e.error ?? 'Parent download cancelled');
+        }
+      }),
+    );
+    bool isEffectivelyCancelled() =>
+        isCancelled() || cancelToken.isCancelled || sessionToken.isCancelled;
     try {
       final resolvedMedia = await _resolveMediaPlaylist(
         playlistUrl: playlistUrl,
         headers: headers,
-        cancelToken: cancelToken,
+        cancelToken: sessionToken,
       );
-      if (isCancelled()) return 0;
+      if (isEffectivelyCancelled()) return 0;
 
       final plan = HlsPlaylistParser.parseMediaPlaylist(
         baseUrl: resolvedMedia.url,
@@ -68,7 +87,7 @@ class HlsStreamDownloader {
         );
       }
 
-      final workers = threadCount.clamp(1, 8);
+      final workers = threadCount.clamp(1, math.max<int>(1, maxWorkers)).toInt();
       final hasEncryption = plan.segments.any(
         (s) => s.keySpec != null && s.keySpec!.method == 'AES-128',
       );
@@ -83,10 +102,7 @@ class HlsStreamDownloader {
           await _clearStaleSegmentFiles(tmpDir);
         }
       }
-      await _writeBytesAtomic(
-        planMetaFile,
-        Uint8List.fromList(planSignature.codeUnits),
-      );
+      await _writeBytesAtomic(planMetaFile, Uint8List.fromList(planSignature.codeUnits));
 
       final keyBytesByUri = <String, Uint8List>{};
       for (final seg in plan.segments) {
@@ -97,11 +113,11 @@ class HlsStreamDownloader {
           keyBytesByUri[spec.keyUri] = await _fetchBytes(
             spec.keyUri,
             headers: headers,
-            cancelToken: cancelToken,
+            cancelToken: sessionToken,
             label: 'AES key',
           );
         }
-        if (isCancelled()) return 0;
+        if (isEffectivelyCancelled()) return 0;
       }
 
       String? initFilePath;
@@ -111,21 +127,21 @@ class HlsStreamDownloader {
           final bytes = await _fetchBytes(
             plan.initMapUrl!,
             headers: headers,
-            cancelToken: cancelToken,
+            cancelToken: sessionToken,
             label: 'init map',
           );
           await _writeBytesAtomic(initFile, bytes);
         }
         initFilePath = initFile.path;
       }
-      if (isCancelled()) return 0;
+      if (isEffectivelyCancelled()) return 0;
 
       final totalSegments = plan.segments.length;
       final segmentPaths = List<String>.filled(totalSegments, '');
       final pendingIndices = <int>[];
       var completedSegments = 0;
       var downloadedBytes = 0;
-      var sessionBytes = 0;
+      var inFlightBytes = 0;
       for (var i = 0; i < totalSegments; i++) {
         final segFile = File(
           path.join(tmpDir.path, 'seg_${i.toString().padLeft(6, '0')}.bin'),
@@ -144,33 +160,42 @@ class HlsStreamDownloader {
 
       _log(
         ZakoLogLevel.info,
-        'HLS plan ready: ${formatLogFields({
-          'videoId': videoId,
-          'segments': totalSegments,
-          'resumedSegments': completedSegments,
-          'resumedBytes': downloadedBytes,
-          'encrypted': hasEncryption,
-          'hasInitMap': plan.initMapUrl != null,
-          'workers': workers,
-        })}',
+        'HLS plan ready: ${formatLogFields({'videoId': videoId, 'segments': totalSegments, 'resumedSegments': completedSegments, 'resumedBytes': downloadedBytes, 'encrypted': hasEncryption, 'hasInitMap': plan.initMapUrl != null, 'workers': workers})}',
       );
 
       final watch = Stopwatch()..start();
-      var lastReportMs = 0;
+      final speedMeter = DownloadSpeedMeter();
+      final totalEstimator = HlsTotalBytesEstimator(
+        initialEstimateBytes: initialEstimatedBytes,
+      );
+      final reportIntervalMs = math.max(100, progressReportInterval.inMilliseconds);
+      var lastReportMs = -reportIntervalMs;
+      var emittedFirstLiveChunk = false;
+      var lastReportedCompletedSegments = completedSegments;
 
       void emitProgress({bool force = false}) {
+        if (isEffectivelyCancelled()) return;
         final nowMs = watch.elapsedMilliseconds;
-        if (!force && nowMs - lastReportMs < 200) return;
+        final effectiveDownloaded = downloadedBytes + inFlightBytes;
+        final firstLive = !emittedFirstLiveChunk && inFlightBytes > 0;
+        final segmentFinished = completedSegments > lastReportedCompletedSegments;
+        if (!force &&
+            !firstLive &&
+            !segmentFinished &&
+            nowMs - lastReportMs < reportIntervalMs) {
+          return;
+        }
+        if (firstLive) emittedFirstLiveChunk = true;
+        if (segmentFinished) lastReportedCompletedSegments = completedSegments;
         lastReportMs = nowMs;
-        final elapsedSec = math.max(1, nowMs) / 1000.0;
-        final speedBps = (sessionBytes / elapsedSec).round();
-        final estimatedTotal = completedSegments > 0
-            ? math.max(
-                downloadedBytes,
-                ((downloadedBytes / completedSegments) * totalSegments).round(),
-              )
-            : 0;
-        onProgress(downloadedBytes, estimatedTotal, speedBps, workers);
+        final speedBps = speedMeter.currentSpeedBps(nowMs);
+        final estimatedTotal = totalEstimator.update(
+          completedSegments: completedSegments,
+          completedBytes: downloadedBytes,
+          totalSegments: totalSegments,
+          effectiveDownloadedBytes: effectiveDownloaded,
+        );
+        onProgress(effectiveDownloaded, estimatedTotal, speedBps, workers);
       }
 
       emitProgress(force: true);
@@ -178,7 +203,7 @@ class HlsStreamDownloader {
       var pendingCursor = 0;
       Object? firstError;
       Future<void> runWorker() async {
-        while (!isCancelled() && firstError == null) {
+        while (!isEffectivelyCancelled() && firstError == null) {
           final pos = pendingCursor++;
           if (pos >= pendingIndices.length) break;
           final idx = pendingIndices[pos];
@@ -188,33 +213,58 @@ class HlsStreamDownloader {
             final bytes = await _fetchSegmentWithRetry(
               seg.url,
               headers: headers,
-              cancelToken: cancelToken,
-              isCancelled: isCancelled,
+              cancelToken: sessionToken,
+              isCancelled: isEffectivelyCancelled,
+              onChunkBytes: (count) {
+                inFlightBytes += count;
+                speedMeter.recordBytes(count, watch.elapsedMilliseconds);
+                emitProgress();
+              },
+              onAttemptRollback: (rollbackCount) {
+                inFlightBytes = math.max(0, inFlightBytes - rollbackCount);
+              },
             );
-            if (isCancelled()) return;
+            if (isEffectivelyCancelled()) {
+              inFlightBytes = math.max(0, inFlightBytes - bytes.length);
+              return;
+            }
             await _writeBytesAtomic(segFile, bytes);
+            inFlightBytes = math.max(0, inFlightBytes - bytes.length);
             downloadedBytes += bytes.length;
-            sessionBytes += bytes.length;
             completedSegments++;
             emitProgress();
           } catch (e) {
-            if (isCancelled() || (e is DioException && CancelToken.isCancel(e))) {
+            if (isCancelled() || cancelToken.isCancelled) return;
+            if (e is DioException &&
+                CancelToken.isCancel(e) &&
+                firstError != null) {
               return;
             }
             firstError ??= e;
+            if (!sessionToken.isCancelled) {
+              sessionToken.cancel('HLS worker failed');
+            }
             return;
           }
         }
       }
 
       if (pendingIndices.isNotEmpty) {
-        await Future.wait([
-          for (var i = 0; i < math.min(workers, pendingIndices.length); i++)
-            runWorker(),
-        ]);
+        final periodicTimer = Timer.periodic(
+          progressReportInterval,
+          (_) => emitProgress(force: true),
+        );
+        try {
+          await Future.wait([
+            for (var i = 0; i < math.min(workers, pendingIndices.length); i++)
+              runWorker(),
+          ]);
+        } finally {
+          periodicTimer.cancel();
+        }
       }
 
-      if (isCancelled()) return 0;
+      if (isCancelled() || cancelToken.isCancelled) return 0;
       if (firstError != null) {
         throw firstError!;
       }
@@ -255,12 +305,7 @@ class HlsStreamDownloader {
 
       _log(
         ZakoLogLevel.info,
-        'HLS download completed: ${formatLogFields({
-          'videoId': videoId,
-          'segments': totalSegments,
-          'bytes': verifiedLength,
-          'path': safeOutput.path,
-        })}',
+        'HLS download completed: ${formatLogFields({'videoId': videoId, 'segments': totalSegments, 'bytes': verifiedLength, 'path': safeOutput.path})}',
       );
       return verifiedLength;
     } on InvalidDownloadContentException {
@@ -323,6 +368,17 @@ class HlsStreamDownloader {
     );
     final status = resp.statusCode ?? 0;
     final contentType = resp.headers.value('content-type') ?? '';
+    if (status == 401 || status == 403 || status == 410) {
+      throw DioException.badResponse(
+        statusCode: status,
+        requestOptions: resp.requestOptions,
+        response: Response(
+          requestOptions: resp.requestOptions,
+          statusCode: status,
+          headers: resp.headers,
+        ),
+      );
+    }
     if (status < 200 || status >= 400) {
       validateDirectResponse(
         statusCode: status,
@@ -340,33 +396,126 @@ class HlsStreamDownloader {
     return text;
   }
 
+  static int? _httpStatusOf(Object error) =>
+      error is DioException ? error.response?.statusCode : null;
+
   Future<Uint8List> _fetchSegmentWithRetry(
     String url, {
     required Map<String, String> headers,
     required CancelToken cancelToken,
     required bool Function() isCancelled,
+    required void Function(int chunkBytes) onChunkBytes,
+    required void Function(int rollbackBytes) onAttemptRollback,
   }) async {
     Object? lastError;
-    for (var attempt = 0; attempt < 3; attempt++) {
+    var maxAttempts = 3;
+    for (var attempt = 0; attempt < maxAttempts; attempt++) {
       if (isCancelled()) return Uint8List(0);
       try {
-        return await _fetchBytes(
+        return await _fetchSegmentStream(
           url,
           headers: headers,
           cancelToken: cancelToken,
-          label: 'segment',
+          isCancelled: isCancelled,
+          onChunkBytes: onChunkBytes,
+          onAttemptRollback: onAttemptRollback,
         );
       } catch (e) {
         if (isCancelled() || (e is DioException && CancelToken.isCancel(e))) {
           rethrow;
         }
+        final status = _httpStatusOf(e);
+        // Fail fast on expired/unauthorized links so outer coordinator can refresh playlist.
+        if (status == 401 || status == 403 || status == 410) {
+          rethrow;
+        }
         lastError = e;
-        if (attempt < 2) {
-          await Future<void>.delayed(Duration(milliseconds: 300 * (attempt + 1)));
+        final isRateLimit = status == 429 || status == 503;
+        if (isRateLimit) maxAttempts = 4;
+        if (attempt + 1 < maxAttempts) {
+          final delayMs = isRateLimit
+              ? math.min(5000, retryBaseDelay.inMilliseconds * (1 << attempt))
+              : retryBaseDelay.inMilliseconds * (attempt + 1);
+          await Future<void>.delayed(Duration(milliseconds: delayMs));
         }
       }
     }
     throw lastError ?? StateError('Segment fetch failed');
+  }
+
+  Future<Uint8List> _fetchSegmentStream(
+    String url, {
+    required Map<String, String> headers,
+    required CancelToken cancelToken,
+    required bool Function() isCancelled,
+    required void Function(int chunkBytes) onChunkBytes,
+    required void Function(int rollbackBytes) onAttemptRollback,
+  }) async {
+    final resp = await dio.get<ResponseBody>(
+      url,
+      cancelToken: cancelToken,
+      options: Options(
+        responseType: ResponseType.stream,
+        headers: headers.isEmpty ? null : headers,
+        receiveTimeout: streamIdleTimeout,
+      ),
+    );
+    final status = resp.statusCode ?? 0;
+    if (status < 200 || status >= 400) {
+      await resp.data?.stream.drain<void>().catchError((_) {});
+      throw DioException.badResponse(
+        statusCode: status,
+        requestOptions: resp.requestOptions,
+        response: Response(
+          requestOptions: resp.requestOptions,
+          statusCode: status,
+          headers: resp.headers,
+        ),
+      );
+    }
+    final body = resp.data;
+    if (body == null) {
+      throw HttpException('Empty HLS segment response from $url');
+    }
+
+    final builder = BytesBuilder(copy: false);
+    var receivedInAttempt = 0;
+    try {
+      await for (final packet in body.stream.timeout(streamIdleTimeout)) {
+        if (isCancelled()) {
+          if (receivedInAttempt > 0) {
+            onAttemptRollback(receivedInAttempt);
+            receivedInAttempt = 0;
+          }
+          return Uint8List(0);
+        }
+        if (packet.isEmpty) continue;
+        builder.add(packet);
+        receivedInAttempt += packet.length;
+        onChunkBytes(packet.length);
+      }
+    } on TimeoutException {
+      if (receivedInAttempt > 0) {
+        onAttemptRollback(receivedInAttempt);
+        receivedInAttempt = 0;
+      }
+      throw DioException.receiveTimeout(
+        timeout: streamIdleTimeout,
+        requestOptions: resp.requestOptions,
+      );
+    } catch (_) {
+      if (receivedInAttempt > 0) {
+        onAttemptRollback(receivedInAttempt);
+        receivedInAttempt = 0;
+      }
+      rethrow;
+    }
+
+    final bytes = builder.takeBytes();
+    if (bytes.isEmpty) {
+      throw HttpException('Empty HLS segment response from $url');
+    }
+    return bytes;
   }
 
   Future<Uint8List> _fetchBytes(
@@ -428,17 +577,13 @@ class HlsStreamDownloader {
         if (name == 'init.bin' ||
             name.endsWith('.tmp') ||
             (name.startsWith('seg_') && name.endsWith('.bin'))) {
-          try {
-            await entity.delete();
-          } catch (_) {}
+          try { await entity.delete(); } catch (_) {}
         }
       }
     } catch (_) {}
   }
 
   static Future<void> _deleteDirectorySafe(Directory dir) async {
-    try {
-      if (await dir.exists()) await dir.delete(recursive: true);
-    } catch (_) {}
+    try { if (await dir.exists()) await dir.delete(recursive: true); } catch (_) {}
   }
 }

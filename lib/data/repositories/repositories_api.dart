@@ -14,11 +14,11 @@ export 'src/download_probe_service.dart'
         DownloadProbeService,
         downloadProbeServiceProvider,
         selectQualityUrlFromResolved;
+export 'src/download_runtime_helpers.dart' show formatDownloadErrorReason;
 export 'src/downloads_store_notifier.dart'
     show
         completedDownloadsProvider,
-        downloadsStoreProvider,
-        formatDownloadErrorReason;
+        downloadsStoreProvider;
 export 'src/drift_library_repositories.dart'
     show
         DriftDownloadsRepository,

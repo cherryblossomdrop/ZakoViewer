@@ -1,8 +1,8 @@
 # CODEBASE_INDEX.md (Symbolic Architecture DSL)
 
-`VERSION=2.1.1+97 | LAST_INDEXED_COMMIT=04ffbd0 | TOTAL_FILES=269 | TOTAL_LOC=75382 | ALL_DART_FILES<=700_LOC=TRUE | MODULES_ENCAPSULATED=28/28(100.0%)`
-`SUBTOTALS: @SEC1_ENTRY_HOST=13/1946 | @SEC2_CORE=66/14974 | @SEC3_DATA_SHARED=80/22458 | @SEC4_FEATURES=68/18750 | @SEC5_TESTS_SCRIPTS=42/17254`
-*(Note: `lib/main.dart` & `lib/app.dart` are listed under `@SEC1 ENTRY_HOST`, giving 216 `lib/` files = 56,710 LOC, 35 `test/` files = 15,657 LOC, 18 host/config/script files = 3,015 LOC; sum = 269 files / 75,382 LOC; `ic_launcher_fg.xml` deleted in favor of original PNG foreground + 8 Monet foregrounds.)*
+`VERSION=2.1.1+97 | LAST_INDEXED_COMMIT=05ad0e4 | TOTAL_FILES=273 | TOTAL_LOC=77023 | ALL_DART_FILES<=700_LOC=TRUE | MODULES_ENCAPSULATED=28/28(100.0%)`
+`SUBTOTALS: @SEC1_ENTRY_HOST=13/1946 | @SEC2_CORE=67/15252 | @SEC3_DATA_SHARED=81/22975 | @SEC4_FEATURES=68/18783 | @SEC5_TESTS_SCRIPTS=44/18067`
+*(Note: `lib/main.dart` & `lib/app.dart` are listed under `@SEC1 ENTRY_HOST`, giving 218 `lib/` files = 57,538 LOC, 37 `test/` files = 16,470 LOC, 18 host/config/script files = 3,015 LOC; sum = 273 files / 77,023 LOC; `ic_launcher_fg.xml` deleted in favor of original PNG foreground + 8 Monet foregrounds.)*
 
 ---
 
@@ -44,11 +44,12 @@
 - `lib/core/download/src/download_content_validator.dart` | 166 | InvalidDownloadContentException,kDefaultMinValidMediaBytes => Http/ContentType/MagicHeaderGuard[#EXTM3U,HTML,JSON]+Min32KiB+DirtyCleanup
 - `lib/core/download/src/download_migration_helper.dart` | 518 | DownloadMigrationHelper,MigrationProgress,ensureNomediaFile,resolveDownloadDirectory,resolveDownloadTargetPath => SameVolumeRename|2MiBIsolateFallback>>DbPathSync
 - `lib/core/download/src/download_migration_isolate.dart` | 138 | runStreamingCopyFileIsolate => BackgroundIsolate2MiBCopy+3PortGuard+ProgressThrottle
+- `lib/core/download/src/download_speed_meter.dart` | 126 | DownloadSpeedMeter,HlsTotalBytesEstimator => SlidingWindow2.5s+EmaSmooth+TotalSizeDebounce
 - `lib/core/download/src/download_wave_coordinator.dart` | 384 | DownloadWaveCoordinator => FixedCapWorkerPool+Cooldown6s+JitterQuiet8s+EffectiveStepDown+JitteredBackoff[1s..8s]+DetailedErrorLog
 - `lib/core/download/src/download_work_stealer.dart` | 513 | WorkStealResult,HostConcurrencyCache[20mTTL],DownloadWorkStealer => MinSplit2MiB+MinSlice1MiB+EffectiveStepDown+DescribeChunkError+TailSteal
 - `lib/core/download/src/hls_playlist_parser.dart` | 263 | HlsPlaylistParser => Master/MediaM3u8Parse+AES128Key/IV+IsolateDecryptMerge
-- `lib/core/download/src/hls_stream_downloader.dart` | 444 | HlsStreamDownloader => Master->MediaResolve+PrescanResume+AtomicSegWrite+IsolateMerge+MediaValidate
-- `lib/core/download/src/multi_node_downloader.dart` | 589 | MultiNodeDownloader,multiNodeDownloaderProvider => HlsRoute+ContentGuard+HostConcurrencyMemory+RangePool[1..32]+StreamIdle25s+WaveCoordinator>>SingleStreamValidate
+- `lib/core/download/src/hls_stream_downloader.dart` | 589 | HlsStreamDownloader => Max4Workers+StreamingChunks+InFlightRollback+500msSmoothMeter+403FailFast+429Backoff+IsolateMerge
+- `lib/core/download/src/multi_node_downloader.dart` | 596 | MultiNodeDownloader,multiNodeDownloaderProvider => HlsRoute+SmoothMeter+FirstByteEmit+HostConcurrencyMemory+RangePool[1..32]+WaveCoordinator
 - `lib/core/duration/duration_api.dart` | 6 | DurationModuleFacade => WhitelistExports[DurationFormatter,VideoDurationManager,isSuspiciousDurationCollapse,parsePlaybackDurationSeconds]
 - `lib/core/duration/src/video_duration_manager.dart` | 328 | DurationFormatter,VideoDurationManager,isSuspiciousDurationCollapse,parsePlaybackDurationSeconds => TruncateFloatSec+DurationCollapseGuard+3TierHeal[CrossTable->SemaphoreRemote]
 - `lib/core/logger/logger_api.dart` | 17 | LoggerModuleFacade => WhitelistExports[DiagnosticLogExportResult,buildDiagnosticExportText,exportDiagnosticLogs,LogRepeatThrottler,formatLogFields,redactLogMessage,FileLogSink,InMemoryLogSink,LogRecord,LogsNotifier,ZakoLogLevel,kMaxLogRecords,logsProvider,zakoLogSinkProvider]
@@ -109,14 +110,15 @@
 - `lib/data/local/src/sqlite_loader.dart` | 25 | SqliteLoader => IdempotentDllPreload[sqlite3|winsqlite3]
 - `lib/data/local/src/zako_database.dart` | 422 | ZakoDatabase,zakoDatabaseProvider => LazyOpen[zakoviewer.db]+SchemaV7[DownloadQuality]+CrossTableBackfill
 - `lib/data/local/src/zako_db_models.dart` | 542 | DbEntityModels[6Tables] => RowMap+JsonMap+AuthorViews
-- `lib/data/models/models_api.dart` | 15 | ModelsModuleFacade => WhitelistExports[FavoriteFolder,FavoriteVideo,DownloadTask,CompletedDownloadsIndex,WatchHistoryEntry,VideoItem,VideoStreamLine,CommentItem,FilterEnums]
-- `lib/data/models/src/library_models.dart` | 315 | FavoriteFolder,FavoriteItem,DownloadTask[quality,errorMessage,isError],CompletedIndex,HistoryEntry => ImmutableModels+AuthorViews
+- `lib/data/models/models_api.dart` | 16 | ModelsModuleFacade => WhitelistExports[FavoriteFolder,FavoriteVideo,DownloadTask,DownloadTaskPhase,CompletedDownloadsIndex,WatchHistoryEntry,VideoItem,VideoStreamLine,CommentItem,FilterEnums]
+- `lib/data/models/src/library_models.dart` | 362 | FavoriteFolder,FavoriteItem,DownloadTask[phase,speedBytesPerSec,quality,errorMessage,isError],CompletedIndex,HistoryEntry => ImmutableModels+AuthorViews
 - `lib/data/models/src/video_models.dart` | 198 | VideoStreamLine,VideoItem,CommentItem,FilterEnums => ImmutableModels+NamedLines+VipUnlockDays+Related/Trending+SourceId
 - `lib/data/repositories/repositories_api.dart` | 48 | RepositoriesModuleFacade => WhitelistExports[Catalog,ActiveFilterCatalog,SourceLineLoader,DownloadProbe,Downloads,DriftRepos,LibraryNotifiers,LibraryRepos,MetadataResolver,RemoteDetailHelpers]
 - `lib/data/repositories/src/catalog_repository.dart` | 164 | CatalogRepository,videosByIdProvider,relatedVideosProvider,trendingVideosProvider,activeSourceFilterCatalogProvider => O(1)Index+MergeRemote[PreserveVipUnlock]+EmptyRemoteRelatedGuard+ActiveFilterCatalog
-- `lib/data/repositories/src/download_probe_service.dart` | 304 | DownloadProbeResult,DownloadProbeService,downloadProbeServiceProvider,selectQualityUrlFromResolved => SourceContractProbe+QualityMatch
-- `lib/data/repositories/src/downloads_store_notifier.dart` | 571 | DownloadsStoreNotifier,formatDownloadErrorReason[TlsException],completedDownloadsProvider => QualityResumeMatch+AuthoritativeSourceId+EpochGuard+MultiNodeDownloaderBridge
-- `lib/data/repositories/src/drift_library_repositories.dart` | 594 | DriftLibraryRepositories => ReactiveDbStreams+FailedErrorPersist+NonBlockingWriteChain+NormalizedDurations+AuthorViews
+- `lib/data/repositories/src/download_probe_service.dart` | 308 | DownloadProbeResult,DownloadProbeService,downloadProbeServiceProvider,selectQualityUrlFromResolved => FastWinWaveProbe+SourceContract+QualityMatch
+- `lib/data/repositories/src/download_runtime_helpers.dart` | 464 | FastWinResolvedStream,DownloadLiveOverlay,resolveStreamLineFastWin,mergeDbTasksWithLiveOverlays,formatDownloadErrorReason => StaggeredFastWinRace+LiveOverlayMerge+403Detect
+- `lib/data/repositories/src/downloads_store_notifier.dart` | 569 | DownloadsStoreNotifier,completedDownloadsProvider => LiveOverlayProtect+FastWinResolve+ThrottledDbPersist+Hls403QualitySelfHeal+EpochGuard
+- `lib/data/repositories/src/drift_library_repositories.dart` | 597 | DriftLibraryRepositories => ReactiveDbStreams+QueuedPhaseMap+FailedErrorPersist+NonBlockingWriteChain+NormalizedDurations+AuthorViews
 - `lib/data/repositories/src/library_notifiers.dart` | 557 | LibraryNotifiers => SearchHistory,Favorites,History[PosMs],WatchLater[FullItems]
 - `lib/data/repositories/src/library_repositories.dart` | 216 | LibraryRepoInterfaces,InMemoryRepos => RepoContracts+WatchLaterItems
 - `lib/data/repositories/src/seed_library_data.dart` | 208 | SeedLibraryData => OfflineFixtures
@@ -190,7 +192,7 @@
 - `lib/features/downloads/downloads_api.dart` | 10 | DownloadsModuleFacade => WhitelistExports[DownloadsViewNotifier,ViewState,TasksProviders,ResolvedDir,PickAndMigrate,DownloadsPage]
 - `lib/features/downloads/src/application/downloads_view_notifier.dart` | 158 | DownloadsViewNotifier,resolvedDownloadDirProvider => TabSwitch+BatchSelect+ExternalOrPortableDefaultDir
 - `lib/features/downloads/src/presentation/download_dir_picker_helper.dart` | 154 | pickAndMigrateDownloadDirectory,_DownloadMigrationProgressDialog => BuiltInFolderBrowser+ZakoBlockingProgressDialog+KeepScreenOn
-- `lib/features/downloads/src/presentation/download_task_items.dart` | 307 | CompletedDownloadItemCard,ActiveDownloadItemCard,DownloadTabSwitcher => UnifiedZakoVideoCard[Completed+ActiveSlots]+PauseResumeOrErrorRetry
+- `lib/features/downloads/src/presentation/download_task_items.dart` | 340 | CompletedDownloadItemCard,ActiveDownloadItemCard,DownloadTabSwitcher => UnifiedZakoVideoCard+PhaseLabels+TabularFigures+PauseResumeOrRetry
 - `lib/features/downloads/src/presentation/downloads_page.dart` | 411 | DownloadsPage => CustomDirButton+CoverFallback+RealSize+Completed/ActiveTabs+UnifiedBatchZygote+QueueSync
 - `lib/features/favorites/favorites_api.dart` | 8 | FavoritesModuleFacade => WhitelistExports[FavoriteSelectionKind,FavoritesViewNotifier,ViewState,SubtreeIds,DirectChildCounts,VisibleSlice,FavoritesPage]
 - `lib/features/favorites/src/application/favorites_view_notifier.dart` | 286 | FavoritesViewNotifier,FavoriteSelectionKind => TreeFilter+3StateSelection
@@ -283,6 +285,8 @@
 - `test/v215_history_and_player_lifecycle_test.dart` | 455 | ColdStartHistoryCoexistence+OfflineLocalHistory+AsyncDisposeNoOrphanAudio+SingleResolve+UnclaimedHandoffReapTests
 - `test/v216_javguru_resume_and_long_id_test.dart` | 546 | JavGuruPauseResumeSourceId+ForceRefreshStream+HlsSegmentReuse+LongVideoIdSha256PathSafetyTests
 - `test/v217_multi_quality_size_and_buffering_test.dart` | 567 | SourceQualityAndSizeProbe+PlaybackQualitySwitch+BorderlessBufferingSpeedPill+DownloadConfirmDialogTests
+- `test/v218_downloader_polish_regression_test.dart` | 669 | DriftOverlayProtect+HlsStreamingSmoothSpeed+FastWin6CandidateRace+Hls403QualityResumeTests
+- `test/v218_downloads_page_phase_widget_test.dart` | 144 | DownloadsPagePhaseLabels+NoWaitingFlicker+TabularFiguresWidgetTests
 - `test/window_resize_and_density_test.dart` | 285 | BoundedDensity+ShortWide+LiveDragResizeZeroOverflowTests
 - `test/winui3_alignment_and_card_wrap_test.dart` | 318 | WinUI3OfficialAccent+SelectorBar+SoftActiveIcon+20x20RadioButton+Adaptive1To2LineCardMetaWrapTests
 - `scripts/build_all.ps1` | 111 | SerialPubGet>>StaggeredParallelJobs[Windows,Android,-NoPub]>>DistSummary

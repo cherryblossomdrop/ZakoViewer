@@ -110,9 +110,10 @@ class ActiveDownloadItemCard extends StatelessWidget {
     final errorReason = task.errorMessage.isNotEmpty
         ? task.errorMessage
         : (task.speedLabel.isNotEmpty ? task.speedLabel : '下载失败');
-    final metaStatus = isError
-        ? '$errorReason · 点击右侧重试'
-        : (task.isPaused ? '已暂停 · 点击右侧继续' : '并发拉取中 · ${task.resolution}');
+    final (metaStatus, statusText) = _resolveActiveStatusText(
+      task,
+      errorReason,
+    );
 
     return ZakoSelectableListItem(
       isSelectionMode: isSelectionMode,
@@ -163,13 +164,14 @@ class ActiveDownloadItemCard extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    '${task.sizeLabel} · ${task.speedLabel}',
+                    '${task.sizeLabel} · $statusText',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: isError
                           ? colorScheme.error
                           : colorScheme.onSurfaceVariant,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
                 ),
@@ -179,6 +181,7 @@ class ActiveDownloadItemCard extends StatelessWidget {
                   style: theme.textTheme.labelMedium?.copyWith(
                     color: colorScheme.primary,
                     fontWeight: FontWeight.w600,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
               ],
@@ -189,6 +192,36 @@ class ActiveDownloadItemCard extends StatelessWidget {
         onContextMenu: onContextMenu,
       ),
     );
+  }
+
+  static (String metaStatus, String statusText) _resolveActiveStatusText(
+    DownloadTask task,
+    String errorReason,
+  ) {
+    if (task.isError || task.phase == DownloadTaskPhase.failed) {
+      return ('$errorReason · 点击右侧重试', errorReason);
+    }
+    if (task.isPaused || task.phase == DownloadTaskPhase.paused) {
+      return ('已暂停 · 点击右侧继续', '已暂停');
+    }
+    switch (task.phase) {
+      case DownloadTaskPhase.queued:
+        return ('排队等待 · ${task.resolution}', '排队等待');
+      case DownloadTaskPhase.resolving:
+        return ('正在解析下载地址… · ${task.resolution}', '正在解析下载地址…');
+      case DownloadTaskPhase.connecting:
+        return ('正在连接… · ${task.resolution}', '正在连接…');
+      case DownloadTaskPhase.downloading:
+      case DownloadTaskPhase.completed:
+        final label = task.speedBytesPerSec > 0
+            ? task.speedLabel
+            : (task.speedLabel.contains('/s') ? task.speedLabel : '0 KB/s');
+        return ('并发拉取中 · ${task.resolution}', label);
+      case DownloadTaskPhase.paused:
+        return ('已暂停 · 点击右侧继续', '已暂停');
+      case DownloadTaskPhase.failed:
+        return ('$errorReason · 点击右侧重试', errorReason);
+    }
   }
 }
 

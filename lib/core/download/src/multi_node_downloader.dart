@@ -11,6 +11,7 @@ import 'package:zako_viewer/core/network/network_api.dart';
 import 'download_chunk_checkpoint.dart';
 import 'download_content_validator.dart';
 import 'download_migration_helper.dart';
+import 'download_speed_meter.dart';
 import 'download_wave_coordinator.dart';
 import 'download_work_stealer.dart';
 import 'hls_stream_downloader.dart';
@@ -148,7 +149,9 @@ class MultiNodeDownloader {
           isCancelled: () => control.isPaused || control.cancelToken.isCancelled, onProgress: onProgress,
         );
         if (!control.isPaused && !control.cancelToken.isCancelled) {
-          onOptimalThreadsDetected?.call(threadCount.clamp(1, 8));
+          onOptimalThreadsDetected?.call(
+            threadCount.clamp(1, HlsStreamDownloader.defaultMaxWorkers),
+          );
           onComplete(safeOutput);
         }
         return;
@@ -224,26 +227,22 @@ class MultiNodeDownloader {
       }
 
       final speedWatch = Stopwatch()..start();
-      var sessionBytes = 0;
+      final speedMeter = DownloadSpeedMeter();
       var lastPersistMs = 0;
       var lastReportMs = 0;
+      var emittedLiveBytes = false;
       late final DownloadWaveCoordinator coordinator;
 
-      int currentDownloaded() =>
-          chunks.fold<int>(0, (sum, c) => sum + c.downloadedBytes);
+      int currentDownloaded() => chunks.fold<int>(0, (sum, c) => sum + c.downloadedBytes);
 
       void emitProgress({bool force = false}) {
         final nowMs = speedWatch.elapsedMilliseconds;
-        if (!force && nowMs - lastReportMs < 150) return;
+        final downloaded = currentDownloaded().clamp(0, totalLength);
+        final firstLive = !emittedLiveBytes && downloaded > 0;
+        if (!force && !firstLive && nowMs - lastReportMs < 200) return;
+        if (firstLive) emittedLiveBytes = true;
         lastReportMs = nowMs;
-        final elapsedSec = math.max(1, nowMs) / 1000.0;
-        final speedBps = (sessionBytes / elapsedSec).round();
-        onProgress(
-          currentDownloaded().clamp(0, totalLength),
-          totalLength,
-          speedBps,
-          math.max(1, coordinator.activeWorkers),
-        );
+        onProgress(downloaded, totalLength, speedMeter.currentSpeedBps(nowMs), math.max(1, coordinator.activeWorkers));
       }
 
       coordinator = DownloadWaveCoordinator(
@@ -271,8 +270,8 @@ class MultiNodeDownloader {
           control: control,
           flushChunkSlice: flushChunkSlice,
           onBytesFlushed: (count) async {
-            sessionBytes += count;
             final nowMs = speedWatch.elapsedMilliseconds;
+            speedMeter.recordBytes(count, nowMs);
             final speed =
                 DownloadWorkStealer.recordChunkBytes(chunk, count, nowMs);
             coordinator.noteSpeed(speed);
@@ -540,14 +539,20 @@ class MultiNodeDownloader {
         ? expectedTotal
         : (int.tryParse(resp.headers.value('content-length') ?? '') ?? 0);
     final watch = Stopwatch()..start();
+    final speedMeter = DownloadSpeedMeter();
+    var lastReportMs = -250;
     try {
       try {
         await for (final packet in body.stream.timeout(streamIdleTimeout)) {
           if (control.isPaused || control.cancelToken.isCancelled) break;
           sink.add(packet);
           downloaded += packet.length;
-          final elapsedSec = math.max(1, watch.elapsedMilliseconds) / 1000.0;
-          onProgress(downloaded, total, (downloaded / elapsedSec).round(), 1);
+          final nowMs = watch.elapsedMilliseconds;
+          speedMeter.recordBytes(packet.length, nowMs);
+          if (nowMs - lastReportMs >= 250) {
+            lastReportMs = nowMs;
+            onProgress(downloaded, total, speedMeter.currentSpeedBps(nowMs), 1);
+          }
         }
       } on TimeoutException {
         throw DioException.receiveTimeout(timeout: streamIdleTimeout, requestOptions: resp.requestOptions);
@@ -556,6 +561,8 @@ class MultiNodeDownloader {
     } finally {
       await sink.close();
     }
+    if (control.isPaused || control.cancelToken.isCancelled) return;
+    onProgress(downloaded, total, speedMeter.currentSpeedBps(watch.elapsedMilliseconds), 1);
     if (control.isPaused || control.cancelToken.isCancelled) return;
     final verified = await validateDownloadedMediaFile(partFile, minBytes: minValidBytes);
     if (await outputFile.exists()) await outputFile.delete();

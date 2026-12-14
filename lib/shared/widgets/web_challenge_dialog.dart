@@ -1,12 +1,10 @@
 import 'dart:async';
-import 'dart:io' show Directory, Platform;
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:path/path.dart' as path;
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_windows/webview_windows.dart' as win_webview;
 
@@ -86,8 +84,10 @@ class _WebChallengeDialogState extends ConsumerState<_WebChallengeDialog> {
   String? _errorMessage;
 
   bool get _liveMode => ref.read(liveNetworkModeProvider);
-  bool get _useAndroidWebView => !kIsWeb && Platform.isAndroid && _liveMode;
-  bool get _useWindowsWebView => !kIsWeb && Platform.isWindows && _liveMode;
+  bool get _useAndroidWebView =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android && _liveMode;
+  bool get _useWindowsWebView =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.windows && _liveMode;
 
   @override
   void initState() {
@@ -138,16 +138,10 @@ class _WebChallengeDialogState extends ConsumerState<_WebChallengeDialog> {
   }
 
   Future<void> _initWindowsEnvironmentImpl() async {
-    final cacheDir = ref.read(storagePathsProvider).cacheDir.trim();
-    final portableWebViewDir = cacheDir.isNotEmpty
-        ? path.join(cacheDir, 'webview')
-        : path.join(
-            path.dirname(Platform.resolvedExecutable),
-            'data',
-            'cache',
-            'webview',
-          );
-    await Directory(portableWebViewDir).create(recursive: true);
+    final portableWebViewDir = await ensureAppCacheSubDir(
+      ref.read(storagePathsProvider),
+      'webview',
+    );
     try {
       await win_webview.WebviewController.initializeEnvironment(
         userDataPath: portableWebViewDir,

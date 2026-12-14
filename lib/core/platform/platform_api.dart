@@ -33,7 +33,8 @@ export 'src/platform_storage_bridge.dart'
         StorageQuickPath,
         StorageQuickPathKind,
         WindowsPortableStorageBridge,
-        createPlatformStorageBridge;
+        createPlatformStorageBridge,
+        ensureAppCacheSubDir;
 export 'src/platform_window_bridge.dart'
     show
         AndroidWindowBridge,

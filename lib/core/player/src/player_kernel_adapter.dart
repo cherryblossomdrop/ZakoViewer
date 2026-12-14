@@ -12,6 +12,7 @@ import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import 'local_stream_proxy.dart';
 import 'playback_source_coordinator.dart';
 import 'player_session_models.dart';
+import 'player_video_surface.dart';
 
 export 'player_session_models.dart';
 
@@ -27,7 +28,7 @@ abstract interface class PlayerKernel {
   Stream<bool> get bufferingStream;
   Stream<bool> get completedStream;
   Stream<PlayerVideoSize> get videoSizeStream;
-  VideoController? get videoController;
+  PlayerVideoHandle? get videoController;
 
   Future<void> open(String uriOrPath, {Map<String, String> headers = const {}, bool autoPlay = true});
   Future<void> play();
@@ -132,7 +133,7 @@ class MediaKitPlayerKernel implements PlayerKernel {
   @override
   Stream<PlayerVideoSize> get videoSizeStream => _videoSizeController.stream;
   @override
-  VideoController? get videoController => _controller;
+  PlayerVideoHandle? get videoController => _controller;
 
   @override
   Future<void> open(String uriOrPath, {Map<String, String> headers = const {}, bool autoPlay = true}) async {
@@ -352,7 +353,7 @@ class PlayerKernelSessionController implements AudioExcludableSession {
   double get probedDurationSeconds => _probedDurationSeconds;
   double get bufferedSeconds => _bufferedSeconds;
   PlayerVideoSize? get videoSize => _videoSize;
-  VideoController? get videoController => _kernel?.videoController;
+  PlayerVideoHandle? get videoController => _kernel?.videoController;
 
   bool isOwnedBy(Object owner) => _owner == null || identical(_owner, owner);
 

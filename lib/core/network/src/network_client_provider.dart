@@ -100,3 +100,34 @@ final networkClientsProvider = Provider<NetworkClientBundle>((ref) {
   ref.onDispose(bundle.close);
   return bundle;
 });
+
+/// Opaque request cancellation token exported to upper layers without exposing Dio.
+typedef RequestCancelToken = CancelToken;
+
+/// Creates a standard cancelled-request error compatible with `VideoDataSource` callers.
+Object createRequestCancelledError({String path = '', Object? reason}) =>
+    DioException.requestCancelled(
+      requestOptions: RequestOptions(path: path),
+      reason: reason,
+    );
+
+/// Returns `true` when [error] represents a cancelled network request.
+bool isRequestCancelledError(Object error) =>
+    error is DioException && CancelToken.isCancel(error);
+
+/// Returns `true` when [error] is an HTTP 429 rate-limit failure.
+bool isRateLimitedError(Object error) =>
+    error is DioException && error.response?.statusCode == 429;
+
+/// Returns `true` when [error] is a connection/send/receive timeout failure.
+bool isNetworkTimeoutError(Object error) =>
+    error is DioException &&
+    switch (error.type) {
+      DioExceptionType.connectionTimeout ||
+      DioExceptionType.sendTimeout ||
+      DioExceptionType.receiveTimeout => true,
+      _ => false,
+    };
+
+/// Returns `true` when [error] is a low-level network request failure.
+bool isNetworkRequestError(Object error) => error is DioException;

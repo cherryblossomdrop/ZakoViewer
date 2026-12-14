@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:zako_viewer/core/network/network_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
 import 'home_feed_filter_helper.dart';
@@ -118,8 +118,7 @@ bool shouldAutoSkipFilteredEmptyPage({
 /// Identifies HTTP/business 429 rate-limit errors.
 bool isRateLimitError(Object error) {
   if (error is DataSourceException) return error.isRateLimited;
-  if (error is DioException) return error.response?.statusCode == 429;
-  return false;
+  return isRateLimitedError(error);
 }
 
 /// Formats progress copy displayed while skipping VIP or empty filtered pages.
@@ -149,7 +148,7 @@ Future<HomeRemoteFetchResult> fetchRemotePageWithRateLimitGuard({
   required SourceFilterCatalog catalog,
   required int page,
   required HomeFeedProbeConfig config,
-  required CancelToken cancelToken,
+  required RequestCancelToken cancelToken,
   int? fallbackPageSize,
 }) async {
   try {
@@ -185,7 +184,7 @@ Future<HomeSmartProbeResult> probeNonEmptyFilteredPage({
   required HomeFeedState state,
   required SourceFilterCatalog catalog,
   required HomeFeedProbeConfig config,
-  required CancelToken cancelToken,
+  required RequestCancelToken cancelToken,
   required int startPage,
   required int totalPages,
   required int direction,
@@ -202,8 +201,8 @@ Future<HomeSmartProbeResult> probeNonEmptyFilteredPage({
     final cached = cache[page];
     if (cached != null) return cached;
     if (cancelToken.isCancelled) {
-      throw DioException.requestCancelled(
-        requestOptions: RequestOptions(path: '/video/lists'),
+      throw createRequestCancelledError(
+        path: '/video/lists',
         reason: 'Cancelled superseded probe',
       );
     }
@@ -211,8 +210,8 @@ Future<HomeSmartProbeResult> probeNonEmptyFilteredPage({
     if (probesUsed > 0 && config.probeDelay > Duration.zero) {
       await Future<void>.delayed(config.probeDelay);
       if (cancelToken.isCancelled) {
-        throw DioException.requestCancelled(
-          requestOptions: RequestOptions(path: '/video/lists'),
+        throw createRequestCancelledError(
+          path: '/video/lists',
           reason: 'Cancelled superseded probe',
         );
       }
@@ -310,14 +309,8 @@ Future<HomeSmartProbeResult> probeNonEmptyFilteredPage({
         }
       }
     }
-  } on DioException catch (e) {
-    if (CancelToken.isCancel(e)) rethrow;
-    if (isRateLimitError(e)) {
-      rateLimited = true;
-    } else if (bestHit == null) {
-      rethrow;
-    }
   } catch (e) {
+    if (isRequestCancelledError(e)) rethrow;
     if (isRateLimitError(e)) {
       rateLimited = true;
     } else if (bestHit == null) {
@@ -347,7 +340,7 @@ Future<HomeWaterfallFillResult> fillWaterfallPagesSequentially({
   required HomeFeedState state,
   required SourceFilterCatalog catalog,
   required HomeFeedProbeConfig config,
-  required CancelToken cancelToken,
+  required RequestCancelToken cancelToken,
   required int startPage,
   required List<VideoItem> initialRawItems,
   required int totalCount,
@@ -399,7 +392,7 @@ Future<HomeWaterfallFillResult> fillWaterfallPagesSequentially({
         break;
       }
     } catch (e) {
-      if (e is DioException && CancelToken.isCancel(e)) rethrow;
+      if (isRequestCancelledError(e)) rethrow;
       break;
     }
   }

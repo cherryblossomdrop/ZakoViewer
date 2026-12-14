@@ -1,10 +1,10 @@
 import 'dart:async';
 
-import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:zako_viewer/core/config/config_api.dart';
+import 'package:zako_viewer/core/network/network_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'package:zako_viewer/core/search/search_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
@@ -73,7 +73,7 @@ class MsnNewsState {
 
 /// Manages MSN News feed fetching, category filtering, search, and pagination.
 class MsnNewsNotifier extends Notifier<MsnNewsState> {
-  CancelToken? _cancelToken;
+  RequestCancelToken? _cancelToken;
 
   @override
   MsnNewsState build() {
@@ -109,7 +109,7 @@ class MsnNewsNotifier extends Notifier<MsnNewsState> {
     }
 
     _cancelActiveRequest();
-    final token = CancelToken();
+    final token = RequestCancelToken();
     _cancelToken = token;
     state = state.copyWith(isLoading: true);
 

@@ -1,12 +1,11 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:media_kit_video/media_kit_video.dart';
 
 import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/duration/duration_api.dart';
+import 'package:zako_viewer/core/network/network_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
 import '../../../../core/player/player_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
@@ -36,9 +35,9 @@ class PlayerSessionNotifier extends Notifier<PlayerSessionState> {
       _adoptedFromHandoff = false, _releasedForReturn = false;
   double _lastPositionSeconds = 0.0, _lastTotalSeconds = 0.0;
   double? _pendingHandoffSeconds;
-  CancelToken? _detailCancelToken;
+  RequestCancelToken? _detailCancelToken;
 
-  VideoController? get videoController => _kernelController?.videoController;
+  PlayerVideoHandle? get videoController => _kernelController?.videoController;
   bool get _canSeekNow => !state.hasKernel || state.isPrepared || state.totalSeconds > 0;
 
   PlayerKernelCallbacks _buildKernelCallbacks() => buildFullscreenKernelCallbacks(
@@ -271,7 +270,7 @@ class PlayerSessionNotifier extends Notifier<PlayerSessionState> {
   Future<void> _fetchRemoteDetailAndOpen({double? resumeSeconds}) async {
     if (!ref.mounted) return;
     state = state.copyWith(isBuffering: true, isVipLocked: false, clearPlaybackError: true);
-    final token = CancelToken();
+    final token = RequestCancelToken();
     _detailCancelToken = token;
     final res = await fetchAndCacheRemoteVideoDetail(
       ref: ref, videoId: args.videoId, hasExistingVideo: _activeVideo != null, cancelToken: token,

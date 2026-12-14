@@ -38,3 +38,5 @@ export 'src/player_session_models.dart'
         formatPlaybackTimestamp,
         kPlayerAspectRatioLabels,
         syncInitialDeviceMedia;
+export 'src/player_video_surface.dart'
+    show PlayerVideoHandle, PlayerVideoSurface;

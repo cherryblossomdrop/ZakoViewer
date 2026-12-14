@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:zako_viewer/core/cdn/cdn_api.dart';
+import 'package:zako_viewer/core/network/network_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
@@ -105,7 +105,7 @@ Future<HomeRemoteFetchResult> fetchHomeRemotePageByNumber({
   required HomeFeedState state,
   required SourceFilterCatalog catalog,
   required int page,
-  required CancelToken cancelToken,
+  required RequestCancelToken cancelToken,
   int? fallbackPageSize,
 }) async {
   final safePage = page < 1 ? 1 : page;
@@ -137,7 +137,7 @@ Future<HomeRemoteFetchResult> fetchHomeRemoteFeed({
   required VideoDataSource dataSource,
   required HomeFeedState state,
   required SourceFilterCatalog catalog,
-  required CancelToken cancelToken,
+  required RequestCancelToken cancelToken,
 }) async {
   final trimmedQuery = state.searchQuery.trim();
   final useRecommend =
@@ -176,7 +176,7 @@ Future<HomeRemoteFetchResult> fetchNextHomeRemotePage({
   required SourceFilterCatalog catalog,
   required List<VideoItem> existingRawItems,
   required int nextPage,
-  required CancelToken cancelToken,
+  required RequestCancelToken cancelToken,
 }) async {
   final trimmedQuery = state.searchQuery.trim();
   final isPureRecommend =
@@ -222,7 +222,7 @@ Future<HomeSmartFeedFetchOutcome> executeSmartHomeFeedFetch({
   required HomeFeedState state,
   required SourceFilterCatalog catalog,
   required HomeFeedProbeConfig config,
-  required CancelToken cancelToken,
+  required RequestCancelToken cancelToken,
   required int direction,
   required List<VideoItem> Function(List<VideoItem>) filterItems,
   required void Function(String hint) onHintChanged,
@@ -424,7 +424,7 @@ Future<HomeSmartLoadMoreOutcome> executeSmartHomeLoadMore({
   required HomeFeedState state,
   required SourceFilterCatalog catalog,
   required HomeFeedProbeConfig config,
-  required CancelToken cancelToken,
+  required RequestCancelToken cancelToken,
   required List<VideoItem> existingRawItems,
   required int nextPage,
   required List<VideoItem> Function(List<VideoItem>) filterItems,
@@ -550,16 +550,8 @@ void recordHomeSourceMetadata(
 /// Formats non-Cloudflare remote exceptions into concise UI messages.
 String formatHomeRemoteErrorMessage(Object error) {
   if (error is DataSourceException) return error.message;
-  if (error is DioException) {
-    return switch (error.type) {
-      DioExceptionType.connectionTimeout ||
-      DioExceptionType.sendTimeout ||
-      DioExceptionType.receiveTimeout => '网络请求超时，请检查网络连接',
-      _ =>
-        error.response?.statusCode == 429
-            ? '搜索请求过于频繁，请稍候再试'
-            : '网络连接失败，请稍后重试',
-    };
-  }
+  if (isNetworkTimeoutError(error)) return '网络请求超时，请检查网络连接';
+  if (isRateLimitedError(error)) return '搜索请求过于频繁，请稍候再试';
+  if (isNetworkRequestError(error)) return '网络连接失败，请稍后重试';
   return '加载失败，请稍后重试';
 }

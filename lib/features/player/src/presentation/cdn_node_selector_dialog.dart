@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -86,7 +85,7 @@ class CdnProbeState {
 /// Manages real [CdnSmartRouter] probing for named or `线路 1..N` candidate lines.
 class CdnProbeNotifier extends Notifier<CdnProbeState> {
   CdnSmartRouter? _activeRouter;
-  CancelToken? _embedCancelToken;
+  RequestCancelToken? _embedCancelToken;
   List<VideoStreamLine> _candidateLines = const [];
   String? _activeSourceId;
 
@@ -272,7 +271,7 @@ class CdnProbeNotifier extends Notifier<CdnProbeState> {
 
   Future<CdnNode> _runEmbedSpeedTest(CdnSmartRouter router, List<VideoStreamLine> lines) async {
     _embedCancelToken?.cancel();
-    final token = CancelToken();
+    final token = RequestCancelToken();
     _embedCancelToken = token;
     final targetSource = _activeSourceId ?? ref.read(settingsProvider).activeSourceId;
     final resolver = ref.read(playbackSourceCoordinatorProvider).resolverForSource(targetSource);

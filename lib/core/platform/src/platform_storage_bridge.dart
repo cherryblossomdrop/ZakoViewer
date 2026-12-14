@@ -337,3 +337,22 @@ Future<AppStoragePaths> _ensureSubdirectories(
     publicLogsDisplayDir: publicLogsDisplayDir,
   );
 }
+
+/// Resolves and ensures a cache subdirectory inside [paths.cacheDir],
+/// falling back to `./data/cache/<subDir>` next to the executable.
+Future<String> ensureAppCacheSubDir(
+  AppStoragePaths paths,
+  String subDir,
+) async {
+  final cacheDir = paths.cacheDir.trim();
+  final targetDir = cacheDir.isNotEmpty
+      ? path.join(cacheDir, subDir)
+      : path.join(
+          path.dirname(Platform.resolvedExecutable),
+          'data',
+          'cache',
+          subDir,
+        );
+  await Directory(targetDir).create(recursive: true);
+  return targetDir;
+}

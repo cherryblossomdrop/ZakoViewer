@@ -2,7 +2,6 @@ import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
 import 'package:material_ui/material_ui.dart';
-import 'package:media_kit_video/media_kit_video.dart';
 
 import 'package:zako_viewer/core/network/network_api.dart';
 import '../../../../core/player/player_api.dart';
@@ -64,7 +63,7 @@ class PlayerViewportCanvas extends StatelessWidget {
   final String localPath;
   final Color opaqueBlack;
   final bool softwareBrightnessVeil;
-  final VideoController? videoController;
+  final PlayerVideoHandle? videoController;
   final BoxFit fit;
   final bool isBuffering;
   final String coverUrl;
@@ -342,9 +341,8 @@ class PlayerViewportCanvas extends StatelessWidget {
         );
       }
     } else {
-      rawSurface = Video(
-        controller: controller,
-        controls: NoVideoControls,
+      rawSurface = PlayerVideoSurface(
+        handle: controller,
         fit: fit,
         fill: opaqueBlack,
       );

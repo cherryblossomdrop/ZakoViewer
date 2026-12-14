@@ -1,10 +1,10 @@
 import 'dart:async';
 
-import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
+import 'package:zako_viewer/core/network/network_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'package:zako_viewer/core/search/search_api.dart';
 import 'package:zako_viewer/core/share/share_api.dart';
@@ -21,7 +21,7 @@ export 'home_feed_filter_helper.dart';
 
 /// Manages Home feed query filters, pagination, ciphers, and live/offline load status.
 class HomeFeedNotifier extends Notifier<HomeFeedState> {
-  CancelToken? _activeCancelToken;
+  RequestCancelToken? _activeCancelToken;
   List<VideoItem> _rawRemoteItems = const [];
   String _rawSourceId = 'cosav';
   bool _rawFromRecommend = false;
@@ -159,7 +159,7 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> {
     }
 
     _cancelActiveRequest();
-    final token = CancelToken();
+    final token = RequestCancelToken();
     _activeCancelToken = token;
     final catalog = ref.read(activeSourceFilterCatalogProvider);
     final config = ref.read(homeFeedProbeConfigProvider);
@@ -237,16 +237,8 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> {
         challengeSourceId: e.sourceId,
         challengeUrl: e.targetUrl,
       );
-    } on DioException catch (e) {
-      if (CancelToken.isCancel(e) || !ref.mounted) return;
-      state = state.copyWith(
-        status: HomeFeedStatus.error,
-        isLoadingMore: false,
-        clearLoadingHint: true,
-        errorMessage: formatHomeRemoteErrorMessage(e),
-      );
     } catch (e) {
-      if (!ref.mounted || token.isCancelled) return;
+      if (isRequestCancelledError(e) || !ref.mounted || token.isCancelled) return;
       state = state.copyWith(
         status: HomeFeedStatus.error,
         isLoadingMore: false,
@@ -277,7 +269,7 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> {
     final dataSource = ref.read(activeDataSourceProvider);
     if (dataSource == null) return;
 
-    final token = CancelToken();
+    final token = RequestCancelToken();
     _activeCancelToken = token;
     final catalog = ref.read(activeSourceFilterCatalogProvider);
     final config = ref.read(homeFeedProbeConfigProvider);

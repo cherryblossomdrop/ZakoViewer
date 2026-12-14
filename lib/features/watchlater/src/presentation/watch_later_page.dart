@@ -243,6 +243,9 @@ class WatchLaterPage extends ConsumerWidget {
               viewNotifier.toggleSelect(video.id);
             } else {
               _syncWatchLaterQueue(ref);
+              ref
+                  .read(watchHistoryStoreProvider.notifier)
+                  .recordWatch(catalogVideo ?? video);
               context.push('/video/${video.id}');
             }
           }

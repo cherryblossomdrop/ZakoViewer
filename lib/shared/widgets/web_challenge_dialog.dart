@@ -9,6 +9,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_windows/webview_windows.dart' as win_webview;
 
 import 'package:zako_viewer/core/config/config_api.dart';
+import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/network/network_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
@@ -26,6 +27,12 @@ Future<WebChallengeResult?> showWebChallengeDialog({
   required String sourceId,
   required String initialUrl,
 }) async {
+  final logs = ref.read(logsProvider.notifier);
+  final host = Uri.tryParse(initialUrl)?.host ?? '';
+  logs.info(
+    'WebChallenge',
+    'Opened: ${formatLogFields({'sourceId': sourceId, 'host': host})}',
+  );
   final override = ref.read(webChallengeOverrideProvider);
   if (override != null) {
     final result = await override(context, sourceId, initialUrl);
@@ -35,12 +42,18 @@ Future<WebChallengeResult?> showWebChallengeDialog({
         cookie: result.cookie,
         userAgent: result.userAgent,
       );
+      logs.info(
+        'WebChallenge',
+        'Completed (override): ${formatLogFields({'sourceId': sourceId, 'cookieLen': result.cookie.length, 'hasUa': result.userAgent.isNotEmpty})}',
+      );
+    } else {
+      logs.info('WebChallenge', 'Cancelled (override): sourceId=$sourceId');
     }
     return result;
   }
 
   final tokens = AppTokens.of(context);
-  return showDialog<WebChallengeResult>(
+  final result = await showDialog<WebChallengeResult>(
     context: context,
     barrierDismissible: false,
     barrierColor: tokens.overlayScrimColor,
@@ -49,6 +62,15 @@ Future<WebChallengeResult?> showWebChallengeDialog({
       initialUrl: initialUrl,
     ),
   );
+  if (result != null) {
+    logs.info(
+      'WebChallenge',
+      'Completed: ${formatLogFields({'sourceId': sourceId, 'cookieLen': result.cookie.length, 'hasUa': result.userAgent.isNotEmpty})}',
+    );
+  } else {
+    logs.info('WebChallenge', 'Cancelled: sourceId=$sourceId');
+  }
+  return result;
 }
 
 class _WebChallengeDialog extends ConsumerStatefulWidget {

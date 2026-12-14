@@ -14,6 +14,7 @@ Future<String?> exportDiagnosticLogsWithDialog({
   required BuildContext context,
   required WidgetRef ref,
   List<LogRecord>? records,
+  Map<String, String> contextSummary = const {},
   bool showResultDialog = true,
 }) async {
   final DiagnosticLogExportResult outcome = await exportDiagnosticLogs(
@@ -21,6 +22,7 @@ Future<String?> exportDiagnosticLogsWithDialog({
     appVersion: kAppVersionName,
     buildNumber: kAppBuildNumber,
     records: records,
+    contextSummary: contextSummary,
   );
   if (!context.mounted) return outcome.displayPath;
   final result = outcome.exportResult;

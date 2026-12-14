@@ -85,9 +85,31 @@ class FavoritesPage extends ConsumerWidget {
       visibleItems.map((e) => e.videoId),
       completedDownloads: completed,
     );
-    if (catalogVideo != null) {
-      ref.read(watchHistoryStoreProvider.notifier).recordWatch(catalogVideo);
-    }
+    final historyTarget = catalogVideo ??
+        VideoItem(
+          id: favItem.videoId,
+          title: favItem.customTitle.isNotEmpty
+              ? favItem.customTitle
+              : favItem.videoId,
+          barcode: favItem.videoId,
+          author: favItem.author,
+          viewsCount: 0,
+          viewsLabel: favItem.viewsLabel,
+          publishDate: favItem.addedAt,
+          timestampDaysAgo: 0,
+          duration: favItem.duration,
+          sizeLabel: '',
+          resolution: '1080P',
+          category: '收藏',
+          tags: const [],
+          company: '',
+          series: '',
+          isVip: favItem.isVip,
+          posterSeed: favItem.videoId.hashCode.abs() % 5,
+          coverUrl: favItem.coverUrl,
+          sourceId: favItem.videoId.startsWith('jg_') ? 'javguru' : 'cosav',
+        );
+    ref.read(watchHistoryStoreProvider.notifier).recordWatch(historyTarget);
     if (completedTask != null) {
       context.push(
         '/player/${favItem.videoId}?localPath=${Uri.encodeComponent(completedTask.savePath)}&forceOnline=false',

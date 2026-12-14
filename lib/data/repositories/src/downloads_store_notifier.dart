@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/cover/cover_api.dart';
 import 'package:zako_viewer/core/download/download_api.dart';
+import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/network/network_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
@@ -16,6 +17,7 @@ import 'library_repositories.dart';
 
 /// Maps a download exception to a concise, human-readable Chinese interruption reason.
 String formatDownloadErrorReason(Object error) {
+  if (error is InvalidDownloadContentException) return error.reason;
   if (error is TimeoutException) return '连接超时';
   if (error is DioException) {
     final status = error.response?.statusCode;
@@ -101,6 +103,7 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
   }
 
   Future<void> _launchLiveDownloadAsync(DownloadTask task, File outputFile) async {
+    final logs = ref.read(logsProvider.notifier);
     final downloader = ref.read(multiNodeDownloaderProvider);
     final settings = ref.read(settingsProvider);
     final headers = <String, String>{};
@@ -119,24 +122,56 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
     final resolver = source?.streamResolver;
     if (resolver != null &&
         effectiveUrls.any((u) => !isDirectMediaUrl(u))) {
-      final resolvedUrls = <String>[];
+      final directNonHls = <String>[
+        for (final u in effectiveUrls)
+          if (isDirectMediaUrl(u) && !u.toLowerCase().contains('.m3u8')) u,
+      ];
+      String? resolvedHlsUrl;
+      Map<String, String> resolvedHlsHeaders = const {};
+      String? resolvedDirectUrl;
+      Map<String, String> resolvedDirectHeaders = const {};
+
       for (var i = 0; i < effectiveUrls.length; i++) {
         final url = effectiveUrls[i];
         if (isDirectMediaUrl(url)) {
-          resolvedUrls.add(url);
+          if (!url.toLowerCase().contains('.m3u8')) {
+            resolvedDirectUrl = url;
+            break;
+          }
+          resolvedHlsUrl ??= url;
           continue;
         }
         final res = await resolver.resolve(
           VideoStreamLine(name: 'STREAM ${i + 1}', url: url, isEmbed: true),
         );
         if (res != null) {
-          resolvedUrls.add(res.url);
-          headers.addAll(res.headers);
-          break;
+          if (!res.url.toLowerCase().contains('.m3u8')) {
+            resolvedDirectUrl = res.url;
+            resolvedDirectHeaders = res.headers;
+            break;
+          }
+          resolvedHlsUrl ??= res.url;
+          resolvedHlsHeaders = res.headers;
         }
       }
       if (!ref.mounted) return;
-      if (resolvedUrls.isEmpty) {
+      if (resolvedDirectUrl != null) {
+        effectiveUrls = [
+          resolvedDirectUrl,
+          for (final u in directNonHls)
+            if (u != resolvedDirectUrl) u,
+        ];
+        headers.addAll(resolvedDirectHeaders);
+      } else if (directNonHls.isNotEmpty) {
+        effectiveUrls = directNonHls;
+      } else if (resolvedHlsUrl != null) {
+        effectiveUrls = [resolvedHlsUrl];
+        headers.addAll(resolvedHlsHeaders);
+      } else {
+        logs.warn(
+          'DownloadsStore',
+          'Stream resolve failed: ${formatLogFields({'videoId': task.videoId, 'sourceId': task.sourceId, 'candidates': effectiveUrls.length})}',
+        );
         _updateTask(
           task.videoId,
           (t) => t.copyWith(
@@ -148,8 +183,16 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
         );
         return;
       }
-      effectiveUrls = resolvedUrls;
     }
+
+    final firstUrl = effectiveUrls.firstOrNull ?? '';
+    final streamKind = firstUrl.toLowerCase().contains('.m3u8')
+        ? 'hls'
+        : 'direct';
+    logs.info(
+      'DownloadsStore',
+      'Starting download: ${formatLogFields({'videoId': task.videoId, 'sourceId': task.sourceId, 'stream': streamKind, 'urls': effectiveUrls.length, 'hasHeaders': headers.isNotEmpty, 'headerKeys': headers.keys.join('|')})}',
+    );
 
     var lastPersistEpoch = 0;
     await downloader.startDownload(
@@ -193,6 +236,10 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
       onComplete: (file) {
         if (!ref.mounted) return;
         final bytes = file.existsSync() ? file.lengthSync() : task.totalBytes;
+        logs.info(
+          'DownloadsStore',
+          'Download complete: ${formatLogFields({'videoId': task.videoId, 'sourceId': task.sourceId, 'bytes': bytes, 'path': file.path})}',
+        );
         _updateTask(
           task.videoId,
           (t) => t.copyWith(
@@ -212,6 +259,10 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
       onError: (error) {
         if (!ref.mounted) return;
         final reason = formatDownloadErrorReason(error);
+        logs.error(
+          'DownloadsStore',
+          'Download failed: ${formatLogFields({'videoId': task.videoId, 'sourceId': task.sourceId, 'reason': reason, 'errorType': error.runtimeType, 'error': error})}',
+        );
         _updateTask(
           task.videoId,
           (t) => t.copyWith(
@@ -331,6 +382,10 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
       sourceId: video.sourceId,
     );
     _commit([task, ...state.tasks]);
+    ref.read(logsProvider.notifier).info(
+      'DownloadsStore',
+      'Enqueued download: ${formatLogFields({'videoId': video.id, 'sourceId': video.sourceId, 'candidates': cdnUrls.length, 'live': liveDownload})}',
+    );
     if (liveDownload) {
       if (isHttpUrl(video.coverUrl)) {
         final settings = ref.read(settingsProvider);

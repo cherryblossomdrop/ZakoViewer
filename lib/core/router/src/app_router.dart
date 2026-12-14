@@ -12,8 +12,50 @@ import '../../../features/player/player_api.dart' show PlayerPage;
 import '../../../features/settings/settings_api.dart';
 import '../../../features/watchlater/watchlater_api.dart';
 import 'package:zako_viewer/core/config/config_api.dart';
+import 'package:zako_viewer/core/logger/logger_api.dart';
 
 final _rootNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'root');
+
+final class _ZakoRouteLogObserver extends NavigatorObserver {
+  _ZakoRouteLogObserver(this._log);
+
+  final void Function(String message) _log;
+
+  static String? _routeName(Route<dynamic>? route) {
+    if (route is! PageRoute<dynamic>) return null;
+    final name = route.settings.name?.trim() ?? '';
+    if (name.isEmpty) return null;
+    if (name == '/' ||
+        name.startsWith('/video/') ||
+        name.startsWith('/player/') ||
+        name == '/downloads' ||
+        name == '/watch-history' ||
+        name == '/favorites' ||
+        name.startsWith('/settings') ||
+        name == '/logs') {
+      return name;
+    }
+    return null;
+  }
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    final name = _routeName(route);
+    if (name != null) _log('push -> $name');
+  }
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    final name = _routeName(route);
+    if (name != null) _log('pop <- $name');
+  }
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    final name = _routeName(newRoute);
+    if (name != null) _log('replace -> $name');
+  }
+}
 
 /// PageRoute-scoped observer so dialogs/sheets do not pause underlying players.
 final appRouteObserverProvider = Provider<RouteObserver<PageRoute<dynamic>>>(
@@ -44,10 +86,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     }
   });
 
+  final logs = ref.read(logsProvider.notifier);
+  var routerDisposed = false;
   final router = GoRouter(
     navigatorKey: _rootNavigatorKey,
     initialLocation: '/home',
-    observers: [ref.read(appRouteObserverProvider)],
+    observers: [
+      ref.read(appRouteObserverProvider),
+      _ZakoRouteLogObserver(
+        (msg) => Future.microtask(() {
+          if (!routerDisposed) logs.info('Router', msg);
+        }),
+      ),
+    ],
     refreshListenable: unlockNotifier,
     redirect: (context, state) {
       if (!ref.read(isAppUnlockedProvider) &&
@@ -197,6 +248,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     ],
   );
   ref.onDispose(() {
+    routerDisposed = true;
     router.dispose();
     unlockNotifier.dispose();
   });

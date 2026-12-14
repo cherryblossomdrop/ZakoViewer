@@ -53,10 +53,14 @@ class DownloadProbeResult {
   const DownloadProbeResult({
     required this.totalLength,
     required this.supportsRange,
+    this.statusCode,
+    this.contentType = '',
   });
 
   final int totalLength;
   final bool supportsRange;
+  final int? statusCode;
+  final String contentType;
 }
 
 /// Range probing and `.meta` breakpoint checkpoint helpers for [MultiNodeDownloader].
@@ -75,6 +79,8 @@ class DownloadChunkCheckpoint {
   }) async {
     var totalLength = -1;
     var supportsRange = false;
+    int? statusCode;
+    var contentType = '';
 
     try {
       final headResp = await dio.head<void>(
@@ -82,7 +88,9 @@ class DownloadChunkCheckpoint {
         cancelToken: cancelToken,
         options: headers.isEmpty ? null : Options(headers: headers),
       );
+      statusCode = headResp.statusCode;
       final respHeaders = headResp.headers;
+      contentType = (respHeaders.value('content-type') ?? '').trim();
       totalLength =
           int.tryParse(respHeaders.value('content-length') ?? '') ?? -1;
       final acceptRanges =
@@ -90,6 +98,8 @@ class DownloadChunkCheckpoint {
       supportsRange = acceptRanges.contains('bytes');
     } on DioException catch (e) {
       if (CancelToken.isCancel(e)) rethrow;
+      statusCode = e.response?.statusCode;
+      contentType = (e.response?.headers.value('content-type') ?? '').trim();
     }
 
     if (!supportsRange || totalLength <= 0) {
@@ -103,6 +113,9 @@ class DownloadChunkCheckpoint {
           ),
         );
         await rangeResp.data?.stream.drain<void>().catchError((_) {});
+        statusCode = rangeResp.statusCode ?? statusCode;
+        final getCt = (rangeResp.headers.value('content-type') ?? '').trim();
+        if (getCt.isNotEmpty) contentType = getCt;
         if (rangeResp.statusCode == 206) {
           supportsRange = true;
           final contentRange = rangeResp.headers.value('content-range') ?? '';
@@ -122,12 +135,17 @@ class DownloadChunkCheckpoint {
         }
       } on DioException catch (e) {
         if (CancelToken.isCancel(e)) rethrow;
+        statusCode = e.response?.statusCode ?? statusCode;
+        final errCt = (e.response?.headers.value('content-type') ?? '').trim();
+        if (errCt.isNotEmpty) contentType = errCt;
       }
     }
 
     return DownloadProbeResult(
       totalLength: totalLength,
       supportsRange: supportsRange,
+      statusCode: statusCode,
+      contentType: contentType,
     );
   }
 

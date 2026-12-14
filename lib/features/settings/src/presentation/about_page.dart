@@ -250,7 +250,11 @@ class AboutPage extends ConsumerWidget {
                 title: '导出日志',
                 subtitle: '导出当前版本诊断日志并复制',
                 onTap: () => unawaited(
-                  exportDiagnosticLogsWithDialog(context: context, ref: ref),
+                  exportDiagnosticLogsWithDialog(
+                    context: context,
+                    ref: ref,
+                    contextSummary: buildDiagnosticContextSummary(ref),
+                  ),
                 ),
               ),
             ],

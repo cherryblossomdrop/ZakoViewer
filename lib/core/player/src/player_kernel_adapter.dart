@@ -2,244 +2,28 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:media_kit/media_kit.dart';
-import 'package:media_kit_video/media_kit_video.dart';
 
 import 'package:zako_viewer/core/duration/duration_api.dart';
-import 'package:zako_viewer/data/models/models_api.dart';
-import 'package:zako_viewer/data/repositories/repositories_api.dart';
+import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'local_stream_proxy.dart';
+import 'media_kit_player_kernel.dart';
 import 'playback_source_coordinator.dart';
+import 'player_history_helper.dart';
 import 'player_session_models.dart';
 import 'player_video_surface.dart';
 
+export 'media_kit_player_kernel.dart'
+    show MediaKitPlayerKernel, PlayerKernel, PlayerKernelFactory;
+export 'player_history_helper.dart'
+    show
+        PlayerDiagnosticLogger,
+        persistWatchHistoryProgress,
+        resolveSavedPlaybackSeconds;
 export 'player_session_models.dart';
-
-/// Factory signature used by [playerKernelFactoryProvider] for lazy creation.
-typedef PlayerKernelFactory = PlayerKernel Function();
-
-/// Pure-Dart playback engine contract decoupling UI/notifiers from `media_kit`.
-abstract interface class PlayerKernel {
-  Stream<Duration> get positionStream;
-  Stream<Duration> get durationStream;
-  Stream<Duration> get bufferStream;
-  Stream<bool> get playingStream;
-  Stream<bool> get bufferingStream;
-  Stream<bool> get completedStream;
-  Stream<PlayerVideoSize> get videoSizeStream;
-  PlayerVideoHandle? get videoController;
-
-  Future<void> open(String uriOrPath, {Map<String, String> headers = const {}, bool autoPlay = true});
-  Future<void> play();
-  Future<void> pause();
-  Future<void> seek(Duration position);
-  Future<void> setRate(double rate);
-  Future<void> setVolume(double volumeZeroToOne);
-  Future<void> setHardwareDecoding(String hwDecMode);
-  Future<void> dispose();
-}
-
-/// Lazy `media_kit` (`libmpv`) kernel implementation.
-///
-/// Calls `MediaKit.ensureInitialized()` on first instantiation so app cold start
-/// and headless widget tests pay zero native library load cost.
-class MediaKitPlayerKernel implements PlayerKernel {
-  MediaKitPlayerKernel() {
-    ensureInitialized();
-    _player = Player();
-    _controller = VideoController(_player);
-    _widthSub = _player.stream.width.listen((w) {
-      _lastWidth = w;
-      _emitVideoSize();
-    });
-    _heightSub = _player.stream.height.listen((h) {
-      _lastHeight = h;
-      _emitVideoSize();
-    });
-    _configureFuture = _applyLowLatencyProperties();
-  }
-
-  static bool _initialized = false;
-
-  static void ensureInitialized() {
-    if (_initialized) return;
-    MediaKit.ensureInitialized();
-    _initialized = true;
-  }
-
-  late final Player _player;
-  late final VideoController _controller;
-  final StreamController<PlayerVideoSize> _videoSizeController =
-      StreamController<PlayerVideoSize>.broadcast();
-  StreamSubscription<int?>? _widthSub;
-  StreamSubscription<int?>? _heightSub;
-  int? _lastWidth;
-  int? _lastHeight;
-  PlayerVideoSize? _lastEmittedSize;
-  Future<void>? _configureFuture;
-  bool _disposed = false;
-
-  void _emitVideoSize() {
-    if (_disposed) return;
-    final w = _lastWidth ?? 0;
-    final h = _lastHeight ?? 0;
-    if (w <= 0 || h <= 0) return;
-    final next = PlayerVideoSize(width: w, height: h);
-    if (next == _lastEmittedSize) return;
-    _lastEmittedSize = next;
-    _videoSizeController.add(next);
-  }
-
-  Future<void> _applyLowLatencyProperties() async {
-    try {
-      final platform = _player.platform;
-      if (platform is! NativePlayer) return;
-      const props = <String, String>{
-        'ytdl': 'no',
-        'tls-verify': 'no',
-        'network-timeout': '10',
-        'demuxer-lavf-probesize': '524288',
-        'demuxer-lavf-analyzeduration': '1',
-        'cache': 'yes',
-        'cache-secs': '60',
-        'demuxer-max-bytes': '67108864',
-        'demuxer-readahead-secs': '20',
-        'cache-pause-initial': 'no',
-        'cache-pause-wait': '0.3',
-        'vd-lavc-fast': 'yes',
-        'vd-lavc-dr': 'yes',
-        'stream-lavf-o': 'reconnect=1,reconnect_streamed=1,reconnect_delay_max=2',
-      };
-      for (final entry in props.entries) {
-        if (_disposed) return;
-        await platform.setProperty(entry.key, entry.value);
-      }
-    } catch (_) {}
-  }
-
-  @override
-  Stream<Duration> get positionStream => _player.stream.position;
-  @override
-  Stream<Duration> get durationStream => _player.stream.duration;
-  @override
-  Stream<Duration> get bufferStream => _player.stream.buffer;
-  @override
-  Stream<bool> get playingStream => _player.stream.playing;
-  @override
-  Stream<bool> get bufferingStream => _player.stream.buffering;
-  @override
-  Stream<bool> get completedStream => _player.stream.completed;
-  @override
-  Stream<PlayerVideoSize> get videoSizeStream => _videoSizeController.stream;
-  @override
-  PlayerVideoHandle? get videoController => _controller;
-
-  @override
-  Future<void> open(String uriOrPath, {Map<String, String> headers = const {}, bool autoPlay = true}) async {
-    if (_disposed) return;
-    await _configureFuture;
-    if (_disposed) return;
-    await _player.open(Media(uriOrPath, httpHeaders: headers.isEmpty ? null : headers), play: autoPlay);
-  }
-
-  @override
-  Future<void> play() async { if (!_disposed) await _player.play(); }
-  @override
-  Future<void> pause() async { if (!_disposed) await _player.pause(); }
-  @override
-  Future<void> seek(Duration position) async { if (!_disposed) await _player.seek(position); }
-  @override
-  Future<void> setRate(double rate) async { if (!_disposed) await _player.setRate(rate); }
-  @override
-  Future<void> setVolume(double volumeZeroToOne) async {
-    if (!_disposed) await _player.setVolume(volumeZeroToOne.clamp(0.0, 1.0) * 100.0);
-  }
-
-  @override
-  Future<void> setHardwareDecoding(String hwDecMode) async {
-    if (_disposed) return;
-    final platform = _player.platform;
-    if (platform is NativePlayer) await platform.setProperty('hwdec', mapHwDecModeToMpv(hwDecMode));
-  }
-
-  @override
-  Future<void> dispose() async {
-    if (_disposed) return;
-    _disposed = true;
-    await _widthSub?.cancel();
-    await _heightSub?.cancel();
-    await _videoSizeController.close();
-    await _player.dispose();
-  }
-
-  /// Maps UI setting labels to libmpv `--hwdec` option values.
-  static String mapHwDecModeToMpv(String mode) {
-    final trimmed = mode.trim().toLowerCase();
-    if (trimmed.startsWith('no') || trimmed == 'software') return 'no';
-    const supported = <String>{'auto-safe', 'mediacodec', 'mediacodec-copy', 'd3d11va', 'd3d11va-copy'};
-    return supported.contains(trimmed) ? trimmed : 'auto-safe';
-  }
-}
-
-/// Returns a saved resume position in seconds if [WatchHistoryEntry.playbackPositionMs] > 1000
-/// and not already near the end of the video.
-double? resolveSavedPlaybackSeconds({
-  required String videoId,
-  required List<WatchHistoryEntry> storeEntries,
-  required List<WatchHistoryEntry> repoEntries,
-  required double maxSeconds,
-}) {
-  final match =
-      storeEntries.where((e) => e.videoId == videoId && e.playbackPositionMs > 0).firstOrNull ??
-      repoEntries.where((e) => e.videoId == videoId && e.playbackPositionMs > 0).firstOrNull;
-  if (match == null || match.playbackPositionMs <= 1000) return null;
-  final seconds = match.playbackPositionMs / 1000.0;
-  if (maxSeconds > 5 && seconds >= maxSeconds - 3.0) return null;
-  return maxSeconds > 0 ? seconds.clamp(0.0, maxSeconds) : seconds;
-}
-
-/// Persists `playbackPositionMs`, `totalDurationMs`, `duration`, and `isVip`
-/// into watch history repository (and [watchHistoryNotifier] when not disposing).
-void persistWatchHistoryProgress({
-  required bool incognitoMode,
-  required VideoItem? video,
-  required double positionSeconds,
-  required double totalSeconds,
-  WatchHistoryStoreNotifier? watchHistoryNotifier,
-  required List<WatchHistoryEntry> currentEntries,
-  required HistoryRepository historyRepository,
-}) {
-  if (incognitoMode || video == null) return;
-  final posMs = (positionSeconds * 1000).round().clamp(0, 86400000);
-  final totalMs = (totalSeconds * 1000).round().clamp(0, 86400000);
-  final label = formatPlaybackTimestamp(positionSeconds);
-
-  watchHistoryNotifier?.recordWatch(video, progressLabel: label);
-
-  final updatedEntry = WatchHistoryEntry(
-    videoId: video.id,
-    title: video.title,
-    duration: video.duration,
-    progressLabel: label,
-    dayBucket: '今天',
-    watchedAt: '刚刚',
-    posterSeed: video.posterSeed,
-    coverUrl: video.coverUrl,
-    isVip: video.isVip,
-    playbackPositionMs: posMs,
-    totalDurationMs: totalMs,
-  );
-  final nextEntries = [
-    updatedEntry,
-    for (final entry in currentEntries)
-      if (entry.videoId != video.id) entry,
-  ];
-  unawaited(historyRepository.saveEntries(nextEntries));
-}
 
 /// Shared lifecycle controller binding a [PlayerKernel] to a Riverpod notifier.
 /// Supports ownership transfer across inline/fullscreen handoff, unprepared-seek
-/// deferral, and single-active audio coordination.
+/// deferral, generation/disposed safety guards, and single-active audio exclusion.
 class PlayerKernelSessionController implements AudioExcludableSession {
   PlayerKernelSessionController({
     required PlayerKernel kernel,
@@ -248,6 +32,7 @@ class PlayerKernelSessionController implements AudioExcludableSession {
     PlayerKernelCallbacks? callbacks,
     this._owner,
     this._coordinator,
+    this.onLog,
     void Function(double seconds)? onPosition,
     void Function(double totalSeconds)? onDuration,
     void Function(double bufferedSeconds)? onBuffer,
@@ -272,6 +57,14 @@ class PlayerKernelSessionController implements AudioExcludableSession {
               )
             : null);
     _coordinator?.registerAudioSession(this);
+    Future.microtask(() {
+      if (!_disposed) {
+        _log(
+          ZakoLogLevel.info,
+          'create: ${formatLogFields({'session': sessionId, 'videoId': _videoId})}',
+        );
+      }
+    });
     _subs.addAll([
       kernel.positionStream.listen(_handlePosition),
       kernel.durationStream.listen(_handleDuration),
@@ -285,6 +78,7 @@ class PlayerKernelSessionController implements AudioExcludableSession {
     ]);
   }
 
+  static const String _tag = 'PlayerKernel';
   static int _nextSessionSeq = 0;
 
   @override
@@ -293,10 +87,14 @@ class PlayerKernelSessionController implements AudioExcludableSession {
   final LocalStreamProxy _streamProxy;
   final String _videoId;
   final PlaybackSessionRegistry? _coordinator;
+  final PlayerDiagnosticLogger? onLog;
   final List<StreamSubscription<dynamic>> _subs = [];
   PlayerKernelCallbacks? _callbacks;
   Object? _owner;
 
+  bool _disposed = false;
+  int _openGeneration = 0;
+  bool _audioExcluded = false;
   bool _usesProxy = false;
   bool _opened = false;
   bool _openCompleted = false;
@@ -313,6 +111,7 @@ class PlayerKernelSessionController implements AudioExcludableSession {
   double playbackRate = 1.0;
   PlayerVideoSize? _videoSize;
 
+  bool get isDisposed => _disposed;
   bool get hasOpened => _opened;
   bool get isPrepared => _isPrepared;
   bool get isPlaying => _isPlaying;
@@ -320,6 +119,10 @@ class PlayerKernelSessionController implements AudioExcludableSession {
   double get bufferedSeconds => _bufferedSeconds;
   PlayerVideoSize? get videoSize => _videoSize;
   PlayerVideoHandle? get videoController => _kernel?.videoController;
+
+  void _log(ZakoLogLevel level, String message) {
+    onLog?.call(level, _tag, message);
+  }
 
   bool isOwnedBy(Object owner) => _owner == null || identical(_owner, owner);
 
@@ -422,9 +225,12 @@ class PlayerKernelSessionController implements AudioExcludableSession {
     required String hwDecMode,
     required bool autoPlay,
     double? resumeSeconds,
+    String sourceId = '',
   }) async {
     final kernel = _kernel;
-    if (kernel == null || source == null) return false;
+    if (_disposed || kernel == null || source == null) return false;
+    final gen = ++_openGeneration;
+    _audioExcluded = false;
     _opened = true;
     _usesProxy = source.usesProxy;
     _openCompleted = false;
@@ -439,23 +245,59 @@ class PlayerKernelSessionController implements AudioExcludableSession {
     isLocalFile = source.isLocalFile;
     activeNodeLabel = source.selectedNode?.name;
     _isPlaying = autoPlay;
+    final streamType = source.isLocalFile
+        ? 'local'
+        : (source.uriOrPath.toLowerCase().contains('.m3u8') ? 'hls' : 'direct');
+    _log(
+      ZakoLogLevel.info,
+      'open: ${formatLogFields({'session': sessionId, 'videoId': _videoId, 'sourceId': sourceId, 'streamType': streamType, 'isLocal': source.isLocalFile, 'proxy': source.usesProxy, 'autoPlay': autoPlay})}',
+    );
     if (autoPlay) {
       _coordinator?.claimActivePlayback(sessionId);
     }
     await kernel.setHardwareDecoding(hwDecMode);
-    if (_kernel == null) return false;
+    if (_disposed || _kernel == null || gen != _openGeneration) {
+      _log(
+        ZakoLogLevel.warn,
+        'Discarded stale pre-open kernel: ${formatLogFields({'session': sessionId, 'videoId': _videoId, 'disposed': _disposed})}',
+      );
+      if (_disposed) {
+        unawaited(kernel.pause());
+        unawaited(kernel.dispose());
+      }
+      return false;
+    }
     await kernel.open(
       source.uriOrPath,
       headers: source.headers,
-      autoPlay: autoPlay,
+      autoPlay: autoPlay && !_audioExcluded,
     );
-    if (_kernel == null) return false;
+    if (_disposed || _kernel == null || gen != _openGeneration) {
+      _log(
+        ZakoLogLevel.warn,
+        'Discarded late kernel.open: ${formatLogFields({'session': sessionId, 'videoId': _videoId, 'disposed': _disposed})}',
+      );
+      unawaited(kernel.pause());
+      if (_disposed) {
+        unawaited(kernel.dispose());
+      }
+      return false;
+    }
+    if (_audioExcluded) {
+      _isPlaying = false;
+      unawaited(kernel.pause());
+      _log(
+        ZakoLogLevel.info,
+        'Paused late open due to audio preemption: ${formatLogFields({'session': sessionId, 'videoId': _videoId})}',
+      );
+    }
     _openCompleted = true;
     _tryMarkPrepared();
     return true;
   }
 
   void resetOpenedFlag() {
+    _openGeneration++;
     _opened = false;
     _openCompleted = false;
     _hasValidDuration = false;
@@ -466,6 +308,8 @@ class PlayerKernelSessionController implements AudioExcludableSession {
   }
 
   void play() {
+    if (_disposed || _kernel == null) return;
+    _audioExcluded = false;
     _isPlaying = true;
     _coordinator?.claimActivePlayback(sessionId);
     unawaited(_kernel?.play());
@@ -478,10 +322,17 @@ class PlayerKernelSessionController implements AudioExcludableSession {
 
   @override
   void pauseByAudioExclusion() {
-    if (!_isPlaying) return;
+    _audioExcluded = true;
+    final wasPlaying = _isPlaying;
     _isPlaying = false;
     unawaited(_kernel?.pause());
-    _callbacks?.onAudioExcluded?.call();
+    _log(
+      ZakoLogLevel.info,
+      'audioPreempt: ${formatLogFields({'session': sessionId, 'videoId': _videoId, 'wasPlaying': wasPlaying})}',
+    );
+    if (wasPlaying) {
+      _callbacks?.onAudioExcluded?.call();
+    }
   }
 
   void seekSeconds(double seconds) {
@@ -506,7 +357,10 @@ class PlayerKernelSessionController implements AudioExcludableSession {
   void setHardwareDecoding(String mode) =>
       unawaited(_kernel?.setHardwareDecoding(mode));
 
-  Future<void> dispose() async {
+  Future<void> dispose({String reason = 'dispose'}) async {
+    if (_disposed) return;
+    _disposed = true;
+    _openGeneration++;
     _coordinator?.unregisterSession(sessionId);
     _callbacks = null;
     _owner = null;
@@ -517,9 +371,19 @@ class PlayerKernelSessionController implements AudioExcludableSession {
     if (_usesProxy) {
       _streamProxy.stopSession(_videoId);
     }
+    _log(
+      ZakoLogLevel.info,
+      'dispose: ${formatLogFields({'session': sessionId, 'videoId': _videoId, 'reason': reason})}',
+    );
     await Future.wait([
       for (final sub in subs) sub.cancel(),
-      if (kernel != null) kernel.dispose(),
+      if (kernel != null)
+        () async {
+          try {
+            await kernel.pause();
+          } catch (_) {}
+          await kernel.dispose();
+        }(),
     ]);
   }
 }

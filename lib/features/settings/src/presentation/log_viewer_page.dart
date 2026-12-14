@@ -11,14 +11,13 @@ import '../../../../shared/widgets/zako_card.dart';
 import '../../../../shared/widgets/zako_confirm_dialog.dart';
 import '../../../../shared/widgets/zako_controls.dart';
 import '../../../../shared/widgets/zako_empty_state.dart';
-import '../../../../shared/widgets/zako_glass_surface.dart';
 import '../../../../shared/widgets/zako_page_topbar.dart';
 import '../../../../shared/widgets/zako_search_bar.dart';
 import '../../../../shared/widgets/zako_shell_scaffold.dart';
 import '../../../../shared/widgets/zako_toast.dart';
 import '../application/diagnostics_and_unlock_notifier.dart';
 
-const List<String> _kLogLevels = ['全部', 'DEBUG', 'INFO', 'WARN', 'ERROR'];
+const List<String> _kLogLevels = ['全部', 'DEBUG', 'INFO', 'WARN', 'ERROR', 'FATAL'];
 
 /// Diagnostic log viewer with level filters, search box, export, and clear.
 class LogViewerPage extends ConsumerWidget {
@@ -41,7 +40,15 @@ class LogViewerPage extends ConsumerWidget {
       context: context,
       ref: ref,
       records: logs,
+      contextSummary: buildDiagnosticContextSummary(ref),
     );
+  }
+
+  Future<void> _copyLogLine(BuildContext context, LogRecord entry) async {
+    await Clipboard.setData(ClipboardData(text: entry.formattedLine));
+    if (context.mounted) {
+      ZakoToast.show(context, '已复制该条日志');
+    }
   }
 
   Future<void> _confirmClearLogs(BuildContext context, WidgetRef ref) async {
@@ -113,7 +120,7 @@ class LogViewerPage extends ConsumerWidget {
                   ZakoSearchBar(
                     value: filterState.query,
                     onChanged: filterNotifier.setQuery,
-                    placeholder: '检索日志关键字...',
+                    placeholder: '检索关键字或 Tag...',
                   ),
                   SizedBox(height: tokens.sm),
                   SingleChildScrollView(
@@ -211,21 +218,36 @@ class LogViewerPage extends ConsumerWidget {
                       itemBuilder: (context, index) {
                         final entry = filtered[index];
                         final levelColor = _colorForLevel(tokens, entry.level);
-                        return ZakoGlassSurface(
+                        return ZakoCard(
                           borderRadius: BorderRadius.circular(
                             tokens.cardInnerRadius,
                           ),
+                          backgroundColor: tokens.layer1SurfaceColor,
                           padding: EdgeInsets.symmetric(
                             horizontal: tokens.md,
                             vertical: tokens.sm,
                           ),
-                          child: SelectableText(
-                            entry.formattedLine,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              fontFamily: 'monospace',
-                              color: levelColor,
-                              height: 1.35,
-                            ),
+                          onTap: () => _copyLogLine(context, entry),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  entry.formattedLine,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    fontFamily: 'monospace',
+                                    color: levelColor,
+                                    height: 1.35,
+                                  ),
+                                ),
+                              ),
+                              SizedBox(width: tokens.xs),
+                              Icon(
+                                icons.copy,
+                                size: tokens.iconSm,
+                                color: colorScheme.onSurfaceVariant,
+                              ),
+                            ],
                           ),
                         );
                       },

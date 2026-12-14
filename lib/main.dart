@@ -13,6 +13,45 @@ import 'core/player/player_api.dart';
 import 'package:zako_viewer/data/local/local_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
 
+String _summarizeErrorStack(StackTrace? stack, {int maxFrames = 6}) {
+  if (stack == null) return '';
+  final lines = stack
+      .toString()
+      .split('\n')
+      .map((l) => l.trim())
+      .where((l) => l.isNotEmpty)
+      .take(maxFrames)
+      .toList();
+  return lines.join(' | ');
+}
+
+final class _ZakoProviderErrorObserver extends ProviderObserver {
+  _ZakoProviderErrorObserver(this._logSink);
+
+  final FileLogSink _logSink;
+
+  @override
+  void providerDidFail(
+    ProviderObserverContext context,
+    Object error,
+    StackTrace stackTrace,
+  ) {
+    final providerName =
+        context.provider.name ?? context.provider.runtimeType.toString();
+    final msg = formatLogFields({
+      'provider': providerName,
+      'errorType': error.runtimeType,
+      'error': error,
+      'stack': _summarizeErrorStack(stackTrace),
+    });
+    unawaited(
+      _logSink.append(
+        LogRecord.now(level: 'ERROR', tag: 'ProviderError', message: msg),
+      ),
+    );
+  }
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
@@ -28,6 +67,44 @@ Future<void> main() async {
     buildMode: buildMode,
   );
   await logSink.initialize(platformLabel: defaultTargetPlatform.name);
+
+  final prevFlutterOnError = FlutterError.onError;
+  FlutterError.onError = (FlutterErrorDetails details) {
+    final msg = formatLogFields({
+      'source': 'FlutterError',
+      'library': details.library,
+      'context': details.context?.toDescription(),
+      'errorType': details.exception.runtimeType,
+      'error': details.exceptionAsString(),
+      'stack': _summarizeErrorStack(details.stack),
+    });
+    unawaited(
+      logSink.append(
+        LogRecord.now(level: 'ERROR', tag: 'GlobalError', message: msg),
+      ),
+    );
+    if (prevFlutterOnError != null) {
+      prevFlutterOnError(details);
+    } else {
+      FlutterError.presentError(details);
+    }
+  };
+
+  final prevPlatformOnError = PlatformDispatcher.instance.onError;
+  PlatformDispatcher.instance.onError = (Object error, StackTrace stack) {
+    final msg = formatLogFields({
+      'source': 'PlatformDispatcher',
+      'errorType': error.runtimeType,
+      'error': error,
+      'stack': _summarizeErrorStack(stack),
+    });
+    unawaited(
+      logSink.append(
+        LogRecord.now(level: 'ERROR', tag: 'GlobalError', message: msg),
+      ),
+    );
+    return prevPlatformOnError?.call(error, stack) ?? false;
+  };
   void recordBootstrapDiagnostic(
     ZakoLogLevel level,
     String tag,
@@ -95,6 +172,7 @@ Future<void> main() async {
 
   runApp(
     ProviderScope(
+      observers: [_ZakoProviderErrorObserver(logSink)],
       overrides: [
         liveNetworkModeProvider.overrideWithValue(true),
         appPreferencesStoreProvider.overrideWithValue(preferencesStore),
@@ -120,7 +198,10 @@ Future<void> main() async {
           DriftDownloadsRepository(database),
         ),
         historyRepositoryProvider.overrideWithValue(
-          DriftHistoryRepository(database),
+          DriftHistoryRepository(
+            database,
+            onLog: recordBootstrapDiagnostic,
+          ),
         ),
       ],
       child: const ZakoViewerApp(),

@@ -171,16 +171,16 @@ class WatchHistoryEntity {
   });
 
   factory WatchHistoryEntity.fromRow(QueryRow row) => WatchHistoryEntity(
-    videoId: row.read<String>('videoId'),
-    title: row.read<String>('title'),
-    coverUrl: row.read<String>('coverUrl'),
-    duration: row.read<String>('duration'),
+    videoId: _readOptionalString(row, 'videoId'),
+    title: _readOptionalString(row, 'title'),
+    coverUrl: _readOptionalString(row, 'coverUrl'),
+    duration: _readOptionalString(row, 'duration'),
     author: _readOptionalString(row, 'author'),
     viewsLabel: _readOptionalString(row, 'viewsLabel'),
-    isVip: row.read<int>('isVip') != 0,
-    watchedAt: row.read<int>('watchedAt'),
-    playbackPositionMs: row.read<int>('playbackPositionMs'),
-    totalDurationMs: row.read<int>('totalDurationMs'),
+    isVip: (row.readNullable<int>('isVip') ?? 0) != 0,
+    watchedAt: row.readNullable<int>('watchedAt') ?? 0,
+    playbackPositionMs: row.readNullable<int>('playbackPositionMs') ?? 0,
+    totalDurationMs: row.readNullable<int>('totalDurationMs') ?? 0,
   );
 
   factory WatchHistoryEntity.fromJson(Map<String, dynamic> json) =>

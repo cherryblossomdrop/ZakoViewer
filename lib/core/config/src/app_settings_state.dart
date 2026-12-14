@@ -331,12 +331,19 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
             : (cachedLines.isNotEmpty
                   ? cachedLines.first
                   : (target == 'cosav' ? '线路 1' : ''));
+    final prevSource = state.activeSourceId;
     _commit(
       state.copyWith(
         activeSourceId: target,
         preferredCdnNode: resolvedPreferred,
       ),
     );
+    if (prevSource != target) {
+      ref.read(logsProvider.notifier).info(
+        'DataSource',
+        'Switched active source $prevSource -> $target (preferredNode=${resolvedPreferred.isEmpty ? "auto" : resolvedPreferred})',
+      );
+    }
   }
 
   void setJavGuruEnabled(bool value) =>

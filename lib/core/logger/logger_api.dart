@@ -1,5 +1,10 @@
 export 'src/log_exporter.dart'
-    show DiagnosticLogExportResult, exportDiagnosticLogs;
+    show
+        DiagnosticLogExportResult,
+        buildDiagnosticExportText,
+        exportDiagnosticLogs;
+export 'src/log_sanitizer.dart'
+    show LogRepeatThrottler, formatLogFields, redactLogMessage;
 export 'src/zako_logger.dart'
     show
         FileLogSink,

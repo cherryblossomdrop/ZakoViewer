@@ -336,6 +336,33 @@ class DownloadsPage extends ConsumerWidget {
                   viewNotifier.toggleSelect(task.videoId);
                 } else {
                   _syncDownloadsQueue(ref);
+                  final targetVideo = catalogVideo ??
+                      VideoItem(
+                        id: task.videoId,
+                        title: task.title.isNotEmpty ? task.title : task.videoId,
+                        barcode: task.videoId,
+                        author: task.author,
+                        viewsCount: 0,
+                        viewsLabel: task.viewsLabel,
+                        publishDate: '',
+                        timestampDaysAgo: 0,
+                        duration: task.duration,
+                        sizeLabel: task.sizeLabel,
+                        resolution: task.resolution,
+                        category: '离线缓存',
+                        tags: const [],
+                        company: '',
+                        series: '',
+                        isVip: false,
+                        posterSeed: task.posterSeed,
+                        coverUrl: task.coverUrl,
+                        sourceId: task.sourceId.isNotEmpty
+                            ? task.sourceId
+                            : (task.videoId.startsWith('jg_') ? 'javguru' : 'cosav'),
+                      );
+                  ref
+                      .read(watchHistoryStoreProvider.notifier)
+                      .recordWatch(targetVideo);
                   final encoded = Uri.encodeComponent(task.savePath);
                   context.push(
                     '/player/${task.videoId}?localPath=$encoded&forceOnline=false',

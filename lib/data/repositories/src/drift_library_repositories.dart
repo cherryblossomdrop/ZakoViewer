@@ -5,6 +5,7 @@ import 'package:drift/drift.dart';
 
 import '../../../core/cover/cover_api.dart';
 import 'package:zako_viewer/core/duration/duration_api.dart';
+import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/data/local/local_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'library_repositories.dart';
@@ -334,21 +335,59 @@ class DriftDownloadsRepository implements DownloadsRepository {
 
 /// Reactive Drift-backed history, watch-later, and search-history repository.
 class DriftHistoryRepository implements HistoryRepository {
-  DriftHistoryRepository(this._db);
+  DriftHistoryRepository(this._db, {this.onLog});
 
   final ZakoDatabase _db;
+  final void Function(ZakoLogLevel level, String tag, String message)? onLog;
   Future<void> _writeChain = Future<void>.value();
+
+  Future<void> _enqueueWrite(String op, Future<void> Function() action) {
+    _writeChain = _writeChain.then((_) async {
+      try {
+        await action();
+      } catch (e, st) {
+        onLog?.call(
+          ZakoLogLevel.error,
+          'WatchHistoryRepo',
+          'SQLite $op failed: $e (${st.toString().split('\n').firstOrNull ?? ''})',
+        );
+      }
+    });
+    return _writeChain;
+  }
 
   @override
   List<WatchHistoryEntry> loadEntries() => const [];
 
   @override
-  Stream<List<WatchHistoryEntry>> watchEntries() =>
-      _db.watchWatchHistory().map((rows) => rows.map(_mapHistoryEntity).toList());
+  Stream<List<WatchHistoryEntry>> watchEntries() => _db
+      .watchWatchHistory()
+      .map((rows) => rows.map(_mapHistoryEntity).toList())
+      .handleError((Object error, StackTrace stack) {
+        onLog?.call(
+          ZakoLogLevel.error,
+          'WatchHistoryRepo',
+          'watchEntries query error: $error',
+        );
+      });
 
   @override
   Future<void> saveEntries(List<WatchHistoryEntry> entries) =>
-      _writeChain = _writeChain.then((_) => _syncEntries(entries));
+      _enqueueWrite('saveEntries', () => _syncEntries(entries));
+
+  @override
+  Future<void> upsertEntry(WatchHistoryEntry entry) =>
+      _enqueueWrite('upsertEntry', () => _upsertSingleEntry(entry));
+
+  @override
+  Future<void> deleteEntriesByIds(Set<String> videoIds) => _enqueueWrite(
+    'deleteEntries',
+    () => _db.watchHistoryDao.deleteByVideoIds(videoIds.toList()),
+  );
+
+  @override
+  Future<void> clearEntries() =>
+      _enqueueWrite('clearEntries', () => _db.watchHistoryDao.clearAll());
 
   @override
   List<String> loadWatchLaterIds() => const [];
@@ -399,6 +438,29 @@ class DriftHistoryRepository implements HistoryRepository {
       isVip: e.isVip,
       playbackPositionMs: e.playbackPositionMs,
       totalDurationMs: e.totalDurationMs,
+    );
+  }
+
+  Future<void> _upsertSingleEntry(WatchHistoryEntry e) async {
+    final prev = await _db.watchHistoryDao.getByVideoId(e.videoId);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await _db.watchHistoryDao.insertOrUpdate(
+      WatchHistoryEntity(
+        videoId: e.videoId,
+        title: e.title.isNotEmpty ? e.title : (prev?.title ?? e.videoId),
+        coverUrl: e.coverUrl.isNotEmpty ? e.coverUrl : (prev?.coverUrl ?? ''),
+        duration: e.duration.isNotEmpty ? e.duration : (prev?.duration ?? ''),
+        author: e.author.isNotEmpty ? e.author : (prev?.author ?? ''),
+        viewsLabel: e.viewsLabel.isNotEmpty ? e.viewsLabel : (prev?.viewsLabel ?? ''),
+        isVip: e.isVip || (prev?.isVip ?? false),
+        watchedAt: now,
+        playbackPositionMs: e.playbackPositionMs < 0
+            ? (prev?.playbackPositionMs ?? 0)
+            : e.playbackPositionMs,
+        totalDurationMs: e.totalDurationMs > 0
+            ? e.totalDurationMs
+            : (prev?.totalDurationMs ?? 0),
+      ),
     );
   }
 

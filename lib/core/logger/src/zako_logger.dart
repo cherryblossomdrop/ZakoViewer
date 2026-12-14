@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as path;
 
+import 'log_sanitizer.dart';
+
 /// Maximum number of log entries retained in the in-memory ring buffer.
 const int kMaxLogRecords = 1000;
 
@@ -57,7 +59,8 @@ class LogRecord {
     required this.message,
   });
 
-  /// Creates a [LogRecord] stamped with the current local wall clock.
+  /// Creates a [LogRecord] stamped with the current local wall clock and
+  /// automatically redacts sensitive credentials in [message].
   factory LogRecord.now({
     required String level,
     required String tag,
@@ -67,7 +70,7 @@ class LogRecord {
       timestamp: formatLogTimestamp(DateTime.now()),
       level: ZakoLogLevel.fromLabel(level).label,
       tag: tag,
-      message: message,
+      message: redactLogMessage(message),
     );
   }
 
@@ -124,7 +127,11 @@ const List<LogRecord> kSeedLogs = [
 
 /// Persistence sink contract for diagnostic log records.
 abstract interface class ZakoLogSink {
+  String get sessionId;
+
   String? get activeLogFileName;
+
+  set onRecordAppended(void Function(LogRecord record)? listener);
 
   List<LogRecord> initialRecords();
 
@@ -135,10 +142,17 @@ abstract interface class ZakoLogSink {
 
 /// Ephemeral in-memory sink with zero disk I/O (safe default for widget tests).
 class InMemoryLogSink implements ZakoLogSink {
-  InMemoryLogSink({List<LogRecord> initial = kSeedLogs})
-    : _records = List<LogRecord>.of(initial);
+  InMemoryLogSink({List<LogRecord> initial = kSeedLogs, String? sessionId})
+    : _records = List<LogRecord>.of(initial),
+      sessionId = sessionId ?? generateLogSessionId();
 
   final List<LogRecord> _records;
+
+  @override
+  void Function(LogRecord record)? onRecordAppended;
+
+  @override
+  final String sessionId;
 
   @override
   String? get activeLogFileName => null;
@@ -148,10 +162,17 @@ class InMemoryLogSink implements ZakoLogSink {
 
   @override
   Future<void> append(LogRecord record) async {
-    _records.add(record);
+    final safe = LogRecord(
+      timestamp: record.timestamp,
+      level: record.level,
+      tag: record.tag,
+      message: redactLogMessage(record.message),
+    );
+    _records.add(safe);
     if (_records.length > kMaxLogRecords) {
       _records.removeRange(0, _records.length - kMaxLogRecords);
     }
+    onRecordAppended?.call(safe);
   }
 
   @override
@@ -168,7 +189,9 @@ class FileLogSink implements ZakoLogSink {
     required this.buildNumber,
     required this.buildMode,
     List<LogRecord> initial = const [],
-  }) : _records = List<LogRecord>.of(initial);
+    String? sessionId,
+  }) : _records = List<LogRecord>.of(initial),
+       sessionId = sessionId ?? generateLogSessionId();
 
   static const int maxFileBytes = 5 * 1024 * 1024;
   static const int maxRetainedVersionFiles = 5;
@@ -180,11 +203,17 @@ class FileLogSink implements ZakoLogSink {
   final String appVersion;
   final int buildNumber;
   final String buildMode;
+  @override
+  final String sessionId;
   final List<LogRecord> _records;
 
   Future<void> _writeChain = Future<void>.value();
   bool _headerWritten = false;
+  int _approxFileBytes = 0;
   IOException? lastWriteError;
+
+  @override
+  void Function(LogRecord record)? onRecordAppended;
 
   String get fileName => 'zako_v$appVersion+${buildNumber}_$buildMode.log';
 
@@ -206,8 +235,10 @@ class FileLogSink implements ZakoLogSink {
       final file = File(filePath);
       if (await file.exists()) {
         final length = await file.length();
+        _approxFileBytes = length;
         if (length > maxFileBytes) {
           await _trimOversizedFile(file, length);
+          _approxFileBytes = await file.length();
         }
         final content = await file.readAsString();
         final parsed = <LogRecord>[];
@@ -236,7 +267,7 @@ class FileLogSink implements ZakoLogSink {
         level: 'INFO',
         tag: 'Bootstrap',
         message:
-            'ZakoViewer v$appVersion+$buildNumber ($buildMode$platformSuffix) started -> $fileName',
+            'ZakoViewer v$appVersion+$buildNumber ($buildMode$platformSuffix) session=$sessionId started -> $fileName',
       ),
     );
   }
@@ -307,17 +338,25 @@ class FileLogSink implements ZakoLogSink {
 
   @override
   Future<void> append(LogRecord record) {
-    _records.add(record);
+    final safe = LogRecord(
+      timestamp: record.timestamp,
+      level: record.level,
+      tag: record.tag,
+      message: redactLogMessage(record.message),
+    );
+    _records.add(safe);
     if (_records.length > kMaxLogRecords) {
       _records.removeRange(0, _records.length - kMaxLogRecords);
     }
-    _writeChain = _writeChain.then((_) => _writeAppend(record));
+    onRecordAppended?.call(safe);
+    _writeChain = _writeChain.then((_) => _writeAppend(safe));
     return _writeChain;
   }
 
   @override
   Future<void> clear() {
     _records.clear();
+    _approxFileBytes = 0;
     _writeChain = _writeChain.then((_) => _writeClear());
     return _writeChain;
   }
@@ -332,20 +371,34 @@ class FileLogSink implements ZakoLogSink {
         await dir.create(recursive: true);
       }
       final file = File(filePath);
+      if (_approxFileBytes >= maxFileBytes && await file.exists()) {
+        final realLen = await file.length();
+        if (realLen > maxFileBytes) {
+          await _trimOversizedFile(file, realLen);
+          _approxFileBytes = await file.length();
+          _headerWritten = false;
+        } else {
+          _approxFileBytes = realLen;
+        }
+      }
       final buffer = StringBuffer();
       if (!_headerWritten) {
         if (await file.exists() && await file.length() > 0) {
           buffer.writeln();
         }
-        buffer.writeln('# ZakoViewer v$appVersion+$buildNumber ($buildMode)');
+        buffer.writeln(
+          '# ZakoViewer v$appVersion+$buildNumber ($buildMode) session=$sessionId',
+        );
         _headerWritten = true;
       }
       buffer.writeln(record.formattedLine);
+      final chunk = buffer.toString();
       await file.writeAsString(
-        buffer.toString(),
+        chunk,
         mode: FileMode.append,
         flush: true,
       );
+      _approxFileBytes += utf8.encode(chunk).length;
       lastWriteError = null;
     } on IOException catch (e) {
       lastWriteError = e;
@@ -373,9 +426,28 @@ final zakoLogSinkProvider = Provider<ZakoLogSink>(
 
 /// Structured diagnostic logger backed by a 1000-entry ring buffer and [ZakoLogSink].
 class LogsNotifier extends Notifier<List<LogRecord>> {
+  LogsNotifier({LogRepeatThrottler? throttler})
+    : _throttler = throttler ?? LogRepeatThrottler();
+
+  final LogRepeatThrottler _throttler;
+  bool _forwardingSelfPush = false;
+
   @override
   List<LogRecord> build() {
-    final records = ref.watch(zakoLogSinkProvider).initialRecords();
+    final sink = ref.watch(zakoLogSinkProvider);
+    sink.onRecordAppended = (record) {
+      if (_forwardingSelfPush || !ref.mounted) return;
+      Future.microtask(() {
+        if (!ref.mounted) return;
+        final next = [...state, record];
+        if (next.length > kMaxLogRecords) {
+          next.removeRange(0, next.length - kMaxLogRecords);
+        }
+        state = List<LogRecord>.unmodifiable(next);
+      });
+    };
+    ref.onDispose(() => sink.onRecordAppended = null);
+    final records = sink.initialRecords();
     if (records.length <= kMaxLogRecords) {
       return List<LogRecord>.unmodifiable(records);
     }
@@ -384,18 +456,50 @@ class LogsNotifier extends Notifier<List<LogRecord>> {
     );
   }
 
-  void appendLog(String level, String tag, String message) {
-    final record = LogRecord.now(
-      level: level,
-      tag: tag,
-      message: message,
-    );
+  void _pushRecord(LogRecord record) {
     final next = [...state, record];
     if (next.length > kMaxLogRecords) {
       next.removeRange(0, next.length - kMaxLogRecords);
     }
     state = List<LogRecord>.unmodifiable(next);
-    unawaited(ref.read(zakoLogSinkProvider).append(record));
+    _forwardingSelfPush = true;
+    try {
+      unawaited(ref.read(zakoLogSinkProvider).append(record));
+    } finally {
+      _forwardingSelfPush = false;
+    }
+  }
+
+  void appendLog(String level, String tag, String message) {
+    final normalizedLevel = ZakoLogLevel.fromLabel(level).label;
+    final redacted = redactLogMessage(message);
+    final accepted = _throttler.accept(
+      level: normalizedLevel,
+      tag: tag,
+      message: redacted,
+    );
+    for (final entry in accepted) {
+      _pushRecord(
+        LogRecord.now(
+          level: entry.level,
+          tag: entry.tag,
+          message: entry.message,
+        ),
+      );
+    }
+  }
+
+  /// Flushes any pending duplicate-suppression summary entry into the log buffer.
+  void flushThrottled() {
+    final pending = _throttler.flushPending();
+    if (pending == null) return;
+    _pushRecord(
+      LogRecord.now(
+        level: pending.level,
+        tag: pending.tag,
+        message: pending.message,
+      ),
+    );
   }
 
   void debug(String tag, String message) =>
@@ -414,6 +518,7 @@ class LogsNotifier extends Notifier<List<LogRecord>> {
       appendLog(ZakoLogLevel.fatal.label, tag, message);
 
   void clearLogs() {
+    _throttler.reset();
     state = const [];
     unawaited(ref.read(zakoLogSinkProvider).clear());
   }

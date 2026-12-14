@@ -3,8 +3,10 @@ import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:zako_viewer/core/cdn/cdn_api.dart';
 import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/duration/duration_api.dart';
+import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/network/network_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
 import '../../../../core/player/player_api.dart';
@@ -21,22 +23,43 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
     with PlayerSessionControlMixin<VideoDetailSessionState> {
   VideoDetailNotifier(this.videoId);
 
+  static const String _tag = 'VideoDetail';
+
   final String videoId;
   RequestCancelToken? _detailCancelToken;
+  RequestCancelToken? _resolveCancelToken;
   Future<void>? _inFlightDetail;
 
   late HistoryRepository _historyRepo;
   VideoItem? _activeVideo;
   List<WatchHistoryEntry> _cachedHistoryEntries = const [];
+  int _resolveGeneration = 0;
   bool _incognitoAtSession = false,
       _hasUserInteracted = false,
-      _isInFullscreenHandoff = false;
+      _hasStartedPlayback = false,
+      _isInFullscreenHandoff = false,
+      _isOpeningSource = false,
+      _isDisposed = false;
 
   @override
   bool get revealOverlayOnPlayPauseToggle => true;
 
   @override
   void onPlayPauseInteracted() => _hasUserInteracted = true;
+
+  void _log(ZakoLogLevel level, String message) {
+    Future.microtask(() {
+      if (!ref.mounted) return;
+      ref.read(logsProvider.notifier).appendLog(level.label, _tag, message);
+    });
+  }
+
+  PlayerDiagnosticLogger _kernelLogger() {
+    return (level, tag, message) {
+      if (!ref.mounted) return;
+      ref.read(logsProvider.notifier).appendLog(level.label, tag, message);
+    };
+  }
 
   @override
   void updateControlState({
@@ -60,7 +83,7 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
   @override
   VideoDetailSessionState build() {
     initSessionControlBindings();
-    sessionCoordinator.registerOwnerAlive(this);
+    sessionCoordinator.registerOwnerAlive(this, videoId: videoId);
     _historyRepo = ref.read(historyRepositoryProvider);
     _cachedHistoryEntries = ref.read(watchHistoryStoreProvider);
     _incognitoAtSession = ref.read(settingsProvider).incognitoMode;
@@ -77,16 +100,20 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
     ref.listen<bool>(settingsProvider.select((s) => s.incognitoMode), (_, n) => _incognitoAtSession = n);
     ref.onDispose(_cleanup);
 
-    final existing = ref.read(videosByIdProvider)[videoId];
+    final existing = resolveVideoForWatchHistory(ref, videoId);
     _activeVideo = existing;
     final liveMode = ref.watch(liveNetworkModeProvider);
-    final dataSource = ref.watch(activeDataSourceProvider);
+    final dataSource = ref.read(activeDataSourceProvider);
     final kernelFactory = ref.read(playerKernelFactoryProvider);
     final hasKernel = kernelFactory != null;
     final parsed = parsePlaybackDurationSeconds(existing?.duration ?? '');
     final totalSeconds = parsed > 0 ? parsed.toDouble() : ((!liveMode && !hasKernel) ? 522.0 : 0.0);
     _hasUserInteracted = false;
+    _hasStartedPlayback = false;
     _isInFullscreenHandoff = false;
+    _isOpeningSource = false;
+    _isDisposed = false;
+    _resolveGeneration = 0;
     lastTrackedPositionSeconds = 0.0;
     lastTrackedTotalSeconds = totalSeconds;
 
@@ -98,7 +125,7 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
         dataSource != null &&
         (existing == null || !hasStreams || existing.comments.isEmpty || existing.relatedVideos.isEmpty);
     if (needsRemoteDetail) {
-      Future.microtask(() { if (ref.mounted) unawaited(refreshRemoteDetail()); });
+      Future.microtask(() { if (!_isDisposed && ref.mounted) unawaited(refreshRemoteDetail()); });
     }
 
     if (hasKernel) {
@@ -117,10 +144,13 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
 
       kernelController = PlayerKernelSessionController(
         kernel: kernelFactory(), streamProxy: ref.read(localStreamProxyProvider),
-        videoId: videoId, owner: this, coordinator: sessionCoordinator, callbacks: buildSessionKernelCallbacks(),
+        videoId: videoId, owner: this, coordinator: sessionCoordinator,
+        callbacks: buildSessionKernelCallbacks(), onLog: _kernelLogger(),
       );
       armSessionOverlayAutoHide();
-      Future.microtask(() => _openResolvedSource(deferIfEmpty: !hasStreams && needsRemoteDetail));
+      if (hasStreams || !needsRemoteDetail) {
+        Future.microtask(() => _openResolvedSource(deferIfEmpty: !hasStreams && needsRemoteDetail));
+      }
     } else {
       registerOfflineAudioSession('detail_offline');
     }
@@ -147,44 +177,90 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
 
   Future<void> _openResolvedSource({double? resumeSeconds, bool deferIfEmpty = false}) async {
     final controller = kernelController;
-    if (!ref.mounted || controller == null || controller.hasOpened || !controller.isOwnedBy(this)) return;
-    final video = _activeVideo ?? ref.read(videosByIdProvider)[videoId];
-    _activeVideo = video;
-    final isLive = ref.read(liveNetworkModeProvider);
-    state = state.copyWith(isBuffering: isLive, isVipLocked: false, clearPlaybackError: true);
-    final source = await ref.read(playbackSourceCoordinatorProvider).resolve(
-      videoId: videoId, forceOnline: false, video: video, overrideCdnNode: state.selectedCdnNode,
-    );
-    if (!ref.mounted || !identical(kernelController, controller)) return;
-    if (source == null) {
-      if (!deferIfEmpty) {
-        state = applyMissingDetailSourceState(state, isVipLocked: isVideoVipEarlyAccessLocked(video));
-      } else if (isLive) {
-        state = state.copyWith(isBuffering: false);
-      }
+    if (_isDisposed || !ref.mounted || controller == null || controller.hasOpened || !controller.isOwnedBy(this)) {
       return;
     }
-    final resolvedDur = source.resolvedDurationSeconds;
-    if (resolvedDur != null && resolvedDur > 0 && state.totalSeconds <= 0) onProbedDuration(resolvedDur);
-    final effectiveResume = resumeSeconds ??
-        ((_hasUserInteracted && state.currentSeconds > 0) ? state.currentSeconds : null);
-    state = state.copyWith(
-      hasKernel: true, isBuffering: false, isVipLocked: false, clearPlaybackError: true,
-      isLocalFileOverride: source.isLocalFile,
-      activeNodeLabel: source.selectedNode?.name, clearActiveNodeLabel: source.selectedNode == null,
-    );
-    await controller.openResolvedSource(
-      source: source, hwDecMode: ref.read(settingsProvider).hwDecMode,
-      autoPlay: state.isPlaying && !_isInFullscreenHandoff, resumeSeconds: effectiveResume,
-    );
-    if (_isInFullscreenHandoff && ref.mounted) controller.pause();
+    _resolveCancelToken?.cancel('superseded_open');
+    final resolveToken = RequestCancelToken();
+    _resolveCancelToken = resolveToken;
+    final gen = ++_resolveGeneration;
+    _isOpeningSource = true;
+
+    try {
+      final video = resolveVideoForWatchHistory(ref, videoId, primary: _activeVideo);
+      _activeVideo = video;
+      final isLive = ref.read(liveNetworkModeProvider);
+      state = state.copyWith(isBuffering: isLive, isVipLocked: false, clearPlaybackError: true);
+
+      final source = await ref.read(playbackSourceCoordinatorProvider).resolve(
+        videoId: videoId, forceOnline: false, video: video,
+        overrideCdnNode: state.selectedCdnNode, cancelToken: resolveToken,
+      );
+      if (_isDisposed || !ref.mounted || gen != _resolveGeneration ||
+          !identical(kernelController, controller) || !controller.isOwnedBy(this)) {
+        _log(ZakoLogLevel.warn, 'Discarded late resolve: ${formatLogFields({'videoId': videoId, 'disposed': _isDisposed})}');
+        if (_isDisposed && controller.isOwnedBy(this)) {
+          unawaited(controller.dispose(reason: 'late_resolve_after_dispose'));
+        }
+        return;
+      }
+      if (source == null) {
+        if (!deferIfEmpty) {
+          state = applyMissingDetailSourceState(state, isVipLocked: isVideoVipEarlyAccessLocked(video));
+        } else if (isLive) {
+          state = state.copyWith(isBuffering: false);
+        }
+        return;
+      }
+      final resolvedDur = source.resolvedDurationSeconds;
+      if (resolvedDur != null && resolvedDur > 0 && state.totalSeconds <= 0) onProbedDuration(resolvedDur);
+      final effectiveResume = resumeSeconds ??
+          ((_hasUserInteracted && state.currentSeconds > 0) ? state.currentSeconds : null);
+      final shouldAutoPlay = state.isPlaying && !_isInFullscreenHandoff && !_isDisposed;
+      state = state.copyWith(
+        hasKernel: true, isBuffering: false, isVipLocked: false, clearPlaybackError: true,
+        isLocalFileOverride: source.isLocalFile,
+        activeNodeLabel: source.selectedNode?.name, clearActiveNodeLabel: source.selectedNode == null,
+      );
+      final sourceId = resolveVideoSourceId(
+        video, videoId: videoId, fallbackActiveSourceId: ref.read(settingsProvider).activeSourceId,
+      );
+      final opened = await controller.openResolvedSource(
+        source: source, hwDecMode: ref.read(settingsProvider).hwDecMode,
+        autoPlay: shouldAutoPlay, resumeSeconds: effectiveResume, sourceId: sourceId,
+      );
+      if (_isDisposed || !ref.mounted || gen != _resolveGeneration ||
+          !identical(kernelController, controller) || !controller.isOwnedBy(this)) {
+        _log(ZakoLogLevel.warn, 'Disposing orphan kernel after late open: ${formatLogFields({'videoId': videoId})}');
+        controller.pause();
+        if (_isDisposed && controller.isOwnedBy(this)) {
+          unawaited(controller.dispose(reason: 'late_open_after_dispose'));
+        }
+        return;
+      }
+      if (!opened) return;
+      if (_isInFullscreenHandoff || !state.isPlaying) {
+        controller.pause();
+      } else {
+        _hasStartedPlayback = true;
+        recordSessionProgress(effectiveResume ?? state.currentSeconds);
+      }
+    } finally {
+      if (identical(_resolveCancelToken, resolveToken)) {
+        _resolveCancelToken = null;
+      }
+      if (gen == _resolveGeneration) {
+        _isOpeningSource = false;
+      }
+    }
   }
 
   Future<void> retryPlayback() async {
+    if (_isDisposed || !ref.mounted) return;
     state = state.copyWith(isVipLocked: false, clearPlaybackError: true);
     kernelController?.resetOpenedFlag();
     final liveMode = ref.read(liveNetworkModeProvider);
-    final v = _activeVideo ?? ref.read(videosByIdProvider)[videoId];
+    final v = resolveVideoForWatchHistory(ref, videoId, primary: _activeVideo);
     if (liveMode && !state.isLocalPlayback && !hasPlayableDetailStreams(v) && ref.read(activeDataSourceProvider) != null) {
       await refreshRemoteDetail();
     } else {
@@ -192,12 +268,46 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
     }
   }
 
+  /// Immediately stops inline playback & cancels in-flight resolve when popped.
+  void stopForRoutePop() {
+    if (_isDisposed) return;
+    _isDisposed = true;
+    _resolveGeneration++;
+    _isOpeningSource = false;
+    sessionTimers.cancelAll();
+    _detailCancelToken?.cancel('VideoDetailPage popped');
+    _detailCancelToken = null;
+    _resolveCancelToken?.cancel('VideoDetailPage popped');
+    _resolveCancelToken = null;
+    _log(ZakoLogLevel.info, 'routePop stop: ${formatLogFields({'videoId': videoId})}');
+    if (_activeVideo != null && (_hasUserInteracted || _hasStartedPlayback)) {
+      persistWatchHistoryProgress(
+        incognitoMode: _incognitoAtSession, video: _activeVideo,
+        positionSeconds: lastTrackedPositionSeconds, totalSeconds: lastTrackedTotalSeconds,
+        currentEntries: _cachedHistoryEntries, historyRepository: _historyRepo,
+        onLog: _kernelLogger(),
+      );
+    }
+    final controller = kernelController;
+    kernelController = null;
+    releaseDetailKernelOnDispose(
+      controller: controller, coordinator: sessionCoordinator, owner: this,
+      videoId: videoId, offlineSessionId: offlineSessionId, trackFuture: unawaited,
+      reason: 'detail_route_pop',
+    );
+  }
+
   void _cleanup() {
+    _isDisposed = true;
+    _resolveGeneration++;
+    _isOpeningSource = false;
     sessionTimers.cancelAll();
     _detailCancelToken?.cancel('VideoDetailNotifier disposed');
     _detailCancelToken = null;
+    _resolveCancelToken?.cancel('VideoDetailNotifier disposed');
+    _resolveCancelToken = null;
     unawaited(mediaControlBridge.resetBrightness());
-    if (_activeVideo != null && _hasUserInteracted) {
+    if (_activeVideo != null && (_hasUserInteracted || _hasStartedPlayback)) {
       persistWatchHistoryProgress(
         incognitoMode: _incognitoAtSession, video: _activeVideo,
         positionSeconds: lastTrackedPositionSeconds, totalSeconds: lastTrackedTotalSeconds,
@@ -209,6 +319,7 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
     releaseDetailKernelOnDispose(
       controller: controller, coordinator: sessionCoordinator, owner: this,
       videoId: videoId, offlineSessionId: offlineSessionId, trackFuture: unawaited,
+      reason: 'detail_dispose',
     );
   }
 
@@ -223,7 +334,7 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
   }
 
   Future<void> _performRefreshRemoteDetail() async {
-    if (!ref.mounted || !ref.read(liveNetworkModeProvider)) return;
+    if (_isDisposed || !ref.mounted || !ref.read(liveNetworkModeProvider)) return;
     final token = RequestCancelToken();
     _detailCancelToken = token;
     final existing = ref.read(videosByIdProvider)[videoId];
@@ -232,13 +343,13 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
     final res = await fetchAndCacheRemoteVideoDetail(
       ref: ref, videoId: videoId, hasExistingVideo: existing != null, cancelToken: token,
     );
-    if (!ref.mounted || token.isCancelled) return;
+    if (_isDisposed || !ref.mounted || token.isCancelled) return;
     final normalized = res.video;
     if (normalized == null) {
       state = applyMissingRemoteDetailState(
         state,
         shouldSurfacePlaybackError: !hasPlayableDetailStreams(existing) &&
-            kernelController != null && !kernelController!.hasOpened,
+            kernelController != null && !kernelController!.hasOpened && !_isOpeningSource,
         errorMessage: res.errorMessage,
       );
       return;
@@ -247,11 +358,13 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
     _activeVideo = normalized;
     final loaded = applyLoadedRemoteDetailState(
       state: state, normalized: normalized, preferredNodeName: res.preferredNodeName,
-      kernelHasOpened: kernelController?.hasOpened ?? false,
+      kernelHasOpened: (kernelController?.hasOpened ?? false) || _isOpeningSource,
     );
     lastTrackedTotalSeconds = loaded.nextTotal;
     state = loaded.nextState;
-    if (kernelController != null && !kernelController!.hasOpened) await _openResolvedSource();
+    if (kernelController != null && !kernelController!.hasOpened && !_isOpeningSource) {
+      await _openResolvedSource();
+    }
   }
 
   @override
@@ -259,8 +372,11 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
     lastTrackedPositionSeconds = seconds;
     lastTrackedTotalSeconds = state.totalSeconds;
     _hasUserInteracted = true;
-    final video = _activeVideo ?? ref.read(videosByIdProvider)[videoId];
-    if (video == null) return;
+    final video = resolveVideoForWatchHistory(ref, videoId, primary: _activeVideo);
+    if (video == null) {
+      _log(ZakoLogLevel.warn, 'WatchHistory skipped: reason=missing_video, videoId=$videoId');
+      return;
+    }
     _activeVideo = video;
     _cachedHistoryEntries = ref.read(watchHistoryStoreProvider);
     persistWatchHistoryProgress(
@@ -268,6 +384,7 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
       positionSeconds: seconds, totalSeconds: state.totalSeconds,
       watchHistoryNotifier: ref.read(watchHistoryStoreProvider.notifier),
       currentEntries: _cachedHistoryEntries, historyRepository: _historyRepo,
+      onLog: _kernelLogger(),
     );
   }
 
@@ -300,7 +417,7 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
     } else if (state.isPlaying) {
       state = state.copyWith(isPlaying: false);
     }
-    if (_hasUserInteracted) recordSessionProgress(state.currentSeconds);
+    if (_hasUserInteracted || _hasStartedPlayback) recordSessionProgress(state.currentSeconds);
   }
 
   void cancelFullscreenHandoffIfUnclaimed() {
@@ -311,14 +428,20 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
   void _pauseAndRecordPlayback() {
     if (state.hasKernel && kernelController?.isOwnedBy(this) == true) kernelController?.pause();
     if (state.isPlaying) state = state.copyWith(isPlaying: false);
-    if (_hasUserInteracted) recordSessionProgress(state.currentSeconds);
+    if (_hasUserInteracted || _hasStartedPlayback) recordSessionProgress(state.currentSeconds);
   }
 
   /// Pauses inline playback when another PageRoute covers this detail page.
   void pauseForRouteCovered() {
-    if (_isInFullscreenHandoff) return;
+    if (_isInFullscreenHandoff || _isDisposed) return;
+    _log(ZakoLogLevel.info, 'routePause: ${formatLogFields({'videoId': videoId})}');
+    if (_isOpeningSource) {
+      _resolveGeneration++;
+      _resolveCancelToken?.cancel('route_covered');
+      _isOpeningSource = false;
+    }
     sessionTimers..cancelPlayback()..cancelOverlayHide();
-    Future.microtask(() { if (ref.mounted && !_isInFullscreenHandoff) _pauseAndRecordPlayback(); });
+    Future.microtask(() { if (!_isDisposed && ref.mounted && !_isInFullscreenHandoff) _pauseAndRecordPlayback(); });
   }
 
   void pauseForFullscreen() {

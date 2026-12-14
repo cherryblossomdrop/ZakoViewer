@@ -22,6 +22,7 @@ export 'src/library_notifiers.dart'
     show
         WatchHistoryStoreNotifier,
         favoritesStoreProvider,
+        resolveVideoForWatchHistory,
         searchHistoryProvider,
         watchHistoryStoreProvider,
         watchLaterStoreProvider;

@@ -79,6 +79,13 @@ class _VideoDetailPageState extends ConsumerState<VideoDetailPage>
   }
 
   @override
+  void didPop() {
+    ref
+        .read(videoDetailSessionProvider(widget.videoId).notifier)
+        .stopForRoutePop();
+  }
+
+  @override
   void dispose() {
     _routeObserver?.unsubscribe(this);
     _routeObserver = null;

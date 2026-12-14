@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'player_kernel_adapter.dart';
 
 /// Snapshot of a live playback session transferred seamlessly between
@@ -58,19 +59,39 @@ class _RegisteredPlaybackSession {
 /// while preserving continuity when the same [PlayerKernelSessionController]
 /// moves seamlessly between `VideoDetailNotifier` and `PlayerSessionNotifier`.
 class PlayerSessionCoordinator implements PlaybackSessionRegistry {
+  PlayerSessionCoordinator({
+    this.onLog,
+    this.handoffReapTimeout = const Duration(milliseconds: 1500),
+  });
+
+  static const String _tag = 'PlayerCoordinator';
+
+  final PlayerDiagnosticLogger? onLog;
+  final Duration handoffReapTimeout;
   final Map<String, _RegisteredPlaybackSession> _sessions = {};
   final Map<String, FullscreenSessionHandoff> _fullscreenHandoffs = {};
   final Map<String, FullscreenSessionHandoff> _returnHandoffs = {};
+  final Map<String, Timer> _handoffTimers = {};
   final Map<String, Object> _originOwners = {};
+  final Map<Object, String> _aliveDetailOwners = Map<Object, String>.identity();
   final Set<Object> _aliveOwners = Set<Object>.identity();
   String? _activeAudioSessionId;
 
-  void registerOwnerAlive(Object owner) {
+  bool get hasAnyAliveDetailOwner => _aliveDetailOwners.isNotEmpty;
+
+  bool hasAliveDetailOwnerFor(String videoId) =>
+      _aliveDetailOwners.values.contains(videoId);
+
+  void registerOwnerAlive(Object owner, {String? videoId}) {
     _aliveOwners.add(owner);
+    if (videoId != null) {
+      _aliveDetailOwners[owner] = videoId;
+    }
   }
 
   void markOwnerDisposed(Object owner) {
     _aliveOwners.remove(owner);
+    _aliveDetailOwners.remove(owner);
   }
 
   @override
@@ -108,22 +129,70 @@ class PlayerSessionCoordinator implements PlaybackSessionRegistry {
   void claimActivePlayback(String sessionId) {
     _activeAudioSessionId = sessionId;
     final entries = _sessions.values.toList(growable: false);
+    var preempted = 0;
     for (final entry in entries) {
       if (entry.sessionId == sessionId) continue;
+      preempted++;
       entry.audioSession?.pauseByAudioExclusion();
       entry.onForcePause?.call();
     }
+    if (preempted > 0) {
+      onLog?.call(
+        ZakoLogLevel.info,
+        _tag,
+        'audioPreempt: ${formatLogFields({'winner': sessionId, 'preempted': preempted})}',
+      );
+    }
+  }
+
+  void _cancelHandoffTimer(String key) {
+    _handoffTimers.remove(key)?.cancel();
+  }
+
+  void _armHandoffReap({
+    required String timerKey,
+    required Map<String, FullscreenSessionHandoff> bucket,
+    required String videoId,
+    required FullscreenSessionHandoff handoff,
+    required String kind,
+  }) {
+    _cancelHandoffTimer(timerKey);
+    _handoffTimers[timerKey] = Timer(handoffReapTimeout, () {
+      _handoffTimers.remove(timerKey);
+      final stale = bucket[videoId];
+      if (!identical(stale, handoff)) return;
+      bucket.remove(videoId);
+      onLog?.call(
+        ZakoLogLevel.warn,
+        _tag,
+        'Reaping unclaimed $kind handoff: ${formatLogFields({'videoId': videoId, 'session': handoff.controller.sessionId})}',
+      );
+      unawaited(handoff.controller.dispose(reason: 'unclaimed_${kind}_timeout'));
+    });
   }
 
   /// Stages an inline session for seamless takeover by fullscreen `PlayerPage`.
   void stageFullscreenHandoff(FullscreenSessionHandoff handoff) {
     final existing = _fullscreenHandoffs.remove(handoff.videoId);
+    _cancelHandoffTimer('fs:${handoff.videoId}');
     if (existing != null &&
         !identical(existing.controller, handoff.controller) &&
         !_aliveOwners.contains(existing.fromOwner)) {
-      unawaited(existing.controller.dispose());
+      unawaited(existing.controller.dispose(reason: 'replaced_fullscreen_handoff'));
     }
     _fullscreenHandoffs[handoff.videoId] = handoff;
+    onLog?.call(
+      ZakoLogLevel.info,
+      _tag,
+      'handoff staged (to_fullscreen): ${formatLogFields({'videoId': handoff.videoId, 'session': handoff.controller.sessionId})}',
+    );
+    _armHandoffReap(
+      timerKey: 'fs:${handoff.videoId}',
+      bucket: _fullscreenHandoffs,
+      videoId: handoff.videoId,
+      handoff: handoff,
+      kind: 'fullscreen',
+    );
   }
 
   /// Claims a pending fullscreen handoff for [newOwner] when target stream
@@ -145,8 +214,14 @@ class PlayerSessionCoordinator implements PlaybackSessionRegistry {
       return null;
     }
     _fullscreenHandoffs.remove(videoId);
+    _cancelHandoffTimer('fs:$videoId');
     pending.controller.transferOwnership(newOwner);
     _originOwners[pending.controller.sessionId] = pending.fromOwner;
+    onLog?.call(
+      ZakoLogLevel.info,
+      _tag,
+      'handoff claimed (to_fullscreen): ${formatLogFields({'videoId': videoId, 'session': pending.controller.sessionId})}',
+    );
     return pending;
   }
 
@@ -154,16 +229,30 @@ class PlayerSessionCoordinator implements PlaybackSessionRegistry {
     final pending = _fullscreenHandoffs[videoId];
     if (pending != null && identical(pending.fromOwner, fromOwner)) {
       _fullscreenHandoffs.remove(videoId);
+      _cancelHandoffTimer('fs:$videoId');
     }
   }
 
   /// Stages a fullscreen session for seamless return to `VideoDetailPage`.
   void stageReturnHandoff(FullscreenSessionHandoff handoff) {
     final existing = _returnHandoffs.remove(handoff.videoId);
+    _cancelHandoffTimer('ret:${handoff.videoId}');
     if (existing != null && !identical(existing.controller, handoff.controller)) {
-      unawaited(existing.controller.dispose());
+      unawaited(existing.controller.dispose(reason: 'replaced_return_handoff'));
     }
     _returnHandoffs[handoff.videoId] = handoff;
+    onLog?.call(
+      ZakoLogLevel.info,
+      _tag,
+      'handoff staged (to_detail): ${formatLogFields({'videoId': handoff.videoId, 'session': handoff.controller.sessionId})}',
+    );
+    _armHandoffReap(
+      timerKey: 'ret:${handoff.videoId}',
+      bucket: _returnHandoffs,
+      videoId: handoff.videoId,
+      handoff: handoff,
+      kind: 'return',
+    );
   }
 
   /// Claims a staged return handoff for [newOwner] and updates controller owner.
@@ -173,8 +262,14 @@ class PlayerSessionCoordinator implements PlaybackSessionRegistry {
   }) {
     final staged = _returnHandoffs.remove(videoId);
     if (staged == null) return null;
+    _cancelHandoffTimer('ret:$videoId');
     staged.controller.transferOwnership(newOwner);
     _originOwners.remove(staged.controller.sessionId);
+    onLog?.call(
+      ZakoLogLevel.info,
+      _tag,
+      'handoff claimed (to_detail): ${formatLogFields({'videoId': videoId, 'session': staged.controller.sessionId})}',
+    );
     return staged;
   }
 
@@ -192,12 +287,16 @@ class PlayerSessionCoordinator implements PlaybackSessionRegistry {
       return;
     }
     if (controller.isOwnedBy(currentOwner)) {
-      unawaited(controller.dispose());
+      unawaited(controller.dispose(reason: 'adopted_release_no_origin'));
     }
   }
 
   /// Disposes any orphaned staged controllers when the provider container closes.
   void disposeAllOrphaned() {
+    for (final timer in _handoffTimers.values) {
+      timer.cancel();
+    }
+    _handoffTimers.clear();
     final all = <PlayerKernelSessionController>{
       for (final h in _fullscreenHandoffs.values) h.controller,
       for (final h in _returnHandoffs.values) h.controller,
@@ -206,9 +305,10 @@ class PlayerSessionCoordinator implements PlaybackSessionRegistry {
     _returnHandoffs.clear();
     _originOwners.clear();
     _sessions.clear();
+    _aliveDetailOwners.clear();
     _aliveOwners.clear();
     for (final ctrl in all) {
-      unawaited(ctrl.dispose());
+      unawaited(ctrl.dispose(reason: 'coordinator_dispose'));
     }
   }
 }
@@ -217,7 +317,18 @@ class PlayerSessionCoordinator implements PlaybackSessionRegistry {
 final playerSessionCoordinatorProvider = Provider<PlayerSessionCoordinator>((
   ref,
 ) {
-  final coordinator = PlayerSessionCoordinator();
-  ref.onDispose(coordinator.disposeAllOrphaned);
+  final logs = ref.read(logsProvider.notifier);
+  var disposed = false;
+  final coordinator = PlayerSessionCoordinator(
+    onLog: (level, tag, message) => Future.microtask(() {
+      if (!disposed) {
+        logs.appendLog(level.label, tag, message);
+      }
+    }),
+  );
+  ref.onDispose(() {
+    disposed = true;
+    coordinator.disposeAllOrphaned();
+  });
   return coordinator;
 });

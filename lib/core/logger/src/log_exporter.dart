@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:zako_viewer/core/platform/platform_api.dart';
+import 'log_sanitizer.dart';
 import 'zako_logger.dart';
 
 /// Pure non-UI result returned by [exportDiagnosticLogs].
@@ -26,14 +27,24 @@ String buildDiagnosticExportText(
   List<LogRecord> records, {
   required String appVersion,
   required int buildNumber,
+  String? sessionId,
+  Map<String, String> contextSummary = const {},
 }) {
-  final header = [
+  final headerLines = <String>[
     '# ZakoViewer v$appVersion+$buildNumber (${defaultTargetPlatform.name})',
+    if (sessionId != null && sessionId.trim().isNotEmpty)
+      '# Session: ${sessionId.trim()}',
     '# Exported: ${formatLogTimestamp(DateTime.now())}',
     '# Entries: ${records.length}',
-  ].join('\n');
+    for (final entry in contextSummary.entries)
+      if (entry.value.trim().isNotEmpty)
+        '# ${entry.key}: ${redactLogMessage(entry.value.trim())}',
+  ];
+  final header = headerLines.join('\n');
   if (records.isEmpty) return '$header\n';
-  final body = records.map((e) => e.formattedLine).join('\n');
+  final body = records
+      .map((e) => redactLogMessage(e.formattedLine))
+      .join('\n');
   return '$header\n$body\n';
 }
 
@@ -44,12 +55,16 @@ Future<DiagnosticLogExportResult> exportDiagnosticLogs({
   required String appVersion,
   required int buildNumber,
   List<LogRecord>? records,
+  Map<String, String> contextSummary = const {},
 }) async {
   final List<LogRecord> targetRecords = records ?? ref.read(logsProvider);
+  final sessionId = ref.read(zakoLogSinkProvider).sessionId;
   final formatted = buildDiagnosticExportText(
     targetRecords,
     appVersion: appVersion,
     buildNumber: buildNumber,
+    sessionId: sessionId,
+    contextSummary: contextSummary,
   );
   await Clipboard.setData(ClipboardData(text: formatted));
 

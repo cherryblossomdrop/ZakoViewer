@@ -225,9 +225,8 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
     VideoItem? video,
   ) {
     if (action == 'detail') {
-      notifier.cancelControlsAutoHide();
+      notifier.pauseForRouteCovered();
       context.push('/video/$_activeVideoId');
-      if (mounted) notifier.scheduleControlsAutoHide();
       return Future<void>.value();
     }
     return executeSharedPlayerMoreAction(

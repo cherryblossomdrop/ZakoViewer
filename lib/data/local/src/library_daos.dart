@@ -26,6 +26,17 @@ class WatchHistoryDao {
     return rows.map(WatchHistoryEntity.fromRow).toList();
   }
 
+  Future<WatchHistoryEntity?> getByVideoId(String videoId) async {
+    final rows = await _db
+        .customSelect(
+          'SELECT * FROM watch_history WHERE videoId = ? LIMIT 1',
+          variables: [Variable.withString(videoId)],
+        )
+        .get();
+    if (rows.isEmpty) return null;
+    return WatchHistoryEntity.fromRow(rows.first);
+  }
+
   Future<void> insertOrUpdate(WatchHistoryEntity entry) async {
     await _db.customInsert(
       'INSERT OR REPLACE INTO watch_history '

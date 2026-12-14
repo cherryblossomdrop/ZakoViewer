@@ -82,7 +82,9 @@ class PlaybackSourceCoordinator {
     VideoItem? video,
     bool? useProxy,
     String? overrideCdnNode,
+    CancelToken? cancelToken,
   }) async {
+    if (cancelToken?.isCancelled == true) return null;
     if (!forceOnline) {
       final completed = _readCompletedDownloads()[videoId]?.savePath.trim() ?? '';
       final candidates = [
@@ -124,6 +126,7 @@ class PlaybackSourceCoordinator {
         preferredLabel: preferredNode,
         shouldUseProxy: shouldUseProxy,
         resolver: resolver,
+        cancelToken: cancelToken,
       );
     }
 
@@ -146,6 +149,7 @@ class PlaybackSourceCoordinator {
         names: names,
         lineHeaders: headersList,
       );
+      if (cancelToken?.isCancelled == true) return null;
     } else {
       selectedNode = _selectPreferredNode(
         lines,
@@ -177,15 +181,31 @@ class PlaybackSourceCoordinator {
   _resolveEmbedWave(
     List<VideoStreamLine> lines,
     List<int> wave,
-    StreamLineResolver resolver,
-  ) async {
+    StreamLineResolver resolver, {
+    CancelToken? cancelToken,
+  }) async {
+    if (cancelToken?.isCancelled == true) return null;
     final waveToken = CancelToken();
     final winner = Completer<({int idx, VideoStreamLine line, ResolvedStreamResult resolved})?>();
     final timers = <Timer>[];
     var remaining = wave.length;
 
+    void abortWave() {
+      if (!waveToken.isCancelled) waveToken.cancel('parent cancelled');
+      for (final t in timers) {
+        t.cancel();
+      }
+      if (!winner.isCompleted) winner.complete(null);
+    }
+
+    if (cancelToken != null) {
+      unawaited(cancelToken.whenCancel.then((_) => abortWave()));
+    }
+
     void finish(int idx, VideoStreamLine line, ResolvedStreamResult? resolved) {
-      if (resolved != null && !winner.isCompleted) {
+      if (resolved != null &&
+          cancelToken?.isCancelled != true &&
+          !winner.isCompleted) {
         winner.complete((idx: idx, line: line, resolved: resolved));
         if (!waveToken.isCancelled) waveToken.cancel('embed wave won');
         for (final t in timers) {
@@ -199,7 +219,9 @@ class PlaybackSourceCoordinator {
 
     Future<void> launch(int idx) async {
       final line = lines[idx];
-      if (winner.isCompleted || waveToken.isCancelled) {
+      if (winner.isCompleted ||
+          waveToken.isCancelled ||
+          cancelToken?.isCancelled == true) {
         finish(idx, line, null);
         return;
       }
@@ -243,6 +265,7 @@ class PlaybackSourceCoordinator {
     required String preferredLabel,
     required bool shouldUseProxy,
     required StreamLineResolver resolver,
+    CancelToken? cancelToken,
   }) async {
     final normalizedPref = preferredLabel.trim();
     final prefIdx = lines.indexWhere(
@@ -255,11 +278,18 @@ class PlaybackSourceCoordinator {
     ];
 
     for (var start = 0; start < orderedIndices.length; start += 3) {
+      if (cancelToken?.isCancelled == true) return null;
       final wave = orderedIndices.sublist(
         start,
         math.min(start + 3, orderedIndices.length),
       );
-      final won = await _resolveEmbedWave(lines, wave, resolver);
+      final won = await _resolveEmbedWave(
+        lines,
+        wave,
+        resolver,
+        cancelToken: cancelToken,
+      );
+      if (cancelToken?.isCancelled == true) return null;
       if (won == null) continue;
 
       final selectedNode = CdnNode(

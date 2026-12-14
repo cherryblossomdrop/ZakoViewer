@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:zako_viewer/core/config/config_api.dart';
+import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/data/local/local_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'catalog_repository.dart';
@@ -277,29 +278,61 @@ class WatchHistoryStoreNotifier extends Notifier<List<WatchHistoryEntry>> {
     return repo.loadEntries();
   }
 
-  void _commit(List<WatchHistoryEntry> nextEntries) {
-    state = nextEntries;
-    unawaited(ref.read(historyRepositoryProvider).saveEntries(nextEntries));
+  void deleteEntries(Set<String> videoIds) {
+    if (videoIds.isEmpty) return;
+    state = List<WatchHistoryEntry>.unmodifiable(
+      state.where((e) => !videoIds.contains(e.videoId)),
+    );
+    unawaited(_runRepoOp('delete', () => ref.read(historyRepositoryProvider).deleteEntriesByIds(videoIds)));
   }
 
-  void deleteEntries(Set<String> videoIds) =>
-      _commit(state.where((e) => !videoIds.contains(e.videoId)).toList());
+  void clearAll() {
+    state = const [];
+    unawaited(_runRepoOp('clear', () => ref.read(historyRepositoryProvider).clearEntries()));
+  }
 
-  void clearAll() => _commit(const []);
+  Future<void> _runRepoOp(String op, Future<void> Function() action) async {
+    try {
+      await action();
+    } catch (e) {
+      if (ref.mounted) {
+        ref.read(logsProvider.notifier).error('WatchHistory', 'History $op failed: $e');
+      }
+    }
+  }
 
   void recordWatch(
     VideoItem video, {
     String progressLabel = '00:00',
-    int playbackPositionMs = 0,
-    int totalDurationMs = 0,
+    int playbackPositionMs = -1,
+    int totalDurationMs = -1,
   }) {
-    if (ref.read(settingsProvider).incognitoMode) return;
+    if (ref.read(settingsProvider).incognitoMode) {
+      ref.read(logsProvider.notifier).info(
+        'WatchHistory',
+        'Skipped recordWatch: ${formatLogFields({'reason': 'incognito', 'videoId': video.id, 'sourceId': video.sourceId})}',
+      );
+      return;
+    }
     final prev = state.where((e) => e.videoId == video.id).firstOrNull;
-    final entry = WatchHistoryEntry(
+    final resolvedPosMs = playbackPositionMs >= 0
+        ? playbackPositionMs
+        : (prev?.playbackPositionMs ?? 0);
+    final resolvedTotalMs = totalDurationMs > 0
+        ? totalDurationMs
+        : (prev?.totalDurationMs ?? 0);
+    final resolvedLabel = (playbackPositionMs < 0 &&
+            progressLabel == '00:00' &&
+            prev != null &&
+            prev.progressLabel.isNotEmpty)
+        ? prev.progressLabel
+        : progressLabel;
+
+    final optimistic = WatchHistoryEntry(
       videoId: video.id,
       title: video.title.isNotEmpty ? video.title : (prev?.title ?? video.id),
       duration: video.duration.isNotEmpty ? video.duration : (prev?.duration ?? ''),
-      progressLabel: progressLabel,
+      progressLabel: resolvedLabel,
       dayBucket: '今天',
       watchedAt: '刚刚',
       posterSeed: video.posterSeed,
@@ -307,11 +340,147 @@ class WatchHistoryStoreNotifier extends Notifier<List<WatchHistoryEntry>> {
       author: video.author.isNotEmpty ? video.author : (prev?.author ?? ''),
       viewsLabel: video.viewsLabel.isNotEmpty ? video.viewsLabel : (prev?.viewsLabel ?? ''),
       isVip: video.isVip || (prev?.isVip ?? false),
+      playbackPositionMs: resolvedPosMs,
+      totalDurationMs: resolvedTotalMs,
+    );
+    state = List<WatchHistoryEntry>.unmodifiable([
+      optimistic,
+      for (final e in state)
+        if (e.videoId != video.id) e,
+    ]);
+    final repoEntry = WatchHistoryEntry(
+      videoId: optimistic.videoId,
+      title: optimistic.title,
+      duration: optimistic.duration,
+      progressLabel: optimistic.progressLabel,
+      dayBucket: optimistic.dayBucket,
+      watchedAt: optimistic.watchedAt,
+      posterSeed: optimistic.posterSeed,
+      coverUrl: optimistic.coverUrl,
+      author: optimistic.author,
+      viewsLabel: optimistic.viewsLabel,
+      isVip: optimistic.isVip,
       playbackPositionMs: playbackPositionMs,
       totalDurationMs: totalDurationMs,
     );
-    _commit([entry, for (final e in state) if (e.videoId != video.id) e]);
+    unawaited(_runRepoOp('upsert(${video.id})', () => ref.read(historyRepositoryProvider).upsertEntry(repoEntry)));
+    ref.read(logsProvider.notifier).info(
+      'WatchHistory',
+      'Recorded watch: ${formatLogFields({'videoId': video.id, 'sourceId': video.sourceId, 'posMs': resolvedPosMs})}',
+    );
   }
+}
+
+/// Resolves [VideoItem] metadata for watch history across catalog, downloads,
+/// favorites, watch-later, existing history, or offline local path fallback.
+VideoItem? resolveVideoForWatchHistory(
+  Ref ref,
+  String videoId, {
+  VideoItem? primary,
+  String localPath = '',
+}) {
+  if (primary != null && primary.id.isNotEmpty) return primary;
+  final fromCatalog = ref.read(videosByIdProvider)[videoId];
+  if (fromCatalog != null) return fromCatalog;
+
+  final sourceId = videoId.startsWith('jg_') ? 'javguru' : 'cosav';
+  final dl = ref.read(downloadsStoreProvider).tasks.where((t) => t.videoId == videoId).firstOrNull;
+  if (dl != null) {
+    return VideoItem(
+      id: dl.videoId,
+      title: dl.title.isNotEmpty ? dl.title : dl.videoId,
+      barcode: dl.videoId,
+      author: dl.author,
+      viewsCount: 0,
+      viewsLabel: dl.viewsLabel,
+      publishDate: '',
+      timestampDaysAgo: 0,
+      duration: dl.duration,
+      sizeLabel: dl.sizeLabel,
+      resolution: dl.resolution,
+      category: '离线缓存',
+      tags: const [],
+      company: '',
+      series: '',
+      isVip: false,
+      posterSeed: dl.posterSeed,
+      coverUrl: dl.coverUrl,
+      sourceId: dl.sourceId.isNotEmpty ? dl.sourceId : sourceId,
+    );
+  }
+  final fav = ref.read(favoritesStoreProvider).items.where((f) => f.videoId == videoId).firstOrNull;
+  if (fav != null) {
+    return VideoItem(
+      id: fav.videoId,
+      title: fav.customTitle.isNotEmpty ? fav.customTitle : fav.videoId,
+      barcode: fav.videoId,
+      author: fav.author,
+      viewsCount: 0,
+      viewsLabel: fav.viewsLabel,
+      publishDate: fav.addedAt,
+      timestampDaysAgo: 0,
+      duration: fav.duration,
+      sizeLabel: '',
+      resolution: '1080P',
+      category: '收藏',
+      tags: const [],
+      company: '',
+      series: '',
+      isVip: fav.isVip,
+      posterSeed: fav.videoId.hashCode.abs() % 5,
+      coverUrl: fav.coverUrl,
+      sourceId: sourceId,
+    );
+  }
+  final later = ref.read(watchLaterStoreProvider).where((v) => v.id == videoId).firstOrNull;
+  if (later != null) return later;
+  final hist = ref.read(watchHistoryStoreProvider).where((h) => h.videoId == videoId).firstOrNull;
+  if (hist != null) {
+    return VideoItem(
+      id: hist.videoId,
+      title: hist.title.isNotEmpty ? hist.title : hist.videoId,
+      barcode: hist.videoId,
+      author: hist.author,
+      viewsCount: 0,
+      viewsLabel: hist.viewsLabel,
+      publishDate: '',
+      timestampDaysAgo: 0,
+      duration: hist.duration,
+      sizeLabel: '',
+      resolution: '1080P',
+      category: '历史',
+      tags: const [],
+      company: '',
+      series: '',
+      isVip: hist.isVip,
+      posterSeed: hist.posterSeed,
+      coverUrl: hist.coverUrl,
+      sourceId: sourceId,
+    );
+  }
+  if (localPath.trim().isNotEmpty) {
+    return VideoItem(
+      id: videoId,
+      title: videoId,
+      barcode: videoId,
+      author: '',
+      viewsCount: 0,
+      viewsLabel: '',
+      publishDate: '',
+      timestampDaysAgo: 0,
+      duration: '',
+      sizeLabel: '',
+      resolution: '1080P',
+      category: '离线缓存',
+      tags: const [],
+      company: '',
+      series: '',
+      isVip: false,
+      posterSeed: videoId.hashCode.abs() % 5,
+      sourceId: sourceId,
+    );
+  }
+  return null;
 }
 
 final watchHistoryStoreProvider =

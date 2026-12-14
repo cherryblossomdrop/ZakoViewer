@@ -224,6 +224,7 @@ void releaseDetailKernelOnDispose({
   required String videoId,
   required String? offlineSessionId,
   required void Function(Future<void> future) trackFuture,
+  String reason = 'detail_dispose',
 }) {
   coordinator.markOwnerDisposed(owner);
   coordinator.cancelFullscreenHandoffIfUnclaimed(videoId, owner);
@@ -231,7 +232,7 @@ void releaseDetailKernelOnDispose({
     coordinator.unregisterSession(offlineSessionId);
   }
   if (controller != null && controller.isOwnedBy(owner)) {
-    trackFuture(controller.dispose());
+    trackFuture(controller.dispose(reason: reason));
   }
 }
 

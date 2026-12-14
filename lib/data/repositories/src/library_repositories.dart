@@ -103,6 +103,12 @@ abstract interface class HistoryRepository {
 
   Future<void> saveEntries(List<WatchHistoryEntry> entries);
 
+  Future<void> upsertEntry(WatchHistoryEntry entry);
+
+  Future<void> deleteEntriesByIds(Set<String> videoIds);
+
+  Future<void> clearEntries();
+
   List<String> loadWatchLaterIds();
 
   Stream<List<String>>? watchWatchLaterIds() => null;
@@ -149,6 +155,29 @@ class InMemoryHistoryRepository implements HistoryRepository {
   @override
   Future<void> saveEntries(List<WatchHistoryEntry> entries) async {
     _entries = List<WatchHistoryEntry>.unmodifiable(entries);
+  }
+
+  @override
+  Future<void> upsertEntry(WatchHistoryEntry entry) async {
+    _entries = List<WatchHistoryEntry>.unmodifiable([
+      entry,
+      for (final item in _entries)
+        if (item.videoId != entry.videoId) item,
+    ]);
+  }
+
+  @override
+  Future<void> deleteEntriesByIds(Set<String> videoIds) async {
+    if (videoIds.isEmpty) return;
+    _entries = List<WatchHistoryEntry>.unmodifiable([
+      for (final item in _entries)
+        if (!videoIds.contains(item.videoId)) item,
+    ]);
+  }
+
+  @override
+  Future<void> clearEntries() async {
+    _entries = const [];
   }
 
   @override

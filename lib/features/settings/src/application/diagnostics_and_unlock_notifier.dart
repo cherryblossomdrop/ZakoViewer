@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/search/search_api.dart';
+import 'package:zako_viewer/data/repositories/repositories_api.dart';
 
 /// Immutable filter state for the diagnostic log viewer.
 @immutable
@@ -157,3 +158,23 @@ final aboutUnlockProvider =
     NotifierProvider<AboutUnlockNotifier, AboutUnlockState>(
       AboutUnlockNotifier.new,
     );
+
+/// Collects pure technical runtime metadata for diagnostic log export headers.
+Map<String, String> buildDiagnosticContextSummary(WidgetRef ref) {
+  final settings = ref.read(settingsProvider);
+  final historyCount = ref.read(watchHistoryStoreProvider).length;
+  final downloads = ref.read(downloadsStoreProvider).tasks;
+  final completedDownloads = downloads.where((t) => t.isCompleted).length;
+  final favoritesCount = ref.read(favoritesStoreProvider).items.length;
+  final watchLaterCount = ref.read(watchLaterStoreProvider).length;
+  return Map<String, String>.unmodifiable({
+    'ActiveSource': settings.activeSourceId,
+    'PlayerEngine': settings.defaultEngine,
+    'HwDec': settings.hwDecMode,
+    'Incognito': settings.incognitoMode.toString(),
+    'HistoryCount': historyCount.toString(),
+    'DownloadsCount': '$completedDownloads/${downloads.length}',
+    'FavoritesCount': favoritesCount.toString(),
+    'WatchLaterCount': watchLaterCount.toString(),
+  });
+}

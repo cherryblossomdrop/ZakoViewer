@@ -171,12 +171,13 @@ void releasePlayerKernelOnDispose({
   required bool releasedForReturn,
   required bool adoptedFromHandoff,
   required void Function(Future<void> future) trackFuture,
+  String reason = 'player_dispose',
 }) {
   if (controller == null || releasedForReturn) return;
   if (adoptedFromHandoff) {
     coordinator.releaseAdoptedControllerOnDispose(controller, owner);
   } else if (controller.isOwnedBy(owner)) {
-    trackFuture(controller.dispose());
+    trackFuture(controller.dispose(reason: reason));
   }
 }
 

@@ -199,6 +199,7 @@ class _DetailVideoListSliver extends ConsumerWidget {
       ],
       completedDownloads: completed,
     );
+    ref.read(watchHistoryStoreProvider.notifier).recordWatch(item);
     context.push('/video/${item.id}');
   }
 

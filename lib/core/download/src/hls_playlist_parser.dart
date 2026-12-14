@@ -1,0 +1,263 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:isolate';
+import 'dart:typed_data';
+
+import 'package:pointycastle/export.dart';
+
+import 'package:zako_viewer/core/network/network_api.dart';
+import 'download_content_validator.dart';
+
+/// Parsed `#EXT-X-KEY` specification for AES-128 HLS segments.
+class HlsKeySpec {
+  const HlsKeySpec({
+    required this.method,
+    required this.keyUri,
+    required this.explicitIv,
+  });
+
+  final String method;
+  final String keyUri;
+  final Uint8List? explicitIv;
+}
+
+/// Parsed single media segment entry from an HLS Media Playlist.
+class HlsSegmentSpec {
+  const HlsSegmentSpec({
+    required this.index,
+    required this.sequence,
+    required this.url,
+    this.keySpec,
+  });
+
+  final int index;
+  final int sequence;
+  final String url;
+  final HlsKeySpec? keySpec;
+}
+
+/// Parsed HLS Media Playlist plan.
+class HlsMediaPlan {
+  const HlsMediaPlan({
+    required this.initMapUrl,
+    required this.segments,
+  });
+
+  final String? initMapUrl;
+  final List<HlsSegmentSpec> segments;
+}
+
+/// Pure M3U8 playlist parser and Isolate AES-128-CBC segment merger.
+abstract final class HlsPlaylistParser {
+  static final RegExp _attrRe = RegExp(r'([A-Z0-9-]+)=("([^"]*)"|[^,]*)');
+
+  /// Picks the highest-bandwidth variant URI from a Master Playlist.
+  static String? selectBestVariantUrl(String baseUrl, String masterContent) {
+    final lines = const LineSplitter().convert(masterContent);
+    String? bestUrl;
+    var bestBandwidth = -1;
+    var pendingBandwidth = 0;
+    var expectUri = false;
+
+    for (final raw in lines) {
+      final line = raw.trim();
+      if (line.isEmpty) continue;
+      if (line.startsWith('#EXT-X-STREAM-INF:')) {
+        final attrs = parseAttributes(
+          line.substring('#EXT-X-STREAM-INF:'.length),
+        );
+        pendingBandwidth = int.tryParse(attrs['BANDWIDTH'] ?? '') ?? 0;
+        expectUri = true;
+        continue;
+      }
+      if (line.startsWith('#')) continue;
+      if (expectUri) {
+        expectUri = false;
+        final resolved = resolveUri(baseUrl, line);
+        if (resolved != null && pendingBandwidth >= bestBandwidth) {
+          bestBandwidth = pendingBandwidth;
+          bestUrl = resolved;
+        }
+      }
+    }
+    return bestUrl;
+  }
+
+  /// Parses an HLS Media Playlist into segment URLs, optional fMP4 init map, and AES keys.
+  static HlsMediaPlan parseMediaPlaylist({
+    required String baseUrl,
+    required String content,
+  }) {
+    final lines = const LineSplitter().convert(content);
+    var mediaSequence = 0;
+    String? initMapUrl;
+    HlsKeySpec? activeKey;
+    final segments = <HlsSegmentSpec>[];
+    var segIndex = 0;
+
+    for (final raw in lines) {
+      final line = raw.trim();
+      if (line.isEmpty) continue;
+      if (line.startsWith('#EXT-X-MEDIA-SEQUENCE:')) {
+        mediaSequence =
+            int.tryParse(line.substring('#EXT-X-MEDIA-SEQUENCE:'.length)) ?? 0;
+        continue;
+      }
+      if (line.startsWith('#EXT-X-MAP:')) {
+        final attrs = parseAttributes(line.substring('#EXT-X-MAP:'.length));
+        final uri = attrs['URI'];
+        if (uri != null && uri.isNotEmpty) {
+          initMapUrl = resolveUri(baseUrl, uri);
+        }
+        continue;
+      }
+      if (line.startsWith('#EXT-X-KEY:')) {
+        final attrs = parseAttributes(line.substring('#EXT-X-KEY:'.length));
+        final method = (attrs['METHOD'] ?? 'NONE').toUpperCase();
+        if (method == 'NONE') {
+          activeKey = null;
+        } else if (method == 'AES-128') {
+          final rawKeyUri = attrs['URI'] ?? '';
+          final resolvedKey = resolveUri(baseUrl, rawKeyUri);
+          if (resolvedKey == null) {
+            throw const InvalidDownloadContentException(
+              'HLS 密钥地址无效',
+              detail: 'Missing or invalid AES-128 key URI',
+            );
+          }
+          activeKey = HlsKeySpec(
+            method: method,
+            keyUri: resolvedKey,
+            explicitIv: parseHexIv(attrs['IV']),
+          );
+        } else {
+          throw InvalidDownloadContentException(
+            '不支持加密视频流',
+            detail: 'Unsupported HLS EXT-X-KEY method: $method',
+          );
+        }
+        continue;
+      }
+      if (line.startsWith('#')) continue;
+      final resolvedSeg = resolveUri(baseUrl, line);
+      if (resolvedSeg == null) continue;
+      segments.add(
+        HlsSegmentSpec(
+          index: segIndex,
+          sequence: mediaSequence + segIndex,
+          url: resolvedSeg,
+          keySpec: activeKey,
+        ),
+      );
+      segIndex++;
+    }
+    return HlsMediaPlan(initMapUrl: initMapUrl, segments: segments);
+  }
+
+  static Map<String, String> parseAttributes(String raw) {
+    final result = <String, String>{};
+    for (final m in _attrRe.allMatches(raw)) {
+      final k = m.group(1)!.trim().toUpperCase();
+      final v = (m.group(3) ?? m.group(2) ?? '').trim();
+      result[k] = v;
+    }
+    return result;
+  }
+
+  static String? resolveUri(String baseUrl, String relative) {
+    final trimmed = relative.trim();
+    if (trimmed.isEmpty) return null;
+    final base = Uri.tryParse(baseUrl);
+    final resolved = base != null ? base.resolve(trimmed).toString() : trimmed;
+    return isHttpUrl(resolved) ? resolved : null;
+  }
+
+  static Uint8List? parseHexIv(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return null;
+    var hex = raw.trim().toLowerCase();
+    if (hex.startsWith('0x')) hex = hex.substring(2);
+    if (hex.isEmpty || hex.length > 32) return null;
+    hex = hex.padLeft(32, '0');
+    final out = Uint8List(16);
+    for (var i = 0; i < 16; i++) {
+      final byte = int.tryParse(hex.substring(i * 2, i * 2 + 2), radix: 16);
+      if (byte == null) return null;
+      out[i] = byte;
+    }
+    return out;
+  }
+
+  static Uint8List sequenceIv(int sequence) {
+    final out = Uint8List(16);
+    var v = sequence;
+    for (var i = 15; i >= 8 && v > 0; i--) {
+      out[i] = v & 0xFF;
+      v >>= 8;
+    }
+    return out;
+  }
+
+  /// Background-isolate entry point decrypting AES-128 segments and merging into [partPath].
+  static Future<void> mergeAndDecryptInIsolate({
+    required String? initPath,
+    required List<Map<String, Object?>> segments,
+    required String partPath,
+  }) {
+    return Isolate.run(
+      () => mergeAndDecryptSegmentsIsolate(
+        initPath: initPath,
+        segments: segments,
+        partPath: partPath,
+      ),
+    );
+  }
+
+  /// Background-isolate worker decrypting AES-128 segments and merging into [partPath].
+  static void mergeAndDecryptSegmentsIsolate({
+    required String? initPath,
+    required List<Map<String, Object?>> segments,
+    required String partPath,
+  }) {
+    final outFile = File(partPath);
+    final raf = outFile.openSync(mode: FileMode.write);
+    try {
+      if (initPath != null) {
+        final initBytes = File(initPath).readAsBytesSync();
+        raf.writeFromSync(initBytes);
+      }
+      for (final seg in segments) {
+        final raw = File(seg['path']! as String).readAsBytesSync();
+        final key = seg['key'] as Uint8List?;
+        final iv = seg['iv'] as Uint8List?;
+        final payload = (key != null && iv != null)
+            ? _decryptAes128Cbc(raw, key, iv)
+            : raw;
+        raf.writeFromSync(payload);
+      }
+      raf.flushSync();
+    } finally {
+      raf.closeSync();
+    }
+  }
+
+  static Uint8List _decryptAes128Cbc(
+    Uint8List cipherBytes,
+    Uint8List key,
+    Uint8List iv,
+  ) {
+    if (cipherBytes.isEmpty || cipherBytes.length % 16 != 0) {
+      return cipherBytes;
+    }
+    final cipher = PaddedBlockCipherImpl(
+      PKCS7Padding(),
+      CBCBlockCipher(AESEngine()),
+    )..init(
+        false,
+        PaddedBlockCipherParameters<CipherParameters, CipherParameters>(
+          ParametersWithIV<KeyParameter>(KeyParameter(key), iv),
+          null,
+        ),
+      );
+    return cipher.process(cipherBytes);
+  }
+}

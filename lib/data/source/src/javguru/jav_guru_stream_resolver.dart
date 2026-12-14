@@ -88,14 +88,22 @@ class JavGuruStreamResolver implements StreamLineResolver {
   /// Resolves [line] into a direct playable stream URL and required HTTP headers.
   /// Returns `null` cleanly on timeout or extraction failure.
   @override
-  Future<ResolvedStreamResult?> resolve(VideoStreamLine line, {CancelToken? cancelToken}) async {
+  Future<ResolvedStreamResult?> resolve(
+    VideoStreamLine line, {
+    CancelToken? cancelToken,
+    bool forceRefresh = false,
+  }) async {
     final rawUrl = line.url.trim();
     if (!isHttpUrl(rawUrl)) return null;
     final clearance = _readClearance();
     final baseHeaders = Map<String, String>.unmodifiable({'User-Agent': clearance.ua, ...line.headers});
     if (isDirectMediaUrl(rawUrl)) return (url: rawUrl, headers: baseHeaders);
-    final cached = _getCached(rawUrl);
-    if (cached != null) return cached;
+    if (forceRefresh) {
+      _cache.remove(rawUrl);
+    } else {
+      final cached = _getCached(rawUrl);
+      if (cached != null) return cached;
+    }
 
     try {
       var targetUrl = rawUrl;

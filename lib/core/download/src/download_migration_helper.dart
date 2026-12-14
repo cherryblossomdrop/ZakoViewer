@@ -102,6 +102,24 @@ String resolveDownloadTargetPath({
   return path.join(baseDir, '$safeBase.mp4');
 }
 
+/// Normalizes [outputFile] so its basename stays safely within filesystem segment limits.
+File resolveSafeDownloadFile(File outputFile, {String? videoId}) {
+  final fileName = path.basename(outputFile.path);
+  if (fileName.length <= CoverCacheManager.maxPlainFileKeyLength + 4) {
+    return outputFile;
+  }
+  final rawExt = path.extension(fileName);
+  final ext = (rawExt.isEmpty || rawExt.length > 8) ? '.mp4' : rawExt;
+  final rawBase = path.basenameWithoutExtension(fileName);
+  final key = (videoId != null && videoId.trim().isNotEmpty) ? videoId.trim() : rawBase;
+  final safeBase = CoverCacheManager.sanitizeVideoId(key);
+  return File(path.join(outputFile.parent.path, '$safeBase$ext'));
+}
+
+/// Returns the `.hls_tmp` segment staging directory for [outputFile] with safe length.
+Directory resolveHlsTempDirectory(File outputFile, {String? videoId}) =>
+    Directory('${resolveSafeDownloadFile(outputFile, videoId: videoId).path}.hls_tmp');
+
 /// Idempotently creates a `.nomedia` guard file inside [directoryPath].
 ///
 /// Logs clear diagnostics on permission or filesystem errors without crashing.

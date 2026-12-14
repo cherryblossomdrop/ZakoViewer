@@ -267,7 +267,19 @@ class DriftDownloadsRepository implements DownloadsRepository {
       status: e.status,
       errorMessage: errorReason,
       cdnUrls: _decodeCdnUrls(e.cdnUrlsJson),
+      sourceId: _resolveSourceId(e.videoId, e.sourceId),
     );
+  }
+
+  static String _resolveSourceId(String videoId, String sourceId, [String? prev]) {
+    final s = sourceId.trim();
+    final p = (prev ?? '').trim();
+    if (videoId.startsWith('jg_')) {
+      if (s.isNotEmpty && s != 'cosav') return s;
+      if (p.isNotEmpty && p != 'cosav') return p;
+      return 'javguru';
+    }
+    return s.isNotEmpty ? s : (p.isNotEmpty ? p : 'cosav');
   }
 
   Future<void> _syncTasks(List<DownloadTask> tasks) async {
@@ -312,6 +324,7 @@ class DriftDownloadsRepository implements DownloadsRepository {
             duration: task.duration.isNotEmpty ? task.duration : (prev?.duration ?? ''),
             author: task.author.isNotEmpty ? task.author : (prev?.author ?? ''),
             viewsLabel: task.viewsLabel.isNotEmpty ? task.viewsLabel : (prev?.viewsLabel ?? ''),
+            sourceId: _resolveSourceId(task.videoId, task.sourceId, prev?.sourceId),
           ),
         );
       }

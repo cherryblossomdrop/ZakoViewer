@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as path;
 
+import 'package:zako_viewer/core/cover/cover_api.dart';
 import 'package:zako_viewer/core/duration/duration_api.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
@@ -166,14 +167,24 @@ class BackupRestoreManager {
 
       final coverSources = <(String, String)>[];
       for (final id in videoIds) {
-        final jpg = File(path.join(coversDir, '$id.jpg'));
-        if (await jpg.exists() && await jpg.length() > 0) {
-          coverSources.add(('covers/$id.jpg', jpg.path));
-          continue;
-        }
-        final png = File(path.join(coversDir, '$id.png'));
-        if (await png.exists() && await png.length() > 0) {
-          coverSources.add(('covers/$id.png', png.path));
+        final safeId = CoverCacheManager.sanitizeVideoId(id);
+        final candidates = <String>[
+          safeId,
+          if (id != safeId && id.length <= CoverCacheManager.maxPlainFileKeyLength) id,
+        ];
+        for (final key in candidates) {
+          var found = false;
+          for (final ext in const ['jpg', 'png']) {
+            final file = File(path.join(coversDir, '$key.$ext'));
+            try {
+              if (await file.exists() && await file.length() > 0) {
+                coverSources.add(('covers/$key.$ext', file.path));
+                found = true;
+                break;
+              }
+            } catch (_) {}
+          }
+          if (found) break;
         }
       }
 

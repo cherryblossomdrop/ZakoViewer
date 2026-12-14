@@ -9,6 +9,7 @@ import 'package:path/path.dart' as path;
 import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'download_chunk_checkpoint.dart';
 import 'download_content_validator.dart';
+import 'download_migration_helper.dart';
 import 'hls_playlist_parser.dart';
 
 /// Downloads HLS (`.m3u8`) streams by resolving Master/Media playlists, fetching
@@ -45,7 +46,9 @@ class HlsStreamDownloader {
     required bool Function() isCancelled,
     required DownloaderProgressCallback onProgress,
   }) async {
-    final tmpDir = Directory('${outputFile.path}.hls_tmp');
+    final safeOutput = resolveSafeDownloadFile(outputFile, videoId: videoId);
+    final tmpDir = resolveHlsTempDirectory(safeOutput, videoId: videoId);
+    var reachedMergeStage = false;
     try {
       final resolvedMedia = await _resolveMediaPlaylist(
         playlistUrl: playlistUrl,
@@ -69,18 +72,21 @@ class HlsStreamDownloader {
       final hasEncryption = plan.segments.any(
         (s) => s.keySpec != null && s.keySpec!.method == 'AES-128',
       );
-      _log(
-        ZakoLogLevel.info,
-        'HLS plan ready: ${formatLogFields({
-          'videoId': videoId,
-          'segments': plan.segments.length,
-          'encrypted': hasEncryption,
-          'hasInitMap': plan.initMapUrl != null,
-          'workers': workers,
-        })}',
-      );
-
       await tmpDir.create(recursive: true);
+
+      final planSignature =
+          'SEGMENTS:${plan.segments.length}:init=${plan.initMapUrl != null ? 1 : 0}:enc=${hasEncryption ? 1 : 0}';
+      final planMetaFile = File(path.join(tmpDir.path, 'plan.meta'));
+      if (await planMetaFile.exists()) {
+        final prevSignature = (await planMetaFile.readAsString()).trim();
+        if (prevSignature.isNotEmpty && prevSignature != planSignature) {
+          await _clearStaleSegmentFiles(tmpDir);
+        }
+      }
+      await _writeBytesAtomic(
+        planMetaFile,
+        Uint8List.fromList(planSignature.codeUnits),
+      );
 
       final keyBytesByUri = <String, Uint8List>{};
       for (final seg in plan.segments) {
@@ -108,7 +114,7 @@ class HlsStreamDownloader {
             cancelToken: cancelToken,
             label: 'init map',
           );
-          await initFile.writeAsBytes(bytes, flush: true);
+          await _writeBytesAtomic(initFile, bytes);
         }
         initFilePath = initFile.path;
       }
@@ -116,9 +122,39 @@ class HlsStreamDownloader {
 
       final totalSegments = plan.segments.length;
       final segmentPaths = List<String>.filled(totalSegments, '');
+      final pendingIndices = <int>[];
       var completedSegments = 0;
       var downloadedBytes = 0;
       var sessionBytes = 0;
+      for (var i = 0; i < totalSegments; i++) {
+        final segFile = File(
+          path.join(tmpDir.path, 'seg_${i.toString().padLeft(6, '0')}.bin'),
+        );
+        segmentPaths[i] = segFile.path;
+        if (await segFile.exists()) {
+          final existingLen = await segFile.length();
+          if (existingLen > 0) {
+            downloadedBytes += existingLen;
+            completedSegments++;
+            continue;
+          }
+        }
+        pendingIndices.add(i);
+      }
+
+      _log(
+        ZakoLogLevel.info,
+        'HLS plan ready: ${formatLogFields({
+          'videoId': videoId,
+          'segments': totalSegments,
+          'resumedSegments': completedSegments,
+          'resumedBytes': downloadedBytes,
+          'encrypted': hasEncryption,
+          'hasInitMap': plan.initMapUrl != null,
+          'workers': workers,
+        })}',
+      );
+
       final watch = Stopwatch()..start();
       var lastReportMs = 0;
 
@@ -139,27 +175,16 @@ class HlsStreamDownloader {
 
       emitProgress(force: true);
 
-      var nextIdx = 0;
+      var pendingCursor = 0;
       Object? firstError;
       Future<void> runWorker() async {
         while (!isCancelled() && firstError == null) {
-          final idx = nextIdx++;
-          if (idx >= totalSegments) break;
+          final pos = pendingCursor++;
+          if (pos >= pendingIndices.length) break;
+          final idx = pendingIndices[pos];
           final seg = plan.segments[idx];
-          final segFile = File(
-            path.join(tmpDir.path, 'seg_${idx.toString().padLeft(6, '0')}.bin'),
-          );
-          segmentPaths[idx] = segFile.path;
+          final segFile = File(segmentPaths[idx]);
           try {
-            if (await segFile.exists()) {
-              final existingLen = await segFile.length();
-              if (existingLen > 0) {
-                downloadedBytes += existingLen;
-                completedSegments++;
-                emitProgress();
-                continue;
-              }
-            }
             final bytes = await _fetchSegmentWithRetry(
               seg.url,
               headers: headers,
@@ -167,7 +192,7 @@ class HlsStreamDownloader {
               isCancelled: isCancelled,
             );
             if (isCancelled()) return;
-            await segFile.writeAsBytes(bytes, flush: true);
+            await _writeBytesAtomic(segFile, bytes);
             downloadedBytes += bytes.length;
             sessionBytes += bytes.length;
             completedSegments++;
@@ -182,9 +207,12 @@ class HlsStreamDownloader {
         }
       }
 
-      await Future.wait([
-        for (var i = 0; i < math.min(workers, totalSegments); i++) runWorker(),
-      ]);
+      if (pendingIndices.isNotEmpty) {
+        await Future.wait([
+          for (var i = 0; i < math.min(workers, pendingIndices.length); i++)
+            runWorker(),
+        ]);
+      }
 
       if (isCancelled()) return 0;
       if (firstError != null) {
@@ -207,6 +235,7 @@ class HlsStreamDownloader {
           },
       ];
 
+      reachedMergeStage = true;
       await HlsPlaylistParser.mergeAndDecryptInIsolate(
         initPath: initFilePath,
         segments: mergeSpecs,
@@ -218,10 +247,10 @@ class HlsStreamDownloader {
         minBytes: minValidBytes,
       );
 
-      if (await outputFile.exists()) {
-        await outputFile.delete();
+      if (await safeOutput.exists()) {
+        await safeOutput.delete();
       }
-      await partFile.rename(outputFile.path);
+      await partFile.rename(safeOutput.path);
       await _deleteDirectorySafe(tmpDir);
 
       _log(
@@ -230,13 +259,15 @@ class HlsStreamDownloader {
           'videoId': videoId,
           'segments': totalSegments,
           'bytes': verifiedLength,
-          'path': outputFile.path,
+          'path': safeOutput.path,
         })}',
       );
       return verifiedLength;
     } on InvalidDownloadContentException {
       await cleanupDirtyDownloadFiles([partFile]);
-      await _deleteDirectorySafe(tmpDir);
+      if (reachedMergeStage) {
+        await _deleteDirectorySafe(tmpDir);
+      }
       rethrow;
     } catch (e) {
       if (!isCancelled() && !(e is DioException && CancelToken.isCancel(e))) {
@@ -370,6 +401,39 @@ class HlsStreamDownloader {
       throw HttpException('Empty HLS $label response from $url');
     }
     return Uint8List.fromList(data);
+  }
+
+  static Future<void> _writeBytesAtomic(File target, Uint8List bytes) async {
+    final tmpFile = File('${target.path}.tmp');
+    await tmpFile.writeAsBytes(bytes, flush: true);
+    try {
+      if (await target.exists()) {
+        await target.delete();
+      }
+      await tmpFile.rename(target.path);
+    } on FileSystemException {
+      await target.writeAsBytes(bytes, flush: true);
+      try {
+        if (await tmpFile.exists()) await tmpFile.delete();
+      } catch (_) {}
+    }
+  }
+
+  static Future<void> _clearStaleSegmentFiles(Directory tmpDir) async {
+    try {
+      if (!await tmpDir.exists()) return;
+      await for (final entity in tmpDir.list(followLinks: false)) {
+        if (entity is! File) continue;
+        final name = path.basename(entity.path);
+        if (name == 'init.bin' ||
+            name.endsWith('.tmp') ||
+            (name.startsWith('seg_') && name.endsWith('.bin'))) {
+          try {
+            await entity.delete();
+          } catch (_) {}
+        }
+      }
+    } catch (_) {}
   }
 
   static Future<void> _deleteDirectorySafe(Directory dir) async {

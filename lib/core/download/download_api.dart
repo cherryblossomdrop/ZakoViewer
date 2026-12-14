@@ -6,6 +6,8 @@ export 'src/download_migration_helper.dart'
         MigrationProgress,
         MigrationResult,
         ensureNomediaFile,
-        resolveDownloadTargetPath;
+        resolveDownloadTargetPath,
+        resolveHlsTempDirectory,
+        resolveSafeDownloadFile;
 export 'src/multi_node_downloader.dart'
     show MultiNodeDownloader, multiNodeDownloaderProvider;

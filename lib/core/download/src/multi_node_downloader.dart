@@ -10,6 +10,7 @@ import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/network/network_api.dart';
 import 'download_chunk_checkpoint.dart';
 import 'download_content_validator.dart';
+import 'download_migration_helper.dart';
 import 'download_wave_coordinator.dart';
 import 'download_work_stealer.dart';
 import 'hls_stream_downloader.dart';
@@ -120,12 +121,13 @@ class MultiNodeDownloader {
     final control = _ActiveDownloadControl(CancelToken());
     _active[videoId] = control;
 
-    final partFile = File('${outputFile.path}.part');
-    final metaFile = File('${outputFile.path}.meta');
+    final safeOutput = resolveSafeDownloadFile(outputFile, videoId: videoId);
+    final partFile = File('${safeOutput.path}.part');
+    final metaFile = File('${safeOutput.path}.meta');
     RandomAccessFile? raf;
 
     try {
-      await outputFile.parent.create(recursive: true);
+      await safeOutput.parent.create(recursive: true);
       final probe = await DownloadChunkCheckpoint.probeServer(
         _dio, validUrls.first, control.cancelToken, headers: headers,
       );
@@ -141,13 +143,13 @@ class MultiNodeDownloader {
           dio: _dio, onLog: onLog, streamIdleTimeout: streamIdleTimeout, minValidBytes: minValidBytes,
         );
         await hlsDownloader.download(
-          videoId: videoId, playlistUrl: validUrls.first, outputFile: outputFile, partFile: partFile,
+          videoId: videoId, playlistUrl: validUrls.first, outputFile: safeOutput, partFile: partFile,
           headers: headers, threadCount: threadCount, cancelToken: control.cancelToken,
           isCancelled: () => control.isPaused || control.cancelToken.isCancelled, onProgress: onProgress,
         );
         if (!control.isPaused && !control.cancelToken.isCancelled) {
           onOptimalThreadsDetected?.call(threadCount.clamp(1, 8));
-          onComplete(outputFile);
+          onComplete(safeOutput);
         }
         return;
       }
@@ -156,13 +158,13 @@ class MultiNodeDownloader {
 
       if (!probe.supportsRange || probe.totalLength <= 0) {
         await _downloadSingleStream(
-          videoId: videoId, url: validUrls.first, outputFile: outputFile, partFile: partFile,
+          videoId: videoId, url: validUrls.first, outputFile: safeOutput, partFile: partFile,
           expectedTotal: probe.totalLength, headers: headers, threadCount: threadCount,
           control: control, onProgress: onProgress,
         );
         if (!control.isPaused && !control.cancelToken.isCancelled) {
           onOptimalThreadsDetected?.call(1);
-          onComplete(outputFile);
+          onComplete(safeOutput);
         }
         return;
       }
@@ -318,17 +320,17 @@ class MultiNodeDownloader {
       await validateDownloadedMediaFile(partFile, minBytes: minValidBytes);
 
       emitProgress(force: true);
-      if (await outputFile.exists()) {
-        await outputFile.delete();
+      if (await safeOutput.exists()) {
+        await safeOutput.delete();
       }
-      await partFile.rename(outputFile.path);
+      await partFile.rename(safeOutput.path);
       if (await metaFile.exists()) {
         await metaFile.delete();
       }
 
       onOptimalThreadsDetected?.call(finalThreads);
-      _log(ZakoLogLevel.info, 'Completed download: ${outputFile.path} ($downloadedTotal bytes)');
-      onComplete(outputFile);
+      _log(ZakoLogLevel.info, 'Completed download: ${safeOutput.path} ($downloadedTotal bytes)');
+      onComplete(safeOutput);
     } on InvalidDownloadContentException catch (e) {
       try { await raf?.close(); } catch (_) {}
       raf = null;

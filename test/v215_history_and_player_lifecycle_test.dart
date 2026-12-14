@@ -114,6 +114,7 @@ class _CountingResolver implements StreamLineResolver {
   Future<ResolvedStreamResult?> resolve(
     VideoStreamLine line, {
     CancelToken? cancelToken,
+    bool forceRefresh = false,
   }) async {
     resolveCalls++;
     if (onResolve != null) return onResolve!(line, cancelToken);

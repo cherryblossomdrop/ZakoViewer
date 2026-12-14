@@ -20,6 +20,7 @@ abstract interface class StreamLineResolver {
   Future<ResolvedStreamResult?> resolve(
     VideoStreamLine line, {
     CancelToken? cancelToken,
+    bool forceRefresh = false,
   });
 
   double? lookupCachedDurationSeconds(String rawLineUrl);

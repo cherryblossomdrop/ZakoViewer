@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as path;
@@ -39,9 +41,16 @@ class CoverCacheManager {
   String get coversDir =>
       cacheDir.isEmpty ? '' : path.join(cacheDir, 'covers');
 
+  static const int maxPlainFileKeyLength = 100;
+
   static String sanitizeVideoId(String videoId) {
-    final cleaned = videoId.trim().replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
-    return cleaned.isEmpty ? 'cover' : cleaned;
+    final raw = videoId.trim();
+    final cleaned = raw.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+    if (cleaned.isEmpty) return 'cover';
+    if (cleaned.length <= maxPlainFileKeyLength) return cleaned;
+    final prefix = cleaned.substring(0, 16);
+    final digest = sha256.convert(utf8.encode(raw)).toString();
+    return '${prefix}_$digest';
   }
 
   /// Builds source-aware HTTP headers for fetching cover images.
@@ -81,7 +90,11 @@ class CoverCacheManager {
     final names = <String>{
       '$safeId.jpg',
       '$safeId.png',
-      if (rawId.isNotEmpty && rawId != safeId) ...['$rawId.jpg', '$rawId.png'],
+      if (rawId.isNotEmpty &&
+          rawId != safeId &&
+          rawId.length <= maxPlainFileKeyLength &&
+          !rawId.contains('/') &&
+          !rawId.contains('\\')) ...['$rawId.jpg', '$rawId.png'],
     };
     return [
       for (final name in names)
@@ -147,14 +160,13 @@ class CoverCacheManager {
     CancelToken? cancelToken,
   }) async {
     final target = getCoverFile(videoId);
-    final dir = Directory(coversDir);
-    if (!await dir.exists()) {
-      await dir.create(recursive: true);
-    }
-
     final tmpFile = File('${target.path}.tmp');
-    IOSink? sink;
+    RandomAccessFile? raf;
     try {
+      final dir = Directory(coversDir);
+      if (!await dir.exists()) {
+        await dir.create(recursive: true);
+      }
       if (await tmpFile.exists()) {
         await tmpFile.delete();
       }
@@ -171,13 +183,13 @@ class CoverCacheManager {
         return null;
       }
 
-      sink = tmpFile.openWrite();
+      raf = await tmpFile.open(mode: FileMode.write);
       await for (final chunk in resp.data!.stream) {
-        sink.add(chunk);
+        await raf.writeFrom(chunk);
       }
-      await sink.flush();
-      await sink.close();
-      sink = null;
+      await raf.flush();
+      await raf.close();
+      raf = null;
 
       if (!await tmpFile.exists() || await tmpFile.length() <= 0) {
         if (await tmpFile.exists()) await tmpFile.delete();
@@ -189,7 +201,9 @@ class CoverCacheManager {
       }
       return await tmpFile.rename(target.path);
     } catch (_) {
-      await sink?.close();
+      try {
+        await raf?.close();
+      } catch (_) {}
       try {
         if (await tmpFile.exists()) await tmpFile.delete();
       } catch (_) {}

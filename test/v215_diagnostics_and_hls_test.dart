@@ -25,6 +25,7 @@ class _StubHlsResolver implements StreamLineResolver {
   Future<ResolvedStreamResult?> resolve(
     VideoStreamLine line, {
     CancelToken? cancelToken,
+    bool forceRefresh = false,
   }) async =>
       (url: resolvedUrl, headers: const {'Referer': 'https://jav.guru/'});
 }

@@ -361,6 +361,7 @@ class DownloadEntity {
     this.duration = '',
     this.author = '',
     this.viewsLabel = '',
+    this.sourceId = '',
   });
 
   static const String statusPending = 'PENDING';
@@ -386,6 +387,7 @@ class DownloadEntity {
     duration: row.read<String>('duration'),
     author: _readOptionalString(row, 'author'),
     viewsLabel: _readOptionalString(row, 'viewsLabel'),
+    sourceId: _readOptionalString(row, 'sourceId'),
   );
 
   factory DownloadEntity.fromJson(Map<String, dynamic> json) => DownloadEntity(
@@ -409,6 +411,7 @@ class DownloadEntity {
     duration: (json['duration'] as String?) ?? '',
     author: (json['author'] as String?) ?? '',
     viewsLabel: (json['viewsLabel'] as String?) ?? '',
+    sourceId: (json['sourceId'] as String?) ?? '',
   );
 
   final String videoId;
@@ -427,6 +430,7 @@ class DownloadEntity {
   final String duration;
   final String author;
   final String viewsLabel;
+  final String sourceId;
 
   double get progress =>
       totalBytes > 0 ? (downloadedBytes / totalBytes).clamp(0.0, 1.0) : 0.0;
@@ -448,6 +452,7 @@ class DownloadEntity {
     'duration': duration,
     'author': author,
     'viewsLabel': viewsLabel,
+    'sourceId': sourceId,
   };
 
   DownloadEntity copyWith({
@@ -460,6 +465,7 @@ class DownloadEntity {
     String? duration,
     String? author,
     String? viewsLabel,
+    String? sourceId,
   }) => DownloadEntity(
     videoId: videoId,
     title: title,
@@ -477,6 +483,7 @@ class DownloadEntity {
     duration: duration ?? this.duration,
     author: author ?? this.author,
     viewsLabel: viewsLabel ?? this.viewsLabel,
+    sourceId: sourceId ?? this.sourceId,
   );
 }
 

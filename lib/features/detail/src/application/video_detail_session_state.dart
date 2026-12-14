@@ -237,7 +237,7 @@ void releaseDetailKernelOnDispose({
 
 /// Immutable state for the inline player and collapsible comments on [VideoDetailPage].
 @immutable
-class VideoDetailSessionState {
+class VideoDetailSessionState implements PlayerSessionControlView {
   const VideoDetailSessionState({
     required this.videoId,
     this.isPlaying = false,
@@ -270,24 +270,37 @@ class VideoDetailSessionState {
   });
 
   final String videoId;
+  @override
   final bool isPlaying;
   final bool isBuffering;
+  @override
   final bool isLocked;
   final bool showOverlay;
+  @override
   final int aspectIndex;
   final double speed;
+  @override
   final bool isLongPressSpeeding;
+  @override
   final double brightness;
+  @override
   final double volume;
+  @override
   final bool softwareBrightnessVeil;
+  @override
   final double totalSeconds;
+  @override
   final double currentSeconds;
   final double bufferedSeconds;
+  @override
   final bool hasKernel;
+  @override
   final bool isPrepared;
   final PlayerVideoSize? videoSize;
   final bool? isLocalFileOverride;
+  @override
   final double? scrubSeconds;
+  @override
   final bool isHorizontalSeeking;
   final PlayerHudState? hud;
   final bool areCommentsExpanded;
@@ -297,6 +310,12 @@ class VideoDetailSessionState {
   final String? detailError;
   final bool isVipLocked;
   final String? playbackError;
+
+  @override
+  bool get isOverlayVisible => showOverlay;
+
+  @override
+  double get currentSpeed => speed;
 
   bool get isLocalPlayback => isLocalFileOverride ?? false;
 

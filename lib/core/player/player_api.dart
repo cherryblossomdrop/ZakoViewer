@@ -18,26 +18,22 @@ export 'src/player_kernel_adapter.dart'
         persistWatchHistoryProgress,
         playerKernelFactoryProvider,
         resolveSavedPlaybackSeconds;
+export 'src/player_session_control_mixin.dart' show PlayerSessionControlMixin;
 export 'src/player_session_coordinator.dart'
     show
         FullscreenSessionHandoff,
-        PlayerSessionCoordinator,
-        playerSessionCoordinatorProvider;
+        PlayerSessionCoordinator;
 export 'src/player_session_models.dart'
     show
         PlayerFullscreenReturnPayload,
         PlayerHudKind,
         PlayerHudState,
-        PlayerKernelCallbacks,
         PlayerSessionArgs,
+        PlayerSessionControlView,
         PlayerSessionState,
         PlayerVideoSize,
-        advanceOfflinePlaybackTick,
-        applyBrightnessStep,
-        buildPlayerKernelCallbacks,
         clampPlayerSeekSeconds,
         formatPlaybackTimestamp,
-        kPlayerAspectRatioLabels,
-        syncInitialDeviceMedia;
+        kPlayerAspectRatioLabels;
 export 'src/player_video_surface.dart'
     show PlayerVideoHandle, PlayerVideoSurface;

@@ -1,7 +1,6 @@
 import 'package:zako_viewer/core/duration/duration_api.dart';
 import '../../../../core/player/player_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
-import '../../../../shared/widgets/player_gesture_surface.dart';
 
 /// Returns whether [video] has at least one direct or named stream line.
 bool hasPlayablePlayerStreams(VideoItem? video) =>
@@ -132,17 +131,6 @@ PlayerSessionState applyMissingPlayerSourceState(
     isVipLocked: false,
     playbackError: '当前线路解析失败，请切换节点或重试',
   );
-}
-
-/// Commits seek/scrub target through [seekGuard] and [controller] uniformly.
-void commitPlayerSeekTarget({
-  required PlayerKernelSessionController? controller,
-  required SeekBounceGuard seekGuard,
-  required bool armGuard,
-  required double targetSeconds,
-}) {
-  if (armGuard) seekGuard.arm(targetSeconds);
-  controller?.seekSeconds(targetSeconds);
 }
 
 /// Applies handoff updates to an already-opened [controller], returning `true`

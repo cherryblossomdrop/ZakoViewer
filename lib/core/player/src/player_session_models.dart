@@ -195,6 +195,26 @@ void applyBrightnessStep({
 
 const List<String> kPlayerAspectRatioLabels = ['适应', '填充', '16:9', '4:3'];
 
+/// Read-only view implemented by inline and fullscreen player states so
+/// [PlayerSessionControlMixin] can share playback, gesture, HUD, and timer logic.
+abstract interface class PlayerSessionControlView {
+  bool get isPlaying;
+  bool get isLocked;
+  bool get isOverlayVisible;
+  int get aspectIndex;
+  double get currentSpeed;
+  bool get isLongPressSpeeding;
+  double get brightness;
+  double get volume;
+  bool get softwareBrightnessVeil;
+  double get totalSeconds;
+  double get currentSeconds;
+  bool get hasKernel;
+  bool get isPrepared;
+  double? get scrubSeconds;
+  bool get isHorizontalSeeking;
+}
+
 /// Family parameter identifying a player session.
 @immutable
 class PlayerSessionArgs {
@@ -253,7 +273,7 @@ class PlayerFullscreenReturnPayload {
 
 /// Immutable state for an active fullscreen player session.
 @immutable
-class PlayerSessionState {
+class PlayerSessionState implements PlayerSessionControlView {
   const PlayerSessionState({
     required this.args, this.isPlaying = true, this.isBuffering = false,
     this.isLocked = false, this.showControls = true, this.aspectIndex = 0,
@@ -268,17 +288,46 @@ class PlayerSessionState {
   });
 
   final PlayerSessionArgs args;
-  final bool isPlaying, isBuffering, isLocked, showControls, isLongPressSpeeding,
-      hasKernel, isPrepared, isHorizontalSeeking, softwareBrightnessVeil, isVipLocked;
+  @override
+  final bool isPlaying;
+  final bool isBuffering;
+  @override
+  final bool isLocked;
+  final bool showControls;
+  @override
+  final bool isLongPressSpeeding;
+  @override
+  final bool hasKernel;
+  @override
+  final bool isPrepared;
+  @override
+  final bool isHorizontalSeeking;
+  @override
+  final bool softwareBrightnessVeil;
+  final bool isVipLocked;
+  @override
   final int aspectIndex;
-  final double playbackSpeed, brightness, volume, totalSeconds, currentSeconds,
-      bufferedSeconds;
+  final double playbackSpeed;
+  @override
+  final double brightness;
+  @override
+  final double volume;
+  @override
+  final double totalSeconds;
+  @override
+  final double currentSeconds;
+  final double bufferedSeconds;
   final PlayerVideoSize? videoSize;
   final bool? isLocalFileOverride;
+  @override
   final double? scrubSeconds;
   final PlayerHudState? hud;
   final String? selectedCdnNode, activeNodeLabel, playbackError;
 
+  @override
+  bool get isOverlayVisible => showControls;
+  @override
+  double get currentSpeed => playbackSpeed;
   double get videoAspectRatio =>
       (videoSize != null && videoSize!.isValid) ? videoSize!.aspectRatio : (16.0 / 9.0);
   double get displaySeconds => scrubSeconds ?? currentSeconds;

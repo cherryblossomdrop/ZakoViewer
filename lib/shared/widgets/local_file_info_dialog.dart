@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:zako_viewer/core/duration/duration_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
+import 'package:zako_viewer/data/models/models_api.dart';
 import 'zako_adaptive_overlay.dart';
 import 'zako_button.dart';
 import 'zako_toast.dart';
@@ -18,6 +19,28 @@ class LocalFileInfoData {
     required this.duration,
     required this.statusLabel,
   });
+
+  /// Builds file metadata payload from a [DownloadTask] with optional overrides.
+  factory LocalFileInfoData.fromDownloadTask(
+    DownloadTask task, {
+    String? title,
+    String? sizeLabel,
+    String? statusLabel,
+  }) {
+    final resolvedTitle =
+        (title != null && title.trim().isNotEmpty) ? title : task.title;
+    final resolvedSize = (sizeLabel != null && sizeLabel.trim().isNotEmpty)
+        ? sizeLabel
+        : task.sizeLabel;
+    return LocalFileInfoData(
+      title: resolvedTitle,
+      filePath: task.savePath,
+      sizeLabel: resolvedSize,
+      resolution: task.resolution,
+      duration: task.duration,
+      statusLabel: statusLabel ?? (task.isCompleted ? '已下载' : '下载中'),
+    );
+  }
 
   final String title;
   final String filePath;

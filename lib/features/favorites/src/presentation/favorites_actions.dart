@@ -270,13 +270,9 @@ abstract final class FavoritesActions {
         if (completedTask != null) {
           showLocalFileInfoDialog(
             context: context,
-            data: LocalFileInfoData(
+            data: LocalFileInfoData.fromDownloadTask(
+              completedTask,
               title: favItem.customTitle,
-              filePath: completedTask.savePath,
-              sizeLabel: completedTask.sizeLabel,
-              resolution: completedTask.resolution,
-              duration: completedTask.duration,
-              statusLabel: '已下载',
             ),
           );
         }
@@ -299,12 +295,12 @@ abstract final class FavoritesActions {
         .where((f) => !excludedTargets.contains(f.id))
         .toList();
 
-    return showFolderTreeDialog(
+    return pickFavoriteFolderId(
       context: context,
       folders: validFolders,
       initialSelectedFolderId: storeState.currentFolderId,
       title: title,
-      onCreateFolder: (name, parentId) async => ref
+      onCreateFolder: (name, parentId) => ref
           .read(favoritesStoreProvider.notifier)
           .createFolder(name, parentId: parentId),
     );

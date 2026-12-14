@@ -11,6 +11,15 @@ import 'library_notifiers.dart';
 /// Resolved cover source separating remote URL and verified local file path.
 typedef ResolvedCoverSource = ({String coverUrl, String localCoverPath});
 
+/// Resolved card display metadata assembled across catalog, entry, and completed download sources.
+typedef ResolvedCardMetadata = ({
+  String author,
+  String viewsLabel,
+  String sizeLabel,
+  String coverUrl,
+  String localCoverPath,
+});
+
 /// Pure metadata sanitizer & fallback resolver shared across video list pages.
 abstract final class VideoMetadataResolver {
   static String firstValid(
@@ -127,6 +136,47 @@ abstract final class VideoMetadataResolver {
       }
     }
     return (coverUrl: '', localCoverPath: '');
+  }
+
+  /// Resolves cleaned author, views, size label, and fallback cover source in one call.
+  static ResolvedCardMetadata resolveCardMetadata({
+    required String videoId,
+    String? primaryAuthor,
+    String? primaryViewsLabel,
+    String? primarySizeLabel,
+    String? primaryCoverUrl,
+    VideoItem? catalogVideo,
+    DownloadTask? completedTask,
+    Map<String, String>? fallbackCovers,
+    bool fallbackToCatalogSize = true,
+  }) {
+    final author = firstValid(
+      [catalogVideo?.author, primaryAuthor, completedTask?.author],
+      sanitizer: sanitizeAuthor,
+    );
+    final viewsLabel = firstValid(
+      [catalogVideo?.viewsLabel, primaryViewsLabel, completedTask?.viewsLabel],
+      sanitizer: sanitizeViews,
+    );
+    final sizeLabel = fallbackToCatalogSize
+        ? resolveVideoSizeLabel(
+            completedTask: completedTask,
+            catalogSizeLabel: catalogVideo?.sizeLabel ?? primarySizeLabel,
+          )
+        : resolveCompletedDownloadSize(completedTask);
+    final cover = resolveCoverSource(
+      videoId: videoId,
+      primaryCoverUrl: primaryCoverUrl,
+      catalogCoverUrl: catalogVideo?.coverUrl,
+      fallbackCovers: fallbackCovers,
+    );
+    return (
+      author: author,
+      viewsLabel: viewsLabel,
+      sizeLabel: sizeLabel,
+      coverUrl: cover.coverUrl,
+      localCoverPath: cover.localCoverPath,
+    );
   }
 }
 

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:zako_viewer/core/search/search_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
+import '../../../../shared/widgets/zako_selectable_page_scaffold.dart';
 
 const List<String> _kDayBucketOrder = ['今天', '昨天', '更早'];
 
@@ -58,50 +59,50 @@ class WatchHistoryViewNotifier extends Notifier<WatchHistoryViewState> {
   }
 
   void enterSelection(String videoId) {
+    final next = SingleIdSelectionHelper.enter(state.selectedIds, videoId);
     state = state.copyWith(
-      isSelectionMode: true,
-      selectedIds: {...state.selectedIds, videoId},
+      isSelectionMode: next.isSelectionMode,
+      selectedIds: next.selectedIds,
     );
   }
 
   void exitSelection() {
     if (!state.isSelectionMode && state.selectedIds.isEmpty) return;
+    final next = SingleIdSelectionHelper.exit();
     state = state.copyWith(
-      isSelectionMode: false,
-      selectedIds: const <String>{},
+      isSelectionMode: next.isSelectionMode,
+      selectedIds: next.selectedIds,
     );
   }
 
   void toggleSelect(String videoId) {
-    final next = Set<String>.of(state.selectedIds);
-    if (!next.remove(videoId)) {
-      next.add(videoId);
-    }
+    final next = SingleIdSelectionHelper.toggle(state.selectedIds, videoId);
     state = state.copyWith(
-      isSelectionMode: next.isNotEmpty,
-      selectedIds: next,
+      isSelectionMode: next.isSelectionMode,
+      selectedIds: next.selectedIds,
     );
   }
 
   void toggleSelectAll(List<WatchHistoryEntry> visibleEntries) {
-    final ids = visibleEntries.map((e) => e.videoId).toSet();
-    final allSelected = ids.isNotEmpty && ids.every(state.selectedIds.contains);
-    final next = Set<String>.of(state.selectedIds);
-    if (allSelected) {
-      next.removeAll(ids);
-    } else {
-      next.addAll(ids);
-    }
-    state = state.copyWith(selectedIds: next);
+    state = state.copyWith(
+      selectedIds: SingleIdSelectionHelper.toggleAll(
+        state.selectedIds,
+        visibleEntries.map((e) => e.videoId),
+      ),
+    );
   }
 
   void deleteSingle(String videoId) {
     ref.read(watchHistoryStoreProvider.notifier).deleteEntries({videoId});
-    if (state.selectedIds.contains(videoId)) {
-      final next = Set<String>.of(state.selectedIds)..remove(videoId);
+    final next = SingleIdSelectionHelper.removeId(
+      isSelectionMode: state.isSelectionMode,
+      current: state.selectedIds,
+      id: videoId,
+    );
+    if (next.selectedIds != state.selectedIds) {
       state = state.copyWith(
-        isSelectionMode: next.isNotEmpty && state.isSelectionMode,
-        selectedIds: next,
+        isSelectionMode: next.isSelectionMode,
+        selectedIds: next.selectedIds,
       );
     }
   }

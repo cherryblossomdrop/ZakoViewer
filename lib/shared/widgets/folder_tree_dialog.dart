@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'package:zako_viewer/core/theme/theme_api.dart';
@@ -5,6 +7,34 @@ import 'package:zako_viewer/data/models/models_api.dart';
 import 'zako_adaptive_overlay.dart';
 import 'zako_button.dart';
 import 'zako_text_field.dart';
+import 'zako_toast.dart';
+
+/// Displays hierarchical favorite folders, optionally invokes [onSelected] and shows [successToast].
+Future<String?> pickFavoriteFolderId({
+  required BuildContext context,
+  required List<FavoriteFolder> folders,
+  String? initialSelectedFolderId,
+  String title = '选择目标收藏夹',
+  FutureOr<String?> Function(String name, String? parentId)? onCreateFolder,
+  void Function(String folderId)? onSelected,
+  String? successToast,
+}) async {
+  final folderId = await showFolderTreeDialog(
+    context: context,
+    folders: folders,
+    initialSelectedFolderId: initialSelectedFolderId,
+    title: title,
+    onCreateFolder: onCreateFolder == null
+        ? null
+        : (name, parentId) async => onCreateFolder(name, parentId),
+  );
+  if (folderId == null || !context.mounted) return null;
+  onSelected?.call(folderId);
+  if (successToast != null && successToast.isNotEmpty) {
+    ZakoToast.show(context, successToast);
+  }
+  return folderId;
+}
 
 /// Displays hierarchical favorite folders and returns the chosen `folderId`.
 Future<String?> showFolderTreeDialog({

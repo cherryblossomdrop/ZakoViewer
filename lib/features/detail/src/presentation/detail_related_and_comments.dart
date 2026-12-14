@@ -213,20 +213,17 @@ class _DetailVideoListSliver extends ConsumerWidget {
       case BaseVideoMenuAction.batchSelect:
         break;
       case BaseVideoMenuAction.addToFavorite:
-        final folders = ref.read(favoritesStoreProvider).folders;
-        final folderId = await showFolderTreeDialog(
+        await pickFavoriteFolderId(
           context: context,
-          folders: folders,
-          onCreateFolder: (name, parentId) async => ref
+          folders: ref.read(favoritesStoreProvider).folders,
+          onCreateFolder: (name, parentId) => ref
               .read(favoritesStoreProvider.notifier)
               .createFolder(name, parentId: parentId),
-        );
-        if (folderId != null && context.mounted) {
-          ref
+          onSelected: (folderId) => ref
               .read(favoritesStoreProvider.notifier)
-              .addVideoToFolder(item.id, folderId);
-          ZakoToast.show(context, '已加入收藏夹');
-        }
+              .addVideoToFolder(item.id, folderId),
+          successToast: '已加入收藏夹',
+        );
       case BaseVideoMenuAction.watchLater:
         ref.read(watchLaterStoreProvider.notifier).add(item);
         ZakoToast.show(context, '已加入稍后再看');
@@ -236,15 +233,12 @@ class _DetailVideoListSliver extends ConsumerWidget {
         if (completedTask != null) {
           await showLocalFileInfoDialog(
             context: context,
-            data: LocalFileInfoData(
+            data: LocalFileInfoData.fromDownloadTask(
+              completedTask,
               title: item.title,
-              filePath: completedTask.savePath,
               sizeLabel: VideoMetadataResolver.resolveCompletedDownloadSize(
                 completedTask,
               ),
-              resolution: completedTask.resolution,
-              duration: completedTask.duration,
-              statusLabel: '已下载',
             ),
           );
         }

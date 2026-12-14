@@ -215,23 +215,17 @@ class DetailInfoAndActionsSection extends ConsumerWidget {
                   icon: isFavorited ? icons.favoritesSelected : icons.favorites,
                   label: isFavorited ? '已加收藏' : '加入收藏',
                   active: isFavorited,
-                  onTap: () async {
-                    final folderId = await showFolderTreeDialog(
-                      context: context,
-                      folders: ref.read(favoritesStoreProvider).folders,
-                      onCreateFolder: (name, parentId) async {
-                        return ref
-                            .read(favoritesStoreProvider.notifier)
-                            .createFolder(name, parentId: parentId);
-                      },
-                    );
-                    if (folderId != null && context.mounted) {
-                      ref
-                          .read(favoritesStoreProvider.notifier)
-                          .addVideoToFolder(video.id, folderId);
-                      ZakoToast.show(context, '已加入收藏夹');
-                    }
-                  },
+                  onTap: () => pickFavoriteFolderId(
+                    context: context,
+                    folders: ref.read(favoritesStoreProvider).folders,
+                    onCreateFolder: (name, parentId) => ref
+                        .read(favoritesStoreProvider.notifier)
+                        .createFolder(name, parentId: parentId),
+                    onSelected: (folderId) => ref
+                        .read(favoritesStoreProvider.notifier)
+                        .addVideoToFolder(video.id, folderId),
+                    successToast: '已加入收藏夹',
+                  ),
                 ),
               ),
               SizedBox(width: tokens.sm),

@@ -9,6 +9,7 @@ import '../../../../shared/widgets/log_export_result_dialog.dart';
 import '../../../../shared/widgets/zako_button.dart';
 import '../../../../shared/widgets/zako_card.dart';
 import '../../../../shared/widgets/zako_confirm_dialog.dart';
+import '../../../../shared/widgets/zako_empty_state.dart';
 import '../../../../shared/widgets/zako_glass_surface.dart';
 import '../../../../shared/widgets/zako_page_topbar.dart';
 import '../../../../shared/widgets/zako_search_bar.dart';
@@ -189,26 +190,10 @@ class LogViewerPage extends ConsumerWidget {
             ),
             Expanded(
               child: filtered.isEmpty
-                  ? Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            icons.log,
-                            size: tokens.iconLargeAction * 1.5,
-                            color: colorScheme.onSurfaceVariant.withValues(
-                              alpha: 0.5,
-                            ),
-                          ),
-                          SizedBox(height: tokens.md),
-                          Text(
-                            !hasLogs ? '暂无运行日志' : '没有匹配的日志条目',
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
+                  ? ZakoEmptyState(
+                      icon: icons.log,
+                      iconSize: tokens.iconLargeAction * 1.5,
+                      message: !hasLogs ? '暂无运行日志' : '没有匹配的日志条目',
                     )
                   : ListView.separated(
                       scrollCacheExtent: ScrollCacheExtent.pixels(

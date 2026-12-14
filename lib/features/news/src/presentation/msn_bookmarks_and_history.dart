@@ -11,6 +11,7 @@ import '../../../../shared/widgets/zako_adaptive_overlay.dart';
 import '../../../../shared/widgets/zako_button.dart';
 import '../../../../shared/widgets/zako_card.dart';
 import '../../../../shared/widgets/zako_confirm_dialog.dart';
+import '../../../../shared/widgets/zako_empty_state.dart';
 import '../../../../shared/widgets/zako_glass_surface.dart';
 import '../../../../shared/widgets/zako_page_topbar.dart';
 import '../../../../shared/widgets/zako_search_bar.dart';
@@ -187,6 +188,67 @@ class _MsnArticleListTile extends StatelessWidget {
   }
 }
 
+/// Shared scrollable sliver body for [MsnBookmarksView] and [MsnReadingHistoryView].
+class _MsnArticleSliverBody extends ConsumerWidget {
+  const _MsnArticleSliverBody({
+    required this.articles,
+    required this.emptyIcon,
+    required this.emptyMessage,
+  });
+
+  final List<MsnNewsArticle> articles;
+  final IconData emptyIcon;
+  final String emptyMessage;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final tokens = AppTokens.of(context);
+    final bottomInset = ZakoShellInsets.bottomOf(context);
+
+    return CustomScrollView(
+      scrollCacheExtent: ScrollCacheExtent.pixels(tokens.scrollCacheExtent),
+      slivers: [
+        if (articles.isEmpty)
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: ZakoEmptyState(icon: emptyIcon, message: emptyMessage),
+          )
+        else
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              tokens.lg,
+              tokens.md,
+              tokens.lg,
+              bottomInset + tokens.xl,
+            ),
+            sliver: SliverList.separated(
+              itemCount: articles.length,
+              separatorBuilder: (_, _) => SizedBox(height: tokens.sm),
+              itemBuilder: (context, index) {
+                final article = articles[index];
+                return _MsnArticleListTile(
+                  article: article,
+                  onTap: () {
+                    ref
+                        .read(settingsProvider.notifier)
+                        .recordSfwReadHistory(article.id);
+                    context.push('/news/${article.id}');
+                  },
+                  onContextMenu: (pos) => showMsnNewsCardMenu(
+                    context: context,
+                    ref: ref,
+                    article: article,
+                    globalPosition: pos,
+                  ),
+                );
+              },
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 /// SFW bookmarks view rendered inside [FavoritesPage] while locked.
 class MsnBookmarksView extends ConsumerStatefulWidget {
   const MsnBookmarksView({super.key});
@@ -203,8 +265,6 @@ class _MsnBookmarksViewState extends ConsumerState<MsnBookmarksView> {
     final tokens = AppTokens.of(context);
     final icons = AppIcons.of(context);
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final bottomInset = ZakoShellInsets.bottomOf(context);
 
     final bookmarkIds = ref.watch(
       settingsProvider.select((s) => s.sfwBookmarkedArticleIds),
@@ -260,64 +320,10 @@ class _MsnBookmarksViewState extends ConsumerState<MsnBookmarksView> {
             ),
           ),
           Expanded(
-            child: CustomScrollView(
-              scrollCacheExtent: ScrollCacheExtent.pixels(tokens.scrollCacheExtent),
-              slivers: [
-                if (bookmarkedArticles.isEmpty)
-                  SliverFillRemaining(
-                    hasScrollBody: false,
-                    child: Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            icons.favorites,
-                            size: tokens.iconEmptyState,
-                            color: colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
-                          ),
-                          SizedBox(height: tokens.md),
-                          Text(
-                            isSearching ? '未找到匹配的收藏资讯' : '暂无收藏资讯',
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  )
-                else
-                  SliverPadding(
-                    padding: EdgeInsets.fromLTRB(
-                      tokens.lg,
-                      tokens.md,
-                      tokens.lg,
-                      bottomInset + tokens.xl,
-                    ),
-                    sliver: SliverList.separated(
-                      itemCount: bookmarkedArticles.length,
-                      separatorBuilder: (_, _) => SizedBox(height: tokens.sm),
-                      itemBuilder: (context, index) {
-                        final article = bookmarkedArticles[index];
-                        return _MsnArticleListTile(
-                          article: article,
-                          onTap: () {
-                            ref
-                                .read(settingsProvider.notifier)
-                                .recordSfwReadHistory(article.id);
-                            context.push('/news/${article.id}');
-                          },
-                          onContextMenu: (pos) => showMsnNewsCardMenu(
-                            context: context,
-                            ref: ref,
-                            article: article,
-                            globalPosition: pos,
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-              ],
+            child: _MsnArticleSliverBody(
+              articles: bookmarkedArticles,
+              emptyIcon: icons.favorites,
+              emptyMessage: isSearching ? '未找到匹配的收藏资讯' : '暂无收藏资讯',
             ),
           ),
         ],
@@ -347,9 +353,6 @@ class MsnReadingHistoryView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final tokens = AppTokens.of(context);
     final icons = AppIcons.of(context);
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final bottomInset = ZakoShellInsets.bottomOf(context);
 
     final historyIds = ref.watch(
       settingsProvider.select((s) => s.sfwReadHistoryIds),
@@ -374,64 +377,10 @@ class MsnReadingHistoryView extends ConsumerWidget {
             ),
         ],
       ),
-      body: CustomScrollView(
-        scrollCacheExtent: ScrollCacheExtent.pixels(tokens.scrollCacheExtent),
-        slivers: [
-          if (historyArticles.isEmpty)
-            SliverFillRemaining(
-              hasScrollBody: false,
-              child: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      icons.history,
-                      size: tokens.iconEmptyState,
-                      color: colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
-                    ),
-                    SizedBox(height: tokens.md),
-                    Text(
-                      '暂无阅读历史',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            )
-          else
-            SliverPadding(
-              padding: EdgeInsets.fromLTRB(
-                tokens.lg,
-                tokens.md,
-                tokens.lg,
-                bottomInset + tokens.xl,
-              ),
-              sliver: SliverList.separated(
-                itemCount: historyArticles.length,
-                separatorBuilder: (_, _) => SizedBox(height: tokens.sm),
-                itemBuilder: (context, index) {
-                  final article = historyArticles[index];
-                  return _MsnArticleListTile(
-                    article: article,
-                    onTap: () {
-                      ref
-                          .read(settingsProvider.notifier)
-                          .recordSfwReadHistory(article.id);
-                      context.push('/news/${article.id}');
-                    },
-                    onContextMenu: (pos) => showMsnNewsCardMenu(
-                      context: context,
-                      ref: ref,
-                      article: article,
-                      globalPosition: pos,
-                    ),
-                  );
-                },
-              ),
-            ),
-        ],
+      body: _MsnArticleSliverBody(
+        articles: historyArticles,
+        emptyIcon: icons.history,
+        emptyMessage: '暂无阅读历史',
       ),
     );
   }

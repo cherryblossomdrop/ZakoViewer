@@ -89,20 +89,17 @@ class DetailInlinePlayerSection extends ConsumerWidget {
     try {
       switch (action) {
         case 'favorite':
-          final folders = ref.read(favoritesStoreProvider).folders;
-          final folderId = await showFolderTreeDialog(
+          await pickFavoriteFolderId(
             context: context,
-            folders: folders,
-            onCreateFolder: (name, parentId) async => ref
+            folders: ref.read(favoritesStoreProvider).folders,
+            onCreateFolder: (name, parentId) => ref
                 .read(favoritesStoreProvider.notifier)
                 .createFolder(name, parentId: parentId),
-          );
-          if (folderId != null && context.mounted) {
-            ref
+            onSelected: (folderId) => ref
                 .read(favoritesStoreProvider.notifier)
-                .addVideoToFolder(video.id, folderId);
-            ZakoToast.show(context, '已加入收藏夹');
-          }
+                .addVideoToFolder(video.id, folderId),
+            successToast: '已加入收藏夹',
+          );
         case 'watch_later':
           ref.read(watchLaterStoreProvider.notifier).add(video);
           ZakoToast.show(context, '已加入稍后再看');

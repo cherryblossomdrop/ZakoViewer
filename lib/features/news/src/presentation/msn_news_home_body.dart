@@ -11,6 +11,7 @@ import '../../../../shared/widgets/zako_adaptive_overlay.dart';
 import '../../../../shared/widgets/zako_button.dart';
 import '../../../../shared/widgets/zako_card.dart';
 import '../../../../shared/widgets/zako_controls.dart';
+import '../../../../shared/widgets/zako_empty_state.dart';
 import '../../../../shared/widgets/zako_pagination_bar.dart';
 import '../application/msn_news_notifier.dart';
 import 'msn_bookmarks_and_history.dart';
@@ -308,31 +309,14 @@ class MsnNewsHomeBody extends ConsumerWidget {
               padding: feedPadding.copyWith(bottom: tokens.md),
               sliver: displayArticles.isEmpty
                   ? SliverToBoxAdapter(
-                      child: Padding(
+                      child: ZakoEmptyState(
+                        icon: msnState.searchQuery.trim().isNotEmpty
+                            ? icons.search
+                            : icons.news,
+                        message: msnState.searchQuery.trim().isNotEmpty
+                            ? '未找到相关资讯'
+                            : '当前分类暂无资讯',
                         padding: EdgeInsets.symmetric(vertical: tokens.xl * 2),
-                        child: Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                msnState.searchQuery.trim().isNotEmpty
-                                    ? icons.search
-                                    : icons.news,
-                                size: tokens.iconEmptyState,
-                                color: colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
-                              ),
-                              SizedBox(height: tokens.md),
-                              Text(
-                                msnState.searchQuery.trim().isNotEmpty
-                                    ? '未找到相关资讯'
-                                    : '当前分类暂无资讯',
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  color: colorScheme.onSurfaceVariant,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
                       ),
                     )
                   : SliverGrid(

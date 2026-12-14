@@ -8,6 +8,7 @@ import 'package:zako_viewer/data/source/source_api.dart';
 import '../../../../shared/widgets/zako_button.dart';
 import '../../../../shared/widgets/zako_card.dart';
 import '../../../../shared/widgets/zako_controls.dart';
+import '../../../../shared/widgets/zako_empty_state.dart';
 import '../../../../shared/widgets/zako_page_topbar.dart';
 import '../../../../shared/widgets/zako_shell_scaffold.dart';
 import '../../../../shared/widgets/zako_toast.dart';
@@ -176,8 +177,6 @@ class _MsnNewsDetailPageState extends ConsumerState<MsnNewsDetailPage> {
   Widget build(BuildContext context) {
     final tokens = AppTokens.of(context);
     final icons = AppIcons.of(context);
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
     final bottomInset = ZakoShellInsets.bottomOf(context);
 
     final isBookmarked = ref.watch(
@@ -204,30 +203,17 @@ class _MsnNewsDetailPageState extends ConsumerState<MsnNewsDetailPage> {
         ],
       ),
       body: article == null
-          ? Center(
-              child: detailAsync.isLoading
-                  ? SizedBox(
+          ? (detailAsync.isLoading
+                ? Center(
+                    child: SizedBox(
                       width: tokens.dialogMaxWidth * 0.4,
                       child: const ZakoProgressBar(),
-                    )
-                  : Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          icons.news,
-                          size: tokens.iconEmptyState,
-                          color: colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
-                        ),
-                        SizedBox(height: tokens.md),
-                        Text(
-                          '该资讯内容暂不可用',
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
                     ),
-            )
+                  )
+                : ZakoEmptyState(
+                    icon: icons.news,
+                    message: '该资讯内容暂不可用',
+                  ))
           : SingleChildScrollView(
               padding: EdgeInsets.fromLTRB(
                 tokens.lg,

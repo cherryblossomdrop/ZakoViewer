@@ -9,12 +9,12 @@ import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import '../../../../shared/widgets/batch_action_menu.dart';
 import '../../../../shared/widgets/folder_tree_dialog.dart';
 import '../../../../shared/widgets/local_file_info_dialog.dart';
-import '../../../../shared/widgets/multi_select_top_bar.dart';
 import '../../../../shared/widgets/video_action_menu.dart';
 import '../../../../shared/widgets/zako_button.dart';
 import '../../../../shared/widgets/zako_confirm_dialog.dart';
+import '../../../../shared/widgets/zako_empty_state.dart';
 import '../../../../shared/widgets/zako_glass_surface.dart';
-import '../../../../shared/widgets/zako_page_topbar.dart';
+import '../../../../shared/widgets/zako_selectable_page_scaffold.dart';
 import '../../../../shared/widgets/zako_shell_scaffold.dart';
 import '../../../../shared/widgets/zako_toast.dart';
 import '../application/downloads_view_notifier.dart';
@@ -42,20 +42,19 @@ class DownloadsPage extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref,
     List<String> videoIds,
-  ) async {
+  ) {
     final favState = ref.read(favoritesStoreProvider);
     final favNotifier = ref.read(favoritesStoreProvider.notifier);
-    final targetId = await showFolderTreeDialog(
+    return pickFavoriteFolderId(
       context: context,
       folders: favState.folders,
-      onCreateFolder: (name, parentId) async =>
+      onCreateFolder: (name, parentId) =>
           favNotifier.createFolder(name, parentId: parentId),
+      onSelected: (targetId) => ref
+          .read(downloadsViewProvider.notifier)
+          .addVideosToFolder(videoIds, targetId),
+      successToast: '已加入收藏夹',
     );
-    if (targetId == null || !context.mounted) return;
-    ref
-        .read(downloadsViewProvider.notifier)
-        .addVideosToFolder(videoIds, targetId);
-    ZakoToast.show(context, '已加入收藏夹');
   }
 
   void _addVideosToWatchLater(
@@ -127,13 +126,11 @@ class DownloadsPage extends ConsumerWidget {
         case BaseVideoMenuAction.fileInfo:
           showLocalFileInfoDialog(
             context: context,
-            data: LocalFileInfoData(
-              title: task.title,
-              filePath: task.savePath,
-              sizeLabel: VideoMetadataResolver.resolveCompletedDownloadSize(task),
-              resolution: task.resolution,
-              duration: task.duration,
-              statusLabel: task.isCompleted ? '已下载' : '下载中',
+            data: LocalFileInfoData.fromDownloadTask(
+              task,
+              sizeLabel: VideoMetadataResolver.resolveCompletedDownloadSize(
+                task,
+              ),
             ),
           );
       }
@@ -198,232 +195,189 @@ class DownloadsPage extends ConsumerWidget {
     final coverFallbacks = ref.watch(videoCoverFallbackMapProvider);
 
     final currentList = viewState.selectedTab == 0 ? completed : active;
-    final currentIds = currentList.map((t) => t.videoId).toSet();
-    final allSelected =
-        currentIds.isNotEmpty && currentIds.every(viewState.selectedIds.contains);
+    final allSelected = SingleIdSelectionHelper.isAllSelected(
+      viewState.selectedIds,
+      currentList.map((t) => t.videoId),
+    );
     final bottomInset = ZakoShellInsets.bottomOf(context);
 
-    return ZakoSelectionEscapeScope(
-      selectionMode: viewState.isSelectionMode,
+    return ZakoSelectablePageScaffold(
+      title: '离线下载',
+      topBarActions: [
+        ZakoIconButton(
+          tooltip: '目录设置',
+          onPressed: () => context.push('/settings/download'),
+          icon: icons.folder,
+          iconSize: tokens.iconMd,
+        ),
+      ],
+      isSelectionMode: viewState.isSelectionMode,
+      selectedCount: viewState.selectedIds.length,
+      allSelected: allSelected,
       onExitSelection: viewNotifier.exitSelection,
-      child: Scaffold(
-        backgroundColor: tokens.surfaceColor,
-        appBar: viewState.isSelectionMode
-            ? MultiSelectTopBar(
-                selectedCount: viewState.selectedIds.length,
-                onExitSelection: viewNotifier.exitSelection,
-                allSelected: allSelected,
-                onToggleSelectAll: () =>
-                    viewNotifier.toggleSelectAll(currentList),
-                onOpenBatchMenu: (anchor) => _openBatchMenu(
-                  context,
-                  ref,
-                  viewState,
-                  allSelected,
-                  () => viewNotifier.toggleSelectAll(currentList),
-                  anchor,
-                ),
-              )
-            : ZakoPageTopBar(
-                title: '离线下载',
-                actions: [
-                  ZakoIconButton(
-                    tooltip: '目录设置',
-                    onPressed: () => context.push('/settings/download'),
-                    icon: icons.folder,
-                    iconSize: tokens.iconMd,
-                  ),
-                ],
-              ),
-        body: Column(
+      onToggleSelectAll: () => viewNotifier.toggleSelectAll(currentList),
+      onOpenBatchMenu: (anchor) => _openBatchMenu(
+        context,
+        ref,
+        viewState,
+        allSelected,
+        () => viewNotifier.toggleSelectAll(currentList),
+        anchor,
+      ),
+      header: Padding(
+        padding: EdgeInsets.fromLTRB(
+          tokens.lg,
+          tokens.sm,
+          tokens.lg,
+          tokens.sm,
+        ),
+        child: Column(
           children: [
-            Padding(
-              padding: EdgeInsets.fromLTRB(
-                tokens.lg,
-                tokens.sm,
-                tokens.lg,
-                tokens.sm,
+            ZakoGlassSurface(
+              padding: EdgeInsets.symmetric(
+                horizontal: tokens.md,
+                vertical: tokens.sm,
               ),
-              child: Column(
+              child: Row(
                 children: [
-                  ZakoGlassSurface(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: tokens.md,
-                      vertical: tokens.sm,
-                    ),
-                    child: Row(
+                  Icon(
+                    icons.folderOpen,
+                    size: tokens.iconMd,
+                    color: colorScheme.primary,
+                  ),
+                  SizedBox(width: tokens.sm),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(
-                          icons.folderOpen,
-                          size: tokens.iconMd,
-                          color: colorScheme.primary,
-                        ),
-                        SizedBox(width: tokens.sm),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                '当前下载目录',
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  color: colorScheme.onSurfaceVariant,
-                                ),
-                              ),
-                              Text(
-                                displayPath,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ],
+                        Text(
+                          '当前下载目录',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
                           ),
                         ),
-                        SizedBox(width: tokens.sm),
-                        ZakoButton(
-                          label: '修改目录',
-                          variant: ZakoButtonVariant.ghost,
-                          compact: true,
-                          onPressed: () => pickAndMigrateDownloadDirectory(
-                            context,
-                            ref,
-                            currentPath: displayPath,
+                        Text(
+                          displayPath,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            fontWeight: FontWeight.w500,
                           ),
                         ),
                       ],
                     ),
                   ),
-                  SizedBox(height: tokens.md),
-                  DownloadTabSwitcher(
-                    selectedIndex: viewState.selectedTab,
-                    completedCount: completed.length,
-                    activeCount: active.length,
-                    onSelect: viewNotifier.selectTab,
+                  SizedBox(width: tokens.sm),
+                  ZakoButton(
+                    label: '修改目录',
+                    variant: ZakoButtonVariant.ghost,
+                    compact: true,
+                    onPressed: () => pickAndMigrateDownloadDirectory(
+                      context,
+                      ref,
+                      currentPath: displayPath,
+                    ),
                   ),
                 ],
               ),
             ),
-            Expanded(
-              child: currentList.isEmpty
-                  ? Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            icons.download,
-                            size: tokens.iconEmptyState,
-                            color: colorScheme.onSurfaceVariant.withValues(
-                              alpha: 0.5,
-                            ),
-                          ),
-                          SizedBox(height: tokens.md),
-                          Text(
-                            viewState.selectedTab == 0
-                                ? '暂无已完成的离线视频'
-                                : '当前没有下载中的任务',
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                    )
-                  : ListView.separated(
-                      scrollCacheExtent: ScrollCacheExtent.pixels(
-                        tokens.scrollCacheExtent,
-                      ),
-                      padding: EdgeInsets.fromLTRB(
-                        tokens.lg,
-                        tokens.xs,
-                        tokens.lg,
-                        bottomInset + tokens.xl,
-                      ),
-                      itemCount: currentList.length,
-                      separatorBuilder: (_, _) => SizedBox(height: tokens.sm),
-                      itemBuilder: (context, index) {
-                        final task = currentList[index];
-                        final catalogVideo = videoMap[task.videoId];
-                        final cover = VideoMetadataResolver.resolveCoverSource(
-                          videoId: task.videoId,
-                          primaryCoverUrl: task.coverUrl,
-                          catalogCoverUrl: catalogVideo?.coverUrl,
-                          fallbackCovers: coverFallbacks,
-                        );
-                        final isSelected = viewState.selectedIds.contains(
-                          task.videoId,
-                        );
-                        if (task.isCompleted) {
-                          final author = VideoMetadataResolver.firstValid(
-                            [catalogVideo?.author, task.author],
-                            sanitizer: VideoMetadataResolver.sanitizeAuthor,
-                          );
-                          final sizeLabel =
-                              VideoMetadataResolver.resolveCompletedDownloadSize(
-                            task,
-                          );
-                          return CompletedDownloadItemCard(
-                            task: task,
-                            author: author,
-                            sizeLabel: sizeLabel,
-                            coverUrl: cover.coverUrl,
-                            localCoverPath: cover.localCoverPath,
-                            isSelectionMode: viewState.isSelectionMode,
-                            isSelected: isSelected,
-                            onTap: () {
-                              if (viewState.isSelectionMode) {
-                                viewNotifier.toggleSelect(task.videoId);
-                              } else {
-                                _syncDownloadsQueue(ref);
-                                final encoded = Uri.encodeComponent(
-                                  task.savePath,
-                                );
-                                context.push(
-                                  '/player/${task.videoId}?localPath=$encoded&forceOnline=false',
-                                );
-                              }
-                            },
-                            onContextMenu: (globalPosition) => _openTaskMenu(
-                              context,
-                              ref,
-                              task,
-                              isSelectionMode: viewState.isSelectionMode,
-                              globalPosition: globalPosition,
-                            ),
-                          );
-                        }
-                        return ActiveDownloadItemCard(
-                          task: task,
-                          coverUrl: cover.coverUrl,
-                          localCoverPath: cover.localCoverPath,
-                          isSelectionMode: viewState.isSelectionMode,
-                          isSelected: isSelected,
-                          onTap: () {
-                            if (viewState.isSelectionMode) {
-                              viewNotifier.toggleSelect(task.videoId);
-                            } else {
-                              ref
-                                  .read(downloadsStoreProvider.notifier)
-                                  .togglePause(task.videoId);
-                            }
-                          },
-                          onTogglePause: () => ref
-                              .read(downloadsStoreProvider.notifier)
-                              .togglePause(task.videoId),
-                          onContextMenu: (globalPosition) => _openTaskMenu(
-                            context,
-                            ref,
-                            task,
-                            isSelectionMode: viewState.isSelectionMode,
-                            globalPosition: globalPosition,
-                          ),
-                        );
-                      },
-                    ),
+            SizedBox(height: tokens.md),
+            DownloadTabSwitcher(
+              selectedIndex: viewState.selectedTab,
+              completedCount: completed.length,
+              activeCount: active.length,
+              onSelect: viewNotifier.selectTab,
             ),
           ],
         ),
+      ),
+      isEmpty: currentList.isEmpty,
+      emptyState: ZakoEmptyState(
+        icon: icons.download,
+        message: viewState.selectedTab == 0 ? '暂无已完成的离线视频' : '当前没有下载中的任务',
+      ),
+      body: ListView.separated(
+        scrollCacheExtent: ScrollCacheExtent.pixels(
+          tokens.scrollCacheExtent,
+        ),
+        padding: EdgeInsets.fromLTRB(
+          tokens.lg,
+          tokens.xs,
+          tokens.lg,
+          bottomInset + tokens.xl,
+        ),
+        itemCount: currentList.length,
+        separatorBuilder: (_, _) => SizedBox(height: tokens.sm),
+        itemBuilder: (context, index) {
+          final task = currentList[index];
+          final catalogVideo = videoMap[task.videoId];
+          final meta = VideoMetadataResolver.resolveCardMetadata(
+            videoId: task.videoId,
+            primaryAuthor: task.author,
+            primaryCoverUrl: task.coverUrl,
+            catalogVideo: catalogVideo,
+            completedTask: task.isCompleted ? task : null,
+            fallbackCovers: coverFallbacks,
+            fallbackToCatalogSize: false,
+          );
+          final isSelected = viewState.selectedIds.contains(task.videoId);
+          if (task.isCompleted) {
+            return CompletedDownloadItemCard(
+              task: task,
+              author: meta.author,
+              sizeLabel: meta.sizeLabel,
+              coverUrl: meta.coverUrl,
+              localCoverPath: meta.localCoverPath,
+              isSelectionMode: viewState.isSelectionMode,
+              isSelected: isSelected,
+              onTap: () {
+                if (viewState.isSelectionMode) {
+                  viewNotifier.toggleSelect(task.videoId);
+                } else {
+                  _syncDownloadsQueue(ref);
+                  final encoded = Uri.encodeComponent(task.savePath);
+                  context.push(
+                    '/player/${task.videoId}?localPath=$encoded&forceOnline=false',
+                  );
+                }
+              },
+              onContextMenu: (globalPosition) => _openTaskMenu(
+                context,
+                ref,
+                task,
+                isSelectionMode: viewState.isSelectionMode,
+                globalPosition: globalPosition,
+              ),
+            );
+          }
+          return ActiveDownloadItemCard(
+            task: task,
+            coverUrl: meta.coverUrl,
+            localCoverPath: meta.localCoverPath,
+            isSelectionMode: viewState.isSelectionMode,
+            isSelected: isSelected,
+            onTap: () {
+              if (viewState.isSelectionMode) {
+                viewNotifier.toggleSelect(task.videoId);
+              } else {
+                ref
+                    .read(downloadsStoreProvider.notifier)
+                    .togglePause(task.videoId);
+              }
+            },
+            onTogglePause: () => ref
+                .read(downloadsStoreProvider.notifier)
+                .togglePause(task.videoId),
+            onContextMenu: (globalPosition) => _openTaskMenu(
+              context,
+              ref,
+              task,
+              isSelectionMode: viewState.isSelectionMode,
+              globalPosition: globalPosition,
+            ),
+          );
+        },
       ),
     );
   }

@@ -10,12 +10,12 @@ import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import '../../../../shared/widgets/batch_action_menu.dart';
 import '../../../../shared/widgets/folder_tree_dialog.dart';
 import '../../../../shared/widgets/local_file_info_dialog.dart';
-import '../../../../shared/widgets/multi_select_top_bar.dart';
 import '../../../../shared/widgets/video_action_menu.dart';
 import '../../../../shared/widgets/zako_button.dart';
 import '../../../../shared/widgets/zako_confirm_dialog.dart';
-import '../../../../shared/widgets/zako_page_topbar.dart';
+import '../../../../shared/widgets/zako_empty_state.dart';
 import '../../../../shared/widgets/zako_search_bar.dart';
+import '../../../../shared/widgets/zako_selectable_page_scaffold.dart';
 import '../../../../shared/widgets/zako_shell_scaffold.dart';
 import '../../../../shared/widgets/zako_toast.dart';
 import '../../../../shared/widgets/zako_video_card.dart';
@@ -40,20 +40,19 @@ class WatchHistoryPage extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref,
     List<String> videoIds,
-  ) async {
+  ) {
     final favState = ref.read(favoritesStoreProvider);
     final favNotifier = ref.read(favoritesStoreProvider.notifier);
-    final targetId = await showFolderTreeDialog(
+    return pickFavoriteFolderId(
       context: context,
       folders: favState.folders,
-      onCreateFolder: (name, parentId) async =>
+      onCreateFolder: (name, parentId) =>
           favNotifier.createFolder(name, parentId: parentId),
+      onSelected: (targetId) => ref
+          .read(watchHistoryViewProvider.notifier)
+          .addVideosToFolder(videoIds, targetId),
+      successToast: '已加入收藏夹',
     );
-    if (targetId == null || !context.mounted) return;
-    ref
-        .read(watchHistoryViewProvider.notifier)
-        .addVideosToFolder(videoIds, targetId);
-    ZakoToast.show(context, '已加入收藏夹');
   }
 
   void _addVideosToWatchLater(
@@ -159,14 +158,7 @@ class WatchHistoryPage extends ConsumerWidget {
           if (cachedTask != null) {
             showLocalFileInfoDialog(
               context: context,
-              data: LocalFileInfoData(
-                title: cachedTask.title,
-                filePath: cachedTask.savePath,
-                sizeLabel: cachedTask.sizeLabel,
-                resolution: cachedTask.resolution,
-                duration: cachedTask.duration,
-                statusLabel: '已下载',
-              ),
+              data: LocalFileInfoData.fromDownloadTask(cachedTask),
             );
           }
       }
@@ -233,216 +225,156 @@ class WatchHistoryPage extends ConsumerWidget {
     final videoMap = ref.watch(videosByIdProvider);
     final coverFallbacks = ref.watch(videoCoverFallbackMapProvider);
 
-    final allIds = filtered.map((e) => e.videoId).toSet();
-    final allSelected =
-        allIds.isNotEmpty && allIds.every(viewState.selectedIds.contains);
+    final allSelected = SingleIdSelectionHelper.isAllSelected(
+      viewState.selectedIds,
+      filtered.map((e) => e.videoId),
+    );
     final bottomInset = ZakoShellInsets.bottomOf(context);
     final hasQuery = viewState.searchQuery.trim().isNotEmpty;
 
-    return ZakoSelectionEscapeScope(
-      selectionMode: viewState.isSelectionMode,
+    return ZakoSelectablePageScaffold(
+      title: '历史记录',
+      unfocusOnScroll: true,
+      topBarActions: [
+        if (hasAnyHistory)
+          ZakoIconButton(
+            tooltip: '清空记录',
+            onPressed: () => _confirmClearAll(context, ref),
+            icon: icons.deleteFile,
+            iconSize: tokens.iconMd,
+          ),
+      ],
+      isSelectionMode: viewState.isSelectionMode,
+      selectedCount: viewState.selectedIds.length,
+      allSelected: allSelected,
       onExitSelection: viewNotifier.exitSelection,
-      child: ZakoScrollUnfocusScope(
-        child: Scaffold(
-          backgroundColor: tokens.surfaceColor,
-          appBar: viewState.isSelectionMode
-              ? MultiSelectTopBar(
-                  selectedCount: viewState.selectedIds.length,
-                  onExitSelection: viewNotifier.exitSelection,
-                  allSelected: allSelected,
-                  onToggleSelectAll: () =>
-                      viewNotifier.toggleSelectAll(filtered),
-                  onOpenBatchMenu: (anchor) => _openBatchMenu(
+      onToggleSelectAll: () => viewNotifier.toggleSelectAll(filtered),
+      onOpenBatchMenu: (anchor) => _openBatchMenu(
+        context,
+        ref,
+        viewState.selectedIds,
+        allSelected,
+        () => viewNotifier.toggleSelectAll(filtered),
+        anchor,
+      ),
+      header: Padding(
+        padding: EdgeInsets.fromLTRB(
+          tokens.lg,
+          tokens.sm,
+          tokens.lg,
+          tokens.sm,
+        ),
+        child: ZakoSearchBar(
+          value: viewState.searchQuery,
+          onChanged: viewNotifier.setSearchQuery,
+          placeholder: '搜索观看历史...',
+        ),
+      ),
+      isEmpty: filtered.isEmpty,
+      emptyState: ZakoEmptyState(
+        icon: icons.history,
+        message: hasQuery ? '没有找到匹配的历史记录' : '暂无观看历史记录',
+      ),
+      body: CustomScrollView(
+        scrollCacheExtent: ScrollCacheExtent.pixels(
+          tokens.scrollCacheExtent,
+        ),
+        slivers: [
+          SliverPadding(padding: EdgeInsets.only(top: tokens.xs)),
+          for (final group in grouped) ...[
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(
+                tokens.lg + tokens.xs,
+                tokens.sm,
+                tokens.lg,
+                tokens.sm,
+              ),
+              sliver: SliverToBoxAdapter(
+                child: Text(
+                  group.dayBucket,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.bold,
+                    color: colorScheme.primary,
+                  ),
+                ),
+              ),
+            ),
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(
+                tokens.lg,
+                0,
+                tokens.lg,
+                tokens.sm,
+              ),
+              sliver: SliverList.separated(
+                itemCount: group.entries.length,
+                separatorBuilder: (_, _) => SizedBox(height: tokens.sm),
+                itemBuilder: (context, index) {
+                  final entry = group.entries[index];
+                  final completedTask = completedDownloads[entry.videoId];
+                  final video = videoMap[entry.videoId];
+                  final meta = VideoMetadataResolver.resolveCardMetadata(
+                    videoId: entry.videoId,
+                    primaryAuthor: entry.author,
+                    primaryViewsLabel: entry.viewsLabel,
+                    primaryCoverUrl: entry.coverUrl,
+                    catalogVideo: video,
+                    completedTask: completedTask,
+                    fallbackCovers: coverFallbacks,
+                  );
+                  void handleTap() => _onEntryTap(
                     context,
                     ref,
-                    viewState.selectedIds,
-                    allSelected,
-                    () => viewNotifier.toggleSelectAll(filtered),
-                    anchor,
-                  ),
-                )
-              : ZakoPageTopBar(
-                  title: '历史记录',
-                  actions: [
-                    if (hasAnyHistory)
-                      ZakoIconButton(
-                        tooltip: '清空记录',
-                        onPressed: () => _confirmClearAll(context, ref),
-                        icon: icons.deleteFile,
-                        iconSize: tokens.iconMd,
-                      ),
-                  ],
-                ),
-          body: Column(
-            children: [
-              Padding(
-                padding: EdgeInsets.fromLTRB(
-                  tokens.lg,
-                  tokens.sm,
-                  tokens.lg,
-                  tokens.sm,
-                ),
-                child: ZakoSearchBar(
-                  value: viewState.searchQuery,
-                  onChanged: viewNotifier.setSearchQuery,
-                  placeholder: '搜索观看历史...',
-                ),
-              ),
-              Expanded(
-                child: filtered.isEmpty
-                    ? Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              icons.history,
-                              size: tokens.iconEmptyState,
-                              color: colorScheme.onSurfaceVariant.withValues(
-                                alpha: 0.5,
-                              ),
-                            ),
-                            SizedBox(height: tokens.md),
-                            Text(
-                              hasQuery ? '没有找到匹配的历史记录' : '暂无观看历史记录',
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                color: colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                        ),
-                      )
-                    : CustomScrollView(
-                        scrollCacheExtent: ScrollCacheExtent.pixels(
-                          tokens.scrollCacheExtent,
-                        ),
-                        slivers: [
-                          SliverPadding(padding: EdgeInsets.only(top: tokens.xs)),
-                          for (final group in grouped) ...[
-                            SliverPadding(
-                              padding: EdgeInsets.fromLTRB(
-                                tokens.lg + tokens.xs,
-                                tokens.sm,
-                                tokens.lg,
-                                tokens.sm,
-                              ),
-                              sliver: SliverToBoxAdapter(
-                                child: Text(
-                                  group.dayBucket,
-                                  style: theme.textTheme.titleSmall?.copyWith(
-                                    fontWeight: FontWeight.bold,
-                                    color: colorScheme.primary,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            SliverPadding(
-                              padding: EdgeInsets.fromLTRB(
-                                tokens.lg,
-                                0,
-                                tokens.lg,
-                                tokens.sm,
-                              ),
-                              sliver: SliverList.separated(
-                                itemCount: group.entries.length,
-                                separatorBuilder: (_, _) =>
-                                    SizedBox(height: tokens.sm),
-                                itemBuilder: (context, index) {
-                                  final entry = group.entries[index];
-                                  final completedTask =
-                                      completedDownloads[entry.videoId];
-                                  final video = videoMap[entry.videoId];
-                                  final author = VideoMetadataResolver.firstValid(
-                                    [
-                                      video?.author,
-                                      entry.author,
-                                      completedTask?.author,
-                                    ],
-                                    sanitizer: VideoMetadataResolver.sanitizeAuthor,
-                                  );
-                                  final views = VideoMetadataResolver.firstValid(
-                                    [
-                                      video?.viewsLabel,
-                                      entry.viewsLabel,
-                                      completedTask?.viewsLabel,
-                                    ],
-                                    sanitizer: VideoMetadataResolver.sanitizeViews,
-                                  );
-                                  final sizeLabel =
-                                      VideoMetadataResolver.resolveVideoSizeLabel(
-                                    completedTask: completedTask,
-                                    catalogSizeLabel: video?.sizeLabel,
-                                  );
-                                  final cover =
-                                      VideoMetadataResolver.resolveCoverSource(
-                                    videoId: entry.videoId,
-                                    primaryCoverUrl: entry.coverUrl,
-                                    catalogCoverUrl: video?.coverUrl,
-                                    fallbackCovers: coverFallbacks,
-                                  );
-                                  void handleTap() => _onEntryTap(
-                                    context,
-                                    ref,
-                                    entry,
-                                    completedTask,
-                                    isSelectionMode: viewState.isSelectionMode,
-                                  );
-                                  return ZakoSelectableListItem(
-                                    isSelectionMode: viewState.isSelectionMode,
-                                    isSelected: viewState.selectedIds.contains(
-                                      entry.videoId,
-                                    ),
-                                    onToggleSelect: handleTap,
-                                    child: ZakoVideoCard(
-                                      data: ZakoVideoCardData(
-                                        id: entry.videoId,
-                                        title: entry.title,
-                                        author: author,
-                                        viewsLabel: views,
-                                        dateLabel: entry.dayBucket,
-                                        duration: entry.duration,
-                                        sizeLabel: sizeLabel,
-                                        category: video?.category ?? '历史',
-                                        isLocalCached: completedTask != null,
-                                        isVipEarlyAccess:
-                                            video?.isVip ?? entry.isVip,
-                                        posterSeed: entry.posterSeed,
-                                        coverUrl: cover.coverUrl,
-                                        localCoverPath: cover.localCoverPath,
-                                        extraMetaSegments: [
-                                          if (entry.progressLabel.trim().isNotEmpty)
-                                            '已看至 ${entry.progressLabel.trim()}',
-                                          if (entry.watchedAt.trim().isNotEmpty)
-                                            entry.watchedAt.trim(),
-                                        ],
-                                      ),
-                                      variant: ZakoVideoCardVariant.list,
-                                      onTap: handleTap,
-                                      onContextMenu: (pos) => _openEntryMenu(
-                                        context,
-                                        ref,
-                                        entry,
-                                        completedTask,
-                                        isSelectionMode:
-                                            viewState.isSelectionMode,
-                                        globalPosition: pos,
-                                      ),
-                                    ),
-                                  );
-                                },
-                              ),
-                            ),
-                          ],
-                          SliverPadding(
-                            padding: EdgeInsets.only(
-                              bottom: bottomInset + tokens.xl,
-                            ),
-                          ),
+                    entry,
+                    completedTask,
+                    isSelectionMode: viewState.isSelectionMode,
+                  );
+                  return ZakoSelectableListItem(
+                    isSelectionMode: viewState.isSelectionMode,
+                    isSelected: viewState.selectedIds.contains(entry.videoId),
+                    onToggleSelect: handleTap,
+                    child: ZakoVideoCard(
+                      data: ZakoVideoCardData(
+                        id: entry.videoId,
+                        title: entry.title,
+                        author: meta.author,
+                        viewsLabel: meta.viewsLabel,
+                        dateLabel: entry.dayBucket,
+                        duration: entry.duration,
+                        sizeLabel: meta.sizeLabel,
+                        category: video?.category ?? '历史',
+                        isLocalCached: completedTask != null,
+                        isVipEarlyAccess: video?.isVip ?? entry.isVip,
+                        posterSeed: entry.posterSeed,
+                        coverUrl: meta.coverUrl,
+                        localCoverPath: meta.localCoverPath,
+                        extraMetaSegments: [
+                          if (entry.progressLabel.trim().isNotEmpty)
+                            '已看至 ${entry.progressLabel.trim()}',
+                          if (entry.watchedAt.trim().isNotEmpty)
+                            entry.watchedAt.trim(),
                         ],
                       ),
+                      variant: ZakoVideoCardVariant.list,
+                      onTap: handleTap,
+                      onContextMenu: (pos) => _openEntryMenu(
+                        context,
+                        ref,
+                        entry,
+                        completedTask,
+                        isSelectionMode: viewState.isSelectionMode,
+                        globalPosition: pos,
+                      ),
+                    ),
+                  );
+                },
               ),
-            ],
+            ),
+          ],
+          SliverPadding(
+            padding: EdgeInsets.only(bottom: bottomInset + tokens.xl),
           ),
-        ),
+        ],
       ),
     );
   }

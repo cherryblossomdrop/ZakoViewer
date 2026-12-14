@@ -9,6 +9,7 @@ import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import '../../../../shared/widgets/multi_select_top_bar.dart';
 import '../../../../shared/widgets/zako_button.dart';
+import '../../../../shared/widgets/zako_empty_state.dart';
 import '../../../../shared/widgets/zako_glass_surface.dart';
 import '../../../../shared/widgets/zako_search_bar.dart';
 import '../../../../shared/widgets/zako_shell_scaffold.dart';
@@ -297,25 +298,11 @@ class FavoritesPage extends ConsumerWidget {
                     ),
                   if (subFolders.isEmpty && visibleItems.isEmpty)
                     SliverToBoxAdapter(
-                      child: Padding(
+                      child: ZakoEmptyState(
+                        icon: icons.folderOpen,
+                        iconColor: colorScheme.onSurfaceVariant,
+                        message: isSearching ? '未匹配到相关收藏视频' : '当前收藏夹为空',
                         padding: EdgeInsets.symmetric(vertical: tokens.xl * 2),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              icons.folderOpen,
-                              size: tokens.iconEmptyState,
-                              color: colorScheme.onSurfaceVariant,
-                            ),
-                            SizedBox(height: tokens.sm),
-                            Text(
-                              isSearching ? '未匹配到相关收藏视频' : '当前收藏夹为空',
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                color: colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                        ),
                       ),
                     )
                   else if (visibleItems.isNotEmpty) ...[
@@ -350,46 +337,32 @@ class FavoritesPage extends ConsumerWidget {
                                 favItem.folderId != favState.currentFolderId
                             ? folderMap[favItem.folderId]?.name
                             : null;
-                        final author = VideoMetadataResolver.firstValid(
-                          [video?.author, favItem.author, completedTask?.author],
-                          sanitizer: VideoMetadataResolver.sanitizeAuthor,
-                        );
-                        final views = VideoMetadataResolver.firstValid(
-                          [
-                            video?.viewsLabel,
-                            favItem.viewsLabel,
-                            completedTask?.viewsLabel,
-                          ],
-                          sanitizer: VideoMetadataResolver.sanitizeViews,
-                        );
-                        final sizeLabel =
-                            VideoMetadataResolver.resolveVideoSizeLabel(
-                          completedTask: completedTask,
-                          catalogSizeLabel: video?.sizeLabel,
-                        );
-                        final cover = VideoMetadataResolver.resolveCoverSource(
+                        final meta = VideoMetadataResolver.resolveCardMetadata(
                           videoId: favItem.videoId,
+                          primaryAuthor: favItem.author,
+                          primaryViewsLabel: favItem.viewsLabel,
                           primaryCoverUrl: favItem.coverUrl,
-                          catalogCoverUrl: video?.coverUrl,
+                          catalogVideo: video,
+                          completedTask: completedTask,
                           fallbackCovers: coverFallbacks,
                         );
                         return FavoriteVideoTile(
                           cardData: ZakoVideoCardData(
                             id: favItem.videoId,
                             title: favItem.customTitle,
-                            author: author,
-                            viewsLabel: views,
+                            author: meta.author,
+                            viewsLabel: meta.viewsLabel,
                             dateLabel: favItem.addedAt,
                             duration: favItem.duration.isNotEmpty
                                 ? favItem.duration
                                 : (video?.duration ?? ''),
-                            sizeLabel: sizeLabel,
+                            sizeLabel: meta.sizeLabel,
                             category: video?.category ?? '收藏',
                             isLocalCached: completedTask != null,
                             isVipEarlyAccess: video?.isVip ?? favItem.isVip,
                             posterSeed: video?.posterSeed ?? 0,
-                            coverUrl: cover.coverUrl,
-                            localCoverPath: cover.localCoverPath,
+                            coverUrl: meta.coverUrl,
+                            localCoverPath: meta.localCoverPath,
                           ),
                           isSelectionMode: viewState.isSelectionMode,
                           isSelected:

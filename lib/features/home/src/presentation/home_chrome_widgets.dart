@@ -5,6 +5,7 @@ import 'package:zako_viewer/core/theme/theme_api.dart';
 import '../../../../shared/widgets/zako_button.dart';
 import '../../../../shared/widgets/zako_confirm_dialog.dart';
 import '../../../../shared/widgets/zako_controls.dart';
+import '../../../../shared/widgets/zako_empty_state.dart';
 import '../../../../shared/widgets/zako_glass_surface.dart';
 import '../application/home_feed_notifier.dart';
 
@@ -144,24 +145,9 @@ class HomeFeedStatusPlaceholder extends StatelessWidget {
 
     switch (status) {
       case HomeFeedStatus.dataSourceDisabled:
-        return Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                icons.dataSource,
-                size: tokens.iconEmptyState,
-                color: colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
-              ),
-              SizedBox(height: tokens.md),
-              Text(
-                '尚未启用视频数据源',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ],
-          ),
+        return ZakoEmptyState(
+          icon: icons.dataSource,
+          message: '尚未启用视频数据源',
         );
       case HomeFeedStatus.loading:
         return Center(
@@ -186,46 +172,25 @@ class HomeFeedStatusPlaceholder extends StatelessWidget {
       case HomeFeedStatus.error:
         final needsVerification =
             errorMessage != null && errorMessage!.contains('人机验证');
-        return Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                icons.warning,
-                size: tokens.iconEmptyState,
-                color: tokens.dangerColor,
+        return ZakoEmptyState(
+          icon: icons.warning,
+          iconColor: tokens.dangerColor,
+          message: errorMessage ?? '加载失败，请稍后重试',
+          actions: [
+            if (needsVerification)
+              ZakoButton(
+                label: '手动验证',
+                icon: icons.dataSource,
+                variant: ZakoButtonVariant.tonal,
+                onPressed: onVerifyChallenge ??
+                    () => context.push('/settings/datasource'),
               ),
-              SizedBox(height: tokens.md),
-              Text(
-                errorMessage ?? '加载失败，请稍后重试',
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                ),
-              ),
-              SizedBox(height: tokens.md),
-              Wrap(
-                spacing: tokens.sm,
-                runSpacing: tokens.sm,
-                alignment: WrapAlignment.center,
-                children: [
-                  if (needsVerification)
-                    ZakoButton(
-                      label: '手动验证',
-                      icon: icons.dataSource,
-                      variant: ZakoButtonVariant.tonal,
-                      onPressed: onVerifyChallenge ??
-                          () => context.push('/settings/datasource'),
-                    ),
-                  ZakoButton(
-                    label: '重新加载',
-                    icon: icons.refresh,
-                    onPressed: onRetry,
-                  ),
-                ],
-              ),
-            ],
-          ),
+            ZakoButton(
+              label: '重新加载',
+              icon: icons.refresh,
+              onPressed: onRetry,
+            ),
+          ],
         );
       case HomeFeedStatus.ready:
         final emptyMessage = canContinueProbeForward
@@ -233,35 +198,19 @@ class HomeFeedStatusPlaceholder extends StatelessWidget {
                 ? '前 $probeLastPage 页均为 VIP 抢先看内容，暂未找到可看视频'
                 : '已探测至第 $probeLastPage 页，暂未找到符合条件的视频')
             : (searchQuery.trim().isNotEmpty ? '未找到相关视频' : '暂无符合筛选条件的视频');
-        return Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                icons.search,
-                size: tokens.iconEmptyState,
-                color: colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
+        return ZakoEmptyState(
+          icon: icons.search,
+          message: emptyMessage,
+          actions: [
+            if (canContinueProbeForward && onContinueProbeForward != null)
+              ZakoButton(
+                label: '继续向后查找',
+                icon: icons.arrowForward,
+                trailingIcon: true,
+                variant: ZakoButtonVariant.tonal,
+                onPressed: onContinueProbeForward,
               ),
-              SizedBox(height: tokens.md),
-              Text(
-                emptyMessage,
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                ),
-              ),
-              if (canContinueProbeForward && onContinueProbeForward != null) ...[
-                SizedBox(height: tokens.md),
-                ZakoButton(
-                  label: '继续向后查找',
-                  icon: icons.arrowForward,
-                  trailingIcon: true,
-                  variant: ZakoButtonVariant.tonal,
-                  onPressed: onContinueProbeForward,
-                ),
-              ],
-            ],
-          ),
+          ],
         );
     }
   }

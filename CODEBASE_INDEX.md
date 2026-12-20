@@ -1,8 +1,8 @@
 # CODEBASE_INDEX.md (Symbolic Architecture DSL)
 
-`VERSION=3.0.0+100 | LAST_INDEXED_COMMIT=e00788f | TOTAL_FILES=298 | TOTAL_LOC=89652 | ALL_DART_FILES<=700_LOC=TRUE | MODULES_ENCAPSULATED=29/29(100.0%)`
-`SUBTOTALS: @SEC1_ENTRY_HOST=13/1950 | @SEC2_CORE=80/20861 | @SEC3_DATA_SHARED=80/22770 | @SEC4_FEATURES=71/20308 | @SEC5_TESTS_SCRIPTS=54/23763`
-*(Note: `lib/main.dart` & `lib/app.dart` are listed under `@SEC1 ENTRY_HOST`, giving 233 `lib/` files = 64,467 LOC, 47 `test/` files = 22,063 LOC, 18 host/config/script files = 3,122 LOC; sum = 298 files / 89,652 LOC; pure zero-trust QuickJS-NG plugin host with only removable `assets/plugins/msn_news.js`.)*
+`VERSION=3.0.0+100 | LAST_INDEXED_COMMIT=2072c62 | TOTAL_FILES=300 | TOTAL_LOC=90684 | ALL_DART_FILES<=700_LOC=TRUE | MODULES_ENCAPSULATED=29/29(100.0%)`
+`SUBTOTALS: @SEC1_ENTRY_HOST=13/1950 | @SEC2_CORE=80/20861 | @SEC3_DATA_SHARED=81/23236 | @SEC4_FEATURES=71/20308 | @SEC5_TESTS_SCRIPTS=55/24329`
+*(Note: `lib/main.dart` & `lib/app.dart` are listed under `@SEC1 ENTRY_HOST`, giving 234 `lib/` files = 64,933 LOC, 48 `test/` files = 22,629 LOC, 18 host/config/script files = 3,122 LOC; sum = 300 files / 90,684 LOC; pure zero-trust QuickJS-NG plugin host with only removable `assets/plugins/msn_news.js`.)*
 
 ---
 
@@ -128,11 +128,12 @@
 - `lib/data/models/src/video_models.dart` | 198 | VideoStreamLine,VideoItem,CommentItem,FilterEnums => ImmutableModels+NamedLines+VipUnlockDays+Related/Trending+SourceId
 - `lib/data/repositories/repositories_api.dart` | 49 | RepositoriesModuleFacade => WhitelistExports[Catalog,ActiveFilterCatalog,SourceLineLoader,DownloadProbe,Downloads,DriftRepos,LibraryNotifiers,LibraryRepos,MetadataResolver,RemoteDetailHelpers]
 - `lib/data/repositories/src/catalog_repository.dart` | 163 | CatalogRepository,videosByIdProvider,relatedVideosProvider,trendingVideosProvider,activeSourceFilterCatalogProvider => O(1)Index+MergeRemote[PreserveVipUnlock]+EmptyRemoteRelatedGuard+ActiveFilterCatalog
-- `lib/data/repositories/src/download_candidate_refresh.dart` | 235 | extractVideoCandidateUrls,shouldRefreshStaleCandidateLines,haveCandidateUrlsChanged,resolveDownloadStreamWithCandidateRefresh => ForceRefresh1xDetailFallback[SkipChallengeAndQuarantine]+PersistNewLines
+- `lib/data/repositories/src/download_candidate_refresh.dart` | 268 | extractVideoCandidateUrls,shouldRefreshStaleCandidateLines,haveCandidateUrlsChanged,CandidateDetailRefreshOutcome,refreshDownloadCandidateUrlsFromDetail,resolveDownloadStreamWithCandidateRefresh => Reusable1xDetailRefresh[SkipChallengeAndQuarantine]+PersistNewLines
+- `lib/data/repositories/src/download_line_backoff.dart` | 374 | normalizeCandidateUrlKey,findMatchingCandidateLine,isFailoverEligibleDownloadError,DownloadLineBackoffTracker,DownloadFailoverAction,evaluateDownloadFailover => PerTask5mTtlLineBackoff+FailoverDecision[Cap3,SingleLineHlsRefresh,DetailFallback]
 - `lib/data/repositories/src/download_probe_service.dart` | 309 | DownloadProbeResult,DownloadProbeService,downloadProbeServiceProvider,selectQualityUrlFromResolved => FastWinWaveProbe+SourceContract+QualityMatch
 - `lib/data/repositories/src/download_resolve_diagnostics.dart` | 283 | DownloadPendingChallenge,StreamResolveFailureCategory,classifyStreamResolveFailure,buildStreamResolveFailureUpdate,formatDownloadErrorReason => StructuredResolveFailureDiagnostics+RedactedErrorLog
-- `lib/data/repositories/src/download_runtime_helpers.dart` | 475 | FastWinResolvedStream,FastWinResolveOutcome,DownloadLiveOverlay,resolveStreamLineFastWin,mergeDbTasksWithLiveOverlays => StaggeredFastWinRace[ErrorCapture+ShortCircuit]+LiveOverlayMerge
-- `lib/data/repositories/src/downloads_store_notifier.dart` | 598 | DownloadsStoreNotifier,completedDownloadsProvider => LiveOverlayProtect+StaleLineDetailRefresh+PendingChallengeExposure+Hls403QualitySelfHeal+EpochGuard
+- `lib/data/repositories/src/download_runtime_helpers.dart` | 551 | FastWinResolvedStream,FastWinResolveOutcome,DownloadLiveOverlay,computeDownloadProgressMetrics,buildCompleted/FailedDownloadTask,resolveStreamLineFastWin,mergeDbTasksWithLiveOverlays => StaggeredFastWinRace[ErrorCapture+ShortCircuit]+LiveOverlayMerge+TaskBuilders
+- `lib/data/repositories/src/downloads_store_notifier.dart` | 581 | DownloadsStoreNotifier,completedDownloadsProvider => LineBackoffFailover+StaleLineDetailRefresh+PendingChallengeExposure+Hls403QualitySelfHeal+EpochGuard
 - `lib/data/repositories/src/drift_library_repositories.dart` | 592 | DriftLibraryRepositories => ReactiveDbStreams+QueuedPhaseMap+FailedErrorPersist+NonBlockingWriteChain+NormalizedDurations+AuthorViews
 - `lib/data/repositories/src/library_notifiers.dart` | 560 | LibraryNotifiers => SearchHistory,Favorites,History[PosMs],WatchLater[FullItems]
 - `lib/data/repositories/src/library_repositories.dart` | 216 | LibraryRepoInterfaces,InMemoryRepos => RepoContracts+WatchLaterItems
@@ -304,6 +305,7 @@
 - `test/v218_downloads_page_phase_widget_test.dart` | 144 | DownloadsPagePhaseLabels+NoWaitingFlicker+TabularFiguresWidgetTests
 - `test/v300_concurrent_quota_quarantine_dialog_test.dart` | 482 | ConcurrentQuotaPool6x7+NoQuotaLeak+RespawnDedup+ExecutorQuarantinedShortCircuit+RealQuickJsConcurrent+Landscape844x390ScrollableDialogsTests
 - `test/v300_download_candidate_refresh_test.dart` | 511 | StaleLineAutoRefresh1x+PersistUpdatedUrls+SkipChallengeAndQuarantine+NoForceRefreshSkipTests
+- `test/v300_download_line_backoff_failover_test.dart` | 566 | LineBackoffTtlReset+FastBadSlowGoodLoopback+Multi403HtmlFailoverCap3+All403DetailFallbackReset+QuarantineChallengeShortCircuitTests
 - `test/v300_downloads_challenge_widget_test.dart` | 259 | DownloadsPageChallengeDialogTrigger+ClearanceApply+RetryCompletionWidgetTest
 - `test/v300_downstream_zero_trust_test.dart` | 669 | DownstreamZeroTrustTests => Player/ProxySSRF+M3u8/ReservedName+Cover8MiB/Magic+Cdn12Cap+WebViewHttpsNavCookie+TunFakeIp5ChannelsTests
 - `test/v300_js_plugin_adapters_and_valve_test.dart` | 250 | JsPayloadValveCaps+Url/Header/BiDiSanitize+JsVideoDataSource+DynamicVideoIdPattern+JsArticleDataSourceTests

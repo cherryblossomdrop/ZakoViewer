@@ -184,6 +184,82 @@ String formatDownloadSpeedLabel(int speedBytesPerSec) {
   return '${StorageByteFormatter.formatBytes(speedBytesPerSec)}/s';
 }
 
+/// Computes normalized progress overlay values for an active download tick.
+({
+  DownloadTaskPhase phase,
+  int speedBps,
+  int totalBytes,
+  double progress,
+  String sizeLabel,
+  String speedLabel,
+})
+computeDownloadProgressMetrics({
+  required bool hasEnteredDownloading,
+  required int downloaded,
+  required int reportedTotal,
+  required int fallbackTotal,
+  required int speedBps,
+}) {
+  final phase = hasEnteredDownloading
+      ? DownloadTaskPhase.downloading
+      : DownloadTaskPhase.connecting;
+  final effectiveTotal = reportedTotal > 0 ? reportedTotal : fallbackTotal;
+  final progress = effectiveTotal > 0
+      ? (downloaded / effectiveTotal).clamp(0.0, 0.99)
+      : 0.0;
+  final sizeLabel = effectiveTotal > 0
+      ? '${StorageByteFormatter.formatBytes(downloaded)} / ${StorageByteFormatter.formatBytes(effectiveTotal)}'
+      : StorageByteFormatter.formatBytes(downloaded);
+  final speedLabel = phase == DownloadTaskPhase.downloading
+      ? formatDownloadSpeedLabel(speedBps)
+      : '正在连接…';
+  return (
+    phase: phase,
+    speedBps: phase == DownloadTaskPhase.downloading ? speedBps : 0,
+    totalBytes: effectiveTotal,
+    progress: progress,
+    sizeLabel: sizeLabel,
+    speedLabel: speedLabel,
+  );
+}
+
+/// Builds a completed [DownloadTask] snapshot once the output file is ready.
+DownloadTask buildCompletedDownloadTask(
+  DownloadTask task, {
+  required String filePath,
+  required int bytes,
+  required String sourceId,
+}) => task.copyWith(
+  phase: DownloadTaskPhase.completed,
+  speedBytesPerSec: 0,
+  progress: 1.0,
+  totalBytes: bytes,
+  downloadedBytes: bytes,
+  sizeLabel: StorageByteFormatter.formatBytes(bytes),
+  speedLabel: '已完成',
+  isCompleted: true,
+  isPaused: false,
+  status: 'COMPLETED',
+  errorMessage: '',
+  savePath: filePath,
+  sourceId: sourceId,
+);
+
+/// Builds a failed [DownloadTask] snapshot with a concise interruption reason.
+DownloadTask buildFailedDownloadTask(
+  DownloadTask task, {
+  required String reason,
+  required String sourceId,
+}) => task.copyWith(
+  phase: DownloadTaskPhase.failed,
+  speedBytesPerSec: 0,
+  isPaused: false,
+  speedLabel: reason,
+  status: 'FAILED',
+  errorMessage: reason,
+  sourceId: sourceId,
+);
+
 /// Returns `true` when [error] represents an HTTP 403 expiration / refusal.
 bool isHttp403DownloadError(Object error) {
   if (error is DioException && error.response?.statusCode == 403) {

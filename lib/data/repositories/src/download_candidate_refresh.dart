@@ -63,6 +63,94 @@ bool haveCandidateUrlsChanged(
     refreshedUrls.isNotEmpty &&
     !listEquals(_normalizeCandidateUrls(previousUrls), refreshedUrls);
 
+/// Outcome returned by [refreshDownloadCandidateUrlsFromDetail].
+class CandidateDetailRefreshOutcome {
+  const CandidateDetailRefreshOutcome({
+    this.refreshedUrls,
+    this.terminalFailure,
+  });
+
+  /// Non-null when `getVideoDetail` yielded newer candidate URLs.
+  final List<String>? refreshedUrls;
+
+  /// Non-null when `getVideoDetail` hit a human challenge or plugin quarantine.
+  final StreamResolveFailureSummary? terminalFailure;
+}
+
+/// Fetches `getVideoDetail` once to refresh stale download candidate URLs,
+/// preserving terminal challenge/quarantine failures without swallowing them.
+Future<CandidateDetailRefreshOutcome> refreshDownloadCandidateUrlsFromDetail({
+  required VideoDataSource source,
+  required String videoId,
+  required String effectiveSourceId,
+  required List<String> currentCdnUrls,
+  required int candidateCount,
+  required String reasonLabel,
+  required CancelToken cancelToken,
+  required bool Function() isStillCurrent,
+  required void Function(String message) onPersistLogInfo,
+  required void Function(String message) onPersistLogWarn,
+  required void Function(List<String> refreshedUrls) onPersistCandidateUrls,
+}) async {
+  onPersistLogInfo(
+    'Refreshing stale candidate lines via getVideoDetail: ${formatLogFields({'videoId': videoId, 'sourceId': effectiveSourceId, 'prevCandidates': candidateCount, 'prevCategory': reasonLabel})}',
+  );
+
+  VideoItem? detail;
+  try {
+    detail = await source.getVideoDetail(videoId, cancelToken: cancelToken);
+  } on CloudflareChallengeException catch (e) {
+    return CandidateDetailRefreshOutcome(
+      terminalFailure: classifyStreamResolveFailure(
+        candidateCount: candidateCount,
+        errors: [e],
+        challenge: e,
+      ),
+    );
+  } on JsSandboxException catch (e) {
+    if (isJsPluginQuarantineError(e)) {
+      return CandidateDetailRefreshOutcome(
+        terminalFailure: classifyStreamResolveFailure(
+          candidateCount: candidateCount,
+          errors: [e],
+        ),
+      );
+    }
+    if (!isRequestCancelledError(e)) {
+      onPersistLogWarn(
+        'Failed to refresh candidate lines via getVideoDetail: ${formatLogFields({'videoId': videoId, 'sourceId': effectiveSourceId, 'error': redactLogMessage(e.toString())})}',
+      );
+    }
+    return const CandidateDetailRefreshOutcome();
+  } catch (e) {
+    if (!isRequestCancelledError(e)) {
+      onPersistLogWarn(
+        'Failed to refresh candidate lines via getVideoDetail: ${formatLogFields({'videoId': videoId, 'sourceId': effectiveSourceId, 'error': redactLogMessage(e.toString())})}',
+      );
+    }
+    return const CandidateDetailRefreshOutcome();
+  }
+  if (!isStillCurrent()) {
+    return const CandidateDetailRefreshOutcome();
+  }
+
+  final refreshedUrls = detail == null
+      ? const <String>[]
+      : extractVideoCandidateUrls(detail, httpOnly: true);
+  if (!haveCandidateUrlsChanged(currentCdnUrls, refreshedUrls)) {
+    onPersistLogInfo(
+      'Candidate line refresh returned no newer URLs: ${formatLogFields({'videoId': videoId, 'sourceId': effectiveSourceId, 'prevCount': currentCdnUrls.length, 'nextCount': refreshedUrls.length})}',
+    );
+    return const CandidateDetailRefreshOutcome();
+  }
+
+  onPersistLogInfo(
+    'Updated download candidate lines from detail: ${formatLogFields({'videoId': videoId, 'sourceId': effectiveSourceId, 'prevCount': currentCdnUrls.length, 'nextCount': refreshedUrls.length})}',
+  );
+  onPersistCandidateUrls(refreshedUrls);
+  return CandidateDetailRefreshOutcome(refreshedUrls: refreshedUrls);
+}
+
 /// Resolves candidate lines with at most one automatic `getVideoDetail`
 /// fallback refresh when `forceRefresh == true` and all stale lines fail
 /// (excluding human challenges and quarantined plugins).
@@ -128,65 +216,29 @@ resolveDownloadStreamWithCandidateRefresh({
     );
   }
 
-  onPersistLogInfo(
-    'Refreshing stale candidate lines via getVideoDetail: ${formatLogFields({'videoId': videoId, 'sourceId': effectiveSourceId, 'prevCandidates': orderedLines.length, 'prevCategory': failure.categoryLabel})}',
+  final refreshOutcome = await refreshDownloadCandidateUrlsFromDetail(
+    source: source!,
+    videoId: videoId,
+    effectiveSourceId: effectiveSourceId,
+    currentCdnUrls: currentCdnUrls,
+    candidateCount: orderedLines.length,
+    reasonLabel: failure.categoryLabel,
+    cancelToken: cancelToken,
+    isStillCurrent: isStillCurrent,
+    onPersistLogInfo: onPersistLogInfo,
+    onPersistLogWarn: onPersistLogWarn,
+    onPersistCandidateUrls: onPersistCandidateUrls,
   );
-
-  VideoItem? detail;
-  try {
-    detail = await source!.getVideoDetail(videoId, cancelToken: cancelToken);
-  } on CloudflareChallengeException catch (e) {
+  if (refreshOutcome.terminalFailure != null) {
     return (
-      outcome: FastWinResolveOutcome(
-        failure: classifyStreamResolveFailure(
-          candidateCount: orderedLines.length,
-          errors: [e],
-          challenge: e,
-        ),
-      ),
-      effectiveCdnUrls: currentCdnUrls,
-      effectiveOrderedLines: orderedLines,
-      candidateDetailRefreshed: true,
-    );
-  } on JsSandboxException catch (e) {
-    if (isJsPluginQuarantineError(e)) {
-      return (
-        outcome: FastWinResolveOutcome(
-          failure: classifyStreamResolveFailure(
-            candidateCount: orderedLines.length,
-            errors: [e],
-          ),
-        ),
-        effectiveCdnUrls: currentCdnUrls,
-        effectiveOrderedLines: orderedLines,
-        candidateDetailRefreshed: true,
-      );
-    }
-    if (!isRequestCancelledError(e)) {
-      onPersistLogWarn(
-        'Failed to refresh candidate lines via getVideoDetail: ${formatLogFields({'videoId': videoId, 'sourceId': effectiveSourceId, 'error': redactLogMessage(e.toString())})}',
-      );
-    }
-    return (
-      outcome: initialOutcome,
-      effectiveCdnUrls: currentCdnUrls,
-      effectiveOrderedLines: orderedLines,
-      candidateDetailRefreshed: true,
-    );
-  } catch (e) {
-    if (!isRequestCancelledError(e)) {
-      onPersistLogWarn(
-        'Failed to refresh candidate lines via getVideoDetail: ${formatLogFields({'videoId': videoId, 'sourceId': effectiveSourceId, 'error': redactLogMessage(e.toString())})}',
-      );
-    }
-    return (
-      outcome: initialOutcome,
+      outcome: FastWinResolveOutcome(failure: refreshOutcome.terminalFailure),
       effectiveCdnUrls: currentCdnUrls,
       effectiveOrderedLines: orderedLines,
       candidateDetailRefreshed: true,
     );
   }
-  if (!isStillCurrent()) {
+  final refreshedUrls = refreshOutcome.refreshedUrls;
+  if (refreshedUrls == null) {
     return (
       outcome: initialOutcome,
       effectiveCdnUrls: currentCdnUrls,
@@ -195,25 +247,6 @@ resolveDownloadStreamWithCandidateRefresh({
     );
   }
 
-  final refreshedUrls = detail == null
-      ? const <String>[]
-      : extractVideoCandidateUrls(detail, httpOnly: true);
-  if (!haveCandidateUrlsChanged(currentCdnUrls, refreshedUrls)) {
-    onPersistLogInfo(
-      'Candidate line refresh returned no newer URLs: ${formatLogFields({'videoId': videoId, 'sourceId': effectiveSourceId, 'prevCount': currentCdnUrls.length, 'nextCount': refreshedUrls.length})}',
-    );
-    return (
-      outcome: initialOutcome,
-      effectiveCdnUrls: currentCdnUrls,
-      effectiveOrderedLines: orderedLines,
-      candidateDetailRefreshed: true,
-    );
-  }
-
-  onPersistLogInfo(
-    'Updated download candidate lines from detail: ${formatLogFields({'videoId': videoId, 'sourceId': effectiveSourceId, 'prevCount': currentCdnUrls.length, 'nextCount': refreshedUrls.length})}',
-  );
-  onPersistCandidateUrls(refreshedUrls);
   final nextOrderedLines = buildOrderedCandidateLines(
     refreshedUrls,
     preferredNode: preferredNode,

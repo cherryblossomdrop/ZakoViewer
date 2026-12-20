@@ -1,6 +1,9 @@
+import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:dio/dio.dart';
+import 'package:path/path.dart' as path;
 
 import 'package:zako_viewer/core/download/download_api.dart';
 import 'package:zako_viewer/core/js_engine/js_engine_api.dart';
@@ -54,6 +57,43 @@ VideoStreamLine? findMatchingCandidateLine(
   return null;
 }
 
+/// Returns `true` when [outputFile]'s HLS temp directory contains at least one
+/// non-empty downloaded segment (`seg_*.bin`).
+bool hasDownloadedHlsSegments(File outputFile, {required String videoId}) {
+  try {
+    final tmpDir = resolveHlsTempDirectory(outputFile, videoId: videoId);
+    if (!tmpDir.existsSync()) return false;
+    for (final entity in tmpDir.listSync(followLinks: false)) {
+      if (entity is! File) continue;
+      final name = path.basename(entity.path);
+      if (name.startsWith('seg_') &&
+          name.endsWith('.bin') &&
+          entity.lengthSync() > 0) {
+        return true;
+      }
+    }
+  } catch (_) {
+    // Ignore filesystem errors during best-effort resume asset probing.
+  }
+  return false;
+}
+
+/// Selects the persisted [lastLineName] from [eligibleLines] when resume assets
+/// exist and that line has not been excluded by the backoff tracker.
+VideoStreamLine? selectPreferredResumeLine({
+  required bool hasResumeAssets,
+  required String? lastLineName,
+  required List<VideoStreamLine> eligibleLines,
+}) {
+  if (!hasResumeAssets) return null;
+  final target = (lastLineName ?? '').trim();
+  if (target.isEmpty) return null;
+  for (final line in eligibleLines) {
+    if (line.name.trim() == target) return line;
+  }
+  return null;
+}
+
 bool _isHtmlOrErrorContentType(String? contentType) {
   final lower = (contentType ?? '').trim().toLowerCase();
   if (lower.isEmpty) return false;
@@ -75,6 +115,9 @@ bool isFailoverEligibleDownloadError(Object error) {
       error is JsSecurityViolationException ||
       isRequestCancelledError(error)) {
     return false;
+  }
+  if (isNetworkTimeoutError(error) || error is TimeoutException) {
+    return true;
   }
   if (error is DioException) {
     final status = error.response?.statusCode;

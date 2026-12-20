@@ -146,6 +146,7 @@ class DownloadLiveOverlay {
     required this.speedBytesPerSec,
     required this.sizeLabel,
     required this.speedLabel,
+    this.lastLineName,
   });
 
   final DownloadTaskPhase phase;
@@ -155,6 +156,7 @@ class DownloadLiveOverlay {
   final int speedBytesPerSec;
   final String sizeLabel;
   final String speedLabel;
+  final String? lastLineName;
 
   DownloadLiveOverlay copyWith({
     DownloadTaskPhase? phase,
@@ -164,6 +166,8 @@ class DownloadLiveOverlay {
     int? speedBytesPerSec,
     String? sizeLabel,
     String? speedLabel,
+    String? lastLineName,
+    bool clearLastLineName = false,
   }) {
     return DownloadLiveOverlay(
       phase: phase ?? this.phase,
@@ -173,6 +177,9 @@ class DownloadLiveOverlay {
       speedBytesPerSec: speedBytesPerSec ?? this.speedBytesPerSec,
       sizeLabel: sizeLabel ?? this.sizeLabel,
       speedLabel: speedLabel ?? this.speedLabel,
+      lastLineName: clearLastLineName
+          ? null
+          : (lastLineName ?? this.lastLineName),
     );
   }
 }
@@ -229,6 +236,7 @@ DownloadTask buildCompletedDownloadTask(
   required String filePath,
   required int bytes,
   required String sourceId,
+  String? lastLineName,
 }) => task.copyWith(
   phase: DownloadTaskPhase.completed,
   speedBytesPerSec: 0,
@@ -243,6 +251,7 @@ DownloadTask buildCompletedDownloadTask(
   errorMessage: '',
   savePath: filePath,
   sourceId: sourceId,
+  lastLineName: lastLineName ?? task.lastLineName,
 );
 
 /// Builds a failed [DownloadTask] snapshot with a concise interruption reason.
@@ -336,6 +345,7 @@ DownloadTask _applyOverlay(DownloadTask task, DownloadLiveOverlay overlay) {
     status: 'DOWNLOADING',
     isPaused: false,
     errorMessage: '',
+    lastLineName: overlay.lastLineName ?? task.lastLineName,
   );
 }
 

@@ -272,6 +272,7 @@ class DriftDownloadsRepository implements DownloadsRepository {
       sourceId: _resolveSourceId(e.videoId, e.sourceId),
       quality: effectiveQuality,
       speedBytesPerSec: (completed || failed || paused) ? 0 : e.speedBps,
+      lastLineName: e.lastLineName,
       phase: phase,
     );
   }
@@ -326,6 +327,7 @@ class DriftDownloadsRepository implements DownloadsRepository {
             viewsLabel: task.viewsLabel.isNotEmpty ? task.viewsLabel : (prev?.viewsLabel ?? ''),
             sourceId: _resolveSourceId(task.videoId, task.sourceId, prev?.sourceId),
             quality: task.quality.trim().isNotEmpty ? task.quality.trim() : (prev?.quality ?? ''),
+            lastLineName: (task.lastLineName?.trim().isNotEmpty ?? false) ? task.lastLineName!.trim() : null,
           ),
         );
       }

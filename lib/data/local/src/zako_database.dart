@@ -113,7 +113,7 @@ class ZakoDatabase extends GeneratedDatabase {
   late final SearchHistoryDao searchHistoryDao = SearchHistoryDao(this);
 
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 8;
 
   @override
   Iterable<TableInfo<Table, dynamic>> get allTables => [
@@ -172,6 +172,11 @@ class ZakoDatabase extends GeneratedDatabase {
       if (from < 7) {
         await customStatement(
           "ALTER TABLE downloads ADD COLUMN quality TEXT NOT NULL DEFAULT ''",
+        );
+      }
+      if (from < 8) {
+        await customStatement(
+          'ALTER TABLE downloads ADD COLUMN lastLineName TEXT',
         );
       }
     },
@@ -281,7 +286,8 @@ class ZakoDatabase extends GeneratedDatabase {
       "author TEXT NOT NULL DEFAULT '', "
       "viewsLabel TEXT NOT NULL DEFAULT '', "
       "sourceId TEXT NOT NULL DEFAULT '', "
-      "quality TEXT NOT NULL DEFAULT '')",
+      "quality TEXT NOT NULL DEFAULT '', "
+      'lastLineName TEXT)',
     );
 
     await customStatement(

@@ -189,26 +189,26 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
     void setOverlayStage(
       DownloadTaskPhase phase, String speedLabel, {
       int speedBps = 0, int? downloadedBytes, int? totalBytes,
-      double? progress, String? sizeLabel, bool persist = false,
+      double? progress, String? sizeLabel, String? lastLineName, bool persist = false,
     }) {
       final prev = _liveOverlays[task.videoId];
       final nextDownloaded = downloadedBytes ?? prev?.downloadedBytes ?? task.downloadedBytes;
       final nextTotal = totalBytes ?? prev?.totalBytes ?? task.totalBytes;
       final nextProgress = progress ?? prev?.progress ?? task.progress;
       final nextSize = sizeLabel ?? prev?.sizeLabel ?? task.sizeLabel;
+      final nextLastLine = lastLineName ?? prev?.lastLineName ?? currentTask.lastLineName;
       _liveOverlays[task.videoId] = DownloadLiveOverlay(
         phase: phase, downloadedBytes: nextDownloaded, totalBytes: nextTotal,
         progress: nextProgress, speedBytesPerSec: speedBps,
-        sizeLabel: nextSize, speedLabel: speedLabel,
+        sizeLabel: nextSize, speedLabel: speedLabel, lastLineName: nextLastLine,
       );
       _updateTask(
         task.videoId,
         (t) => t.copyWith(
           phase: phase, speedBytesPerSec: speedBps, speedLabel: speedLabel,
           downloadedBytes: nextDownloaded, totalBytes: nextTotal,
-          progress: nextProgress, sizeLabel: nextSize,
-          isPaused: false, status: 'DOWNLOADING', errorMessage: '',
-          sourceId: effectiveSourceId,
+          progress: nextProgress, sizeLabel: nextSize, lastLineName: nextLastLine,
+          isPaused: false, status: 'DOWNLOADING', errorMessage: '', sourceId: effectiveSourceId,
         ),
         persist: persist,
       );
@@ -216,11 +216,11 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
 
     void applyRefreshedCandidateUrls(List<String> urls) {
       currentCdnUrls = urls;
-      currentTask = currentTask.copyWith(cdnUrls: urls);
+      currentTask = currentTask.copyWith(cdnUrls: urls, clearLastLineName: true);
       currentOrderedLines = buildOrderedCandidateLines(urls, preferredNode: preferredNode);
       currentDirectNonHls = [for (final u in urls) if (isDirectMediaUrl(u) && !u.toLowerCase().contains('.m3u8')) u];
       _lineBackoff.clear(task.videoId);
-      _updateTask(task.videoId, (t) => t.copyWith(cdnUrls: urls));
+      _updateTask(task.videoId, (t) => t.copyWith(cdnUrls: urls, clearLastLineName: true));
     }
 
     void failWithResolveSummary(StreamResolveFailureSummary failure) {
@@ -262,9 +262,13 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
             logs.info('DownloadsStore', 'Skipping backed-off lines: ${formatLogFields({'videoId': task.videoId, 'sourceId': effectiveSourceId, 'excludedLines': filtered.excluded.map((l) => l.name).join('|'), 'remainingCandidates': filtered.eligible.length})}');
           }
           final eligibleLines = filtered.eligible;
+          final hasResumeAssets = currentTask.downloadedBytes > 0 || (_liveOverlays[task.videoId]?.downloadedBytes ?? 0) > 0 || hasDownloadedHlsSegments(outputFile, videoId: task.videoId);
+          final preferredResumeLine = selectPreferredResumeLine(hasResumeAssets: hasResumeAssets, lastLineName: currentTask.lastLineName, eligibleLines: eligibleLines);
           if (resolver != null && currentCdnUrls.any((u) => !isDirectMediaUrl(u) || u.toLowerCase().contains('.m3u8'))) {
             setOverlayStage(DownloadTaskPhase.resolving, '正在解析下载地址…');
-            logs.info('DownloadsStore', 'Resolving stream: ${formatLogFields({'videoId': task.videoId, 'sourceId': effectiveSourceId, 'candidates': eligibleLines.length, 'excluded': filtered.excluded.length, 'quality': task.quality, 'forceRefresh': effectiveForceRefresh})}');
+            if (preferredResumeLine == null) {
+              logs.info('DownloadsStore', 'Resolving stream: ${formatLogFields({'videoId': task.videoId, 'sourceId': effectiveSourceId, 'candidates': eligibleLines.length, 'excluded': filtered.excluded.length, 'quality': task.quality, 'forceRefresh': effectiveForceRefresh})}');
+            }
             final refreshed = await resolveDownloadStreamWithCandidateRefresh(
               source: source, videoId: task.videoId, effectiveSourceId: effectiveSourceId,
               currentCdnUrls: currentCdnUrls, orderedLines: eligibleLines,
@@ -274,6 +278,7 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
               onPersistLogInfo: (m) => logs.info('DownloadsStore', m),
               onPersistLogWarn: (m) => logs.warn('DownloadsStore', m),
               onPersistCandidateUrls: applyRefreshedCandidateUrls,
+              preferredResumeLine: preferredResumeLine, backoff: _lineBackoff,
             );
             if (!isCurrentEpoch()) return;
             candidateDetailRefreshed = refreshed.candidateDetailRefreshed;
@@ -296,8 +301,11 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
                 : [won.selectedUrl];
             attemptHeaders.addAll(won.resolved.headers);
           } else {
-            selectedLine = eligibleLines.firstOrNull;
-            effectiveUrls = [for (final l in eligibleLines) l.url];
+            if (preferredResumeLine != null) {
+              logs.info('DownloadsStore', 'Resolving stream (preferring lastLine=${preferredResumeLine.name} for resume): ${formatLogFields({'videoId': task.videoId, 'sourceId': effectiveSourceId, 'lastLine': preferredResumeLine.name, 'candidates': eligibleLines.length})}');
+            }
+            selectedLine = preferredResumeLine ?? eligibleLines.firstOrNull;
+            effectiveUrls = preferredResumeLine != null ? [preferredResumeLine.url] : [for (final l in eligibleLines) l.url];
           }
         }
 
@@ -309,6 +317,8 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
 
         final persistWatch = Stopwatch()..start();
         final startBytes = _liveOverlays[task.videoId]?.downloadedBytes ?? task.downloadedBytes;
+        final activeLineName = selectedLine?.name.trim().isNotEmpty == true ? selectedLine!.name.trim() : null;
+        var persistedLineName = currentTask.lastLineName;
         var lastPersistMs = 0;
         var lastPersistedBytes = startBytes;
         var hasEnteredDownloading = false;
@@ -325,9 +335,15 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
           },
         onProgress: (downloaded, total, speedBps, _) {
           if (!ref.mounted || _launchEpochs[task.videoId] != epoch) return;
+          var lineChanged = false;
           if (!hasEnteredDownloading && (speedBps > 0 || downloaded > startBytes)) {
             hasEnteredDownloading = true;
             _lineBackoff.clear(task.videoId);
+            if (activeLineName != null && activeLineName != persistedLineName) {
+              persistedLineName = activeLineName;
+              currentTask = currentTask.copyWith(lastLineName: activeLineName);
+              lineChanged = true;
+            }
           }
           final m = computeDownloadProgressMetrics(
             hasEnteredDownloading: hasEnteredDownloading,
@@ -336,13 +352,13 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
             speedBps: speedBps,
           );
           final nowMs = persistWatch.elapsedMilliseconds;
-          final persistNow = (lastPersistMs == 0 && downloaded > 0) || (nowMs - lastPersistMs >= 1800) ||
+          final persistNow = lineChanged || (lastPersistMs == 0 && downloaded > 0) || (nowMs - lastPersistMs >= 1800) ||
               ((downloaded - lastPersistedBytes).abs() >= 2 * 1024 * 1024 && nowMs - lastPersistMs >= 1000);
           if (persistNow) {
             lastPersistMs = nowMs;
             lastPersistedBytes = downloaded;
           }
-          setOverlayStage(m.phase, m.speedLabel, speedBps: m.speedBps, downloadedBytes: downloaded, totalBytes: m.totalBytes, progress: m.progress, sizeLabel: m.sizeLabel, persist: persistNow);
+          setOverlayStage(m.phase, m.speedLabel, speedBps: m.speedBps, downloadedBytes: downloaded, totalBytes: m.totalBytes, progress: m.progress, sizeLabel: m.sizeLabel, lastLineName: persistedLineName, persist: persistNow);
         },
         onComplete: (file) {
           if (!ref.mounted || _launchEpochs[task.videoId] != epoch) return;
@@ -351,7 +367,7 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
           _lineBackoff.clear(task.videoId);
           final bytes = file.existsSync() ? file.lengthSync() : task.totalBytes;
           logs.info('DownloadsStore', 'Download complete: ${formatLogFields({'videoId': task.videoId, 'sourceId': effectiveSourceId, 'bytes': bytes, 'path': file.path})}');
-          _updateTask(task.videoId, (t) => buildCompletedDownloadTask(t, filePath: file.path, bytes: bytes, sourceId: effectiveSourceId));
+          _updateTask(task.videoId, (t) => buildCompletedDownloadTask(t, filePath: file.path, bytes: bytes, sourceId: effectiveSourceId, lastLineName: activeLineName ?? persistedLineName));
         },
           onError: (error) => downloadError = error,
         );

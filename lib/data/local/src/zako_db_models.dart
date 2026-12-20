@@ -363,6 +363,7 @@ class DownloadEntity {
     this.viewsLabel = '',
     this.sourceId = '',
     this.quality = '',
+    this.lastLineName,
   });
 
   static const String statusPending = 'PENDING';
@@ -390,6 +391,7 @@ class DownloadEntity {
     viewsLabel: _readOptionalString(row, 'viewsLabel'),
     sourceId: _readOptionalString(row, 'sourceId'),
     quality: _readOptionalString(row, 'quality'),
+    lastLineName: _readOptionalNullableString(row, 'lastLineName'),
   );
 
   factory DownloadEntity.fromJson(Map<String, dynamic> json) => DownloadEntity(
@@ -415,6 +417,7 @@ class DownloadEntity {
     viewsLabel: (json['viewsLabel'] as String?) ?? '',
     sourceId: (json['sourceId'] as String?) ?? '',
     quality: (json['quality'] as String?) ?? '',
+    lastLineName: _normalizeOptionalString(json['lastLineName']),
   );
 
   final String videoId;
@@ -435,6 +438,7 @@ class DownloadEntity {
   final String viewsLabel;
   final String sourceId;
   final String quality;
+  final String? lastLineName;
 
   double get progress =>
       totalBytes > 0 ? (downloadedBytes / totalBytes).clamp(0.0, 1.0) : 0.0;
@@ -458,6 +462,7 @@ class DownloadEntity {
     'viewsLabel': viewsLabel,
     'sourceId': sourceId,
     'quality': quality,
+    'lastLineName': lastLineName,
   };
 
   DownloadEntity copyWith({
@@ -472,6 +477,8 @@ class DownloadEntity {
     String? viewsLabel,
     String? sourceId,
     String? quality,
+    String? lastLineName,
+    bool clearLastLineName = false,
   }) => DownloadEntity(
     videoId: videoId,
     title: title,
@@ -491,6 +498,9 @@ class DownloadEntity {
     viewsLabel: viewsLabel ?? this.viewsLabel,
     sourceId: sourceId ?? this.sourceId,
     quality: quality ?? this.quality,
+    lastLineName: clearLastLineName
+        ? null
+        : (lastLineName ?? this.lastLineName),
   );
 }
 
@@ -522,6 +532,17 @@ class SearchHistoryEntity {
 String _readOptionalString(QueryRow row, String key) {
   if (!row.data.containsKey(key)) return '';
   return row.readNullable<String>(key) ?? '';
+}
+
+String? _normalizeOptionalString(Object? raw) {
+  if (raw is! String) return null;
+  final trimmed = raw.trim();
+  return trimmed.isEmpty ? null : trimmed;
+}
+
+String? _readOptionalNullableString(QueryRow row, String key) {
+  if (!row.data.containsKey(key)) return null;
+  return _normalizeOptionalString(row.readNullable<String>(key));
 }
 
 int _asInt(Object? raw, {int fallback = 0}) {

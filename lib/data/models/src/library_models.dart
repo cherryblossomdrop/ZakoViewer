@@ -121,6 +121,7 @@ class DownloadTask {
     this.sourceId = '',
     String? quality,
     this.speedBytesPerSec = 0,
+    this.lastLineName,
     DownloadTaskPhase? phase,
   }) : quality = quality ?? resolution,
        phase =
@@ -159,6 +160,7 @@ class DownloadTask {
   final String sourceId;
   final String quality;
   final int speedBytesPerSec;
+  final String? lastLineName;
   final DownloadTaskPhase phase;
 
   bool get isError =>
@@ -188,6 +190,8 @@ class DownloadTask {
     String? sourceId,
     String? quality,
     int? speedBytesPerSec,
+    String? lastLineName,
+    bool clearLastLineName = false,
     DownloadTaskPhase? phase,
   }) {
     final nextQuality = quality ?? (resolution ?? this.quality);
@@ -230,6 +234,9 @@ class DownloadTask {
       sourceId: sourceId ?? this.sourceId,
       quality: nextQuality,
       speedBytesPerSec: speedBytesPerSec ?? this.speedBytesPerSec,
+      lastLineName: clearLastLineName
+          ? null
+          : (lastLineName ?? this.lastLineName),
       phase: nextPhase,
     );
   }

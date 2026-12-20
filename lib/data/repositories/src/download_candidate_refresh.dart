@@ -9,6 +9,7 @@ import 'package:zako_viewer/core/network/network_api.dart';
 import 'package:zako_viewer/core/webview/webview_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
+import 'download_line_backoff.dart';
 import 'download_resolve_diagnostics.dart';
 import 'download_runtime_helpers.dart';
 
@@ -179,9 +180,72 @@ resolveDownloadStreamWithCandidateRefresh({
   required void Function(String message) onPersistLogInfo,
   required void Function(String message) onPersistLogWarn,
   required void Function(List<String> refreshedUrls) onPersistCandidateUrls,
+  VideoStreamLine? preferredResumeLine,
+  DownloadLineBackoffTracker? backoff,
 }) async {
+  var activeLines = orderedLines;
+  if (preferredResumeLine != null) {
+    onPersistLogInfo(
+      'Resolving stream (preferring lastLine=${preferredResumeLine.name} for resume): ${formatLogFields({'videoId': videoId, 'sourceId': effectiveSourceId, 'lastLine': preferredResumeLine.name, 'candidates': orderedLines.length, 'quality': targetQuality, 'forceRefresh': forceRefresh})}',
+    );
+    if (orderedLines.length > 1) {
+      final preferredOutcome = await resolveStreamLineFastWin(
+        lines: [preferredResumeLine],
+        resolver: resolver,
+        targetQuality: targetQuality,
+        forceRefresh: forceRefresh,
+        durationSeconds: durationSeconds,
+        cancelToken: cancelToken,
+      );
+      if (!isStillCurrent() || preferredOutcome.stream != null) {
+        return (
+          outcome: preferredOutcome,
+          effectiveCdnUrls: currentCdnUrls,
+          effectiveOrderedLines: orderedLines,
+          candidateDetailRefreshed: alreadyRefreshed,
+        );
+      }
+      final preferredFailure =
+          preferredOutcome.failure ??
+          classifyStreamResolveFailure(
+            candidateCount: 1,
+            errors: const [],
+          );
+      if (preferredFailure.category ==
+              StreamResolveFailureCategory.challengeRequired ||
+          preferredFailure.category ==
+              StreamResolveFailureCategory.pluginQuarantined) {
+        return (
+          outcome: preferredOutcome,
+          effectiveCdnUrls: currentCdnUrls,
+          effectiveOrderedLines: orderedLines,
+          candidateDetailRefreshed: alreadyRefreshed,
+        );
+      }
+      backoff?.recordFailure(
+        videoId,
+        lineName: preferredResumeLine.name,
+        candidateUrl: preferredResumeLine.url,
+      );
+      final preferredUrlKey = normalizeCandidateUrlKey(preferredResumeLine.url);
+      final preferredName = preferredResumeLine.name.trim();
+      final fallbackLines = [
+        for (final l in orderedLines)
+          if (l.name.trim() != preferredName &&
+              normalizeCandidateUrlKey(l.url) != preferredUrlKey)
+            l,
+      ];
+      onPersistLogWarn(
+        'Preferred resume line failed to resolve, excluding and falling back: ${formatLogFields({'videoId': videoId, 'sourceId': effectiveSourceId, 'excludedLine': preferredResumeLine.name, 'remainingCandidates': fallbackLines.length, 'reason': preferredFailure.categoryLabel})}',
+      );
+      if (fallbackLines.isNotEmpty) {
+        activeLines = fallbackLines;
+      }
+    }
+  }
+
   final initialOutcome = await resolveStreamLineFastWin(
-    lines: orderedLines,
+    lines: activeLines,
     resolver: resolver,
     targetQuality: targetQuality,
     forceRefresh: forceRefresh,
@@ -192,14 +256,14 @@ resolveDownloadStreamWithCandidateRefresh({
     return (
       outcome: initialOutcome,
       effectiveCdnUrls: currentCdnUrls,
-      effectiveOrderedLines: orderedLines,
+      effectiveOrderedLines: activeLines,
       candidateDetailRefreshed: alreadyRefreshed,
     );
   }
   final failure =
       initialOutcome.failure ??
       classifyStreamResolveFailure(
-        candidateCount: orderedLines.length,
+        candidateCount: activeLines.length,
         errors: const [],
       );
   if (!shouldRefreshStaleCandidateLines(
@@ -211,7 +275,7 @@ resolveDownloadStreamWithCandidateRefresh({
     return (
       outcome: initialOutcome,
       effectiveCdnUrls: currentCdnUrls,
-      effectiveOrderedLines: orderedLines,
+      effectiveOrderedLines: activeLines,
       candidateDetailRefreshed: alreadyRefreshed,
     );
   }
@@ -221,7 +285,7 @@ resolveDownloadStreamWithCandidateRefresh({
     videoId: videoId,
     effectiveSourceId: effectiveSourceId,
     currentCdnUrls: currentCdnUrls,
-    candidateCount: orderedLines.length,
+    candidateCount: activeLines.length,
     reasonLabel: failure.categoryLabel,
     cancelToken: cancelToken,
     isStillCurrent: isStillCurrent,
@@ -233,7 +297,7 @@ resolveDownloadStreamWithCandidateRefresh({
     return (
       outcome: FastWinResolveOutcome(failure: refreshOutcome.terminalFailure),
       effectiveCdnUrls: currentCdnUrls,
-      effectiveOrderedLines: orderedLines,
+      effectiveOrderedLines: activeLines,
       candidateDetailRefreshed: true,
     );
   }
@@ -242,7 +306,7 @@ resolveDownloadStreamWithCandidateRefresh({
     return (
       outcome: initialOutcome,
       effectiveCdnUrls: currentCdnUrls,
-      effectiveOrderedLines: orderedLines,
+      effectiveOrderedLines: activeLines,
       candidateDetailRefreshed: true,
     );
   }

@@ -1,6 +1,6 @@
 # ZakoViewer v3.0.0 JS 插件 SDK 契约手册
 
-- **契约版本**：`v3.0.0-sdk.2`
+- **契约版本**：`v3.0.0-sdk.3`
 - **适用宿主版本**：`ZakoViewer v3.0.0+100`
 - **最后更新日期**：`2026-12-20`
 
@@ -123,6 +123,8 @@
 | `host.log` 次数 / 单条长度 | **20** / **1024** 字符（超长截断） | `LOG_QUOTA_EXCEEDED` |
 | KV 键 / 单值 / 总量 | **128** 字节 / **32 KiB** / **256 KiB**（按插件隔离） | `KV_KEY_INVALID` / `KV_VALUE_TOO_LARGE` / `KV_QUOTA_EXCEEDED` |
 
+> **并发调用配额隔离**：同一插件并发执行多个导出调用时，宿主采用引用计数配额池——每次在途调用进入时按 `12 / 30 / 30 / 20` 独立扩容，退出时立即收紧为 `min(allowed, used + inFlight * perCallLimit)`（全部在途调用结束时归零），保证并发线路互不踩爆且已完成调用的剩余配额绝不泄漏给仍在运行的调用。
+
 ### 4.2 `host.http.request(opts)` → `Promise<Response>`
 
 | 参数 | 类型 | 默认 | 说明 |
@@ -192,7 +194,7 @@
 | `resolveStream(line)` | ⬜ | `{ name, url, headers, isEmbed, forceRefresh, durationSeconds? }` | `ResolvedStream` 或 `null` |
 | `estimateDownloadBytes(req)` | ⬜ | `{ url, headers, durationSeconds?, bandwidth? }` | 正数字节数；非正数 / 抛错时宿主回退 HTTP HEAD / Range 探测 |
 
-数据源错误映射：插件抛错消息含 `429` → `DataSourceException(429)`，其余沙箱错误 → `DataSourceException(500)`；挑战异常原样上抛。
+数据源错误映射：插件抛错消息含 `429` → `DataSourceException(429)`，其余沙箱错误 → `DataSourceException(500)`；挑战异常与熔断隔离错误（`PLUGIN_QUARANTINED` / `EXECUTOR_QUARANTINED`）原样上抛，供上层立即短路。
 
 **`VideoPage`**
 ```json

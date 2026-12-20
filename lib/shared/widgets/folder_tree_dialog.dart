@@ -77,7 +77,14 @@ class _FolderTreeDialog extends StatefulWidget {
 class _FolderTreeDialogState extends State<_FolderTreeDialog> {
   late List<FavoriteFolder> _folders;
   late final Set<String> _expandedIds;
+  final ScrollController _listController = ScrollController();
   String? _selectedId;
+
+  @override
+  void dispose() {
+    _listController.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -201,48 +208,46 @@ class _FolderTreeDialogState extends State<_FolderTreeDialog> {
             SizedBox(height: tokens.xs),
           ],
           Flexible(
-            child: SizedBox(
-              width: tokens.dialogMaxWidth * 0.78,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxHeight: tokens.dialogMaxWidth * 0.85,
-                ),
-                child: visibleNodes.isEmpty
-                    ? Padding(
-                        padding: EdgeInsets.all(tokens.xl),
-                        child: const Center(child: Text('暂无收藏夹')),
-                      )
-                    : ListView.builder(
-                        shrinkWrap: true,
-                        scrollCacheExtent: ScrollCacheExtent.pixels(
-                          tokens.scrollCacheExtent,
-                        ),
-                        itemCount: visibleNodes.length,
-                        itemBuilder: (context, index) {
-                          final node = visibleNodes[index];
-                          final folder = node.folder;
-                          return _FolderTreeRow(
-                            folder: folder,
-                            depth: node.depth,
-                            hasChildren: node.hasChildren,
-                            isExpanded: node.isExpanded,
-                            isSelected: _selectedId == folder.id,
-                            onToggleExpand: () {
-                              setState(() {
-                                if (node.isExpanded) {
-                                  _expandedIds.remove(folder.id);
-                                } else {
-                                  _expandedIds.add(folder.id);
-                                }
-                              });
-                            },
-                            onSelect: () =>
-                                setState(() => _selectedId = folder.id),
-                          );
-                        },
+            child: visibleNodes.isEmpty
+                ? Padding(
+                    padding: EdgeInsets.all(tokens.xl),
+                    child: const Center(child: Text('暂无收藏夹')),
+                  )
+                : Scrollbar(
+                    controller: _listController,
+                    thumbVisibility: true,
+                    child: ListView.builder(
+                      controller: _listController,
+                      primary: false,
+                      shrinkWrap: true,
+                      scrollCacheExtent: ScrollCacheExtent.pixels(
+                        tokens.scrollCacheExtent,
                       ),
-              ),
-            ),
+                      itemCount: visibleNodes.length,
+                      itemBuilder: (context, index) {
+                        final node = visibleNodes[index];
+                        final folder = node.folder;
+                        return _FolderTreeRow(
+                          folder: folder,
+                          depth: node.depth,
+                          hasChildren: node.hasChildren,
+                          isExpanded: node.isExpanded,
+                          isSelected: _selectedId == folder.id,
+                          onToggleExpand: () {
+                            setState(() {
+                              if (node.isExpanded) {
+                                _expandedIds.remove(folder.id);
+                              } else {
+                                _expandedIds.add(folder.id);
+                              }
+                            });
+                          },
+                          onSelect: () =>
+                              setState(() => _selectedId = folder.id),
+                        );
+                      },
+                    ),
+                  ),
           ),
         ],
       ),

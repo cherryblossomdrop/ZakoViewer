@@ -92,12 +92,20 @@ class JsStreamLineResolver implements StreamLineResolver {
         'Stream resolve requires challenge: ${formatLogFields({'line': line.name, 'errorType': e.runtimeType, 'error': sanitizeLogText(e.message, maxLength: 180)})}',
       );
       rethrow;
-    } on JsPluginCircuitOpenException catch (e) {
-      onLog?.call(
-        ZakoLogLevel.warn,
-        '[JsStreamResolver:$pluginId]',
-        'Stream resolve rejected (PLUGIN_QUARANTINED): ${formatLogFields({'line': line.name, 'errorType': e.runtimeType, 'error': sanitizeLogText(e.message, maxLength: 200)})}',
-      );
+    } on JsSandboxException catch (e) {
+      if (isJsPluginQuarantineError(e)) {
+        onLog?.call(
+          ZakoLogLevel.warn,
+          '[JsStreamResolver:$pluginId]',
+          'Stream resolve rejected (${e.code}): ${formatLogFields({'line': line.name, 'errorType': e.runtimeType, 'error': sanitizeLogText(e.message, maxLength: 200)})}',
+        );
+      } else if (!isRequestCancelledError(e)) {
+        onLog?.call(
+          ZakoLogLevel.warn,
+          '[JsStreamResolver:$pluginId]',
+          'Stream resolve failed: ${formatLogFields({'line': line.name, 'errorType': e.runtimeType, 'error': sanitizeLogText(e.toString(), maxLength: 240)})}',
+        );
+      }
       rethrow;
     } catch (e) {
       if (!isRequestCancelledError(e)) {
@@ -387,6 +395,7 @@ class JsVideoDataSource extends VideoDataSource {
     } on DataSourceException {
       rethrow;
     } on JsSandboxException catch (e) {
+      if (isJsPluginQuarantineError(e)) rethrow;
       if (e.message.contains('429')) {
         throw DataSourceException(429, e.message);
       }

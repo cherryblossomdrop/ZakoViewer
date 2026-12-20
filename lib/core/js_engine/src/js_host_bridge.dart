@@ -11,6 +11,7 @@ import 'package:zako_viewer/core/webview/webview_api.dart';
 import 'js_network_guard.dart';
 import 'js_output_sanitizer.dart';
 import 'js_plugin_manifest.dart';
+import 'js_quota_pool.dart';
 
 /// Isolated key-value storage contract scoped strictly per plugin ID.
 abstract interface class JsPluginKvStore {
@@ -111,26 +112,36 @@ class JsHostBridge {
   final JsPluginLogCallback? _onLog;
   final JsSandboxPolicy policy;
 
-  /// Creates an isolated per-invocation quota session for [manifest].
+  /// Creates an isolated single-invocation quota session for [manifest].
   JsHostCallSession startCallSession({
     required JsPluginManifest manifest,
     required JsMemoryCookieJar cookieJar,
     RequestCancelToken? cancelToken,
     String clearanceUserAgent = '',
     Set<String> clearanceDomains = const {},
-  }) {
-    return JsHostCallSession(
-      bridge: this,
-      manifest: manifest,
-      cookieJar: cookieJar,
-      cancelToken: cancelToken,
-      clearanceUserAgent: clearanceUserAgent,
-      clearanceDomains: clearanceDomains,
-    );
-  }
+  }) => JsHostCallSession(
+    bridge: this,
+    manifest: manifest,
+    cookieJar: cookieJar,
+    cancelToken: cancelToken,
+    clearanceUserAgent: clearanceUserAgent,
+    clearanceDomains: clearanceDomains,
+  );
+
+  /// Creates a reference-counted pooled session shared across concurrent
+  /// invocations of the same plugin isolate.
+  JsHostCallSession startPooledSession({
+    required JsPluginManifest manifest,
+    required JsMemoryCookieJar cookieJar,
+  }) => JsHostCallSession.pooled(
+    bridge: this,
+    manifest: manifest,
+    cookieJar: cookieJar,
+  );
 }
 
-/// Per-invocation host bridge session enforcing anti-amplification quotas.
+/// Host bridge session enforcing anti-amplification quotas either per single
+/// invocation or via a concurrency-safe reference-counted pool.
 class JsHostCallSession {
   JsHostCallSession({
     required this.bridge,
@@ -139,7 +150,27 @@ class JsHostCallSession {
     this.cancelToken,
     this.clearanceUserAgent = '',
     this.clearanceDomains = const {},
-  });
+  }) : _quota = JsHostQuotaPool(
+         pluginId: manifest.id,
+         policy: bridge.policy,
+         pooled: false,
+         singleCancelToken: cancelToken,
+         singleClearanceUserAgent: clearanceUserAgent,
+         singleClearanceDomains: clearanceDomains,
+       );
+
+  JsHostCallSession.pooled({
+    required this.bridge,
+    required this.manifest,
+    required this.cookieJar,
+  }) : cancelToken = null,
+       clearanceUserAgent = '',
+       clearanceDomains = const {},
+       _quota = JsHostQuotaPool(
+         pluginId: manifest.id,
+         policy: bridge.policy,
+         pooled: true,
+       );
 
   final JsHostBridge bridge;
   final JsPluginManifest manifest;
@@ -147,14 +178,26 @@ class JsHostCallSession {
   final RequestCancelToken? cancelToken;
   final String clearanceUserAgent;
   final Set<String> clearanceDomains;
-
-  int _httpCalls = 0;
-  int _htmlCalls = 0;
-  int _cryptoCalls = 0;
-  int _logCalls = 0;
+  final JsHostQuotaPool _quota;
 
   JsSandboxPolicy get _policy => bridge.policy;
   String get _pluginId => manifest.id;
+
+  int get inFlightCount => _quota.inFlightCount;
+
+  Object beginInvocation({
+    RequestCancelToken? cancelToken,
+    String clearanceUserAgent = '',
+    Set<String> clearanceDomains = const {},
+  }) => _quota.beginInvocation(
+    cancelToken: cancelToken,
+    clearanceUserAgent: clearanceUserAgent,
+    clearanceDomains: clearanceDomains,
+  );
+
+  void endInvocation(Object handle) => _quota.endInvocation(handle);
+
+  void resetAll() => _quota.resetAll();
 
   /// Dispatches a JSON-serialized `host.*` operation and returns a JSON string.
   Future<String> dispatch(String op, String payloadJson) async {
@@ -203,14 +246,7 @@ class JsHostCallSession {
         pluginId: _pluginId,
       );
     }
-    _httpCalls++;
-    if (_httpCalls > _policy.maxHttpRequestsPerCall) {
-      throw JsSecurityViolationException(
-        '单次调用 HTTP 请求数超过上限 ${_policy.maxHttpRequestsPerCall}',
-        code: 'HTTP_QUOTA_EXCEEDED',
-        pluginId: _pluginId,
-      );
-    }
+    _quota.consumeHttp();
     final url = _requireString(args, 'url', maxBytes: 4096);
     final method = (args['method'] is String ? args['method'] as String : 'GET');
     final followRedirects =
@@ -238,9 +274,10 @@ class JsHostCallSession {
       url,
       allowedDomains: manifest.allowedDomains,
     );
-    if (clearanceUserAgent.isNotEmpty && _matchesClearanceDomain(targetUri.host)) {
+    final activeUa = _quota.effectiveClearanceUa;
+    if (activeUa.isNotEmpty && _matchesClearanceDomain(targetUri.host)) {
       headers.removeWhere((k, _) => k.toLowerCase() == 'user-agent');
-      headers['User-Agent'] = clearanceUserAgent;
+      headers['User-Agent'] = activeUa;
     }
 
     final response = await bridge._networkGuard.send(
@@ -254,7 +291,7 @@ class JsHostCallSession {
       ),
       allowedDomains: manifest.allowedDomains,
       cookieJar: cookieJar,
-      cancelToken: cancelToken,
+      cancelToken: _quota.effectiveCancelToken(),
     );
     return {
       'status': response.statusCode,
@@ -268,14 +305,7 @@ class JsHostCallSession {
     Map<String, Object?> args, {
     required String? attr,
   }) {
-    _htmlCalls++;
-    if (_htmlCalls > _policy.maxHtmlCallsPerInvoke) {
-      throw JsSecurityViolationException(
-        '单次调用 HTML 选择器次数超过上限 ${_policy.maxHtmlCallsPerInvoke}',
-        code: 'HTML_QUOTA_EXCEEDED',
-        pluginId: _pluginId,
-      );
-    }
+    _quota.consumeHtml();
     final html = _requireString(
       args,
       'html',
@@ -420,26 +450,10 @@ class JsHostCallSession {
     return utf8.decode(plainBytes);
   }
 
-  void _bumpCryptoQuota() {
-    _cryptoCalls++;
-    if (_cryptoCalls > _policy.maxCryptoCallsPerInvoke) {
-      throw JsSecurityViolationException(
-        '单次调用加解密次数超过上限 ${_policy.maxCryptoCallsPerInvoke}',
-        code: 'CRYPTO_QUOTA_EXCEEDED',
-        pluginId: _pluginId,
-      );
-    }
-  }
+  void _bumpCryptoQuota() => _quota.consumeCrypto();
 
   bool _handleLog(Map<String, Object?> args) {
-    _logCalls++;
-    if (_logCalls > _policy.maxLogCallsPerInvoke) {
-      throw JsSecurityViolationException(
-        '单次调用日志输出超过上限 ${_policy.maxLogCallsPerInvoke}',
-        code: 'LOG_QUOTA_EXCEEDED',
-        pluginId: _pluginId,
-      );
-    }
+    _quota.consumeLog();
     final rawLevel = args['level'] is String ? args['level'] as String : 'INFO';
     final rawMsg = args['msg'] == null ? '' : args['msg'].toString();
     final safeMsg = JsOutputSanitizer.sanitizeLogText(
@@ -524,8 +538,9 @@ class JsHostCallSession {
   bool _matchesClearanceDomain(String host) {
     final normalizedHost = normalizeHost(host);
     if (normalizedHost.isEmpty) return false;
-    final scope = clearanceDomains.isNotEmpty
-        ? clearanceDomains
+    final activeDomains = _quota.effectiveClearanceDomains;
+    final scope = activeDomains.isNotEmpty
+        ? activeDomains
         : manifest.allowedDomains;
     return scope.any((raw) {
       final target = normalizeHost(raw);

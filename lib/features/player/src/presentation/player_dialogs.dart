@@ -357,27 +357,21 @@ Future<String?> showStreamQualityDialog({
     barrierColor: tokens.overlayScrimColor,
     builder: (dialogContext) => ZakoDialogShell(
       title: '选择画质',
-      content: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: tokens.dialogMaxWidth * 0.9),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final quality in qualities)
-                ZakoDialogOptionTile(
-                  title: quality.label,
-                  subtitle: quality.isAuto
-                      ? '根据网络自动选择'
-                      : (quality.estimatedBytes != null &&
-                              quality.estimatedBytes! > 0
-                          ? '约 ${StorageByteFormatter.formatBytes(quality.estimatedBytes!)}'
-                          : null),
-                  selected: quality.id == effectiveId,
-                  onTap: () => Navigator.of(dialogContext).pop(quality.id),
-                ),
-            ],
-          ),
-        ),
+      content: ZakoDialogScrollableList(
+        itemCount: qualities.length,
+        itemBuilder: (context, index) {
+          final quality = qualities[index];
+          return ZakoDialogOptionTile(
+            title: quality.label,
+            subtitle: quality.isAuto
+                ? '根据网络自动选择'
+                : (quality.estimatedBytes != null && quality.estimatedBytes! > 0
+                    ? '约 ${StorageByteFormatter.formatBytes(quality.estimatedBytes!)}'
+                    : null),
+            selected: quality.id == effectiveId,
+            onTap: () => Navigator.of(dialogContext).pop(quality.id),
+          );
+        },
       ),
       actions: [
         ZakoButton(
@@ -401,21 +395,16 @@ Future<double?> showPlaybackSpeedDialog({
     barrierColor: tokens.overlayScrimColor,
     builder: (dialogContext) => ZakoDialogShell(
       title: '选择播放倍速',
-      content: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: tokens.dialogMaxWidth * 0.9),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final speed in kPlaybackSpeedOptions)
-                ZakoDialogOptionTile(
-                  title: '${speed}x',
-                  selected: (speed - currentSpeed).abs() < 0.05,
-                  onTap: () => Navigator.of(dialogContext).pop(speed),
-                ),
-            ],
-          ),
-        ),
+      content: ZakoDialogScrollableList(
+        itemCount: kPlaybackSpeedOptions.length,
+        itemBuilder: (context, index) {
+          final speed = kPlaybackSpeedOptions[index];
+          return ZakoDialogOptionTile(
+            title: '${speed}x',
+            selected: (speed - currentSpeed).abs() < 0.05,
+            onTap: () => Navigator.of(dialogContext).pop(speed),
+          );
+        },
       ),
       actions: [
         ZakoButton(
@@ -459,24 +448,39 @@ Future<void> showPlayerEngineDialog({
                 ),
               ),
               SizedBox(height: tokens.sm),
-              for (final engine in kPlayerEngines)
-                ZakoDialogOptionTile(
-                  leadingIcon: icons.hwDec,
-                  title: engine,
-                  selected: engine == currentEngine,
-                  onTap: () =>
-                      ref.read(settingsProvider.notifier).setDefaultEngine(engine),
+              Flexible(
+                child: ZakoDialogScrollableList(
+                  itemCount: kPlayerEngines.length + 1,
+                  itemBuilder: (context, index) {
+                    if (index < kPlayerEngines.length) {
+                      final engine = kPlayerEngines[index];
+                      return ZakoDialogOptionTile(
+                        leadingIcon: icons.hwDec,
+                        title: engine,
+                        selected: engine == currentEngine,
+                        onTap: () => ref
+                            .read(settingsProvider.notifier)
+                            .setDefaultEngine(engine),
+                      );
+                    }
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Divider(color: tokens.borderColor),
+                        ZakoDialogOptionTile(
+                          leadingIcon: icons.settings,
+                          title: '硬件解码模式',
+                          subtitle: '当前: $currentHwDec',
+                          trailing: Icon(icons.chevronRight, size: tokens.iconSm),
+                          onTap: () {
+                            Navigator.of(dialogContext).pop();
+                            showPlayerHwDecDialog(context: context, ref: ref);
+                          },
+                        ),
+                      ],
+                    );
+                  },
                 ),
-              Divider(color: tokens.borderColor),
-              ZakoDialogOptionTile(
-                leadingIcon: icons.settings,
-                title: '硬件解码模式',
-                subtitle: '当前: $currentHwDec',
-                trailing: Icon(icons.chevronRight, size: tokens.iconSm),
-                onTap: () {
-                  Navigator.of(dialogContext).pop();
-                  showPlayerHwDecDialog(context: context, ref: ref);
-                },
               ),
             ],
           ),
@@ -523,14 +527,21 @@ Future<void> showPlayerHwDecDialog({
                 ),
               ),
               SizedBox(height: tokens.sm),
-              for (final mode in modes)
-                ZakoDialogOptionTile(
-                  leadingIcon: icons.hwDec,
-                  title: mode,
-                  selected: mode == currentMode,
-                  onTap: () =>
-                      ref.read(settingsProvider.notifier).setHwDecMode(mode),
+              Flexible(
+                child: ZakoDialogScrollableList(
+                  itemCount: modes.length,
+                  itemBuilder: (context, index) {
+                    final mode = modes[index];
+                    return ZakoDialogOptionTile(
+                      leadingIcon: icons.hwDec,
+                      title: mode,
+                      selected: mode == currentMode,
+                      onTap: () =>
+                          ref.read(settingsProvider.notifier).setHwDecMode(mode),
+                    );
+                  },
                 ),
+              ),
             ],
           ),
           actions: [

@@ -240,6 +240,7 @@ class PlaybackSourceCoordinator {
     StreamLineResolver resolver, {
     int? durationSeconds,
     CancelToken? cancelToken,
+    void Function()? onQuarantined,
   }) async {
     if (cancelToken?.isCancelled == true) return null;
     final waveToken = CancelToken();
@@ -300,7 +301,12 @@ class PlaybackSourceCoordinator {
                 cancelToken: waveToken,
                 durationSeconds: durationSeconds,
               );
-      } catch (_) {
+      } catch (e) {
+        if (isJsPluginQuarantineError(e)) {
+          onQuarantined?.call();
+          abortWave();
+          return;
+        }
         resolved = null;
       }
       finish(idx, line, resolved);
@@ -348,14 +354,16 @@ class PlaybackSourceCoordinator {
         start,
         math.min(start + 3, orderedIndices.length),
       );
+      var quarantined = false;
       final won = await _resolveEmbedWave(
         lines,
         wave,
         resolver,
         durationSeconds: durationSeconds,
         cancelToken: cancelToken,
+        onQuarantined: () => quarantined = true,
       );
-      if (cancelToken?.isCancelled == true) return null;
+      if (cancelToken?.isCancelled == true || quarantined) return null;
       if (won == null) continue;
       final safeResolvedUrl = _tryValidateUrl(won.resolved.url);
       if (safeResolvedUrl == null) continue;

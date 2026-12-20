@@ -426,9 +426,11 @@ Future<FastWinResolveOutcome> resolveStreamLineFastWin({
             firstChallenge ??= e;
             errors.add(e);
             shouldShortCircuit = true;
-          } on JsPluginCircuitOpenException catch (e) {
+          } on JsSandboxException catch (e) {
             errors.add(e);
-            shouldShortCircuit = true;
+            if (isJsPluginQuarantineError(e)) {
+              shouldShortCircuit = true;
+            }
           } catch (e) {
             if (!isRequestCancelledError(e)) {
               errors.add(e);

@@ -64,6 +64,14 @@ class JsPluginCircuitOpenException extends JsSandboxException {
   final int failureCount;
 }
 
+/// Returns `true` when [error] indicates that a plugin or its sandbox
+/// executor has been quarantined (circuit open or isolate terminated).
+bool isJsPluginQuarantineError(Object error) =>
+    error is JsPluginCircuitOpenException ||
+    (error is JsSandboxException &&
+        (error.code == 'PLUGIN_QUARANTINED' ||
+            error.code == 'EXECUTOR_QUARANTINED'));
+
 /// Content model exposed by a plugin.
 enum JsPluginContentType {
   video('video'),

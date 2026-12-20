@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
 import 'package:material_ui/material_ui.dart';
@@ -35,6 +36,70 @@ class ZakoDialogShell extends StatelessWidget {
     final colorScheme = theme.colorScheme;
     final resolvedMaxWidth = maxWidth ?? tokens.dialogMaxWidth;
 
+    final viewportSize = MediaQuery.sizeOf(context);
+    final safePadding = MediaQuery.paddingOf(context);
+    final isShortViewport = AppLayoutSpec.fromSize(viewportSize).isShortViewport;
+    final verticalInset = isShortViewport ? tokens.sm : tokens.lg;
+    final availableHeight = math.max(
+      0.0,
+      viewportSize.height - safePadding.vertical - verticalInset * 2,
+    );
+    final maxDialogHeight = math.min(
+      availableHeight,
+      viewportSize.height * (isShortViewport ? 0.92 : 0.85),
+    );
+    final headerHPadding = tokens.isFluent ? tokens.xl : tokens.lg;
+    final headerTopPadding = isShortViewport
+        ? tokens.sm
+        : (tokens.isFluent ? tokens.xl : tokens.lg);
+    final contentHPadding = tokens.isFluent ? tokens.xl : tokens.lg;
+    final contentTopPadding = isShortViewport ? tokens.xs : tokens.md;
+    final contentBottomPadding = isShortViewport ? tokens.sm : tokens.lg;
+    final actionsVPadding = isShortViewport ? tokens.xs : tokens.md;
+    final headerTitleStyle = tokens.isFluent
+        ? theme.textTheme.titleMedium?.copyWith(fontWeight: tokens.headingWeight)
+        : theme.textTheme.titleLarge?.copyWith(fontWeight: tokens.headingWeight);
+
+    final headerRow = Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        if (icon != null) ...[
+          Icon(
+            icon,
+            size: isShortViewport ? tokens.iconMd : tokens.iconLg,
+            color: iconColor ?? colorScheme.primary,
+          ),
+          SizedBox(width: tokens.sm),
+        ],
+        Expanded(
+          child: Text(
+            title,
+            maxLines: isShortViewport ? 1 : 2,
+            overflow: TextOverflow.ellipsis,
+            style: headerTitleStyle,
+          ),
+        ),
+        if (titleTrailing != null) ...[
+          SizedBox(width: tokens.xs),
+          titleTrailing!,
+        ],
+      ],
+    );
+
+    final headerWidget = (!tokens.isFluent &&
+            !isShortViewport &&
+            titleTrailing == null &&
+            icon != null)
+        ? Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: tokens.iconLg, color: iconColor ?? colorScheme.primary),
+              SizedBox(height: tokens.sm),
+              Text(title, textAlign: TextAlign.center, style: headerTitleStyle),
+            ],
+          )
+        : headerRow;
+
     final singleRowWidget = singleRowActions && actions.isNotEmpty
         ? Row(
             children: [
@@ -46,109 +111,94 @@ class ZakoDialogShell extends StatelessWidget {
           )
         : null;
 
-    if (!tokens.isFluent) {
-      return Center(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: resolvedMaxWidth),
-          child: AlertDialog(
-            insetPadding: EdgeInsets.all(tokens.lg),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(tokens.dialogRadius)),
-            icon: titleTrailing == null && icon != null
-                ? Icon(icon, size: tokens.iconLg, color: iconColor ?? colorScheme.primary)
-                : null,
-            title: titleTrailing == null
-                ? Text(
-                    title,
-                    style: theme.textTheme.titleLarge?.copyWith(fontWeight: tokens.headingWeight),
-                  )
-                : Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      if (icon != null) ...[
-                        Icon(icon, size: tokens.iconLg, color: iconColor ?? colorScheme.primary),
-                        SizedBox(width: tokens.sm),
-                      ],
-                      Expanded(
-                        child: Text(
-                          title,
-                          style: theme.textTheme.titleLarge?.copyWith(fontWeight: tokens.headingWeight),
-                        ),
+    final footerContent = singleRowWidget ??
+        Wrap(
+          alignment: WrapAlignment.end,
+          spacing: tokens.sm,
+          runSpacing: tokens.sm,
+          children: actions,
+        );
+
+    final radius = BorderRadius.circular(tokens.dialogRadius);
+    final dialogBody = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: EdgeInsets.fromLTRB(
+            headerHPadding,
+            headerTopPadding,
+            headerHPadding,
+            0,
+          ),
+          child: headerWidget,
+        ),
+        Flexible(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              contentHPadding,
+              contentTopPadding,
+              contentHPadding,
+              contentBottomPadding,
+            ),
+            child: content,
+          ),
+        ),
+        if (actions.isNotEmpty)
+          DecoratedBox(
+            decoration: tokens.isFluent
+                ? BoxDecoration(
+                    color: tokens.navSurfaceColor,
+                    border: Border(
+                      top: BorderSide(
+                        color: tokens.borderColor,
+                        width: tokens.borderWidth,
                       ),
-                      SizedBox(width: tokens.xs),
-                      titleTrailing!,
-                    ],
-                  ),
-            content: content,
-            actionsPadding: singleRowWidget != null
-                ? EdgeInsets.fromLTRB(tokens.lg, 0, tokens.lg, tokens.lg)
-                : null,
-            actions: singleRowWidget != null ? [singleRowWidget] : actions,
+                    ),
+                  )
+                : const BoxDecoration(),
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: singleRowWidget != null
+                    ? tokens.lg
+                    : headerHPadding,
+                vertical: actionsVPadding,
+              ),
+              child: footerContent,
+            ),
+          ),
+      ],
+    );
+
+    if (!tokens.isFluent) {
+      return Dialog(
+        backgroundColor: tokens.transparent,
+        elevation: 0,
+        insetPadding: EdgeInsets.symmetric(
+          horizontal: tokens.lg,
+          vertical: verticalInset,
+        ),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: resolvedMaxWidth,
+            maxHeight: maxDialogHeight,
+          ),
+          child: Material(
+            color: theme.dialogTheme.backgroundColor ?? tokens.dialogSurfaceColor,
+            elevation: theme.dialogTheme.elevation ?? 6,
+            shape: RoundedRectangleBorder(borderRadius: radius),
+            clipBehavior: Clip.antiAlias,
+            child: dialogBody,
           ),
         ),
       );
     }
 
-    final radius = BorderRadius.circular(tokens.dialogRadius);
     final surface = ClipRRect(
       borderRadius: radius,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Flexible(
-            child: DecoratedBox(
-              decoration: BoxDecoration(color: tokens.dialogSurfaceColor),
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(tokens.xl, tokens.xl, tokens.xl, tokens.lg),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        if (icon != null) ...[
-                          Icon(icon, size: tokens.iconLg, color: iconColor ?? colorScheme.primary),
-                          SizedBox(width: tokens.sm),
-                        ],
-                        Expanded(
-                          child: Text(
-                            title,
-                            style: theme.textTheme.titleMedium?.copyWith(fontWeight: tokens.headingWeight),
-                          ),
-                        ),
-                        if (titleTrailing != null) ...[
-                          SizedBox(width: tokens.xs),
-                          titleTrailing!,
-                        ],
-                      ],
-                    ),
-                    SizedBox(height: tokens.md),
-                    Flexible(child: content),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: tokens.navSurfaceColor,
-              border: Border(top: BorderSide(color: tokens.borderColor, width: tokens.borderWidth)),
-            ),
-            child: Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: singleRowWidget != null ? tokens.lg : tokens.xl,
-                vertical: tokens.md,
-              ),
-              child: singleRowWidget ??
-                  Wrap(
-                    alignment: WrapAlignment.end,
-                    spacing: tokens.sm,
-                    runSpacing: tokens.sm,
-                    children: actions,
-                  ),
-            ),
-          ),
-        ],
+      child: ColoredBox(
+        color: tokens.dialogSurfaceColor,
+        child: dialogBody,
       ),
     );
 
@@ -177,11 +227,14 @@ class ZakoDialogShell extends StatelessWidget {
     return Dialog(
       backgroundColor: tokens.transparent,
       elevation: 0,
-      insetPadding: EdgeInsets.all(tokens.lg),
+      insetPadding: EdgeInsets.symmetric(
+        horizontal: tokens.lg,
+        vertical: verticalInset,
+      ),
       child: ConstrainedBox(
         constraints: BoxConstraints(
           maxWidth: resolvedMaxWidth,
-          maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+          maxHeight: maxDialogHeight,
         ),
         child: DecoratedBox(
           decoration: BoxDecoration(
@@ -257,14 +310,25 @@ Future<T?> showZakoAdaptiveOverlay<T>({
                 )
               : box,
         );
+        final dialogSize = MediaQuery.sizeOf(dialogContext);
+        final dialogSafePadding = MediaQuery.paddingOf(dialogContext);
+        final isShort = AppLayoutSpec.fromSize(dialogSize).isShortViewport;
+        final vInset = isShort ? tokens.sm : tokens.lg;
+        final maxOverlayHeight = math.min(
+          math.max(0.0, dialogSize.height - dialogSafePadding.vertical - vInset * 2),
+          dialogSize.height * (isShort ? 0.92 : 0.85),
+        );
         return Dialog(
           backgroundColor: tokens.transparent,
           elevation: 0,
-          insetPadding: EdgeInsets.all(tokens.lg),
+          insetPadding: EdgeInsets.symmetric(
+            horizontal: tokens.lg,
+            vertical: vInset,
+          ),
           child: ConstrainedBox(
             constraints: BoxConstraints(
               maxWidth: tokens.sheetMaxWidth,
-              maxHeight: MediaQuery.sizeOf(dialogContext).height * 0.85,
+              maxHeight: maxOverlayHeight,
             ),
             child: DecoratedBox(
               decoration: BoxDecoration(

@@ -37,6 +37,7 @@ export 'src/js_plugin_manifest.dart'
         JsSandboxException,
         JsSandboxPolicy,
         JsSecurityViolationException,
+        isJsPluginQuarantineError,
         validateSafeRegexPattern;
 export 'src/js_sandbox_runtime.dart'
     show

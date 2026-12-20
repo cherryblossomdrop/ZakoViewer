@@ -111,8 +111,7 @@ StreamResolveFailureSummary classifyStreamResolveFailure({
   }
 
   for (final err in errors) {
-    if (err is JsPluginCircuitOpenException ||
-        (err is JsSandboxException && err.code == 'PLUGIN_QUARANTINED')) {
+    if (isJsPluginQuarantineError(err)) {
       return StreamResolveFailureSummary(
         category: StreamResolveFailureCategory.pluginQuarantined,
         userMessage: '插件已熔断',
@@ -243,7 +242,7 @@ buildStreamResolveFailureUpdate({
 String formatDownloadErrorReason(Object error) {
   if (error is InvalidDownloadContentException) return error.reason;
   if (error is CloudflareChallengeException) return '需人机验证';
-  if (error is JsPluginCircuitOpenException) return '插件已熔断';
+  if (isJsPluginQuarantineError(error)) return '插件已熔断';
   if (error is TimeoutException) return '连接超时';
   if (error is DioException) {
     final status = error.response?.statusCode;

@@ -113,6 +113,10 @@ class JsSandboxRuntime {
     final slot = _PluginSlot(
       manifest: manifest,
       cookieJar: cookieJar,
+      quotaSession: _bridge.startPooledSession(
+        manifest: manifest,
+        cookieJar: cookieJar,
+      ),
       bootstrapScript: bootstrap,
       pluginSource: source,
       executor: _executorFactory(),
@@ -138,7 +142,7 @@ class JsSandboxRuntime {
       pluginSource: slot.pluginSource,
       policy: policy,
       onHostRequest: (op, payloadJson) {
-        if (!slot.initialized || slot.activeSessions.isEmpty) {
+        if (!slot.initialized || slot.quotaSession.inFlightCount == 0) {
           return Future<String>.error(
             JsSecurityViolationException(
               '禁止在未授权顶层初始化阶段调用宿主接口 "$op"',
@@ -147,7 +151,7 @@ class JsSandboxRuntime {
             ),
           );
         }
-        return slot.activeSessions.last.dispatch(op, payloadJson);
+        return slot.quotaSession.dispatch(op, payloadJson);
       },
     );
     slot.initialized = true;
@@ -181,23 +185,23 @@ class JsSandboxRuntime {
         message: '插件 "$pluginId" 尚未加载或已被隔离释放',
       );
     }
-    if (slot.needsRespawn) {
+    if (slot.respawnInFlight != null) {
+      await slot.respawnInFlight;
+    } else if (slot.needsRespawn) {
       await _respawnSlotExecutor(slot);
     }
 
     final argsJson = jsonEncode(args);
     final clearance = _clearances[pluginId];
-    final session = _bridge.startCallSession(
-      manifest: slot.manifest,
-      cookieJar: slot.cookieJar,
+    final activeExecutor = slot.executor;
+    final invHandle = slot.quotaSession.beginInvocation(
       cancelToken: cancelToken,
       clearanceUserAgent: clearance?.userAgent ?? '',
       clearanceDomains: clearance?.domains ?? const <String>{},
     );
-    slot.activeSessions.add(session);
 
     try {
-      final rawResultJson = await slot.executor.invokeMethod(
+      final rawResultJson = await activeExecutor.invokeMethod(
         methodName: methodName,
         argsJson: argsJson,
         timeout: policy.callTimeout,
@@ -216,27 +220,39 @@ class JsSandboxRuntime {
       final tripped = _recordFaultIfEligible(pluginId, e);
       if (tripped) {
         await disposePlugin(pluginId);
-      } else if (_requiresExecutorRespawn(e)) {
+      } else if (_requiresExecutorRespawn(e) &&
+          identical(slot.executor, activeExecutor)) {
         slot.needsRespawn = true;
         slot.initialized = false;
-        await slot.executor.dispose();
+        await activeExecutor.dispose();
       }
       rethrow;
     } finally {
-      slot.activeSessions.remove(session);
+      slot.quotaSession.endInvocation(invHandle);
     }
   }
 
-  Future<void> _respawnSlotExecutor(_PluginSlot slot) async {
-    slot.executor = _executorFactory();
-    try {
-      await _initializeSlotExecutor(slot);
-    } catch (e) {
-      slot.initialized = false;
-      slot.needsRespawn = true;
-      await slot.executor.dispose();
-      rethrow;
-    }
+  Future<void> _respawnSlotExecutor(_PluginSlot slot) {
+    final existing = slot.respawnInFlight;
+    if (existing != null) return existing;
+    final future = () async {
+      final next = _executorFactory();
+      slot.executor = next;
+      try {
+        await _initializeSlotExecutor(slot);
+      } catch (e) {
+        if (identical(slot.executor, next)) {
+          slot.initialized = false;
+          slot.needsRespawn = true;
+        }
+        await next.dispose();
+        rethrow;
+      } finally {
+        slot.respawnInFlight = null;
+      }
+    }();
+    slot.respawnInFlight = future;
+    return future;
   }
 
   /// Stores per-plugin WebView challenge Cookie / User-Agent clearance into
@@ -315,7 +331,8 @@ class JsSandboxRuntime {
     final slot = _slots.remove(pluginId);
     if (slot == null) return;
     slot.initialized = false;
-    slot.activeSessions.clear();
+    slot.respawnInFlight = null;
+    slot.quotaSession.resetAll();
     slot.cookieJar.clear();
     await slot.executor.dispose();
   }
@@ -411,6 +428,7 @@ class _PluginSlot {
   _PluginSlot({
     required this.manifest,
     required this.cookieJar,
+    required this.quotaSession,
     required this.bootstrapScript,
     required this.pluginSource,
     required this.executor,
@@ -418,12 +436,13 @@ class _PluginSlot {
 
   final JsPluginManifest manifest;
   final JsMemoryCookieJar cookieJar;
+  final JsHostCallSession quotaSession;
   final String bootstrapScript;
   final String pluginSource;
   JsEngineExecutor executor;
   bool initialized = false;
   bool needsRespawn = false;
-  final List<JsHostCallSession> activeSessions = [];
+  Future<void>? respawnInFlight;
 }
 
 class _PluginClearance {

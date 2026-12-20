@@ -99,15 +99,14 @@ class QuickJsIsolateExecutor implements JsEngineExecutor {
       }
     });
 
-    _isolate = await Isolate.spawn<SendPort>(
-      _quickJsWorkerMain,
-      hostPort.sendPort,
-      debugName: 'zako_qjs_$pluginId',
-      errorsAreFatal: true,
-      onExit: exitPort.sendPort,
-    );
-
     try {
+      _isolate = await Isolate.spawn<SendPort>(
+        _quickJsWorkerMain,
+        hostPort.sendPort,
+        debugName: 'zako_qjs_$pluginId',
+        errorsAreFatal: true,
+        onExit: exitPort.sendPort,
+      );
       _workerPort = await readyCompleter.future.timeout(policy.callTimeout);
       final initId = ++_callSeq;
       final initCompleter = Completer<String>();
@@ -261,7 +260,7 @@ class QuickJsIsolateExecutor implements JsEngineExecutor {
     }
 
     unawaited(
-      handler(op, payloadJson).then(
+      Future<String>.sync(() => handler(op, payloadJson)).then(
         (resultJson) {
           settleHttpWatchdog();
           if (_disposed || _workerPort == null) return;

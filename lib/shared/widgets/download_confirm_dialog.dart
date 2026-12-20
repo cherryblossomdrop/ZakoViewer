@@ -199,64 +199,66 @@ class _ZakoDownloadConfirmDialogState
 
     return ZakoDialogShell(
       title: '离线下载',
-      content: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: tokens.dialogMaxWidth * 0.9),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                widget.videoTitle,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  fontWeight: tokens.emphasisWeight,
-                ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            widget.videoTitle,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              fontWeight: tokens.emphasisWeight,
+            ),
+          ),
+          SizedBox(height: tokens.sm),
+          if (showQualityPicker) ...[
+            Text(
+              '选择下载画质',
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
               ),
-              SizedBox(height: tokens.sm),
-              if (showQualityPicker) ...[
-                Text(
-                  '选择下载画质',
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                SizedBox(height: tokens.xs),
-                for (final choice in concrete)
-                  ZakoDialogOptionTile(
+            ),
+            SizedBox(height: tokens.xs),
+            Flexible(
+              child: ZakoDialogScrollableList(
+                itemCount: concrete.length,
+                itemBuilder: (context, index) {
+                  final choice = concrete[index];
+                  return ZakoDialogOptionTile(
                     title: '${choice.label} · ${_formatQualitySubtitle(choice.estimatedBytes)}',
                     selected: choice.id == (_selectedQualityId ?? concrete.first.id),
                     onTap: () => setState(() => _selectedQualityId = choice.id),
-                  ),
-              ] else ...[
-                Row(
-                  children: [
-                    if (_isProbing) ...[
-                      SizedBox(
-                        width: tokens.iconXs,
-                        height: tokens.iconXs,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2.0,
-                          color: theme.colorScheme.primary,
-                        ),
-                      ),
-                      SizedBox(width: tokens.xs),
-                    ],
-                    Expanded(
-                      child: Text(
-                        _formatSingleSizeText(_snapshot.estimatedBytes),
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
+                  );
+                },
+              ),
+            ),
+          ] else ...[
+            Row(
+              children: [
+                if (_isProbing) ...[
+                  SizedBox(
+                    width: tokens.iconXs,
+                    height: tokens.iconXs,
+                    child: CircularProgressIndicator(
+                      strokeWidth: tokens.borderWidth * 2,
+                      color: theme.colorScheme.primary,
                     ),
-                  ],
+                  ),
+                  SizedBox(width: tokens.xs),
+                ],
+                Expanded(
+                  child: Text(
+                    _formatSingleSizeText(_snapshot.estimatedBytes),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
                 ),
               ],
-            ],
-          ),
-        ),
+            ),
+          ],
+        ],
       ),
       actions: [
         ZakoButton(

@@ -148,14 +148,27 @@ resolveDownloadStreamWithCandidateRefresh({
       effectiveOrderedLines: orderedLines,
       candidateDetailRefreshed: true,
     );
-  } on JsPluginCircuitOpenException catch (e) {
-    return (
-      outcome: FastWinResolveOutcome(
-        failure: classifyStreamResolveFailure(
-          candidateCount: orderedLines.length,
-          errors: [e],
+  } on JsSandboxException catch (e) {
+    if (isJsPluginQuarantineError(e)) {
+      return (
+        outcome: FastWinResolveOutcome(
+          failure: classifyStreamResolveFailure(
+            candidateCount: orderedLines.length,
+            errors: [e],
+          ),
         ),
-      ),
+        effectiveCdnUrls: currentCdnUrls,
+        effectiveOrderedLines: orderedLines,
+        candidateDetailRefreshed: true,
+      );
+    }
+    if (!isRequestCancelledError(e)) {
+      onPersistLogWarn(
+        'Failed to refresh candidate lines via getVideoDetail: ${formatLogFields({'videoId': videoId, 'sourceId': effectiveSourceId, 'error': redactLogMessage(e.toString())})}',
+      );
+    }
+    return (
+      outcome: initialOutcome,
       effectiveCdnUrls: currentCdnUrls,
       effectiveOrderedLines: orderedLines,
       candidateDetailRefreshed: true,

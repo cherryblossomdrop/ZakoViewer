@@ -28,28 +28,13 @@ Future<String?> showCdnNodeSelectorDialog({
   final effectiveSourceId = (sourceId != null && sourceId.trim().isNotEmpty)
       ? sourceId.trim()
       : ref.read(settingsProvider).activeSourceId;
-  Future.microtask(() {
-    final notifier = ref.read(cdnProbeProvider.notifier);
-    if (candidateLines.isNotEmpty) {
-      notifier.setCandidateLines(candidateLines, sourceId: effectiveSourceId);
-    } else {
-      notifier.setCandidateUrls(candidateUrls, sourceId: effectiveSourceId);
-    }
-    final hasAny = candidateLines.isNotEmpty || candidateUrls.where(isHttpUrl).isNotEmpty;
-    if (!isLocalPlayback && hasAny && ref.read(cdnProbeProvider).nodes.every((n) => !n.hasTested)) {
-      unawaited(notifier.runSpeedTest(
-        isLocalPlayback: false,
-        candidateLines: candidateLines.isNotEmpty ? candidateLines : null,
-        candidateUrls: candidateLines.isEmpty ? candidateUrls : null,
-        sourceId: effectiveSourceId,
-      ));
-    }
-  });
   return showDialog<String>(
     context: context,
     barrierColor: tokens.overlayScrimColor,
     builder: (_) => _CdnNodeSelectorDialog(
       isLocalPlayback: isLocalPlayback,
+      candidateLines: candidateLines,
+      candidateUrls: candidateUrls,
       currentSelectedNode: currentSelectedNode,
       sourceId: effectiveSourceId,
     ),
@@ -330,16 +315,65 @@ final cdnProbeProvider =
       CdnProbeNotifier.new,
     );
 
-class _CdnNodeSelectorDialog extends ConsumerWidget {
+class _CdnNodeSelectorDialog extends ConsumerStatefulWidget {
   const _CdnNodeSelectorDialog({
     required this.isLocalPlayback,
+    required this.candidateLines,
+    required this.candidateUrls,
     this.currentSelectedNode,
     required this.sourceId,
   });
 
   final bool isLocalPlayback;
+  final List<VideoStreamLine> candidateLines;
+  final List<String> candidateUrls;
   final String? currentSelectedNode;
   final String sourceId;
+
+  @override
+  ConsumerState<_CdnNodeSelectorDialog> createState() =>
+      _CdnNodeSelectorDialogState();
+}
+
+class _CdnNodeSelectorDialogState extends ConsumerState<_CdnNodeSelectorDialog> {
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(() {
+      if (!mounted) return;
+      final notifier = ref.read(cdnProbeProvider.notifier);
+      if (widget.candidateLines.isNotEmpty) {
+        notifier.setCandidateLines(
+          widget.candidateLines,
+          sourceId: widget.sourceId,
+        );
+      } else {
+        notifier.setCandidateUrls(
+          widget.candidateUrls,
+          sourceId: widget.sourceId,
+        );
+      }
+      final hasAny =
+          widget.candidateLines.isNotEmpty ||
+          widget.candidateUrls.where(isHttpUrl).isNotEmpty;
+      if (!widget.isLocalPlayback &&
+          hasAny &&
+          ref.read(cdnProbeProvider).nodes.every((n) => !n.hasTested)) {
+        unawaited(
+          notifier.runSpeedTest(
+            isLocalPlayback: false,
+            candidateLines: widget.candidateLines.isNotEmpty
+                ? widget.candidateLines
+                : null,
+            candidateUrls: widget.candidateLines.isEmpty
+                ? widget.candidateUrls
+                : null,
+            sourceId: widget.sourceId,
+          ),
+        );
+      }
+    });
+  }
 
   String _subtitleFor(CdnNodeEntry node, bool globalTesting) {
     if (node.testSuccess) {
@@ -350,7 +384,10 @@ class _CdnNodeSelectorDialog extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
+    final isLocalPlayback = widget.isLocalPlayback;
+    final currentSelectedNode = widget.currentSelectedNode;
+    final sourceId = widget.sourceId;
     final tokens = AppTokens.of(context);
     final icons = AppIcons.of(context);
     final theme = Theme.of(context);
@@ -361,6 +398,8 @@ class _CdnNodeSelectorDialog extends ConsumerWidget {
     final activeNode = currentSelectedNode ?? preferredNode;
     final probe = ref.watch(cdnProbeProvider);
     final probeNotifier = ref.read(cdnProbeProvider.notifier);
+    final isShortViewport =
+        AppLayoutSpec.fromSize(MediaQuery.sizeOf(context)).isShortViewport;
 
     return ZakoDialogShell(
       icon: icons.cdnNode,
@@ -400,30 +439,27 @@ class _CdnNodeSelectorDialog extends ConsumerWidget {
                 ],
               ],
             ),
-            SizedBox(height: tokens.md),
-            ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: tokens.dialogMaxWidth * 0.85),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (final node in probe.nodes)
-                      ZakoDialogOptionTile(
-                        leadingIcon: icons.cdnNode,
-                        title: (!isLocalPlayback && node.name == activeNode)
-                            ? '${node.name} (当前)'
-                            : node.name,
-                        subtitle: _subtitleFor(node, probe.isTesting),
-                        selected: !isLocalPlayback && node.name == activeNode,
-                        onTap: () {
-                          ref
-                              .read(settingsProvider.notifier)
-                              .setPreferredCdnNode(node.name, sourceId: sourceId);
-                          Navigator.of(context).pop(node.name);
-                        },
-                      ),
-                  ],
-                ),
+            SizedBox(height: isShortViewport ? tokens.sm : tokens.md),
+            Flexible(
+              child: ZakoDialogScrollableList(
+                itemCount: probe.nodes.length,
+                itemBuilder: (context, index) {
+                  final node = probe.nodes[index];
+                  return ZakoDialogOptionTile(
+                    leadingIcon: icons.cdnNode,
+                    title: (!isLocalPlayback && node.name == activeNode)
+                        ? '${node.name} (当前)'
+                        : node.name,
+                    subtitle: _subtitleFor(node, probe.isTesting),
+                    selected: !isLocalPlayback && node.name == activeNode,
+                    onTap: () {
+                      ref
+                          .read(settingsProvider.notifier)
+                          .setPreferredCdnNode(node.name, sourceId: sourceId);
+                      Navigator.of(context).pop(node.name);
+                    },
+                  );
+                },
               ),
             ),
           ],

@@ -126,3 +126,53 @@ class ZakoDialogOptionTile extends StatelessWidget {
     );
   }
 }
+
+/// Reusable scrollable option list for dialogs with an owned [ScrollController]
+/// and always-visible [Scrollbar] so short landscape viewports scroll cleanly.
+class ZakoDialogScrollableList extends StatefulWidget {
+  const ZakoDialogScrollableList({
+    super.key,
+    required this.itemCount,
+    required this.itemBuilder,
+    this.separatorExtent,
+    this.padding,
+  });
+
+  final int itemCount;
+  final IndexedWidgetBuilder itemBuilder;
+  final double? separatorExtent;
+  final EdgeInsetsGeometry? padding;
+
+  @override
+  State<ZakoDialogScrollableList> createState() =>
+      _ZakoDialogScrollableListState();
+}
+
+class _ZakoDialogScrollableListState extends State<ZakoDialogScrollableList> {
+  final ScrollController _controller = ScrollController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
+    return Scrollbar(
+      controller: _controller,
+      thumbVisibility: true,
+      child: ListView.separated(
+        controller: _controller,
+        primary: false,
+        shrinkWrap: true,
+        padding: widget.padding,
+        itemCount: widget.itemCount,
+        separatorBuilder: (_, _) =>
+            SizedBox(height: widget.separatorExtent ?? tokens.xxs),
+        itemBuilder: widget.itemBuilder,
+      ),
+    );
+  }
+}

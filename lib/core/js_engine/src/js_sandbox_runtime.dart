@@ -109,6 +109,7 @@ class JsSandboxRuntime {
     );
 
     final cookieJar = JsMemoryCookieJar();
+    _pruneClearanceDomains(manifest.id, manifest.allowedDomains);
     _restoreClearanceIntoJar(manifest.id, manifest.allowedDomains, cookieJar);
     final slot = _PluginSlot(
       manifest: manifest,
@@ -303,6 +304,64 @@ class JsSandboxRuntime {
     final trimmedId = pluginId.trim();
     _clearances.remove(trimmedId);
     _slots[trimmedId]?.cookieJar.clear();
+  }
+
+  /// Clears consecutive fault counters and quarantine state for [pluginId].
+  void resetPluginCircuit(String pluginId) {
+    final trimmedId = pluginId.trim();
+    if (trimmedId.isEmpty) return;
+    _circuits.remove(trimmedId);
+  }
+
+  /// Captures the current circuit breaker state for rollback across updates.
+  ({int consecutiveFailures, bool isOpen})? snapshotPluginCircuit(
+    String pluginId,
+  ) {
+    final state = _circuits[pluginId.trim()];
+    if (state == null) return null;
+    return (consecutiveFailures: state.consecutiveFailures, isOpen: state.isOpen);
+  }
+
+  /// Restores a previously captured circuit breaker [snapshot] on rollback.
+  void restorePluginCircuit(
+    String pluginId,
+    ({int consecutiveFailures, bool isOpen})? snapshot,
+  ) {
+    final trimmedId = pluginId.trim();
+    if (trimmedId.isEmpty) return;
+    if (snapshot == null) {
+      _circuits.remove(trimmedId);
+      return;
+    }
+    _circuits[trimmedId] = _CircuitState()
+      ..consecutiveFailures = snapshot.consecutiveFailures
+      ..isOpen = snapshot.isOpen;
+  }
+
+  void _pruneClearanceDomains(String pluginId, Set<String> allowedDomains) {
+    final clearance = _clearances[pluginId];
+    if (clearance == null || clearance.domains.isEmpty) return;
+    final normalizedAllowed = <String>{
+      for (final d in allowedDomains)
+        if (normalizeHost(d).isNotEmpty) normalizeHost(d),
+    };
+    final kept = <String>{
+      for (final host in clearance.domains)
+        if (normalizedAllowed.any(
+          (target) => host == target || host.endsWith('.$target'),
+        ))
+          host,
+    };
+    if (kept.length == clearance.domains.length) return;
+    if (kept.isEmpty) {
+      _clearances.remove(pluginId);
+      return;
+    }
+    _clearances[pluginId] = _PluginClearance(
+      cookie: clearance.cookie,
+      userAgent: clearance.userAgent,
+      domains: Set<String>.unmodifiable(kept),
+    );
   }
 
   /// Returns the cookie header currently scoped to [pluginId] and [host].

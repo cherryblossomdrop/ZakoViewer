@@ -41,7 +41,38 @@ final catalogVideosProvider = Provider<List<VideoItem>>(
 /// In-memory cache of live remote videos fetched via [VideoDataSource].
 class RemoteVideosCacheNotifier extends Notifier<Map<String, VideoItem>> {
   @override
-  Map<String, VideoItem> build() => const {};
+  Map<String, VideoItem> build() {
+    ref.listen<(int, String?)>(
+      jsPluginManagerProvider.select(
+        (s) => (s.revision, s.lastInvalidatedPluginId),
+      ),
+      (prev, next) {
+        final pluginId = next.$2;
+        if (pluginId != null && pluginId.isNotEmpty) {
+          removeBySourceId(pluginId);
+        }
+      },
+    );
+    return const {};
+  }
+
+  /// Drops all cached remote items originating from [sourceId].
+  void removeBySourceId(String sourceId) {
+    final normalized = sourceId.trim();
+    if (normalized.isEmpty || state.isEmpty) return;
+    final next = <String, VideoItem>{};
+    var removed = false;
+    for (final entry in state.entries) {
+      if (entry.value.sourceId.trim() == normalized) {
+        removed = true;
+      } else {
+        next[entry.key] = entry.value;
+      }
+    }
+    if (removed) {
+      state = Map.unmodifiable(next);
+    }
+  }
 
   void put(VideoItem video) {
     if (video.id.isEmpty) return;

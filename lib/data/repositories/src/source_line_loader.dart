@@ -23,6 +23,21 @@ class SourceLineLoader {
   final Ref _ref;
   final Map<String, Future<List<String>>> _inflight = {};
   final Map<String, DateTime> _failedUntil = {};
+  final Map<String, int> _generations = {};
+
+  /// Invalidates cached lines, cooldowns, and in-flight probes for [sourceId].
+  void invalidateSource(String sourceId) {
+    final normalized = sourceId.trim();
+    if (normalized.isEmpty) return;
+    _generations[normalized] = (_generations[normalized] ?? 0) + 1;
+    _inflight.remove(normalized);
+    _failedUntil.remove(normalized);
+    if (_ref.mounted) {
+      unawaited(
+        _ref.read(sourceLineCacheProvider.notifier).clearSource(normalized),
+      );
+    }
+  }
 
   Future<List<String>> ensureLinesLoaded(
     String sourceId, {
@@ -59,9 +74,12 @@ class SourceLineLoader {
     String sourceId, {
     List<VideoItem>? seedItems,
   }) async {
+    final gen = _generations[sourceId] ?? 0;
+    bool isStale() => !_ref.mounted || (_generations[sourceId] ?? 0) != gen;
     try {
       final memNames = _scanRemoteMemoryCache(sourceId);
       if (memNames.isNotEmpty) {
+        if (isStale()) return const [];
         _ref.read(sourceLineCacheProvider.notifier).recordLines(sourceId, memNames);
         _failedUntil.remove(sourceId);
         return _ref.read(sourceLineCacheProvider)[sourceId] ?? memNames;
@@ -104,7 +122,7 @@ class SourceLineLoader {
           items = const [];
         }
       }
-      if (!_ref.mounted) return const [];
+      if (isStale()) return const [];
 
       if (items.isNotEmpty) {
         if (seedItems == null) {
@@ -122,7 +140,8 @@ class SourceLineLoader {
       for (final candidate in items.take(2)) {
         try {
           final detail = await source.getVideoDetail(candidate.id);
-          if (!_ref.mounted || detail == null) continue;
+          if (isStale()) return const [];
+          if (detail == null) continue;
           _ref.read(remoteVideosCacheProvider.notifier).put(detail);
           final names = _collectNamesFromVideos([detail], sourceId);
           if (names.isNotEmpty) {
@@ -143,10 +162,12 @@ class SourceLineLoader {
         }
       }
 
+      if (isStale()) return const [];
       _failedUntil[sourceId] = DateTime.now().add(_failureCooldown);
       logs.warn(_tag, 'No stream lines discovered yet for $sourceId');
       return const [];
     } catch (e) {
+      if (isStale()) return const [];
       _failedUntil[sourceId] = DateTime.now().add(_failureCooldown);
       if (_ref.mounted) {
         _ref.read(logsProvider.notifier).warn(
@@ -159,7 +180,9 @@ class SourceLineLoader {
       if (_ref.mounted) {
         _ref.read(fetchingSourceLinesProvider.notifier).setFetching(sourceId, false);
       }
-      _inflight.remove(sourceId);
+      if ((_generations[sourceId] ?? 0) == gen) {
+        _inflight.remove(sourceId);
+      }
     }
   }
 
@@ -193,6 +216,18 @@ class SourceLineLoader {
   }
 }
 
-final sourceLineLoaderProvider = Provider<SourceLineLoader>(
-  SourceLineLoader.new,
-);
+final sourceLineLoaderProvider = Provider<SourceLineLoader>((ref) {
+  final loader = SourceLineLoader(ref);
+  ref.listen<(int, String?)>(
+    jsPluginManagerProvider.select(
+      (s) => (s.revision, s.lastInvalidatedPluginId),
+    ),
+    (prev, next) {
+      final pluginId = next.$2;
+      if (pluginId != null && pluginId.isNotEmpty) {
+        loader.invalidateSource(pluginId);
+      }
+    },
+  );
+  return loader;
+});

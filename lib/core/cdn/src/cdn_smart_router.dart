@@ -565,6 +565,11 @@ class CdnSmartRouter {
     _selectedNode = node;
   }
 
+  void invalidateHostCache() {
+    _lastFastestHost = null;
+    _lastFastestAt = null;
+  }
+
   void cancelTesting() {
     _isTesting = false;
     _activeCancelToken?.cancel('Cancelled CDN probing');

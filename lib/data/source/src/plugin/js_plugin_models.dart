@@ -363,12 +363,14 @@ class JsPluginManagerState {
     this.records = const [],
     this.removedBundledIds = const {},
     this.revision = 0,
+    this.lastInvalidatedPluginId,
   });
 
   final bool initialized;
   final List<JsPluginRecord> records;
   final Set<String> removedBundledIds;
   final int revision;
+  final String? lastInvalidatedPluginId;
 
   JsPluginRecord? findById(String id) {
     for (final record in records) {
@@ -398,12 +400,17 @@ class JsPluginManagerState {
     List<JsPluginRecord>? records,
     Set<String>? removedBundledIds,
     int? revision,
+    String? lastInvalidatedPluginId,
+    bool clearLastInvalidatedPluginId = false,
   }) {
     return JsPluginManagerState(
       initialized: initialized ?? this.initialized,
       records: records ?? this.records,
       removedBundledIds: removedBundledIds ?? this.removedBundledIds,
       revision: revision ?? this.revision,
+      lastInvalidatedPluginId: clearLastInvalidatedPluginId
+          ? null
+          : (lastInvalidatedPluginId ?? this.lastInvalidatedPluginId),
     );
   }
 }

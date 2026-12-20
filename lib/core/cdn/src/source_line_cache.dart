@@ -329,6 +329,14 @@ class SourceLineCacheNotifier extends Notifier<Map<String, List<String>>> {
     unawaited(ref.read(sourceLineCacheStoreProvider).save(state));
   }
 
+  Future<void> clearSource(String sourceId) async {
+    final normalizedId = sourceId.trim();
+    if (normalizedId.isEmpty || !state.containsKey(normalizedId)) return;
+    final next = Map<String, List<String>>.from(state)..remove(normalizedId);
+    state = Map.unmodifiable(next);
+    await ref.read(sourceLineCacheStoreProvider).save(state);
+  }
+
   Future<void> clearAll() async {
     state = const {};
     await ref.read(sourceLineCacheStoreProvider).clear();

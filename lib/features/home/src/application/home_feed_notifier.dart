@@ -85,6 +85,26 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> {
             probeLastPage: 0,
           );
           unawaited(refreshLiveFeed());
+        } else if (!identical(prev, next)) {
+          final invalidatedId =
+              ref.read(jsPluginManagerProvider).lastInvalidatedPluginId;
+          final shaChanged =
+              prev is JsVideoDataSource &&
+              next is JsVideoDataSource &&
+              prev.manifest.sha256 != next.manifest.sha256;
+          if (invalidatedId == next.id || shaChanged) {
+            _cancelActiveRequest();
+            _warmedCategorySources.remove(next.id);
+            _rawRemoteItems = const [];
+            state = state.copyWith(
+              currentPage: 1,
+              isLoadingMore: false,
+              canContinueProbeForward: false,
+              probeLastPage: 0,
+              clearErrorMessage: true,
+            );
+            unawaited(refreshLiveFeed());
+          }
         }
       });
     }

@@ -1,0 +1,61 @@
+# Keystore & Signing (CRITICAL - DO NOT COMMIT)
+*.jks
+*.keystore
+keystore.properties
+
+# Local environment & SDK
+local.properties
+
+# Portable build outputs
+/dist/
+
+# Portable Windows runtime data (CRITICAL - ZERO RESIDUAL / DO NOT COMMIT)
+/data/
+**/Release/data/
+**/Debug/data/
+
+# Flutter & Dart
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+coverage/
+doc/api/
+**/GeneratedPluginRegistrant.*
+android/app/debug
+android/app/profile
+android/app/release
+windows/flutter/ephemeral/
+
+# Gradle & Build caches
+.gradle/
+build/
+app/build/
+**/build/
+
+# C/C++ Native builds
+.cxx/
+.externalNativeBuild/
+
+# IDE & Editor files
+.idea/
+*.iml
+.vscode/
+
+# Package outputs & Archives
+*.apk
+*.aab
+*.aar
+*.7z
+*.zip
+extracted/
+
+# Logs & Diagnostics
+*.log
+*_log_*.txt
+
+# OS generated files
+.DS_Store
+Thumbs.db

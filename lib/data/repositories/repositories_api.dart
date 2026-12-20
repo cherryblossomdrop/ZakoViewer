@@ -1,0 +1,49 @@
+export 'src/catalog_repository.dart'
+    show
+        InMemoryCatalogRepository,
+        activeSourceFilterCatalogProvider,
+        catalogRepositoryProvider,
+        catalogVideosProvider,
+        relatedVideosProvider,
+        remoteVideosCacheProvider,
+        trendingVideosProvider,
+        videosByIdProvider;
+export 'src/download_probe_service.dart'
+    show
+        DownloadProbeResult,
+        DownloadProbeService,
+        downloadProbeServiceProvider,
+        selectQualityUrlFromResolved;
+export 'src/download_resolve_diagnostics.dart'
+    show DownloadPendingChallenge, formatDownloadErrorReason;
+export 'src/downloads_store_notifier.dart'
+    show
+        completedDownloadsProvider,
+        downloadsStoreProvider;
+export 'src/drift_library_repositories.dart'
+    show
+        DriftDownloadsRepository,
+        DriftFavoritesRepository,
+        DriftHistoryRepository;
+export 'src/library_notifiers.dart'
+    show
+        WatchHistoryStoreNotifier,
+        favoritesStoreProvider,
+        resolveVideoForWatchHistory,
+        searchHistoryProvider,
+        watchHistoryStoreProvider,
+        watchLaterStoreProvider;
+export 'src/library_repositories.dart'
+    show
+        HistoryRepository,
+        InMemoryDownloadsRepository,
+        InMemoryFavoritesRepository,
+        InMemoryHistoryRepository,
+        downloadsRepositoryProvider,
+        favoritesRepositoryProvider,
+        historyRepositoryProvider;
+export 'src/source_line_loader.dart' show sourceLineLoaderProvider;
+export 'src/video_detail_remote_helper.dart'
+    show fetchAndCacheRemoteVideoDetail, healVideoDurationOnProbe;
+export 'src/video_metadata_resolver.dart'
+    show VideoMetadataResolver, videoCoverFallbackMapProvider;

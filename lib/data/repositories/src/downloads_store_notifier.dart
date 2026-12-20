@@ -1,0 +1,598 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:zako_viewer/core/config/config_api.dart';
+import 'package:zako_viewer/core/cover/cover_api.dart';
+import 'package:zako_viewer/core/download/download_api.dart';
+import 'package:zako_viewer/core/duration/duration_api.dart';
+import 'package:zako_viewer/core/logger/logger_api.dart';
+import 'package:zako_viewer/core/network/network_api.dart';
+import 'package:zako_viewer/core/platform/platform_api.dart';
+import 'package:zako_viewer/data/models/models_api.dart';
+import 'package:zako_viewer/data/source/source_api.dart';
+import 'download_candidate_refresh.dart';
+import 'download_resolve_diagnostics.dart';
+import 'download_runtime_helpers.dart';
+import 'library_repositories.dart';
+
+/// Interactive download queue state.
+@immutable
+class DownloadsStoreState {
+  const DownloadsStoreState({required this.tasks, this.pendingChallenge});
+
+  final List<DownloadTask> tasks;
+  final DownloadPendingChallenge? pendingChallenge;
+
+  DownloadsStoreState copyWith({
+    List<DownloadTask>? tasks,
+    DownloadPendingChallenge? pendingChallenge,
+    bool clearPendingChallenge = false,
+  }) {
+    return DownloadsStoreState(
+      tasks: tasks ?? this.tasks,
+      pendingChallenge: clearPendingChallenge
+          ? null
+          : (pendingChallenge ?? this.pendingChallenge),
+    );
+  }
+}
+
+/// Manages active, paused, and completed offline download tasks.
+class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
+  final Map<String, int> _launchEpochs = {};
+  final Map<String, CancelToken> _resolveTokens = {};
+  final Map<String, DownloadLiveOverlay> _liveOverlays = {};
+  int _challengeSeq = 0;
+
+  @override
+  DownloadsStoreState build() {
+    final repo = ref.watch(downloadsRepositoryProvider);
+    final sub = repo.watchTasks()?.listen(
+      (tasks) => state = state.copyWith(
+        tasks: mergeDbTasksWithLiveOverlays(tasks, _liveOverlays),
+      ),
+    );
+    ref.onDispose(() {
+      sub?.cancel();
+      for (final token in _resolveTokens.values) {
+        if (!token.isCancelled) token.cancel('Notifier disposed');
+      }
+      _resolveTokens.clear();
+      _launchEpochs.clear();
+      _liveOverlays.clear();
+    });
+    return DownloadsStoreState(tasks: repo.loadTasks());
+  }
+
+  VideoDataSource? _resolveTaskSource(String videoId, String persistedSourceId) =>
+      resolveDownloadVideoSource(
+        ref.read(dataSourceRegistryProvider),
+        videoId,
+        persistedSourceId,
+      );
+
+  void _cancelPendingResolve(String videoId) {
+    _launchEpochs[videoId] = (_launchEpochs[videoId] ?? 0) + 1;
+    final token = _resolveTokens.remove(videoId);
+    if (token != null && !token.isCancelled) {
+      token.cancel('Download paused or removed');
+    }
+  }
+
+  void _commit(List<DownloadTask> nextTasks) {
+    state = state.copyWith(tasks: nextTasks);
+    unawaited(ref.read(downloadsRepositoryProvider).saveTasks(nextTasks));
+  }
+
+  void _updateTask(
+    String videoId,
+    DownloadTask Function(DownloadTask) transform, {
+    bool persist = true,
+  }) {
+    final next = [
+      for (final t in state.tasks)
+        if (t.videoId == videoId) transform(t) else t,
+    ];
+    if (persist) {
+      _commit(next);
+    } else {
+      state = state.copyWith(tasks: next);
+    }
+  }
+
+  /// Clears the pending download challenge once handled or dismissed by the UI.
+  void clearPendingChallenge({int? seq}) {
+    final current = state.pendingChallenge;
+    if (current == null) return;
+    if (seq != null && current.seq != seq) return;
+    state = state.copyWith(clearPendingChallenge: true);
+  }
+
+  /// Re-triggers download resolution after human verification succeeds.
+  void retryTaskAfterChallenge(String videoId) {
+    clearPendingChallenge();
+    final target = state.tasks.where((t) => t.videoId == videoId).firstOrNull;
+    if (target == null || target.isCompleted) return;
+    if (target.isError || target.isPaused) togglePause(videoId);
+  }
+
+  void _launchLiveDownload(
+    DownloadTask task,
+    File outputFile, {
+    bool forceRefreshStream = false,
+    String? initialSelectedUrl,
+    Map<String, String> initialHeaders = const {},
+  }) {
+    unawaited(
+      _launchLiveDownloadAsync(
+        task,
+        outputFile,
+        forceRefreshStream: forceRefreshStream,
+        initialSelectedUrl: initialSelectedUrl,
+        initialHeaders: initialHeaders,
+      ),
+    );
+  }
+
+  Future<void> _launchLiveDownloadAsync(
+    DownloadTask task, File outputFile, {
+    bool forceRefreshStream = false, String? initialSelectedUrl,
+    Map<String, String> initialHeaders = const {},
+  }) async {
+    final epoch = (_launchEpochs[task.videoId] ?? 0) + 1;
+    _launchEpochs[task.videoId] = epoch;
+    final prevToken = _resolveTokens.remove(task.videoId);
+    if (prevToken != null && !prevToken.isCancelled) {
+      prevToken.cancel('Superseded by newer download launch');
+    }
+    final resolveToken = CancelToken();
+    _resolveTokens[task.videoId] = resolveToken;
+
+    final logs = ref.read(logsProvider.notifier);
+    final downloader = ref.read(multiNodeDownloaderProvider);
+    final settings = ref.read(settingsProvider);
+    final source = _resolveTaskSource(task.videoId, task.sourceId);
+    final effectiveSourceId = source?.id ?? task.sourceId.trim();
+    final baseHeaders = buildSourceBaseHeaders(
+      settings: settings,
+      sourceId: effectiveSourceId,
+      source: source,
+    );
+
+    final resolver = source?.streamResolver;
+    final parsedDur = parsePlaybackDurationSeconds(task.duration);
+    final durationHint = parsedDur > 0 ? parsedDur : null;
+    final preferredNode = settings.preferredNodeForSource(effectiveSourceId);
+    var currentTask = task;
+    var currentCdnUrls = task.cdnUrls;
+    var currentOrderedLines = buildOrderedCandidateLines(
+      currentCdnUrls,
+      preferredNode: preferredNode,
+    );
+    var currentDirectNonHls = <String>[
+      for (final u in currentCdnUrls)
+        if (isDirectMediaUrl(u) && !u.toLowerCase().contains('.m3u8')) u,
+    ];
+    var candidateDetailRefreshed = false;
+
+    void setOverlayStage(
+      DownloadTaskPhase phase, String speedLabel, {
+      int speedBps = 0, int? downloadedBytes, int? totalBytes,
+      double? progress, String? sizeLabel, bool persist = false,
+    }) {
+      final prev = _liveOverlays[task.videoId];
+      final nextDownloaded = downloadedBytes ?? prev?.downloadedBytes ?? task.downloadedBytes;
+      final nextTotal = totalBytes ?? prev?.totalBytes ?? task.totalBytes;
+      final nextProgress = progress ?? prev?.progress ?? task.progress;
+      final nextSize = sizeLabel ?? prev?.sizeLabel ?? task.sizeLabel;
+      _liveOverlays[task.videoId] = DownloadLiveOverlay(
+        phase: phase,
+        downloadedBytes: nextDownloaded,
+        totalBytes: nextTotal,
+        progress: nextProgress,
+        speedBytesPerSec: speedBps,
+        sizeLabel: nextSize,
+        speedLabel: speedLabel,
+      );
+      _updateTask(
+        task.videoId,
+        (t) => t.copyWith(
+          phase: phase, speedBytesPerSec: speedBps, speedLabel: speedLabel,
+          downloadedBytes: nextDownloaded, totalBytes: nextTotal,
+          progress: nextProgress, sizeLabel: nextSize,
+          isPaused: false, status: 'DOWNLOADING', errorMessage: '',
+          sourceId: effectiveSourceId,
+        ),
+        persist: persist,
+      );
+    }
+
+    bool isCurrentEpoch() =>
+        ref.mounted &&
+        _launchEpochs[task.videoId] == epoch &&
+        !resolveToken.isCancelled;
+
+    try {
+      for (var authRefreshAttempt = 0; ; authRefreshAttempt++) {
+        if (!isCurrentEpoch()) return;
+        final useInitialUrl =
+            authRefreshAttempt == 0 &&
+            !forceRefreshStream &&
+            initialSelectedUrl != null &&
+            isHttpUrl(initialSelectedUrl);
+        final effectiveForceRefresh =
+            forceRefreshStream || authRefreshAttempt > 0;
+        var effectiveUrls = currentCdnUrls;
+        final attemptHeaders = Map<String, String>.from(baseHeaders);
+
+        if (useInitialUrl) {
+          effectiveUrls = [initialSelectedUrl];
+          attemptHeaders.addAll(initialHeaders);
+        } else if (resolver != null &&
+            currentCdnUrls.any(
+              (u) => !isDirectMediaUrl(u) || u.toLowerCase().contains('.m3u8'),
+            )) {
+          setOverlayStage(DownloadTaskPhase.resolving, '正在解析下载地址…');
+          logs.info(
+            'DownloadsStore',
+            'Resolving stream: ${formatLogFields({'videoId': task.videoId, 'sourceId': effectiveSourceId, 'candidates': currentOrderedLines.length, 'quality': task.quality, 'forceRefresh': effectiveForceRefresh})}',
+          );
+          final refreshed = await resolveDownloadStreamWithCandidateRefresh(
+            source: source, videoId: task.videoId, effectiveSourceId: effectiveSourceId,
+            currentCdnUrls: currentCdnUrls, orderedLines: currentOrderedLines,
+            preferredNode: preferredNode, resolver: resolver, targetQuality: task.quality,
+            forceRefresh: effectiveForceRefresh, alreadyRefreshed: candidateDetailRefreshed,
+            durationSeconds: durationHint, cancelToken: resolveToken, isStillCurrent: isCurrentEpoch,
+            onPersistLogInfo: (m) => logs.info('DownloadsStore', m),
+            onPersistLogWarn: (m) => logs.warn('DownloadsStore', m),
+            onPersistCandidateUrls: (urls) {
+              currentCdnUrls = urls;
+              currentTask = currentTask.copyWith(cdnUrls: urls);
+              currentDirectNonHls = [for (final u in urls) if (isDirectMediaUrl(u) && !u.toLowerCase().contains('.m3u8')) u];
+              _updateTask(task.videoId, (t) => t.copyWith(cdnUrls: urls));
+            },
+          );
+          if (!isCurrentEpoch()) return;
+          candidateDetailRefreshed = refreshed.candidateDetailRefreshed;
+          currentOrderedLines = refreshed.effectiveOrderedLines;
+          final won = refreshed.outcome.stream;
+          if (won == null) {
+            _liveOverlays.remove(task.videoId);
+            final failure = refreshed.outcome.failure ??
+                classifyStreamResolveFailure(
+                  candidateCount: currentOrderedLines.length,
+                  errors: const [],
+                );
+            final update = buildStreamResolveFailureUpdate(
+              task: currentTask,
+              effectiveSourceId: effectiveSourceId,
+              candidateCount: currentOrderedLines.length,
+              failure: failure,
+              nextChallengeSeq: failure.challenge != null ? ++_challengeSeq : 0,
+            );
+            logs.warn('DownloadsStore', update.logMessage);
+            _updateTask(task.videoId, (_) => update.failedTask);
+            if (update.challenge != null) {
+              state = state.copyWith(pendingChallenge: update.challenge);
+            }
+            return;
+          }
+          logs.info(
+            'DownloadsStore',
+            'Resolved stream in ${won.elapsedMs}ms: ${formatLogFields({'videoId': task.videoId, 'line': won.line.name, 'quality': task.quality, 'matchedQuality': won.matchedQuality})}',
+          );
+          effectiveUrls = won.isDirectMp4
+              ? [
+                  won.selectedUrl,
+                  for (final u in currentDirectNonHls)
+                    if (u != won.selectedUrl) u,
+                ]
+              : [won.selectedUrl];
+          attemptHeaders.addAll(won.resolved.headers);
+        }
+
+      if (!isCurrentEpoch()) return;
+      final firstUrl = effectiveUrls.firstOrNull ?? '';
+      final streamKind = firstUrl.toLowerCase().contains('.m3u8') ? 'hls' : 'direct';
+      setOverlayStage(DownloadTaskPhase.connecting, '正在连接…');
+      logs.info(
+        'DownloadsStore',
+        'Starting download: ${formatLogFields({'videoId': task.videoId, 'sourceId': effectiveSourceId, 'stream': streamKind, 'urls': effectiveUrls.length, 'quality': task.quality, 'hasHeaders': attemptHeaders.isNotEmpty, 'headerKeys': attemptHeaders.keys.join('|')})}',
+      );
+
+      final persistWatch = Stopwatch()..start();
+      final startBytes =
+          _liveOverlays[task.videoId]?.downloadedBytes ?? task.downloadedBytes;
+      var lastPersistMs = 0;
+      var lastPersistedBytes = startBytes;
+      var hasEnteredDownloading = false;
+      var completed = false;
+      Object? downloadError;
+
+      await downloader.startDownload(
+        videoId: task.videoId, title: task.title, cdnUrls: effectiveUrls,
+        outputFile: outputFile, threadCount: settings.downloadThreads.clamp(1, 32),
+        sourceId: effectiveSourceId, headers: attemptHeaders,
+        onOptimalThreadsDetected: (optimal) {
+          if (!ref.mounted || _launchEpochs[task.videoId] != epoch) return;
+          ref.read(settingsProvider.notifier).recordOptimalDownloadThreads(effectiveSourceId, optimal);
+        },
+        onProgress: (downloaded, total, speedBps, _) {
+          if (!ref.mounted || _launchEpochs[task.videoId] != epoch) return;
+          if (speedBps > 0 || downloaded > startBytes) hasEnteredDownloading = true;
+          final phase = hasEnteredDownloading
+              ? DownloadTaskPhase.downloading
+              : DownloadTaskPhase.connecting;
+          final effectiveTotal = total > 0
+              ? total
+              : (_liveOverlays[task.videoId]?.totalBytes ?? task.totalBytes);
+          final progress = effectiveTotal > 0 ? (downloaded / effectiveTotal).clamp(0.0, 0.99) : 0.0;
+          final sizeLabel = effectiveTotal > 0
+              ? '${StorageByteFormatter.formatBytes(downloaded)} / ${StorageByteFormatter.formatBytes(effectiveTotal)}'
+              : StorageByteFormatter.formatBytes(downloaded);
+          final speedLabel = phase == DownloadTaskPhase.downloading
+              ? formatDownloadSpeedLabel(speedBps)
+              : '正在连接…';
+          final nowMs = persistWatch.elapsedMilliseconds;
+          final persistNow = (lastPersistMs == 0 && downloaded > 0) ||
+              (nowMs - lastPersistMs >= 1800) ||
+              ((downloaded - lastPersistedBytes).abs() >= 2 * 1024 * 1024 && nowMs - lastPersistMs >= 1000);
+          if (persistNow) {
+            lastPersistMs = nowMs;
+            lastPersistedBytes = downloaded;
+          }
+          setOverlayStage(
+            phase, speedLabel,
+            speedBps: phase == DownloadTaskPhase.downloading ? speedBps : 0,
+            downloadedBytes: downloaded, totalBytes: effectiveTotal,
+            progress: progress, sizeLabel: sizeLabel, persist: persistNow,
+          );
+        },
+        onComplete: (file) {
+          if (!ref.mounted || _launchEpochs[task.videoId] != epoch) return;
+          completed = true;
+          _liveOverlays.remove(task.videoId);
+          final bytes = file.existsSync() ? file.lengthSync() : task.totalBytes;
+          logs.info('DownloadsStore', 'Download complete: ${formatLogFields({'videoId': task.videoId, 'sourceId': effectiveSourceId, 'bytes': bytes, 'path': file.path})}');
+          _updateTask(
+            task.videoId,
+            (t) => t.copyWith(
+              phase: DownloadTaskPhase.completed, speedBytesPerSec: 0,
+              progress: 1.0, totalBytes: bytes, downloadedBytes: bytes,
+              sizeLabel: StorageByteFormatter.formatBytes(bytes),
+              speedLabel: '已完成', isCompleted: true, isPaused: false,
+              status: 'COMPLETED', errorMessage: '', savePath: file.path,
+              sourceId: effectiveSourceId,
+            ),
+          );
+        },
+        onError: (error) => downloadError = error,
+      );
+
+      if (!ref.mounted || _launchEpochs[task.videoId] != epoch || resolveToken.isCancelled) return;
+      if (completed || downloadError == null) return;
+
+      final error = downloadError!;
+      if (streamKind == 'hls' && resolver != null && isHttp403DownloadError(error) && authRefreshAttempt < 2) {
+        logs.warn(
+          'DownloadsStore',
+          'HLS 403 detected, refreshing stream: ${formatLogFields({'videoId': task.videoId, 'sourceId': effectiveSourceId, 'quality': task.quality, 'attempt': authRefreshAttempt + 1})}',
+        );
+        continue;
+      }
+
+      _liveOverlays.remove(task.videoId);
+      final reason = formatDownloadErrorReason(error);
+      logs.error(
+        'DownloadsStore',
+        'Download failed: ${formatLogFields({'videoId': task.videoId, 'sourceId': effectiveSourceId, 'reason': reason, 'errorType': error.runtimeType, 'error': error})}',
+      );
+      _updateTask(
+        task.videoId,
+        (t) => t.copyWith(
+          phase: DownloadTaskPhase.failed, speedBytesPerSec: 0, isPaused: false,
+          speedLabel: reason, status: 'FAILED', errorMessage: reason,
+          sourceId: effectiveSourceId,
+        ),
+      );
+      return;
+    }
+    } finally {
+      if (identical(_resolveTokens[task.videoId], resolveToken)) {
+        _resolveTokens.remove(task.videoId);
+      }
+    }
+  }
+
+  void togglePause(String videoId) {
+    final target = state.tasks.where((t) => t.videoId == videoId).firstOrNull;
+    if (target == null || target.isCompleted) return;
+    final shouldResume = target.isPaused || target.isError;
+    final isLive = ref.read(liveNetworkModeProvider) && target.cdnUrls.any(isHttpUrl);
+    if (isLive) {
+      if (!shouldResume) {
+        _liveOverlays.remove(videoId);
+        _cancelPendingResolve(videoId);
+        ref.read(multiNodeDownloaderProvider).pauseDownload(videoId);
+        _updateTask(
+          videoId,
+          (t) => t.copyWith(
+            phase: DownloadTaskPhase.paused,
+            speedBytesPerSec: 0,
+            isPaused: true,
+            speedLabel: '已暂停',
+            status: 'PAUSED',
+            errorMessage: '',
+          ),
+        );
+      } else {
+        final effectiveSourceId =
+            _resolveTaskSource(target.videoId, target.sourceId)?.id ??
+            target.sourceId.trim();
+        final rawTarget = File(
+          target.savePath.replaceFirst(RegExp(r'\.part$'), ''),
+        );
+        final safeTarget = resolveSafeDownloadFile(
+          rawTarget,
+          videoId: target.videoId,
+        );
+        final needsResolve = target.cdnUrls.any(
+          (u) => !isDirectMediaUrl(u) || u.toLowerCase().contains('.m3u8'),
+        );
+        final initialPhase = needsResolve
+            ? DownloadTaskPhase.resolving
+            : DownloadTaskPhase.connecting;
+        final initialLabel = needsResolve ? '正在解析下载地址…' : '正在连接…';
+        final resumed = target.copyWith(
+          phase: initialPhase,
+          speedBytesPerSec: 0,
+          isPaused: false,
+          speedLabel: initialLabel,
+          status: 'DOWNLOADING',
+          errorMessage: '',
+          sourceId: effectiveSourceId,
+          savePath: '${safeTarget.path}.part',
+        );
+        _liveOverlays[videoId] = DownloadLiveOverlay(
+          phase: initialPhase,
+          downloadedBytes: resumed.downloadedBytes,
+          totalBytes: resumed.totalBytes,
+          progress: resumed.progress,
+          speedBytesPerSec: 0,
+          sizeLabel: resumed.sizeLabel,
+          speedLabel: initialLabel,
+        );
+        _updateTask(videoId, (_) => resumed);
+        _launchLiveDownload(resumed, safeTarget, forceRefreshStream: true);
+      }
+      return;
+    }
+    _updateTask(
+      videoId,
+      (t) => t.copyWith(
+        isPaused: !shouldResume,
+        speedLabel: !shouldResume ? '已暂停' : '7.2 MB/s',
+        status: !shouldResume ? 'PAUSED' : 'DOWNLOADING',
+        errorMessage: '',
+      ),
+    );
+  }
+
+  void updateProgress(String videoId, double progress) =>
+      _updateTask(videoId, (t) => t.isCompleted ? t : t.copyWith(progress: progress.clamp(0.0, 0.99)));
+
+  void completeTask(String videoId) => _updateTask(
+    videoId,
+    (t) => t.isCompleted
+        ? t
+        : t.copyWith(
+            progress: 1.0,
+            speedLabel: '已完成',
+            isCompleted: true,
+            isPaused: false,
+            savePath: t.savePath.replaceFirst('.part', ''),
+          ),
+  );
+
+  Future<void> updateTaskSavePath(String videoId, String newSavePath) async =>
+      _updateTask(videoId, (t) => t.copyWith(savePath: newSavePath));
+
+  void deleteTasks(Set<String> videoIds) {
+    for (final id in videoIds) {
+      _liveOverlays.remove(id);
+      _cancelPendingResolve(id);
+    }
+    if (ref.read(liveNetworkModeProvider)) {
+      final downloader = ref.read(multiNodeDownloaderProvider);
+      for (final id in videoIds) {
+        downloader.pauseDownload(id);
+      }
+    }
+    _commit(state.tasks.where((task) => !videoIds.contains(task.videoId)).toList());
+  }
+
+  void addDownload(
+    VideoItem video, {
+    String resolution = '1080P', String? qualityLabel, String? selectedQualityUrl,
+    Map<String, String> extraHeaders = const {}, int? estimatedBytes,
+  }) {
+    if (state.tasks.any((t) => t.videoId == video.id)) return;
+    final cdnUrls = extractVideoCandidateUrls(video);
+    final effectiveQuality =
+        (qualityLabel != null && qualityLabel.trim().isNotEmpty)
+        ? qualityLabel.trim()
+        : resolution;
+    final liveDownload = ref.read(liveNetworkModeProvider) &&
+        (cdnUrls.any(isHttpUrl) ||
+            (selectedQualityUrl != null && isHttpUrl(selectedQualityUrl)));
+    final effectiveSourceId =
+        _resolveTaskSource(video.id, video.sourceId)?.id ??
+        video.sourceId.trim();
+    final paths = ref.read(storagePathsProvider);
+    final fileKey = video.barcode.isNotEmpty ? video.barcode : video.id;
+    final targetPath = liveDownload
+        ? resolveDownloadTargetPath(
+            customDownloadDir: ref.read(settingsProvider).customDownloadDir,
+            cacheDir: paths.cacheDir,
+            defaultDownloadsDir: paths.defaultDownloadsDir,
+            fileKey: fileKey,
+          )
+        : './data/cache/downloads/${CoverCacheManager.sanitizeVideoId(fileKey)}.mp4';
+    final built = buildEnqueuedDownloadTask(
+      video: video,
+      effectiveQuality: effectiveQuality,
+      liveDownload: liveDownload,
+      effectiveSourceId: effectiveSourceId,
+      targetPath: targetPath,
+      cdnUrls: cdnUrls,
+      estimatedBytes: estimatedBytes,
+      selectedQualityUrl: selectedQualityUrl,
+    );
+    final task = built.task;
+    if (built.overlay != null) {
+      _liveOverlays[video.id] = built.overlay!;
+    }
+    _commit([task, ...state.tasks]);
+    ref.read(logsProvider.notifier).info(
+      'DownloadsStore',
+      'Enqueued download: ${formatLogFields({'videoId': video.id, 'sourceId': effectiveSourceId, 'quality': effectiveQuality, 'candidates': cdnUrls.length, 'live': liveDownload})}',
+    );
+    if (liveDownload) {
+      if (isHttpUrl(video.coverUrl)) {
+        final settings = ref.read(settingsProvider);
+        final coverHeaders = CoverCacheManager.buildRequestHeaders(
+          videoId: video.id,
+          coverUrl: video.coverUrl,
+          sourceCookies: settings.sourceCookies,
+          sourceUserAgents: settings.sourceUserAgents,
+        );
+        unawaited(
+          ref.read(coverCacheManagerProvider).ensureCoverPersisted(
+            video.id,
+            video.coverUrl,
+            headers: coverHeaders,
+          ),
+        );
+      }
+      _launchLiveDownload(
+        task,
+        File(targetPath),
+        initialSelectedUrl: selectedQualityUrl,
+        initialHeaders: extraHeaders,
+      );
+    }
+  }
+}
+
+final downloadsStoreProvider =
+    NotifierProvider<DownloadsStoreNotifier, DownloadsStoreState>(DownloadsStoreNotifier.new);
+
+/// Derived index of completed downloads with structural equality.
+final completedDownloadsProvider = Provider<CompletedDownloadsIndex>((ref) {
+  final tasks = ref.watch(downloadsStoreProvider.select((s) => s.tasks));
+  return CompletedDownloadsIndex({for (final task in tasks) if (task.isCompleted) task.videoId: task});
+});

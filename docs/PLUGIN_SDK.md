@@ -1,0 +1,318 @@
+# ZakoViewer v3.0.0 JS 插件 SDK 契约手册
+
+- **契约版本**：`v3.0.0-sdk.2`
+- **适用宿主版本**：`ZakoViewer v3.0.0+100`
+- **最后更新日期**：`2026-12-20`
+
+> 本手册是 ZakoViewer 插件契约的唯一权威文档（SSOT），全部数字与字段名取自宿主源码：
+> `lib/core/js_engine/src/{js_plugin_manifest, js_static_auditor, js_bootstrap_lockdown, js_host_bridge, js_network_guard, js_output_sanitizer, js_sandbox_runtime, quickjs_isolate_executor}.dart`
+> 与 `lib/data/source/src/plugin/{js_video_data_source, js_article_data_source, js_payload_valve, js_plugin_manager, js_plugin_storage_helper}.dart`。
+> 宿主架构与契约同步规范见 [`../AGENTS.md`](../AGENTS.md)。
+
+---
+
+## 1. 插件生命周期速览
+
+```
+导入 → 静态审计（零执行：体积/编码/字节码/Manifest/域名/禁词）→ 防降级 + Diff 预览
+     → 原子写入 → 冷启自检（锁定脚本 + 插件源码求值 → __zakoInspectExports 必需导出校验）
+     → 失败自动回滚旧版本（PLUGIN_HEALTH_CHECK_FAILED）
+调用 → 每次导出调用独立配额会话 → 返回 JSON 消毒（≤ 2 MiB / 深度 ≤ 16）→ JsPayloadValve 出口裁剪
+```
+
+## 2. Manifest（`@zako-manifest`）
+
+### 2.1 位置与格式
+- 文件开头（允许 UTF-8 BOM、空白、`//` 行注释在前）第一个块注释必须是 `/* @zako-manifest { ... } */`，内部为严格 JSON（不允许尾逗号与注释），≤ **32 KiB**。
+- JSON 内不得出现 `*/`（会提前截断注释块）。
+- 未知字段会被忽略（**没有** `challengeEntryUrl` / `webChallengeEntryUrl` 字段；人机验证入口由运行期 `host.throwChallenge(url)` 指定）。
+
+```js
+/* @zako-manifest {
+  "id": "demo_video",
+  "name": "Demo Video",
+  "version": "1.0.0",
+  "author": "Community",
+  "description": "示例视频数据源插件",
+  "contentType": "video",
+  "apiVersion": 1,
+  "videoIdPattern": "^demo_[0-9]{1,12}$",
+  "allowedDomains": ["example.com", "cdn.example.com"],
+  "permissions": ["network"]
+} */
+(function () {
+  "use strict";
+  // ... 纯定义，顶层禁止调用 host.*
+  globalThis.plugin = { getRecommend, getVideoLists, getVideoDetail, searchVideos };
+})();
+```
+
+### 2.2 字段表
+
+| 字段 | 必填 | 类型 | 校验规则 |
+| :--- | :---: | :--- | :--- |
+| `id` | ✅ | string | 匹配 `^[a-z0-9][a-z0-9._-]{1,63}$`（2–64 字符，仅小写）；不得含 `..`；不得为 Windows 保留名（`con`/`prn`/`aux`/`nul`/`com1-9`/`lpt1-9`） |
+| `name` | ✅ | string | trim 后 1–64 字符 |
+| `version` | ✅ | string | trim 后 1–32 字符；按语义化版本比较（可带 `v` 前缀、`-pre`、`+build`） |
+| `author` | ✅ | string | trim 后 1–64 字符 |
+| `description` | ✅ | string | trim 后 1–256 字符 |
+| `contentType` | ✅ | string | `video` 或 `article`（大小写不敏感） |
+| `apiVersion` | ✅ | int | 必须严格等于 `1` |
+| `allowedDomains` | ✅ | string[] | 非空；自动小写并去掉末尾 `.`；见 2.3 |
+| `permissions` | ✅ | string[] | 可为空数组；元素只能是下表权限（大小写敏感） |
+| `videoIdPattern` | ⬜ | string | ≤ 128 字符并通过防 ReDoS 校验（见 2.4）；空串视为未声明；宿主用它判定某个 videoId 是否归属本插件，未声明时恒为不归属 |
+
+### 2.3 `allowedDomains` 规则
+- 匹配规则：请求主机 `== 域名` 或以 `.域名` 结尾（声明 `example.com` 即覆盖全部子域）。
+- 静态审计拒绝（`UNSAFE_ALLOWED_DOMAIN`）：含 `*`；含 `/` `:` `@` `\` 或空白；`localhost`、`*.localhost`、`*.local`、`*.internal`、`*.lan`、`*.home.arpa`；任何 IP 字面量及十进制 / 十六进制 / 八进制 / 缩写 IPv4；不含 `.` 的单级名。
+- 校验时机：每次 `host.http.request` 的初始 URL、**每一跳重定向**、`host.throwChallenge` 目标。
+
+### 2.4 `videoIdPattern` 防 ReDoS 规则（`REDOS_PATTERN_REJECTED`）
+1. 长度 ≤ 128；
+2. 禁止反向引用 `\1`–`\9`、`\k<name>`；
+3. 禁止后行断言 `(?<=` / `(?<!`；
+4. 分组带量词时，组内不得再有量词或 `|` 分支（拒绝 `(a+)+`、`(a|b)*`、`(\w+\s?)*`）；
+5. 禁止相邻无限通配 `.*.*` / `.+.*`；
+6. 必须能被 Dart `RegExp` 编译。
+
+### 2.5 权限枚举
+
+| 权限 | 解锁能力 | 未声明时 |
+| :--- | :--- | :--- |
+| `network` | `host.http.request` | `Permission denied: plugin '<id>' lacks 'network'` |
+| `webviewChallenge` | `host.throwChallenge` | 同上（`webviewChallenge`）；声明后审计给出 info 级提示 |
+| `kvStorage` | `host.kv.get/set/remove` | 同上（`kvStorage`） |
+
+`host.html.*`、`host.crypto.*`、`host.log` 无需权限。
+
+## 3. 沙箱运行时约束
+
+| 项目 | 值 |
+| :--- | :--- |
+| 单次导出调用 CPU 超时 | **8 s**（`host.http.request` 等待期间暂停计时；初始化同样 8 s） |
+| 内存上限 / 栈上限 | **24 MiB** / **512 KiB** |
+| 源码体积 | ≤ **512 KiB** |
+| 返回值 / 宿主参数 JSON | ≤ **2 MiB**，嵌套深度 ≤ **16**；`__proto__` / `constructor` / `prototype` 键被剥除 |
+| 熔断阈值 | 连续 **3** 次可计数故障 → `PLUGIN_QUARANTINED`；任一次成功清零 |
+| 被删除的全局 | `eval` `Function` `Atomics` `SharedArrayBuffer` `WebAssembly` `Intl` `std` `os` `bjson` `print` `sendMessage` `setTimeout` `console` |
+| 被封杀的构造器 | `function`、`async function`、`function*`、`async function*` 原型上的 `constructor` |
+| 顶层调用 `host.*` | 禁止（`HOST_CALL_DURING_INIT`） |
+
+熔断计数范围：执行超时、OOM / 栈溢出、Isolate 崩溃、未捕获的 `JsSecurityViolationException`（`DNS_EMPTY` 与 `DOMAIN_NOT_ALLOWED` 除外）。不计数：人机验证、网络 / TLS / Socket / 超时 / 取消、插件自行抛出的业务错误。
+
+## 4. `host.*` API 参考
+
+所有方法均返回 `Promise`；宿主侧错误以 `Error` reject，`message` 形如 `__ZAKO_HOST_ERR__:<reqId>:<异常描述>`。
+
+### 4.1 每次导出调用配额（`JsSandboxPolicy` 默认值）
+
+| 配额 | 上限 | 超限异常码 |
+| :--- | :--- | :--- |
+| `host.http.request` 次数 | **12**（每次调用计 1 次，重定向跳不重复计数） | `HTTP_QUOTA_EXCEEDED` |
+| 重定向跳数 | **5** | `TOO_MANY_REDIRECTS` |
+| 请求体 | **512 KiB** | `REQUEST_BODY_TOO_LARGE` |
+| 响应体 | **4 MiB**（声明长度或流式累计超限立即中止） | `RESPONSE_TOO_LARGE` |
+| 请求 URL | ≤ 4096 字节 | `HOST_ARG_TOO_LARGE` |
+| 请求头 | ≤ 24 个；名称 ≤ 64 且为合法 token；值 ≤ 2048 且无 CR/LF/NUL | `TOO_MANY_HEADERS` / `INVALID_HEADER_NAME` / `HEADER_CRLF_INJECTION` |
+| `host.html.select` + `selectAttr` 次数 | **30**（共享） | `HTML_QUOTA_EXCEEDED` |
+| HTML 输入 | ≤ **2 MiB** | `HOST_ARG_TOO_LARGE` |
+| CSS 选择器 | ≤ **256** 字符 | `CSS_SELECTOR_TOO_LONG` |
+| 单次返回节点数 | ≤ **500**（超出部分静默截断） | — |
+| `host.crypto.*` 次数 | **30**（共享） | `CRYPTO_QUOTA_EXCEEDED` |
+| 加解密输入 | ≤ **1 MiB**（Base64 / 密文文本参数 ≤ 2 MiB，解码后 ≤ 1 MiB） | `HOST_ARG_TOO_LARGE` / `CRYPTO_QUOTA_EXCEEDED` |
+| `host.log` 次数 / 单条长度 | **20** / **1024** 字符（超长截断） | `LOG_QUOTA_EXCEEDED` |
+| KV 键 / 单值 / 总量 | **128** 字节 / **32 KiB** / **256 KiB**（按插件隔离） | `KV_KEY_INVALID` / `KV_VALUE_TOO_LARGE` / `KV_QUOTA_EXCEEDED` |
+
+### 4.2 `host.http.request(opts)` → `Promise<Response>`
+
+| 参数 | 类型 | 默认 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `url` | string | 必填 | 仅 `http` / `https`；禁止空白与控制字符（含 `%0a` 等编码形式）、`\`、`//` 开头、`user:pass@`；主机须在白名单内且 DNS 解析结果不得为内网 / 保留地址 |
+| `method` | string | `"GET"` | `GET` `POST` `HEAD` `PUT` `DELETE` `PATCH` |
+| `headers` | object | `{}` | `host` `content-length` `transfer-encoding` `proxy-authorization` `proxy-connection` `connection` `keep-alive` `upgrade` `te` `trailer` 会被静默丢弃 |
+| `body` | string | — | 非字符串会被 `toString()`；UTF-8 编码后 ≤ 512 KiB |
+| `timeoutMs` | int | 8000 | 夹取到 100–8000；连接、响应头、响应体读取各自适用 |
+| `followRedirects` | bool | `true` | `false` 时 3xx 原样返回，由插件读取 `headers.location` |
+
+返回：`{ status: int, url: string, headers: { [小写键]: string }, body: string }`
+- `url` 为最后一跳的地址；同名多值响应头以 `", "` 合并；`body` 以 UTF-8（容错）解码。
+- **非 2xx 不抛异常**，插件必须自行检查 `status`。
+- 自动行为：未设置 `User-Agent` 时使用宿主默认 UA；插件专属内存 Cookie 罐自动收集 `Set-Cookie` 并在后续请求中合并到 `Cookie` 头（插件显式传入的同名 Cookie 会被罐内值覆盖）；人机验证过关后，对验证域名（缺省为全部 `allowedDomains`）强制替换为过关时的 `User-Agent`；跨主机重定向同时剥离 `Authorization` 与显式 `Cookie`（保留 `Referer` / `Origin` / `User-Agent`，目标域 Cookie 仍由插件 Cookie 罐按域隔离补齐）；303 或 POST 遇到 301/302 改为 GET 并清空请求体；直连不走系统代理，TLS 严格校验证书与 SNI；Fake-IP 段 `198.18.0.0/15` 仅当由域名 DNS 解析得到时放行。
+
+### 4.3 `host.html`
+| 签名 | 返回 |
+| :--- | :--- |
+| `host.html.select(html: string, css: string)` | `string[]`：每个匹配节点的**纯文本**（`textContent`），不含子节点 HTML |
+| `host.html.selectAttr(html: string, css: string, attr: string)` | `string[]`：每个匹配节点的属性值，缺失为 `""`；`attr` ≤ 128 字节 |
+
+每次调用都会重新解析整段 `html`；尽量一次取全量属性，避免在循环中调用。
+
+### 4.4 `host.crypto`
+| 签名 | 返回 | 说明 |
+| :--- | :--- | :--- |
+| `md5(input: string)` | 小写 hex | 对 UTF-8 字节求摘要 |
+| `sha256(input: string)` | 小写 hex | 同上 |
+| `base64Encode(input: string)` | string | 对 UTF-8 字节编码（标准 Base64） |
+| `base64Decode(input: string)` | string | 先去除空白；结果按 UTF-8 **容错**解码，二进制内容会失真 |
+| `aesDecrypt(cipherBase64, key, iv = "", mode = "cbc")` | string | `mode` 仅 `cbc` / `ecb`；PKCS7；`key` UTF-8 字节长度须为 16/24/32（`CRYPTO_INVALID_KEY`），CBC 的 `iv` 须为 16 字节（`CRYPTO_INVALID_IV`）；明文必须是合法 UTF-8 |
+
+### 4.5 `host.log(level, msg)` → `Promise<true>`
+- `level`：`DEBUG` / `INFO` / `WARN`（或 `WARNING`）/ `ERROR`，大小写不敏感，其他值按 `INFO` 处理。
+- `msg` 被压成单行、去除 ANSI / BiDi 控制字符、截断到 1024 字符并自动脱敏 Token，日志标签为 `[JsPlugin:<id>]`。
+- 超过 20 次会抛错，建议封装 `_safeLog` 吞掉日志自身的异常。
+
+### 4.6 `host.kv`（需 `kvStorage`）
+| 签名 | 返回 |
+| :--- | :--- |
+| `host.kv.get(key)` | `string \| null` |
+| `host.kv.set(key, value)` | `true`；`value` 必须是字符串（`KV_VALUE_INVALID`），对象请先 `JSON.stringify` |
+| `host.kv.remove(key)` | `true` |
+
+持久化到 `<pluginsDir>/kv/<id>.json`（原子写入），按插件隔离，卸载插件时清空。
+
+### 4.7 `host.throwChallenge(url)`（需 `webviewChallenge`）
+- `url` 必须在白名单内且为 **HTTPS**（`CHALLENGE_REQUIRES_HTTPS`）。
+- **总是 reject**：宿主抛出 `CloudflareChallengeException`，并携带排序后的 `allowedDomains` 作为 WebView 可访问范围。
+- 插件必须把 reject 的原始错误对象**原样 rethrow** 到导出函数之外，宿主才能识别为挑战并弹出验证；挑战异常会重置熔断计数。
+- 用户过关后宿主按插件 ID 持久化 Cookie / UA，并注入到本插件 Cookie 罐（目标主机 + 全部 `allowedDomains`），冷启动时自动恢复。
+
+## 5. 导出函数契约
+
+宿主以位置参数调用导出函数（`args` 数组展开），返回值可以是普通值或 `Promise`。冷启自检通过 `__zakoInspectExports` 列出 `globalThis.plugin` 上的全部函数并校验必需项。
+
+### 5.1 `video` 插件
+
+| 导出 | 必需 | 入参 | 返回 |
+| :--- | :---: | :--- | :--- |
+| `getRecommend()` | ✅ | 无 | `VideoItem[]` 或 `{ items: VideoItem[] }` |
+| `getVideoLists(q)` | ✅ | `{ page, order, keyword, channel, tags, limit }`（`page ≥ 1`，`limit` 夹取到 1–100） | `VideoPage` |
+| `searchVideos(q)` | ✅ | `{ keyword, page }` | `VideoPage` |
+| `getVideoDetail(id)` | ✅ | `id: string` | `VideoItem` |
+| `getFilterCatalog()` | ⬜ | 无 | `FilterCatalog`；抛错时宿主回退默认目录 |
+| `resolveStream(line)` | ⬜ | `{ name, url, headers, isEmbed, forceRefresh, durationSeconds? }` | `ResolvedStream` 或 `null` |
+| `estimateDownloadBytes(req)` | ⬜ | `{ url, headers, durationSeconds?, bandwidth? }` | 正数字节数；非正数 / 抛错时宿主回退 HTTP HEAD / Range 探测 |
+
+数据源错误映射：插件抛错消息含 `429` → `DataSourceException(429)`，其余沙箱错误 → `DataSourceException(500)`；挑战异常原样上抛。
+
+**`VideoPage`**
+```json
+{ "items": [/* VideoItem */], "totalCount": 240, "page": 1, "pageSize": 20 }
+```
+也可直接返回 `VideoItem[]`（`totalCount` 取条数）；`totalCount` 小于条数时取条数，`pageSize` 夹取到 1–100。
+
+**`VideoItem`**（`id` 或 `title` 为空的条目会被丢弃）
+```json
+{
+  "id": "demo_10086",
+  "title": "标题",
+  "coverUrl": "https://cdn.example.com/10086.jpg",
+  "barcode": "ABC-123", "author": "作者", "company": "机构", "series": "系列",
+  "viewsCount": 12345, "viewsLabel": "1.2万", "publishDate": "2026-12-01",
+  "timestampDaysAgo": 14, "duration": "01:58:00", "sizeLabel": "1.2 GB",
+  "resolution": "1080P", "category": "分类", "tags": ["标签A", "标签B"],
+  "isVip": false, "vipUnlockDays": null, "vipUnlockMessage": null, "posterSeed": 10086,
+  "namedLines": [
+    { "name": "线路 1", "url": "https://example.com/e/abc", "isEmbed": true,
+      "headers": { "Referer": "https://example.com/" } }
+  ],
+  "videoLines": ["https://cdn.example.com/hls/10086/index.m3u8"],
+  "mp4Lines": ["https://cdn.example.com/mp4/10086.mp4"],
+  "comments": [{ "author": "用户", "date": "2026-12-02", "content": "评论内容" }],
+  "relatedVideos": [/* VideoItem，不再展开嵌套 */],
+  "trendingVideos": [/* VideoItem，不再展开嵌套 */]
+}
+```
+数值字段可为数字或数字字符串；`posterSeed` 缺省取 `id` 哈希；非法 URL 被丢弃（封面变为空串）。
+
+**`ResolvedStream`**（`url` 非法时整个结果视为 `null`）
+```json
+{
+  "url": "https://cdn.example.com/hls/10086/master.m3u8",
+  "headers": { "Referer": "https://example.com/" },
+  "qualities": [
+    { "id": "auto", "label": "自动", "url": "https://cdn.example.com/hls/10086/master.m3u8", "isAuto": true },
+    { "id": "1080p", "label": "1080P", "url": "https://cdn.example.com/hls/10086/1080.m3u8",
+      "height": 1080, "bandwidth": 5000000, "estimatedBytes": 2147483648 }
+  ],
+  "capabilities": { "supportsQualitySelection": true, "isHls": true, "supportsSizeEstimate": true },
+  "estimatedBytes": 2147483648,
+  "durationSeconds": 7080
+}
+```
+- `qualities[].id` 非法时回退为 `q_<序号>`，`label` 为空时取 `id`。
+- `supportsQualitySelection` 在画质数 > 1 时自动为 `true`；`isHls` 在 URL 含 `.m3u8` 时自动为 `true`。
+- `durationSeconds > 0` 会按线路 URL 缓存，供下载体积估算使用。
+
+**`FilterCatalog`**
+```json
+{
+  "categories": ["推荐", { "label": "最新", "order": "latest", "channelId": "new", "tagQuery": "" }],
+  "tags": ["标签A", { "label": "标签B", "queryValue": "tag-b" }],
+  "sortOptions": [{ "label": "最多观看", "orderValue": "views" }],
+  "supportsVipFilter": false
+}
+```
+`categories` 为空时宿主补一个 `推荐`；`channelId` 非空的分类会出现在远端分类列表中。宿主首页把选中项映射为 `getVideoLists` 入参：
+- `channel` ← 选中分类的 `channelId`；
+- `tags` ← 选中标签的 `queryValue`（无则标签文本），未选标签时取分类的 `tagQuery`；两者都存在且不同，则 `tags` 用标签值，分类 `tagQuery` 追加到 `keyword` 末尾；
+- `order` ← 选中分类的 `order`；为空时，用户手动排序则传 `mr`（发布日期）或 `mv`（观看数），仅限定时间范围时传 `mr`，否则为 `""`。
+- ⚠️ v3.0.0 宿主**不会**把 `sortOptions[].orderValue` 回传到 `order`，插件必须识别 `mr` / `mv` 两个固定值。
+
+### 5.2 `article` 插件
+
+| 导出 | 必需 | 入参 | 返回 |
+| :--- | :---: | :--- | :--- |
+| `getCategories()` | ✅ | 无 | `(string \| { id, label })[]`（也接受 `name` 作为 `label`） |
+| `getArticles(q)` | ✅ | `{ category, page, liveMode }` | `ArticleItem[]` 或 `{ items: ArticleItem[] }` |
+| `getArticleDetail(a)` | ✅ | `{ id, title, summary, sourceUrl, liveMode }` | `ArticleItem`（缺失字段由列表项补齐）；返回非对象时沿用列表项 |
+
+**`ArticleItem`**（所有文本先剥离 `<script>` / `<style>` 与 HTML 标签并反转义常见实体）
+```json
+{
+  "id": "news_123", "title": "标题", "summary": "摘要（缺省取标题，也接受 abstract）",
+  "providerName": "来源（缺省 资讯源）", "publishDate": "2026-12-15",
+  "readTimeMin": 3, "category": "要闻",
+  "imageUrl": "https://img.example.com/1.jpg", "sourceUrl": "https://example.com/news/123",
+  "paragraphs": ["第一段", "第二段"], "imageUrls": ["https://img.example.com/2.jpg"],
+  "posterSeed": 123
+}
+```
+`readTimeMin` 夹取到 1–60（缺省 3）；`paragraphs` 为空时以 `summary` 填充；列表内重复 `id` 只保留第一条。
+
+## 6. `JsPayloadValve` 出口硬上限速查
+
+### 6.1 条数上限
+
+| 对象 | 上限 |
+| :--- | :--- |
+| 每页视频 / 推荐列表 | 100 |
+| `relatedVideos` / `trendingVideos`（各自） | 50 |
+| `comments` | 100 |
+| `namedLines` / `videoLines` / `mp4Lines`（各自） | 12 |
+| `qualities` | 8 |
+| `tags`（视频与筛选目录；不区分大小写去重） | 30 |
+| 筛选分类 / 文章分类 | 24 |
+| `sortOptions` | 12 |
+| 每页文章 / 文章段落 / 文章图片 | 100 / 200 / 30 |
+
+### 6.2 文本长度上限（字符，超出截断）
+
+| 字段 | 上限 |
+| :--- | :--- |
+| `title` | 300 |
+| `vipUnlockMessage`、文章 `summary`、每个 `paragraphs` 项 | 4000 |
+| 评论 `content` | 1000 |
+| `author`、`company`、`series` | 128 |
+| `barcode`、`viewsLabel`、`sizeLabel`、`category`、标签、线路 `name`、画质 `label`、筛选项各字段、评论作者、文章 `providerName` / `category` | 64 |
+| `publishDate`、`duration`、`resolution`、评论 `date` | 32 |
+
+所有文本都会去除 ANSI 转义、控制字符与 Unicode BiDi 覆写字符。
+
+### 6.3 ID、URL 与 Header 消毒
+
+| 对象 | 规则 |
+| :--- | :--- |
+| `id`（视频 / 画质 / 文章） | 删除 NUL 与全部 `..` → `/ \ : * ? " < > \|` 替换为 `_` → 删除控制字符 → trim → 剥离首尾 `_` → **截断到 64 字符**；空串或 Windows 保留名直接丢弃该条目 |
+| URL（封面、线路、画质、文章链接 / 图片） | 仅 `http` / `https`；拒绝空白 / 控制字符（含 `%00-%1f`、`%7f`）、`\`、`//` 开头、`user:pass@`、`localhost` 与内网后缀、内网 / 保留 IP、非常规 IP 写法；不合格的 URL 被丢弃并记 WARN 日志 |
+| Header（线路 / `resolveStream` / 估算请求） | 最多 24 个；非法名称或含 CR/LF/NUL、超过 2048 字符的值逐个剔除；hop-by-hop 头（`host`、`content-length`、`connection` 等）静默丢弃 |
+| 下游 M3U8 | 下载器会对 `#EXT-X-KEY` / `#EXT-X-MAP` / `#EXT-X-MEDIA` / `#EXT-X-I-FRAME-STREAM-INF` 的 `URI` 与每个分片执行同样的 URL 校验 |

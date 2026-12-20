@@ -1,0 +1,274 @@
+import 'dart:async' show unawaited;
+import 'dart:math' as math;
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'package:zako_viewer/core/platform/platform_api.dart';
+import 'package:zako_viewer/core/theme/theme_api.dart';
+import 'package:zako_viewer/data/repositories/repositories_api.dart';
+import '../../../../shared/widgets/zako_button.dart';
+import '../../../../shared/widgets/zako_page_topbar.dart';
+import '../application/video_detail_notifier.dart';
+import 'detail_info_and_related.dart';
+import 'detail_inline_player.dart';
+import 'detail_related_and_comments.dart';
+
+/// Responsive video detail screen:
+/// - `< 840dp`: inline 16:9 player scrolling naturally inside single-column scroll
+/// - `>= 840dp`: 60% left column (player + info/actions) / 40% right column (comments + related)
+class VideoDetailPage extends ConsumerStatefulWidget {
+  const VideoDetailPage({
+    super.key,
+    required this.videoId,
+    this.routeObserver,
+  });
+
+  final String videoId;
+  final RouteObserver<PageRoute<dynamic>>? routeObserver;
+
+  @override
+  ConsumerState<VideoDetailPage> createState() => _VideoDetailPageState();
+}
+
+class _VideoDetailPageState extends ConsumerState<VideoDetailPage>
+    with RouteAware {
+  late final PlatformWindowBridge _windowBridge;
+  RouteObserver<PageRoute<dynamic>>? _routeObserver;
+  PageRoute<dynamic>? _subscribedRoute;
+
+  @override
+  void initState() {
+    super.initState();
+    _windowBridge = ref.read(windowBridgeProvider);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncRouteSubscription();
+  }
+
+  @override
+  void didUpdateWidget(covariant VideoDetailPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.routeObserver != widget.routeObserver) {
+      _syncRouteSubscription();
+    }
+  }
+
+  void _syncRouteSubscription() {
+    final route = ModalRoute.of(context);
+    final observer = widget.routeObserver;
+    if (observer == _routeObserver && route == _subscribedRoute) return;
+    _routeObserver?.unsubscribe(this);
+    _routeObserver = null;
+    _subscribedRoute = null;
+    if (observer != null && route is PageRoute<dynamic>) {
+      _routeObserver = observer;
+      _subscribedRoute = route;
+      observer.subscribe(this, route);
+    }
+  }
+
+  @override
+  void didPushNext() {
+    ref
+        .read(videoDetailSessionProvider(widget.videoId).notifier)
+        .pauseForRouteCovered();
+  }
+
+  @override
+  void didPop() {
+    ref
+        .read(videoDetailSessionProvider(widget.videoId).notifier)
+        .stopForRoutePop();
+  }
+
+  @override
+  void dispose() {
+    _routeObserver?.unsubscribe(this);
+    _routeObserver = null;
+    _subscribedRoute = null;
+    if (_windowBridge.supportsScreenOrientation) {
+      unawaited(
+        _windowBridge.setPreferredScreenOrientation(
+          ScreenOrientationMode.systemDefault,
+        ),
+      );
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
+    final video = ref.watch(videosByIdProvider)[widget.videoId];
+    final (isLoadingDetail, detailError) = ref.watch(
+      videoDetailSessionProvider(widget.videoId).select(
+        (s) => (s.isLoadingDetail, s.detailError),
+      ),
+    );
+
+    if (video == null) {
+      return Scaffold(
+        backgroundColor: tokens.surfaceColor,
+        appBar: const ZakoPageTopBar(title: '视频详情'),
+        body: Center(
+          child: isLoadingDetail
+              ? const CircularProgressIndicator()
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      detailError ?? '未找到对应视频 (${widget.videoId})',
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    if (detailError != null) ...[
+                      SizedBox(height: tokens.md),
+                      ZakoButton(
+                        label: '重新加载',
+                        onPressed: () => ref
+                            .read(
+                              videoDetailSessionProvider(widget.videoId).notifier,
+                            )
+                            .refreshRemoteDetail(),
+                      ),
+                    ],
+                  ],
+                ),
+        ),
+      );
+    }
+
+    final relatedVideos = ref.watch(relatedVideosProvider(video.id));
+    final trendingVideos = ref.watch(trendingVideosProvider(video.id));
+
+    return Scaffold(
+      backgroundColor: tokens.surfaceColor,
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final layout = AppLayoutSpec.fromSize(constraints.biggest);
+
+            if (!layout.isSplitDetail) {
+              final Widget playerSliverChild;
+              if (layout.isShortViewport) {
+                final maxPlayerHeight = math.min(
+                  constraints.maxWidth / tokens.cardThumbAspectRatio,
+                  constraints.maxHeight * 0.55,
+                );
+                playerSliverChild = SizedBox(
+                  height: maxPlayerHeight,
+                  child: ColoredBox(
+                    color: tokens.badgeBgColor.withValues(alpha: 1.0),
+                    child: Center(
+                      child: DetailInlinePlayerSection(video: video),
+                    ),
+                  ),
+                );
+              } else {
+                playerSliverChild = DetailInlinePlayerSection(video: video);
+              }
+
+              return CustomScrollView(
+                scrollCacheExtent: ScrollCacheExtent.pixels(
+                  tokens.scrollCacheExtent,
+                ),
+                slivers: [
+                  SliverToBoxAdapter(child: playerSliverChild),
+                  SliverToBoxAdapter(
+                    child: DetailInfoAndActionsSection(video: video),
+                  ),
+                  SliverToBoxAdapter(
+                    child: DetailCommentsSection(
+                      videoId: video.id,
+                      comments: video.comments,
+                    ),
+                  ),
+                  DetailRelatedSliverSection(
+                    currentVideoId: video.id,
+                    relatedVideos: relatedVideos,
+                    isLoading: isLoadingDetail,
+                  ),
+                  if (trendingVideos.isNotEmpty)
+                    DetailTrendingSliverSection(
+                      currentVideoId: video.id,
+                      trendingVideos: trendingVideos,
+                    ),
+                  SliverPadding(padding: EdgeInsets.only(bottom: tokens.xl)),
+                ],
+              );
+            }
+
+            final leftInfoScroll = CustomScrollView(
+              scrollCacheExtent: ScrollCacheExtent.pixels(
+                tokens.scrollCacheExtent,
+              ),
+              slivers: [
+                SliverToBoxAdapter(
+                  child: DetailInlinePlayerSection(video: video),
+                ),
+                SliverToBoxAdapter(
+                  child: DetailInfoAndActionsSection(video: video),
+                ),
+                SliverPadding(
+                  padding: EdgeInsets.only(bottom: tokens.xl),
+                ),
+              ],
+            );
+
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  flex: 6,
+                  child: leftInfoScroll,
+                ),
+                VerticalDivider(
+                  width: tokens.borderWidth,
+                  thickness: tokens.borderWidth,
+                  color: tokens.borderColor,
+                ),
+                Expanded(
+                  flex: 4,
+                  child: CustomScrollView(
+                    scrollCacheExtent: ScrollCacheExtent.pixels(
+                      tokens.scrollCacheExtent,
+                    ),
+                    slivers: [
+                      SliverPadding(
+                        padding: EdgeInsets.only(top: tokens.lg),
+                        sliver: SliverToBoxAdapter(
+                          child: DetailCommentsSection(
+                            videoId: video.id,
+                            comments: video.comments,
+                          ),
+                        ),
+                      ),
+                      DetailRelatedSliverSection(
+                        currentVideoId: video.id,
+                        relatedVideos: relatedVideos,
+                        isLoading: isLoadingDetail,
+                      ),
+                      if (trendingVideos.isNotEmpty)
+                        DetailTrendingSliverSection(
+                          currentVideoId: video.id,
+                          trendingVideos: trendingVideos,
+                        ),
+                      SliverPadding(
+                        padding: EdgeInsets.only(bottom: tokens.xl),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}

@@ -1,0 +1,560 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:zako_viewer/core/config/config_api.dart';
+import 'package:zako_viewer/core/logger/logger_api.dart';
+import 'package:zako_viewer/data/local/local_api.dart';
+import 'package:zako_viewer/data/models/models_api.dart';
+import 'package:zako_viewer/data/source/source_api.dart';
+import 'catalog_repository.dart';
+import 'downloads_store_notifier.dart';
+import 'library_repositories.dart';
+
+export 'downloads_store_notifier.dart';
+
+void _bindStream<T>(Ref ref, Stream<T>? stream, void Function(T data) onData) {
+  if (stream == null) return;
+  final sub = stream.listen(onData);
+  ref.onDispose(sub.cancel);
+}
+
+/// Search history state supporting single removal, clear all, and add.
+class SearchHistoryNotifier extends Notifier<List<String>> {
+  @override
+  List<String> build() {
+    final repo = ref.watch(historyRepositoryProvider);
+    _bindStream(ref, repo.watchSearchHistory(), (q) => state = List.unmodifiable(q));
+    return repo.loadSearchHistory();
+  }
+
+  void _commit(List<String> next) {
+    state = List.unmodifiable(next);
+    unawaited(ref.read(historyRepositoryProvider).saveSearchHistory(state));
+  }
+
+  void add(String query) {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) return;
+    _commit([trimmed, for (final item in state) if (item != trimmed) item].take(12).toList());
+  }
+
+  void remove(String query) {
+    final next = state.where((item) => item != query).toList();
+    if (next.length != state.length) _commit(next);
+  }
+
+  void clear() {
+    if (state.isNotEmpty) _commit(const []);
+  }
+}
+
+final searchHistoryProvider =
+    NotifierProvider<SearchHistoryNotifier, List<String>>(SearchHistoryNotifier.new);
+
+/// Interactive favorites folder tree + item state.
+@immutable
+class FavoritesStoreState {
+  const FavoritesStoreState({
+    required this.folders,
+    required this.items,
+    required this.currentFolderId,
+  });
+
+  final List<FavoriteFolder> folders;
+  final List<FavoriteVideo> items;
+  final String currentFolderId;
+
+  List<FavoriteFolder> get breadcrumbs {
+    final map = {for (final f in folders) f.id: f};
+    final trail = <FavoriteFolder>[];
+    String? cursor = currentFolderId;
+    var guard = 0;
+    while (cursor != null && map.containsKey(cursor) && guard < 32) {
+      final folder = map[cursor]!;
+      trail.insert(0, folder);
+      cursor = folder.parentId;
+      guard++;
+    }
+    return trail;
+  }
+
+  FavoritesStoreState copyWith({
+    List<FavoriteFolder>? folders,
+    List<FavoriteVideo>? items,
+    String? currentFolderId,
+  }) => FavoritesStoreState(
+    folders: folders ?? this.folders,
+    items: items ?? this.items,
+    currentFolderId: currentFolderId ?? this.currentFolderId,
+  );
+}
+
+class FavoritesStoreNotifier extends Notifier<FavoritesStoreState> {
+  int _counter = 100;
+
+  @override
+  FavoritesStoreState build() {
+    final repo = ref.watch(favoritesRepositoryProvider);
+    final folders = repo.loadFolders();
+    final items = repo.loadItems();
+
+    _bindStream(ref, repo.watchFolders(), (nextFolders) {
+      final resolvedId = nextFolders.any((f) => f.id == state.currentFolderId)
+          ? state.currentFolderId
+          : (nextFolders.any((f) => f.id == 'root')
+                ? 'root'
+                : (nextFolders.firstOrNull?.id ?? 'root'));
+      state = state.copyWith(folders: nextFolders, currentFolderId: resolvedId);
+    });
+    _bindStream(
+      ref,
+      repo.watchItems(),
+      (nextItems) => state = state.copyWith(items: nextItems),
+    );
+
+    final initialFolderId = folders.any((f) => f.id == 'root')
+        ? 'root'
+        : (folders.firstOrNull?.id ?? 'root');
+    return FavoritesStoreState(
+      folders: folders,
+      items: items,
+      currentFolderId: initialFolderId,
+    );
+  }
+
+  void _persist({bool saveFolders = false, bool saveItems = false}) {
+    final repo = ref.read(favoritesRepositoryProvider);
+    if (saveFolders) unawaited(repo.saveFolders(state.folders));
+    if (saveItems) unawaited(repo.saveItems(state.items));
+  }
+
+  void enterFolder(String folderId) {
+    if (state.folders.any((f) => f.id == folderId)) {
+      state = state.copyWith(currentFolderId: folderId);
+    }
+  }
+
+  void navigateToBreadcrumb(String folderId) => enterFolder(folderId);
+
+  String createFolder(String name, {String? parentId}) {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) return state.currentFolderId;
+    _counter++;
+    final folder = FavoriteFolder(
+      id: 'folder_$_counter',
+      parentId: parentId ?? state.currentFolderId,
+      name: trimmed,
+      createdAt: '2026-11-26',
+    );
+    state = state.copyWith(folders: [...state.folders, folder]);
+    _persist(saveFolders: true);
+    return folder.id;
+  }
+
+  void renameFolder(String folderId, String newName) {
+    final trimmed = newName.trim();
+    if (trimmed.isEmpty || folderId == 'root') return;
+    state = state.copyWith(
+      folders: [
+        for (final f in state.folders)
+          if (f.id == folderId) f.copyWith(name: trimmed) else f,
+      ],
+    );
+    _persist(saveFolders: true);
+  }
+
+  void deleteFolders(Set<String> folderIds) {
+    final toRemove = <String>{};
+    void collect(String id) {
+      if (id == 'root' || !toRemove.add(id)) return;
+      for (final child in state.folders.where((f) => f.parentId == id)) {
+        collect(child.id);
+      }
+    }
+
+    for (final id in folderIds) {
+      collect(id);
+    }
+    if (toRemove.isEmpty) return;
+
+    final nextFolderId = toRemove.contains(state.currentFolderId)
+        ? 'root'
+        : state.currentFolderId;
+    state = state.copyWith(
+      folders: state.folders.where((f) => !toRemove.contains(f.id)).toList(),
+      items: state.items.where((i) => !toRemove.contains(i.folderId)).toList(),
+      currentFolderId: nextFolderId,
+    );
+    _persist(saveFolders: true, saveItems: true);
+  }
+
+  void renameItem(String itemId, String newTitle) {
+    final trimmed = newTitle.trim();
+    if (trimmed.isEmpty) return;
+    state = state.copyWith(
+      items: [
+        for (final item in state.items)
+          if (item.id == itemId) item.copyWith(customTitle: trimmed) else item,
+      ],
+    );
+    _persist(saveItems: true);
+  }
+
+  void moveItemsAndFolders({
+    Set<String> itemIds = const {},
+    Set<String> folderIds = const {},
+    required String targetFolderId,
+  }) {
+    if (!state.folders.any((f) => f.id == targetFolderId)) return;
+    state = state.copyWith(
+      folders: [
+        for (final f in state.folders)
+          if (folderIds.contains(f.id) && f.id != 'root' && f.id != targetFolderId)
+            f.copyWith(parentId: targetFolderId)
+          else
+            f,
+      ],
+      items: [
+        for (final item in state.items)
+          if (itemIds.contains(item.id)) item.copyWith(folderId: targetFolderId) else item,
+      ],
+    );
+    _persist(saveFolders: folderIds.isNotEmpty, saveItems: itemIds.isNotEmpty);
+  }
+
+  void addVideoToFolder(String videoId, String folderId, {String? customTitle}) {
+    if (state.items.any((i) => i.folderId == folderId && i.videoId == videoId)) return;
+    final video = ref.read(videosByIdProvider)[videoId];
+    final dl = ref.read(downloadsStoreProvider).tasks.where((t) => t.videoId == videoId).firstOrNull;
+    final hist = ref.read(watchHistoryStoreProvider).where((h) => h.videoId == videoId).firstOrNull;
+    final later = ref.read(watchLaterStoreProvider).where((v) => v.id == videoId).firstOrNull;
+    String pick(Iterable<String?> candidates) {
+      for (final c in candidates) {
+        if (c != null && c.trim().isNotEmpty) return c.trim();
+      }
+      return '';
+    }
+
+    _counter++;
+    final item = FavoriteVideo(
+      id: 'fav_$_counter',
+      folderId: folderId,
+      videoId: videoId,
+      customTitle: customTitle ??
+          (pick([video?.title, dl?.title, hist?.title, later?.title]).isNotEmpty
+              ? pick([video?.title, dl?.title, hist?.title, later?.title])
+              : videoId),
+      addedAt: '2026-11-26',
+      coverUrl: pick([video?.coverUrl, dl?.coverUrl, hist?.coverUrl, later?.coverUrl]),
+      duration: pick([video?.duration, dl?.duration, hist?.duration, later?.duration]),
+      author: pick([video?.author, dl?.author, hist?.author, later?.author]),
+      viewsLabel: pick([video?.viewsLabel, dl?.viewsLabel, hist?.viewsLabel, later?.viewsLabel]),
+      isVip: video?.isVip ?? hist?.isVip ?? later?.isVip ?? false,
+    );
+    state = state.copyWith(items: [item, ...state.items]);
+    _persist(saveItems: true);
+  }
+
+  void removeItems(Set<String> itemIds) {
+    state = state.copyWith(
+      items: state.items.where((i) => !itemIds.contains(i.id)).toList(),
+    );
+    _persist(saveItems: true);
+  }
+}
+
+final favoritesStoreProvider =
+    NotifierProvider<FavoritesStoreNotifier, FavoritesStoreState>(
+      FavoritesStoreNotifier.new,
+    );
+
+/// Interactive watch history state respecting incognito mode.
+class WatchHistoryStoreNotifier extends Notifier<List<WatchHistoryEntry>> {
+  @override
+  List<WatchHistoryEntry> build() {
+    final repo = ref.watch(historyRepositoryProvider);
+    _bindStream(ref, repo.watchEntries(), (e) => state = List<WatchHistoryEntry>.unmodifiable(e));
+    return repo.loadEntries();
+  }
+
+  void deleteEntries(Set<String> videoIds) {
+    if (videoIds.isEmpty) return;
+    state = List<WatchHistoryEntry>.unmodifiable(
+      state.where((e) => !videoIds.contains(e.videoId)),
+    );
+    unawaited(_runRepoOp('delete', () => ref.read(historyRepositoryProvider).deleteEntriesByIds(videoIds)));
+  }
+
+  void clearAll() {
+    state = const [];
+    unawaited(_runRepoOp('clear', () => ref.read(historyRepositoryProvider).clearEntries()));
+  }
+
+  Future<void> _runRepoOp(String op, Future<void> Function() action) async {
+    try {
+      await action();
+    } catch (e) {
+      if (ref.mounted) {
+        ref.read(logsProvider.notifier).error('WatchHistory', 'History $op failed: $e');
+      }
+    }
+  }
+
+  void recordWatch(
+    VideoItem video, {
+    String progressLabel = '00:00',
+    int playbackPositionMs = -1,
+    int totalDurationMs = -1,
+  }) {
+    if (ref.read(settingsProvider).incognitoMode) {
+      ref.read(logsProvider.notifier).info(
+        'WatchHistory',
+        'Skipped recordWatch: ${formatLogFields({'reason': 'incognito', 'videoId': video.id, 'sourceId': video.sourceId})}',
+      );
+      return;
+    }
+    final prev = state.where((e) => e.videoId == video.id).firstOrNull;
+    final resolvedPosMs = playbackPositionMs >= 0
+        ? playbackPositionMs
+        : (prev?.playbackPositionMs ?? 0);
+    final resolvedTotalMs = totalDurationMs > 0
+        ? totalDurationMs
+        : (prev?.totalDurationMs ?? 0);
+    final resolvedLabel = (playbackPositionMs < 0 &&
+            progressLabel == '00:00' &&
+            prev != null &&
+            prev.progressLabel.isNotEmpty)
+        ? prev.progressLabel
+        : progressLabel;
+
+    final optimistic = WatchHistoryEntry(
+      videoId: video.id,
+      title: video.title.isNotEmpty ? video.title : (prev?.title ?? video.id),
+      duration: video.duration.isNotEmpty ? video.duration : (prev?.duration ?? ''),
+      progressLabel: resolvedLabel,
+      dayBucket: '今天',
+      watchedAt: '刚刚',
+      posterSeed: video.posterSeed,
+      coverUrl: video.coverUrl.isNotEmpty ? video.coverUrl : (prev?.coverUrl ?? ''),
+      author: video.author.isNotEmpty ? video.author : (prev?.author ?? ''),
+      viewsLabel: video.viewsLabel.isNotEmpty ? video.viewsLabel : (prev?.viewsLabel ?? ''),
+      isVip: video.isVip || (prev?.isVip ?? false),
+      playbackPositionMs: resolvedPosMs,
+      totalDurationMs: resolvedTotalMs,
+    );
+    state = List<WatchHistoryEntry>.unmodifiable([
+      optimistic,
+      for (final e in state)
+        if (e.videoId != video.id) e,
+    ]);
+    final repoEntry = WatchHistoryEntry(
+      videoId: optimistic.videoId,
+      title: optimistic.title,
+      duration: optimistic.duration,
+      progressLabel: optimistic.progressLabel,
+      dayBucket: optimistic.dayBucket,
+      watchedAt: optimistic.watchedAt,
+      posterSeed: optimistic.posterSeed,
+      coverUrl: optimistic.coverUrl,
+      author: optimistic.author,
+      viewsLabel: optimistic.viewsLabel,
+      isVip: optimistic.isVip,
+      playbackPositionMs: playbackPositionMs,
+      totalDurationMs: totalDurationMs,
+    );
+    unawaited(_runRepoOp('upsert(${video.id})', () => ref.read(historyRepositoryProvider).upsertEntry(repoEntry)));
+    ref.read(logsProvider.notifier).info(
+      'WatchHistory',
+      'Recorded watch: ${formatLogFields({'videoId': video.id, 'sourceId': video.sourceId, 'posMs': resolvedPosMs})}',
+    );
+  }
+}
+
+/// Resolves [VideoItem] metadata for watch history across catalog, downloads,
+/// favorites, watch-later, existing history, or offline local path fallback.
+VideoItem? resolveVideoForWatchHistory(
+  Ref ref,
+  String videoId, {
+  VideoItem? primary,
+  String localPath = '',
+}) {
+  if (primary != null && primary.id.isNotEmpty) return primary;
+  final fromCatalog = ref.read(videosByIdProvider)[videoId];
+  if (fromCatalog != null) return fromCatalog;
+
+  final sourceId =
+      ref.read(dataSourceRegistryProvider).resolveSourceForVideoId(videoId)?.id ??
+      '';
+  final dl = ref.read(downloadsStoreProvider).tasks.where((t) => t.videoId == videoId).firstOrNull;
+  if (dl != null) {
+    return VideoItem(
+      id: dl.videoId,
+      title: dl.title.isNotEmpty ? dl.title : dl.videoId,
+      barcode: dl.videoId,
+      author: dl.author,
+      viewsCount: 0,
+      viewsLabel: dl.viewsLabel,
+      publishDate: '',
+      timestampDaysAgo: 0,
+      duration: dl.duration,
+      sizeLabel: dl.sizeLabel,
+      resolution: dl.resolution,
+      category: '离线缓存',
+      tags: const [],
+      company: '',
+      series: '',
+      isVip: false,
+      posterSeed: dl.posterSeed,
+      coverUrl: dl.coverUrl,
+      sourceId: dl.sourceId.isNotEmpty ? dl.sourceId : sourceId,
+    );
+  }
+  final fav = ref.read(favoritesStoreProvider).items.where((f) => f.videoId == videoId).firstOrNull;
+  if (fav != null) {
+    return VideoItem(
+      id: fav.videoId,
+      title: fav.customTitle.isNotEmpty ? fav.customTitle : fav.videoId,
+      barcode: fav.videoId,
+      author: fav.author,
+      viewsCount: 0,
+      viewsLabel: fav.viewsLabel,
+      publishDate: fav.addedAt,
+      timestampDaysAgo: 0,
+      duration: fav.duration,
+      sizeLabel: '',
+      resolution: '1080P',
+      category: '收藏',
+      tags: const [],
+      company: '',
+      series: '',
+      isVip: fav.isVip,
+      posterSeed: fav.videoId.hashCode.abs() % 5,
+      coverUrl: fav.coverUrl,
+      sourceId: sourceId,
+    );
+  }
+  final later = ref.read(watchLaterStoreProvider).where((v) => v.id == videoId).firstOrNull;
+  if (later != null) return later;
+  final hist = ref.read(watchHistoryStoreProvider).where((h) => h.videoId == videoId).firstOrNull;
+  if (hist != null) {
+    return VideoItem(
+      id: hist.videoId,
+      title: hist.title.isNotEmpty ? hist.title : hist.videoId,
+      barcode: hist.videoId,
+      author: hist.author,
+      viewsCount: 0,
+      viewsLabel: hist.viewsLabel,
+      publishDate: '',
+      timestampDaysAgo: 0,
+      duration: hist.duration,
+      sizeLabel: '',
+      resolution: '1080P',
+      category: '历史',
+      tags: const [],
+      company: '',
+      series: '',
+      isVip: hist.isVip,
+      posterSeed: hist.posterSeed,
+      coverUrl: hist.coverUrl,
+      sourceId: sourceId,
+    );
+  }
+  if (localPath.trim().isNotEmpty) {
+    return VideoItem(
+      id: videoId,
+      title: videoId,
+      barcode: videoId,
+      author: '',
+      viewsCount: 0,
+      viewsLabel: '',
+      publishDate: '',
+      timestampDaysAgo: 0,
+      duration: '',
+      sizeLabel: '',
+      resolution: '1080P',
+      category: '离线缓存',
+      tags: const [],
+      company: '',
+      series: '',
+      isVip: false,
+      posterSeed: videoId.hashCode.abs() % 5,
+      sourceId: sourceId,
+    );
+  }
+  return null;
+}
+
+final watchHistoryStoreProvider =
+    NotifierProvider<WatchHistoryStoreNotifier, List<WatchHistoryEntry>>(
+      WatchHistoryStoreNotifier.new,
+    );
+
+/// Interactive watch-later queue.
+class WatchLaterStoreNotifier extends Notifier<List<VideoItem>> {
+  @override
+  List<VideoItem> build() {
+    final repo = ref.watch(historyRepositoryProvider);
+    final ids = repo.loadWatchLaterIds();
+    final byId = ref.watch(videosByIdProvider);
+    final entityStream = repo.watchWatchLaterEntities();
+    if (entityStream != null) {
+      _bindStream<List<WatchLaterEntity>>(ref, entityStream, (entities) {
+        final lookup = ref.read(videosByIdProvider);
+        state = List<VideoItem>.unmodifiable([
+          for (final e in entities)
+            if (lookup[e.videoId] case final catalogVideo?)
+              catalogVideo.copyWith(
+                author: catalogVideo.author.isNotEmpty ? catalogVideo.author : e.author,
+                viewsLabel: catalogVideo.viewsLabel.isNotEmpty
+                    ? catalogVideo.viewsLabel
+                    : e.viewsLabel,
+                duration: catalogVideo.duration.isNotEmpty
+                    ? catalogVideo.duration
+                    : e.duration,
+              )
+            else
+              e.toVideoItem(),
+        ]);
+      });
+    } else {
+      _bindStream<List<String>>(ref, repo.watchWatchLaterIds(), (nextIds) {
+        final lookup = ref.read(videosByIdProvider);
+        state = List<VideoItem>.unmodifiable([for (final id in nextIds) ?lookup[id]]);
+      });
+    }
+    return List<VideoItem>.unmodifiable([for (final id in ids) ?byId[id]]);
+  }
+
+  void _commit(List<VideoItem> next) {
+    state = List<VideoItem>.unmodifiable(next);
+    unawaited(ref.read(historyRepositoryProvider).saveWatchLaterItems(state));
+  }
+
+  void add(VideoItem video) {
+    if (!state.any((v) => v.id == video.id)) _commit([video, ...state]);
+  }
+
+  void addAllByIds(Iterable<String> videoIds) {
+    final byId = ref.read(videosByIdProvider);
+    final existingIds = {for (final video in state) video.id};
+    final additions = <VideoItem>[];
+    for (final id in videoIds) {
+      if (existingIds.contains(id)) continue;
+      final video = byId[id];
+      if (video == null) continue;
+      existingIds.add(id);
+      additions.add(video);
+    }
+    if (additions.isNotEmpty) _commit([...additions, ...state]);
+  }
+
+  void removeBatch(Set<String> videoIds) {
+    final next = state.where((v) => !videoIds.contains(v.id)).toList();
+    if (next.length != state.length) _commit(next);
+  }
+}
+
+final watchLaterStoreProvider =
+    NotifierProvider<WatchLaterStoreNotifier, List<VideoItem>>(WatchLaterStoreNotifier.new);

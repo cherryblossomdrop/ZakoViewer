@@ -1,0 +1,362 @@
+import 'package:flutter/foundation.dart';
+
+/// Hierarchical favorite folder node.
+@immutable
+class FavoriteFolder {
+  const FavoriteFolder({
+    required this.id,
+    required this.parentId,
+    required this.name,
+    required this.createdAt,
+  });
+
+  final String id;
+  final String? parentId;
+  final String name;
+  final String createdAt;
+
+  FavoriteFolder copyWith({
+    String? id,
+    String? parentId,
+    String? name,
+    String? createdAt,
+  }) {
+    return FavoriteFolder(
+      id: id ?? this.id,
+      parentId: parentId ?? this.parentId,
+      name: name ?? this.name,
+      createdAt: createdAt ?? this.createdAt,
+    );
+  }
+}
+
+/// Favorite video reference inside a [FavoriteFolder].
+@immutable
+class FavoriteVideo {
+  const FavoriteVideo({
+    required this.id,
+    required this.folderId,
+    required this.videoId,
+    required this.customTitle,
+    required this.addedAt,
+    this.coverUrl = '',
+    this.duration = '',
+    this.author = '',
+    this.viewsLabel = '',
+    this.isVip = false,
+  });
+
+  final String id;
+  final String folderId;
+  final String videoId;
+  final String customTitle;
+  final String addedAt;
+  final String coverUrl;
+  final String duration;
+  final String author;
+  final String viewsLabel;
+  final bool isVip;
+
+  FavoriteVideo copyWith({
+    String? id,
+    String? folderId,
+    String? videoId,
+    String? customTitle,
+    String? addedAt,
+    String? coverUrl,
+    String? duration,
+    String? author,
+    String? viewsLabel,
+    bool? isVip,
+  }) {
+    return FavoriteVideo(
+      id: id ?? this.id,
+      folderId: folderId ?? this.folderId,
+      videoId: videoId ?? this.videoId,
+      customTitle: customTitle ?? this.customTitle,
+      addedAt: addedAt ?? this.addedAt,
+      coverUrl: coverUrl ?? this.coverUrl,
+      duration: duration ?? this.duration,
+      author: author ?? this.author,
+      viewsLabel: viewsLabel ?? this.viewsLabel,
+      isVip: isVip ?? this.isVip,
+    );
+  }
+}
+
+/// Execution stage of a [DownloadTask].
+enum DownloadTaskPhase {
+  queued,
+  resolving,
+  connecting,
+  downloading,
+  paused,
+  completed,
+  failed,
+}
+
+/// Download task entry for Downloads screen and local cache matching.
+@immutable
+class DownloadTask {
+  const DownloadTask({
+    required this.videoId,
+    required this.title,
+    required this.duration,
+    required this.sizeLabel,
+    required this.savePath,
+    required this.resolution,
+    required this.progress,
+    required this.speedLabel,
+    required this.isCompleted,
+    required this.isPaused,
+    required this.posterSeed,
+    this.coverUrl = '',
+    this.author = '',
+    this.viewsLabel = '',
+    this.totalBytes = 0,
+    this.downloadedBytes = 0,
+    this.status = 'PENDING',
+    this.errorMessage = '',
+    this.cdnUrls = const [],
+    this.sourceId = '',
+    String? quality,
+    this.speedBytesPerSec = 0,
+    DownloadTaskPhase? phase,
+  }) : quality = quality ?? resolution,
+       phase =
+           phase ??
+           (isCompleted
+               ? DownloadTaskPhase.completed
+               : ((status == 'FAILED' ||
+                         status == 'ERROR' ||
+                         errorMessage != '')
+                     ? DownloadTaskPhase.failed
+                     : ((isPaused || status == 'PAUSED')
+                           ? DownloadTaskPhase.paused
+                           : (status == 'DOWNLOADING'
+                                 ? DownloadTaskPhase.downloading
+                                 : DownloadTaskPhase.queued))));
+
+  final String videoId;
+  final String title;
+  final String duration;
+  final String sizeLabel;
+  final String savePath;
+  final String resolution;
+  final double progress;
+  final String speedLabel;
+  final bool isCompleted;
+  final bool isPaused;
+  final int posterSeed;
+  final String coverUrl;
+  final String author;
+  final String viewsLabel;
+  final int totalBytes;
+  final int downloadedBytes;
+  final String status;
+  final String errorMessage;
+  final List<String> cdnUrls;
+  final String sourceId;
+  final String quality;
+  final int speedBytesPerSec;
+  final DownloadTaskPhase phase;
+
+  bool get isError =>
+      !isCompleted &&
+      (status == 'FAILED' || status == 'ERROR' || errorMessage.isNotEmpty);
+
+  DownloadTask copyWith({
+    String? videoId,
+    String? title,
+    String? duration,
+    String? sizeLabel,
+    String? savePath,
+    String? resolution,
+    double? progress,
+    String? speedLabel,
+    bool? isCompleted,
+    bool? isPaused,
+    int? posterSeed,
+    String? coverUrl,
+    String? author,
+    String? viewsLabel,
+    int? totalBytes,
+    int? downloadedBytes,
+    String? status,
+    String? errorMessage,
+    List<String>? cdnUrls,
+    String? sourceId,
+    String? quality,
+    int? speedBytesPerSec,
+    DownloadTaskPhase? phase,
+  }) {
+    final nextQuality = quality ?? (resolution ?? this.quality);
+    final nextResolution = resolution ?? (quality ?? this.resolution);
+    final nextCompleted = isCompleted ?? this.isCompleted;
+    final nextPaused = isPaused ?? this.isPaused;
+    final nextStatus = status ?? this.status;
+    final nextError = errorMessage ?? this.errorMessage;
+    final nextPhase =
+        phase ??
+        (nextCompleted
+            ? DownloadTaskPhase.completed
+            : ((nextStatus == 'FAILED' ||
+                      nextStatus == 'ERROR' ||
+                      nextError.isNotEmpty)
+                  ? DownloadTaskPhase.failed
+                  : ((nextPaused || nextStatus == 'PAUSED')
+                        ? DownloadTaskPhase.paused
+                        : this.phase)));
+    return DownloadTask(
+      videoId: videoId ?? this.videoId,
+      title: title ?? this.title,
+      duration: duration ?? this.duration,
+      sizeLabel: sizeLabel ?? this.sizeLabel,
+      savePath: savePath ?? this.savePath,
+      resolution: nextResolution,
+      progress: progress ?? this.progress,
+      speedLabel: speedLabel ?? this.speedLabel,
+      isCompleted: nextCompleted,
+      isPaused: nextPaused,
+      posterSeed: posterSeed ?? this.posterSeed,
+      coverUrl: coverUrl ?? this.coverUrl,
+      author: author ?? this.author,
+      viewsLabel: viewsLabel ?? this.viewsLabel,
+      totalBytes: totalBytes ?? this.totalBytes,
+      downloadedBytes: downloadedBytes ?? this.downloadedBytes,
+      status: nextStatus,
+      errorMessage: nextError,
+      cdnUrls: cdnUrls ?? this.cdnUrls,
+      sourceId: sourceId ?? this.sourceId,
+      quality: nextQuality,
+      speedBytesPerSec: speedBytesPerSec ?? this.speedBytesPerSec,
+      phase: nextPhase,
+    );
+  }
+}
+
+/// Immutable structural index of completed downloads (`videoId -> task`).
+@immutable
+class CompletedDownloadsIndex {
+  CompletedDownloadsIndex(Map<String, DownloadTask> byVideoId)
+    : byVideoId = Map.unmodifiable(byVideoId);
+
+  final Map<String, DownloadTask> byVideoId;
+
+  bool contains(String videoId) => byVideoId.containsKey(videoId);
+
+  DownloadTask? operator [](String videoId) => byVideoId[videoId];
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    if (other is! CompletedDownloadsIndex) return false;
+    if (byVideoId.length != other.byVideoId.length) return false;
+    for (final entry in byVideoId.entries) {
+      final otherTask = other.byVideoId[entry.key];
+      if (otherTask == null) return false;
+      final t = entry.value;
+      if (t.videoId != otherTask.videoId ||
+          t.savePath != otherTask.savePath ||
+          t.sizeLabel != otherTask.sizeLabel ||
+          t.totalBytes != otherTask.totalBytes ||
+          t.coverUrl != otherTask.coverUrl ||
+          t.author != otherTask.author ||
+          t.viewsLabel != otherTask.viewsLabel ||
+          t.resolution != otherTask.resolution ||
+          t.duration != otherTask.duration ||
+          t.title != otherTask.title ||
+          t.isCompleted != otherTask.isCompleted) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    byVideoId.length,
+    Object.hashAllUnordered([
+      for (final t in byVideoId.values)
+        Object.hash(
+          t.videoId,
+          t.savePath,
+          t.sizeLabel,
+          t.totalBytes,
+          t.coverUrl,
+          t.author,
+          t.viewsLabel,
+          t.resolution,
+          t.duration,
+          t.title,
+          t.isCompleted,
+        ),
+    ]),
+  );
+}
+
+/// Watch history entry grouped by `dayBucket` ('今天' | '昨天' | '更早').
+@immutable
+class WatchHistoryEntry {
+  const WatchHistoryEntry({
+    required this.videoId,
+    required this.title,
+    required this.duration,
+    required this.progressLabel,
+    required this.dayBucket,
+    required this.watchedAt,
+    required this.posterSeed,
+    this.coverUrl = '',
+    this.author = '',
+    this.viewsLabel = '',
+    this.isVip = false,
+    this.playbackPositionMs = 0,
+    this.totalDurationMs = 0,
+  });
+
+  final String videoId;
+  final String title;
+  final String duration;
+  final String progressLabel;
+  final String dayBucket;
+  final String watchedAt;
+  final int posterSeed;
+  final String coverUrl;
+  final String author;
+  final String viewsLabel;
+  final bool isVip;
+  final int playbackPositionMs;
+  final int totalDurationMs;
+
+  WatchHistoryEntry copyWith({
+    String? videoId,
+    String? title,
+    String? duration,
+    String? progressLabel,
+    String? dayBucket,
+    String? watchedAt,
+    int? posterSeed,
+    String? coverUrl,
+    String? author,
+    String? viewsLabel,
+    bool? isVip,
+    int? playbackPositionMs,
+    int? totalDurationMs,
+  }) {
+    return WatchHistoryEntry(
+      videoId: videoId ?? this.videoId,
+      title: title ?? this.title,
+      duration: duration ?? this.duration,
+      progressLabel: progressLabel ?? this.progressLabel,
+      dayBucket: dayBucket ?? this.dayBucket,
+      watchedAt: watchedAt ?? this.watchedAt,
+      posterSeed: posterSeed ?? this.posterSeed,
+      coverUrl: coverUrl ?? this.coverUrl,
+      author: author ?? this.author,
+      viewsLabel: viewsLabel ?? this.viewsLabel,
+      isVip: isVip ?? this.isVip,
+      playbackPositionMs: playbackPositionMs ?? this.playbackPositionMs,
+      totalDurationMs: totalDurationMs ?? this.totalDurationMs,
+    );
+  }
+}

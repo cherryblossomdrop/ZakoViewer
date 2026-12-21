@@ -176,8 +176,10 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                   children: [
                     ZakoProfileBrandHeader(
                       appName: 'ZakoViewer',
-                      versionSubtitle: '轻量化媒体播放器 v$kAppVersionName',
-                      librarySubtitle: isArticleMode ? '本地与在线内容库' : '本地与在线媒体库',
+                      versionBadge: 'v$kAppVersionName',
+                      subtitle: isArticleMode
+                          ? '轻量化媒体播放器 · 本地与在线内容库'
+                          : '轻量化媒体播放器 · 本地与在线媒体库',
                     ),
                     SizedBox(height: tokens.sectionGap),
                     ZakoProfileMetricsCard(title: '片库概览', metrics: metrics),

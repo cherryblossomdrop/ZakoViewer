@@ -213,7 +213,7 @@ void main() {
       await tester.tap(find.text('我的'));
       await tester.pumpAndSettle();
       expect(find.text('ZakoViewer'), findsOneWidget);
-      expect(find.text('本地与在线内容库'), findsOneWidget);
+      expect(find.text('轻量化媒体播放器 · 本地与在线内容库'), findsOneWidget);
       expect(find.text('片库概览'), findsOneWidget);
       for (final metric in ['阅读历史', '资讯书签', '离线下载']) {
         expect(find.text(metric), findsOneWidget);

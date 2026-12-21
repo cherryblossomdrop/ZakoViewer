@@ -25,6 +25,7 @@ class ZakoSettingsItem {
     required this.icon,
     required this.title,
     this.subtitle,
+    this.subtitleMaxLines,
     this.trailingText,
     this.onTap,
     this.onLongPress,
@@ -33,24 +34,56 @@ class ZakoSettingsItem {
   final IconData icon;
   final String title;
   final String? subtitle;
+  final int? subtitleMaxLines;
   final String? trailingText;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
 }
 
-/// Brand header displaying the real app icon asset with lightweight metadata.
+/// Compact translucent capsule shared by header badge, source count & row pills.
+class _ProfileStatusPill extends StatelessWidget {
+  const _ProfileStatusPill({
+    required this.text,
+    required this.horizontalPadding,
+    required this.verticalPadding,
+    this.textStyle,
+  });
+
+  final String text;
+  final double horizontalPadding;
+  final double verticalPadding;
+  final TextStyle? textStyle;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: tokens.statusPillBgColor,
+        borderRadius: BorderRadius.circular(tokens.pillRadius),
+        border: Border.all(color: tokens.statusPillBorderColor, width: tokens.borderWidth),
+      ),
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: horizontalPadding, vertical: verticalPadding),
+        child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: textStyle),
+      ),
+    );
+  }
+}
+
+/// Brand header displaying the circular app icon with a frosted glass ring.
 class ZakoProfileBrandHeader extends StatelessWidget {
   const ZakoProfileBrandHeader({
     super.key,
     required this.appName,
-    required this.versionSubtitle,
-    required this.librarySubtitle,
+    required this.versionBadge,
+    required this.subtitle,
     this.iconAssetPath = 'logo.png',
   });
 
   final String appName;
-  final String versionSubtitle;
-  final String librarySubtitle;
+  final String versionBadge;
+  final String subtitle;
   final String iconAssetPath;
 
   @override
@@ -59,43 +92,41 @@ class ZakoProfileBrandHeader extends StatelessWidget {
     final icons = AppIcons.of(context);
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final iconSize = (tokens.iconEmptyState + tokens.sm).clamp(52.0, 56.0);
-    final outerRadius = BorderRadius.circular(tokens.cardRadius);
-    final innerRadius = BorderRadius.circular(
-      (tokens.cardRadius - tokens.borderWidth).clamp(0.0, tokens.cardRadius),
-    );
+    final isDark = theme.brightness == Brightness.dark;
+    final outerDiameter = (tokens.iconEmptyState + tokens.lg).clamp(60.0, 64.0);
+    const ringWidth = 3.0;
+    final innerDiameter = outerDiameter - ringWidth * 2;
+    final ringColor = Colors.white.withValues(alpha: isDark ? 0.16 : 0.85);
+    final glowColor = colorScheme.primary.withValues(alpha: isDark ? 0.18 : 0.15);
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         DecoratedBox(
           decoration: BoxDecoration(
-            borderRadius: outerRadius,
-            border: Border.all(
-              color: tokens.dividerColor,
-              width: tokens.borderWidth,
-            ),
+            shape: BoxShape.circle,
+            color: ringColor,
             boxShadow: [
               BoxShadow(
-                color: colorScheme.shadow.withValues(alpha: 0.08),
-                blurRadius: tokens.sm,
+                color: glowColor,
+                blurRadius: 16,
                 blurStyle: BlurStyle.outer,
+                offset: Offset.zero,
               ),
             ],
           ),
           child: Padding(
-            padding: EdgeInsets.all(tokens.borderWidth),
-            child: ClipRRect(
-              borderRadius: innerRadius,
+            padding: const EdgeInsets.all(ringWidth),
+            child: ClipOval(
               child: Image.asset(
                 iconAssetPath,
-                width: iconSize,
-                height: iconSize,
+                width: innerDiameter,
+                height: innerDiameter,
                 fit: BoxFit.cover,
                 filterQuality: FilterQuality.medium,
                 errorBuilder: (context, error, stackTrace) => Container(
-                  width: iconSize,
-                  height: iconSize,
+                  width: innerDiameter,
+                  height: innerDiameter,
                   color: tokens.controlFillColor,
                   alignment: Alignment.center,
                   child: Icon(
@@ -114,26 +145,34 @@ class ZakoProfileBrandHeader extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                appName,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.titleLarge?.copyWith(
-                  fontWeight: tokens.headingWeight,
-                ),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Flexible(
+                    child: Text(
+                      appName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        fontWeight: tokens.headingWeight,
+                      ),
+                    ),
+                  ),
+                  SizedBox(width: tokens.sm),
+                  _ProfileStatusPill(
+                    text: versionBadge,
+                    horizontalPadding: tokens.sm,
+                    verticalPadding: tokens.xxs,
+                    textStyle: theme.textTheme.labelSmall?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
               ),
-              SizedBox(height: tokens.xxs),
+              SizedBox(height: tokens.xs),
               Text(
-                versionSubtitle,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                ),
-              ),
-              SizedBox(height: tokens.xxs),
-              Text(
-                librarySubtitle,
+                subtitle,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.bodySmall?.copyWith(
@@ -171,10 +210,7 @@ class ZakoProfileMetricsCard extends StatelessWidget {
       borderWidth: tokens.borderWidth,
       borderColor: tokens.glassCardBorderColor,
       shadows: tokens.glassCardShadows,
-      padding: EdgeInsets.symmetric(
-        horizontal: tokens.lg,
-        vertical: tokens.md,
-      ),
+      padding: EdgeInsets.symmetric(horizontal: tokens.lg, vertical: tokens.lg),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -183,12 +219,9 @@ class ZakoProfileMetricsCard extends StatelessWidget {
             title,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.labelLarge?.copyWith(
-              color: colorScheme.onSurfaceVariant,
-              fontWeight: tokens.emphasisWeight,
-            ),
+            style: theme.textTheme.labelLarge?.copyWith(color: colorScheme.onSurfaceVariant, fontWeight: tokens.emphasisWeight),
           ),
-          SizedBox(height: tokens.sm),
+          SizedBox(height: tokens.md),
           IntrinsicHeight(
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -249,20 +282,13 @@ class _ProfileMetricCellState extends State<_ProfileMetricCell> {
           child: InkWell(
             onTap: widget.item.onTap,
             borderRadius: radius,
-            splashColor: colorScheme.primary.withValues(
-              alpha: tokens.inkSplashOpacity,
-            ),
-            highlightColor: colorScheme.primary.withValues(
-              alpha: tokens.inkSplashOpacity * 0.6,
-            ),
+            splashColor: colorScheme.primary.withValues(alpha: tokens.inkSplashOpacity),
+            highlightColor: colorScheme.primary.withValues(alpha: tokens.inkSplashOpacity * 0.6),
             hoverColor: tokens.transparent,
             child: ConstrainedBox(
               constraints: BoxConstraints(minHeight: tokens.minTapTarget),
               child: Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: tokens.xs,
-                  vertical: tokens.sm,
-                ),
+                padding: EdgeInsets.symmetric(horizontal: tokens.xs, vertical: tokens.md),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   mainAxisSize: MainAxisSize.min,
@@ -272,20 +298,20 @@ class _ProfileMetricCellState extends State<_ProfileMetricCell> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       textAlign: TextAlign.center,
-                      style: theme.textTheme.headlineSmall?.copyWith(
-                        fontWeight: tokens.headingWeight,
+                      style: theme.textTheme.headlineMedium?.copyWith(
+                        fontSize: ((theme.textTheme.headlineMedium?.fontSize ?? 28.0) - 1.0).clamp(26.0, 28.0),
+                        height: 1.15,
+                        fontWeight: FontWeight.w700,
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
-                    SizedBox(height: tokens.xs),
+                    SizedBox(height: tokens.compact),
                     Text(
                       widget.item.label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       textAlign: TextAlign.center,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                      ),
+                      style: theme.textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
                     ),
                   ],
                 ),
@@ -324,10 +350,7 @@ class ZakoProfileSourceStatusCard extends StatelessWidget {
       borderWidth: tokens.borderWidth,
       borderColor: tokens.glassCardBorderColor,
       shadows: tokens.glassCardShadows,
-      padding: EdgeInsets.symmetric(
-        horizontal: tokens.lg,
-        vertical: tokens.md,
-      ),
+      padding: EdgeInsets.symmetric(horizontal: tokens.lg, vertical: tokens.lg),
       onTap: onManageTap,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
@@ -352,26 +375,12 @@ class ZakoProfileSourceStatusCard extends StatelessWidget {
                   ),
                 ),
                 SizedBox(height: tokens.xs),
-                Container(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: tokens.sm,
-                    vertical: tokens.xxs,
-                  ),
-                  decoration: BoxDecoration(
-                    color: tokens.statusPillBgColor,
-                    borderRadius: BorderRadius.circular(tokens.pillRadius),
-                    border: Border.all(
-                      color: tokens.statusPillBorderColor,
-                      width: tokens.borderWidth,
-                    ),
-                  ),
-                  child: Text(
-                    '已启用 $enabledPluginCount 个插件',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
-                    ),
+                _ProfileStatusPill(
+                  text: '已启用 $enabledPluginCount 个插件',
+                  horizontalPadding: tokens.sm,
+                  verticalPadding: tokens.xxs,
+                  textStyle: theme.textTheme.labelSmall?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
                   ),
                 ),
               ],
@@ -384,6 +393,9 @@ class ZakoProfileSourceStatusCard extends StatelessWidget {
             trailingIcon: true,
             variant: ZakoButtonVariant.outlined,
             compact: true,
+            backgroundColor: tokens.statusPillBgColor,
+            foregroundColor: colorScheme.onSurface,
+            borderColor: tokens.statusPillBorderColor,
             borderRadius: BorderRadius.circular(tokens.pillRadius),
             onPressed: onManageTap,
           ),
@@ -476,9 +488,16 @@ class _SettingsGroupRowState extends State<_SettingsGroupRow> {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final isInteractive = item.onTap != null || item.onLongPress != null;
+    final hasSubtitle = item.subtitle != null && item.subtitle!.isNotEmpty;
+    final verticalPadding = hasSubtitle ? tokens.md : tokens.lg;
+    final minRowHeight = hasSubtitle
+        ? tokens.minTapTarget
+        : (tokens.isFluent ? 56.0 : 58.0);
 
-    final rowContent = Padding(
-      padding: EdgeInsets.symmetric(horizontal: tokens.lg, vertical: tokens.md),
+    final rowContent = Container(
+      constraints: BoxConstraints(minHeight: minRowHeight),
+      alignment: Alignment.centerLeft,
+      padding: EdgeInsets.symmetric(horizontal: tokens.lg, vertical: verticalPadding),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final maxTrailingWidth = constraints.maxWidth.isFinite
@@ -503,11 +522,14 @@ class _SettingsGroupRowState extends State<_SettingsGroupRow> {
                         fontWeight: tokens.emphasisWeight,
                       ),
                     ),
-                    if (item.subtitle != null &&
-                        item.subtitle!.isNotEmpty) ...[
+                    if (hasSubtitle) ...[
                       SizedBox(height: tokens.xxs),
                       Text(
                         item.subtitle!,
+                        maxLines: item.subtitleMaxLines,
+                        overflow: item.subtitleMaxLines != null
+                            ? TextOverflow.ellipsis
+                            : null,
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colorScheme.onSurfaceVariant,
                         ),
@@ -521,29 +543,13 @@ class _SettingsGroupRowState extends State<_SettingsGroupRow> {
                 SizedBox(width: tokens.sm),
                 ConstrainedBox(
                   constraints: BoxConstraints(maxWidth: maxTrailingWidth),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: tokens.statusPillBgColor,
-                      borderRadius: BorderRadius.circular(tokens.pillRadius),
-                      border: Border.all(
-                        color: tokens.statusPillBorderColor,
-                        width: tokens.borderWidth,
-                      ),
-                    ),
-                    child: Padding(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: tokens.intermediate,
-                        vertical: (tokens.xxs + tokens.xs) / 2,
-                      ),
-                      child: Text(
-                        item.trailingText!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
+                  child: _ProfileStatusPill(
+                    text: item.trailingText!,
+                    horizontalPadding: tokens.intermediate,
+                    verticalPadding: (tokens.xxs + tokens.xs) / 2,
+                    textStyle: theme.textTheme.labelMedium?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w500,
                     ),
                   ),
                 ),

@@ -131,7 +131,8 @@ class _SettingsHubPageState extends ConsumerState<SettingsHubPage> {
               ZakoSettingsItem(
                 icon: icons.dataSource,
                 title: '插件管理',
-                subtitle: '插件启停、数据源切换与线路选优',
+                subtitle: '插件启停、数据源与线路',
+                subtitleMaxLines: 1,
                 trailingText: '已启用 $effectiveEnabledPluginCount 个',
                 onTap: () => context.push('/settings/datasource'),
               ),

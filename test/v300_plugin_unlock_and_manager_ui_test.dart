@@ -14,6 +14,7 @@ import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
 import 'package:zako_viewer/features/settings/settings_api.dart';
 import 'package:zako_viewer/shared/widgets/zako_button.dart';
+import 'package:zako_viewer/shared/widgets/zako_profile_widgets.dart';
 import 'package:zako_viewer/shared/widgets/zako_toast.dart';
 
 Uint8List _buildPluginBytes({
@@ -755,12 +756,34 @@ function getArticleDetail() { return null; }
       expect((logoImage.image as AssetImage).assetName, 'logo.png');
 
       // Locked gate hides source status card & plugin manager button.
+      expect(
+        find.descendant(
+          of: find.byType(ZakoProfileBrandHeader),
+          matching: find.byType(ClipOval),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(ZakoProfileBrandHeader),
+          matching: find.text('v$kAppVersionName'),
+        ),
+        findsOneWidget,
+      );
       expect(find.text('ZakoViewer'), findsOneWidget);
-      expect(find.text('轻量化媒体播放器 v$kAppVersionName'), findsOneWidget);
-      expect(find.text('本地与在线媒体库'), findsOneWidget);
+      expect(find.text('轻量化媒体播放器 · 本地与在线媒体库'), findsOneWidget);
       expect(find.text('片库概览'), findsOneWidget);
       expect(find.text('当前数据源 · Alpha 视频'), findsNothing);
       expect(find.text('插件管理'), findsNothing);
+
+      // Single-line ZakoSettingsItem row height stays generous (>= 56dp).
+      final appearanceRow = tester.getSize(
+        find.ancestor(
+          of: find.text('外观风格'),
+          matching: find.byType(InkWell),
+        ).first,
+      );
+      expect(appearanceRow.height, greaterThanOrEqualTo(56.0));
 
       // Async cache size measured from temp file & displayed on 清理缓存 row.
       await tester.scrollUntilVisible(find.text('清理缓存'), 200);

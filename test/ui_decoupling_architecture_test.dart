@@ -604,10 +604,16 @@ void main() {
     expect(divider.indent, inInclusiveRange(52.0, 56.0));
     expect(divider.endIndent, 16.0);
 
+    expect(AppIcons.material.log, Icons.terminal_rounded);
+    expect(AppIcons.fluent.log, isNot(AppIcons.material.log));
     container.read(settingsProvider.notifier).unlockExternalPlugins();
     await tester.pump(const Duration(milliseconds: 60));
     expect(find.text('插件管理'), findsOneWidget);
-    expect(find.text('插件启停、数据源切换与线路选优'), findsOneWidget);
+    expect(find.text('插件启停、数据源与线路'), findsOneWidget);
+    expect(
+      tester.getSize(find.text('插件启停、数据源与线路')).height,
+      lessThanOrEqualTo(24.0),
+    );
     expect(find.text('已启用 1 个'), findsOneWidget);
 
     await tester.scrollUntilVisible(find.text('清理缓存'), 200);
@@ -641,6 +647,12 @@ void main() {
           ..physicalSize = size;
         await tester.pump(const Duration(milliseconds: 260));
         expect(find.byType(SettingsHubPage), findsOneWidget);
+        if (size.width == 360) {
+          expect(
+            tester.getSize(find.text('插件启停、数据源与线路')).height,
+            lessThanOrEqualTo(24.0),
+          );
+        }
         expect(
           find.byKey(ZakoAmbientHaloBackdrop.backdropLayerKey),
           style == AppVisualStyle.material3 ? findsOneWidget : findsNothing,

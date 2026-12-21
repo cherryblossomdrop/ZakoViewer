@@ -18,6 +18,7 @@ class ZakoButton extends StatefulWidget {
     this.expand = false,
     this.foregroundColor,
     this.backgroundColor,
+    this.borderColor,
     this.borderRadius,
   });
 
@@ -30,6 +31,7 @@ class ZakoButton extends StatefulWidget {
   final bool expand;
   final Color? foregroundColor;
   final Color? backgroundColor;
+  final Color? borderColor;
   final BorderRadius? borderRadius;
 
   @override
@@ -49,38 +51,43 @@ class _ZakoButtonState extends State<ZakoButton> {
 
     final Color defaultBgColor;
     final Color defaultFgColor;
-    final Color? borderColor;
-    final double borderWidth;
+    final Color? defaultBorderColor;
+    final double defaultBorderWidth;
 
     switch (widget.variant) {
       case ZakoButtonVariant.filled:
         defaultBgColor = colorScheme.primary;
         defaultFgColor = colorScheme.onPrimary;
-        borderColor = null;
-        borderWidth = 0.0;
+        defaultBorderColor = null;
+        defaultBorderWidth = 0.0;
       case ZakoButtonVariant.tonal:
         defaultBgColor = tokens.filterTonalBgColor;
         defaultFgColor = tokens.filterTonalFgColor;
-        borderColor = tokens.controlBorderWidth > 0 ? tokens.borderColor : null;
-        borderWidth = tokens.controlBorderWidth;
+        defaultBorderColor =
+            tokens.controlBorderWidth > 0 ? tokens.borderColor : null;
+        defaultBorderWidth = tokens.controlBorderWidth;
       case ZakoButtonVariant.outlined:
         defaultBgColor = tokens.controlFillColor;
         defaultFgColor = colorScheme.onSurface;
-        borderColor = tokens.controlBorderWidth > 0
+        defaultBorderColor = tokens.controlBorderWidth > 0
             ? tokens.borderColor
             : colorScheme.outline;
-        borderWidth = tokens.borderWidth;
+        defaultBorderWidth = tokens.borderWidth;
       case ZakoButtonVariant.ghost:
         defaultBgColor = colorScheme.surface.withValues(alpha: 0);
         defaultFgColor = colorScheme.primary;
-        borderColor = null;
-        borderWidth = 0.0;
+        defaultBorderColor = null;
+        defaultBorderWidth = 0.0;
       case ZakoButtonVariant.danger:
         defaultBgColor = tokens.dangerColor;
         defaultFgColor = tokens.onDangerColor;
-        borderColor = null;
-        borderWidth = 0.0;
+        defaultBorderColor = null;
+        defaultBorderWidth = 0.0;
     }
+
+    final resolvedBorderColor = widget.borderColor ?? defaultBorderColor;
+    final resolvedBorderWidth =
+        widget.borderColor != null ? tokens.borderWidth : defaultBorderWidth;
 
     final baseBg = widget.backgroundColor ?? defaultBgColor;
     final fgColor = widget.foregroundColor ?? defaultFgColor;
@@ -150,8 +157,11 @@ class _ZakoButtonState extends State<ZakoButton> {
         decoration: BoxDecoration(
           color: resolvedBg,
           borderRadius: radius,
-          border: borderColor != null && borderWidth > 0
-              ? Border.all(color: borderColor, width: borderWidth)
+          border: resolvedBorderColor != null && resolvedBorderWidth > 0
+              ? Border.all(
+                  color: resolvedBorderColor,
+                  width: resolvedBorderWidth,
+                )
               : null,
         ),
         child: ClipRRect(

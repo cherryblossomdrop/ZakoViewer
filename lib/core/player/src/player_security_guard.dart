@@ -74,9 +74,14 @@ class PlayerSecurityGuard {
     final expectedToken = _trustedProxySessions[uri.port];
     if (expectedToken == null || expectedToken.isEmpty) return false;
     final segments = uri.pathSegments;
-    if (segments.length != 2 || segments.first != 'stream' || segments[1].isEmpty) {
-      return false;
-    }
+    final isStream = segments.length == 2 &&
+        segments.first == 'stream' &&
+        segments[1].isNotEmpty;
+    final isHls = segments.length == 3 &&
+        segments.first == 'hls' &&
+        segments[1].isNotEmpty &&
+        segments[2].isNotEmpty;
+    if (!isStream && !isHls) return false;
     return uri.queryParameters['token'] == expectedToken;
   }
 
@@ -248,6 +253,28 @@ class PlayerSecurityGuard {
     required CancelToken cancelToken,
     bool allowLoopbackForTest = false,
   }) async {
+    final result = await openGuardedStreamWithFinalUrl(
+      dio: dio,
+      method: method,
+      url: url,
+      headers: headers,
+      cancelToken: cancelToken,
+      allowLoopbackForTest: allowLoopbackForTest,
+    );
+    return result.response;
+  }
+
+  /// Streams an upstream proxy node while returning both the response and the
+  /// post-redirect [finalUrl] (needed for relative HLS playlist URI resolution).
+  static Future<({Response<ResponseBody> response, Uri finalUrl})>
+  openGuardedStreamWithFinalUrl({
+    required Dio dio,
+    required String method,
+    required String url,
+    required Map<String, String> headers,
+    required CancelToken cancelToken,
+    bool allowLoopbackForTest = false,
+  }) async {
     var currentUri = JsNetworkGuard.validateDownstreamUrl(
       url,
       allowLoopbackForTest: allowLoopbackForTest,
@@ -270,12 +297,12 @@ class PlayerSecurityGuard {
       );
       final status = resp.statusCode ?? 0;
       if (!_kRedirectStatuses.contains(status)) {
-        return resp;
+        return (response: resp, finalUrl: currentUri);
       }
       final location = resp.headers.value('location')?.trim() ?? '';
       await resp.data?.stream.drain<void>().catchError((_) {});
       if (location.isEmpty) {
-        return resp;
+        return (response: resp, finalUrl: currentUri);
       }
       if (hop >= maxRedirects) {
         throw const JsSecurityViolationException(
@@ -288,10 +315,11 @@ class PlayerSecurityGuard {
         nextRaw,
         allowLoopbackForTest: allowLoopbackForTest,
       );
-      if (nextUri.host != currentUri.host) {
-        currentHeaders.removeWhere(
-          (k, _) => k.toLowerCase() == 'authorization',
-        );
+      if (nextUri.host.toLowerCase() != currentUri.host.toLowerCase()) {
+        currentHeaders.removeWhere((k, _) {
+          final lower = k.toLowerCase();
+          return lower == 'authorization' || lower == 'cookie';
+        });
       }
       if (status == 303) currentMethod = 'GET';
       currentUri = nextUri;

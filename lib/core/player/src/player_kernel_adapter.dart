@@ -75,6 +75,8 @@ class PlayerKernelSessionController implements AudioExcludableSession {
       sessionId: sessionId,
       videoId: _videoId,
       onLog: onLog,
+      onStartupPlaybackFailure: (reason) =>
+          _callbacks?.onStartupPlaybackFailure?.call(reason),
     );
     _subs.addAll([
       kernel.positionStream.listen(_handlePosition),
@@ -117,6 +119,7 @@ class PlayerKernelSessionController implements AudioExcludableSession {
   int _openGeneration = 0;
   bool _audioExcluded = false;
   bool _usesProxy = false;
+  bool _proxyListenerAttached = false;
   bool _opened = false;
   bool _openCompleted = false;
   bool _hasValidDuration = false;
@@ -285,7 +288,18 @@ class PlayerKernelSessionController implements AudioExcludableSession {
     _isPlaying = autoPlay;
     final streamType = source.isLocalFile
         ? 'local'
-        : (source.uriOrPath.toLowerCase().contains('.m3u8') ? 'hls' : 'direct');
+        : ((source.uriOrPath.toLowerCase().contains('.m3u8') ||
+                (source.selectedNode?.url.toLowerCase().contains('.m3u8') ?? false))
+            ? 'hls'
+            : 'direct');
+    _detachProxyListener();
+    if (_usesProxy && !source.isLocalFile) {
+      _streamProxy.addSegmentStatusListener(
+        _videoId,
+        _diagnostics.reportProxySegmentStatus,
+      );
+      _proxyListenerAttached = true;
+    }
     final targetForHost = source.selectedNode?.url.isNotEmpty == true
         ? source.selectedNode!.url
         : source.uriOrPath;
@@ -360,8 +374,18 @@ class PlayerKernelSessionController implements AudioExcludableSession {
     return true;
   }
 
+  void _detachProxyListener() {
+    if (!_proxyListenerAttached) return;
+    _proxyListenerAttached = false;
+    _streamProxy.removeSegmentStatusListener(
+      _videoId,
+      _diagnostics.reportProxySegmentStatus,
+    );
+  }
+
   void resetOpenedFlag() {
     _openGeneration++;
+    _detachProxyListener();
     _opened = false;
     _openCompleted = false;
     _hasValidDuration = false;
@@ -429,6 +453,7 @@ class PlayerKernelSessionController implements AudioExcludableSession {
     if (_disposed) return;
     _disposed = true;
     _openGeneration++;
+    _detachProxyListener();
     _diagnostics.dispose();
     _coordinator?.unregisterSession(sessionId);
     _callbacks = null;

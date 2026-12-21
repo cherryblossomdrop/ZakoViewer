@@ -11,8 +11,12 @@ const String kGithubLatestReleaseApiUrl =
     'https://api.github.com/repos/cherryblossomdrop/ZakoViewer/releases/latest';
 const String kGithubLatestReleaseHtmlUrl =
     'https://github.com/cherryblossomdrop/ZakoViewer/releases/latest';
+const String _kFallbackReleaseNotes =
+    '当前处于限流降级通道，完整更新日志请前往发布页查看';
 
 final RegExp _kDigitsOnlyRe = RegExp(r'^\d+$');
+final RegExp _kReleaseTagPathRe = RegExp(r'/releases/tag/([^/?#]+)');
+const Set<int> _kWebRedirectStatuses = {301, 302, 303, 307, 308};
 
 /// Strips whitespace, leading `v`/`V`, and `+build` metadata from a version string.
 String normalizeVersionTag(String raw) {
@@ -149,6 +153,7 @@ class AppUpdateService {
     TargetPlatform? targetPlatform,
     this.timeout = const Duration(seconds: 8),
     this.endpointUrl = kGithubLatestReleaseApiUrl,
+    this.fallbackHtmlUrl = kGithubLatestReleaseHtmlUrl,
     this.onLog,
   }) : _targetPlatform = targetPlatform ?? defaultTargetPlatform;
 
@@ -156,7 +161,11 @@ class AppUpdateService {
   final TargetPlatform _targetPlatform;
   final Duration timeout;
   final String endpointUrl;
+  final String fallbackHtmlUrl;
   final void Function(String level, String tag, String message)? onLog;
+
+  String? _cachedEtag;
+  Map<String, Object?>? _cachedReleasePayload;
 
   void _log(String level, String message) =>
       onLog?.call(level, 'AppUpdate', message);
@@ -179,15 +188,18 @@ class AppUpdateService {
         'ZakoViewer/$normalizedCurrent (Flutter; ${_targetPlatform.name})';
 
     try {
+      final requestHeaders = <String, String>{
+        'Accept': 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28',
+        'User-Agent': userAgent,
+        if (_cachedEtag != null && _cachedEtag!.isNotEmpty)
+          'If-None-Match': _cachedEtag!,
+      };
       final response = await _dio
           .get<Object?>(
             endpointUrl,
             options: Options(
-              headers: {
-                'Accept': 'application/vnd.github+json',
-                'X-GitHub-Api-Version': '2022-11-28',
-                'User-Agent': userAgent,
-              },
+              headers: requestHeaders,
               sendTimeout: timeout,
               receiveTimeout: timeout,
               responseType: ResponseType.json,
@@ -197,10 +209,30 @@ class AppUpdateService {
           .timeout(timeout);
 
       final statusCode = response.statusCode ?? 0;
+      if (statusCode == 304 && _cachedReleasePayload != null) {
+        _log('DEBUG', 'GitHub API 304 Not Modified; reusing cached release payload');
+        return _evaluateApiPayload(
+          data: _cachedReleasePayload!,
+          currentVersion: currentVersion,
+          normalizedCurrent: normalizedCurrent,
+          ignoredVersion: ignoredVersion,
+          respectIgnored: respectIgnored,
+          silent: silent,
+        );
+      }
       if (statusCode == 403 || statusCode == 429) {
-        const msg = '检查更新请求受限，请稍后再试';
-        _log(silent ? 'DEBUG' : 'WARN', 'GitHub rate limit HTTP $statusCode');
-        return const AppUpdateCheckResult.error(msg);
+        _log(
+          silent ? 'DEBUG' : 'WARN',
+          'GitHub API HTTP $statusCode, fallback=web_redirect',
+        );
+        return await _checkViaWebRedirectFallback(
+          userAgent: userAgent,
+          currentVersion: currentVersion,
+          normalizedCurrent: normalizedCurrent,
+          ignoredVersion: ignoredVersion,
+          respectIgnored: respectIgnored,
+          silent: silent,
+        );
       }
       if (statusCode != 200) {
         final msg = '检查更新失败 (HTTP $statusCode)';
@@ -214,54 +246,23 @@ class AppUpdateService {
         _log(silent ? 'DEBUG' : 'WARN', msg);
         return const AppUpdateCheckResult.error(msg);
       }
-
-      if (data['draft'] == true || data['prerelease'] == true) {
-        _log('DEBUG', 'Skipping draft or prerelease entry');
-        return const AppUpdateCheckResult.upToDate();
+      final payload = <String, Object?>{
+        for (final entry in data.entries) entry.key.toString(): entry.value,
+      };
+      final etag = response.headers.value('etag')?.trim();
+      if (etag != null && etag.isNotEmpty) {
+        _cachedEtag = etag;
+        _cachedReleasePayload = payload;
       }
 
-      final tagName = (data['tag_name'] ?? '').toString().trim();
-      final remoteVersion = normalizeVersionTag(tagName);
-      if (remoteVersion.isEmpty) {
-        const msg = '未解析到远端版本号';
-        _log(silent ? 'DEBUG' : 'WARN', msg);
-        return const AppUpdateCheckResult.error(msg);
-      }
-
-      if (compareSemVer(remoteVersion, currentVersion) <= 0) {
-        _log('INFO', 'Already up to date (remote=$remoteVersion, current=$normalizedCurrent)');
-        return const AppUpdateCheckResult.upToDate();
-      }
-
-      final rawHtmlUrl = (data['html_url'] ?? '').toString().trim();
-      final htmlUrl = _isHttpsUrl(rawHtmlUrl)
-          ? rawHtmlUrl
-          : kGithubLatestReleaseHtmlUrl;
-      final assetUrl = _pickPlatformAssetUrl(data['assets']);
-      final body = (data['body'] ?? '').toString().trim();
-      final publishedAt = (data['published_at'] ?? '').toString().trim();
-
-      final info = AppUpdateInfo(
-        version: remoteVersion,
-        releaseNotes: body,
-        htmlUrl: htmlUrl,
-        assetUrl: assetUrl,
-        publishedAt: publishedAt,
+      return _evaluateApiPayload(
+        data: payload,
+        currentVersion: currentVersion,
+        normalizedCurrent: normalizedCurrent,
+        ignoredVersion: ignoredVersion,
+        respectIgnored: respectIgnored,
+        silent: silent,
       );
-
-      final cleanIgnored = ignoredVersion?.trim() ?? '';
-      if (respectIgnored &&
-          cleanIgnored.isNotEmpty &&
-          compareSemVer(info.version, cleanIgnored) == 0) {
-        _log('INFO', 'Skipping ignored update version v${info.version}');
-        return AppUpdateCheckResult.ignored(info);
-      }
-
-      _log(
-        'INFO',
-        'Update available: v${info.version} (asset=${assetUrl.isNotEmpty ? "matched" : "html_fallback"})',
-      );
-      return AppUpdateCheckResult.available(info);
     } on TimeoutException {
       const msg = '检查更新超时，请检查网络连接';
       _log(silent ? 'DEBUG' : 'WARN', msg);
@@ -277,6 +278,218 @@ class AppUpdateService {
       _log(silent ? 'DEBUG' : 'WARN', 'Update check error: $e');
       return const AppUpdateCheckResult.error(msg);
     }
+  }
+
+  AppUpdateCheckResult _evaluateApiPayload({
+    required Map<String, Object?> data,
+    required String currentVersion,
+    required String normalizedCurrent,
+    required String? ignoredVersion,
+    required bool respectIgnored,
+    required bool silent,
+  }) {
+    if (data['draft'] == true || data['prerelease'] == true) {
+      _log('DEBUG', 'Skipping draft or prerelease entry');
+      return const AppUpdateCheckResult.upToDate();
+    }
+
+    final tagName = (data['tag_name'] ?? '').toString().trim();
+    final remoteVersion = normalizeVersionTag(tagName);
+    if (remoteVersion.isEmpty) {
+      const msg = '未解析到远端版本号';
+      _log(silent ? 'DEBUG' : 'WARN', msg);
+      return const AppUpdateCheckResult.error(msg);
+    }
+
+    if (compareSemVer(remoteVersion, currentVersion) <= 0) {
+      _log(
+        'INFO',
+        'Already up to date (remote=$remoteVersion, current=$normalizedCurrent)',
+      );
+      return const AppUpdateCheckResult.upToDate();
+    }
+
+    final rawHtmlUrl = (data['html_url'] ?? '').toString().trim();
+    final htmlUrl = _isHttpsUrl(rawHtmlUrl)
+        ? rawHtmlUrl
+        : kGithubLatestReleaseHtmlUrl;
+    final assetUrl = _pickPlatformAssetUrl(data['assets']);
+    final body = (data['body'] ?? '').toString().trim();
+    final publishedAt = (data['published_at'] ?? '').toString().trim();
+
+    return _finalizeUpdateInfo(
+      info: AppUpdateInfo(
+        version: remoteVersion,
+        releaseNotes: body,
+        htmlUrl: htmlUrl,
+        assetUrl: assetUrl,
+        publishedAt: publishedAt,
+      ),
+      ignoredVersion: ignoredVersion,
+      respectIgnored: respectIgnored,
+      sourceTag: 'api',
+    );
+  }
+
+  Future<AppUpdateCheckResult> _checkViaWebRedirectFallback({
+    required String userAgent,
+    required String currentVersion,
+    required String normalizedCurrent,
+    required String? ignoredVersion,
+    required bool respectIgnored,
+    required bool silent,
+  }) async {
+    const rateLimitedMsg = '检查更新请求受限，请稍后再试';
+    final fallbackUri = Uri.tryParse(fallbackHtmlUrl.trim());
+    if (fallbackUri == null ||
+        fallbackUri.scheme.toLowerCase() != 'https' ||
+        fallbackUri.host.isEmpty) {
+      _log(silent ? 'DEBUG' : 'WARN', 'Invalid fallbackHtmlUrl, fallback=web_redirect');
+      return const AppUpdateCheckResult.error(rateLimitedMsg);
+    }
+
+    try {
+      final resp = await _dio
+          .get<String>(
+            fallbackHtmlUrl,
+            options: Options(
+              headers: {
+                'User-Agent': userAgent,
+                'Accept': 'text/html',
+              },
+              followRedirects: false,
+              maxRedirects: 0,
+              responseType: ResponseType.plain,
+              sendTimeout: timeout,
+              receiveTimeout: timeout,
+              validateStatus: (s) => s != null && s < 500,
+            ),
+          )
+          .timeout(timeout);
+      final status = resp.statusCode ?? 0;
+      final location = resp.headers.value('location')?.trim() ?? '';
+      if (!_kWebRedirectStatuses.contains(status) || location.isEmpty) {
+        _log(
+          silent ? 'DEBUG' : 'WARN',
+          'Web redirect fallback failed (status=$status, fallback=web_redirect)',
+        );
+        return const AppUpdateCheckResult.error(rateLimitedMsg);
+      }
+
+      final match = _kReleaseTagPathRe.firstMatch(location);
+      final rawTag = match?.group(1);
+      if (rawTag == null || rawTag.isEmpty) {
+        _log(
+          silent ? 'DEBUG' : 'WARN',
+          'Web redirect Location missing release tag (fallback=web_redirect)',
+        );
+        return const AppUpdateCheckResult.error(rateLimitedMsg);
+      }
+      final tag = Uri.decodeComponent(rawTag).trim();
+      final remoteVersion = normalizeVersionTag(tag);
+      if (remoteVersion.isEmpty) {
+        _log(
+          silent ? 'DEBUG' : 'WARN',
+          'Web redirect fallback empty version tag (fallback=web_redirect)',
+        );
+        return const AppUpdateCheckResult.error(rateLimitedMsg);
+      }
+
+      if (compareSemVer(remoteVersion, currentVersion) <= 0) {
+        _log(
+          'INFO',
+          'Already up to date (remote=$remoteVersion, current=$normalizedCurrent, fallback=web_redirect)',
+        );
+        return const AppUpdateCheckResult.upToDate();
+      }
+
+      final baseReleasesPath = _buildRepoBaseUrl(fallbackUri);
+      final htmlUrl = '$baseReleasesPath/releases/tag/$tag';
+      final assetUrl = _buildFallbackAssetUrl(
+        repoBaseUrl: baseReleasesPath,
+        tag: tag,
+        version: remoteVersion,
+      );
+      return _finalizeUpdateInfo(
+        info: AppUpdateInfo(
+          version: remoteVersion,
+          releaseNotes: _kFallbackReleaseNotes,
+          htmlUrl: htmlUrl,
+          assetUrl: assetUrl,
+        ),
+        ignoredVersion: ignoredVersion,
+        respectIgnored: respectIgnored,
+        sourceTag: 'web_redirect',
+      );
+    } on TimeoutException {
+      _log(silent ? 'DEBUG' : 'WARN', 'Web redirect fallback timeout (fallback=web_redirect)');
+      return const AppUpdateCheckResult.error(rateLimitedMsg);
+    } on DioException catch (e) {
+      _log(
+        silent ? 'DEBUG' : 'WARN',
+        'Web redirect fallback Dio error: ${e.type} (fallback=web_redirect)',
+      );
+      return const AppUpdateCheckResult.error(rateLimitedMsg);
+    } catch (e) {
+      _log(
+        silent ? 'DEBUG' : 'WARN',
+        'Web redirect fallback error: $e (fallback=web_redirect)',
+      );
+      return const AppUpdateCheckResult.error(rateLimitedMsg);
+    }
+  }
+
+  AppUpdateCheckResult _finalizeUpdateInfo({
+    required AppUpdateInfo info,
+    required String? ignoredVersion,
+    required bool respectIgnored,
+    required String sourceTag,
+  }) {
+    final cleanIgnored = ignoredVersion?.trim() ?? '';
+    if (respectIgnored &&
+        cleanIgnored.isNotEmpty &&
+        compareSemVer(info.version, cleanIgnored) == 0) {
+      _log(
+        'INFO',
+        'Skipping ignored update version v${info.version} (fallback=$sourceTag)',
+      );
+      return AppUpdateCheckResult.ignored(info);
+    }
+
+    _log(
+      'INFO',
+      'Update available: v${info.version} (asset=${info.assetUrl.isNotEmpty ? "matched" : "html_fallback"}, fallback=$sourceTag)',
+    );
+    return AppUpdateCheckResult.available(info);
+  }
+
+  String _buildRepoBaseUrl(Uri fallbackUri) {
+    final path = fallbackUri.path;
+    final idx = path.indexOf('/releases/');
+    final repoPath = idx != -1 ? path.substring(0, idx) : '';
+    if (repoPath.isEmpty) {
+      return 'https://github.com/cherryblossomdrop/ZakoViewer';
+    }
+    return Uri(
+      scheme: 'https',
+      host: fallbackUri.host,
+      port: fallbackUri.hasPort ? fallbackUri.port : null,
+      path: repoPath,
+    ).toString();
+  }
+
+  String _buildFallbackAssetUrl({
+    required String repoBaseUrl,
+    required String tag,
+    required String version,
+  }) {
+    final assetName = switch (_targetPlatform) {
+      TargetPlatform.android => 'ZakoViewer-$version-arm64-v8a-release.apk',
+      TargetPlatform.windows => 'ZakoViewer-$version-windows-x86_64-release-portable.zip',
+      _ => '',
+    };
+    if (assetName.isEmpty) return '';
+    return '$repoBaseUrl/releases/download/$tag/$assetName';
   }
 
   /// Opt-in silent startup check that sends zero requests when [autoCheckEnabled] is `false`.

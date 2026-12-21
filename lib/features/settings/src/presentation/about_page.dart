@@ -307,8 +307,9 @@ class _AboutPageState extends ConsumerState<AboutPage> {
                 ),
               ),
               SettingsSwitchTile(
-                title: '启动时自动检查更新',
-                subtitle: '开启后将在启动时静默检查 GitHub 新版本',
+                leadingIcon: icons.autoUpdate,
+                title: '自动更新',
+                subtitle: '启动应用时静默检查 GitHub 新版本',
                 value: autoCheckUpdate,
                 borderRadius: segmentedSettingsRadius(tokens, 1, 2),
                 onChanged: ref

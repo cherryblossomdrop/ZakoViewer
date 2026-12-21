@@ -15,6 +15,7 @@ import 'package:zako_viewer/core/duration/duration_api.dart';
 import 'package:zako_viewer/core/js_engine/js_engine_api.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/network/network_api.dart';
+import 'local_hls_proxy_helper.dart';
 import 'local_stream_proxy.dart';
 import 'player_security_guard.dart';
 
@@ -130,6 +131,8 @@ class PlaybackSourceCoordinator {
     VideoItem? video,
     bool? useProxy,
     String? overrideCdnNode,
+    Set<String> excludedLineNames = const {},
+    Set<String> excludedLineUrls = const {},
     CancelToken? cancelToken,
   }) async {
     if (cancelToken?.isCancelled == true) return null;
@@ -162,22 +165,33 @@ class PlaybackSourceCoordinator {
       }
     }
 
-    final lines = _filterLines(
+    final allLines = _filterLines(
       collectCandidateStreamLines(video, allowLoopbackForTest: allowLoopbackForTest),
     );
+    final lines = [
+      for (final l in allLines)
+        if (!excludedLineNames.contains(l.name) &&
+            !excludedLineUrls.contains(l.url))
+          l,
+    ];
     if (lines.isEmpty) {
-      onLog?.call(ZakoLogLevel.warn, 'PlaybackSource', 'No playable lines: videoId=$videoId');
+      onLog?.call(
+        ZakoLogLevel.warn,
+        'PlaybackSource',
+        'No playable lines: ${formatLogFields({'videoId': videoId, 'excluded': excludedLineNames.length + excludedLineUrls.length})}',
+      );
       return null;
     }
     final settings = _readSettings();
     final sourceId = resolveVideoSourceId(video, videoId: videoId, fallbackActiveSourceId: settings.activeSourceId);
-    onCandidateNamesObserved?.call(sourceId, [for (final l in lines) l.name]);
-    onCandidateCountObserved?.call(lines.length);
+    onCandidateNamesObserved?.call(sourceId, [for (final l in allLines) l.name]);
+    onCandidateCountObserved?.call(allLines.length);
 
-    final shouldUseProxy = useProxy ?? !settings.defaultEngine.contains('libmpv');
-    final proxyReason = useProxy != null
+    final preferProxyBySetting = useProxy ?? !settings.defaultEngine.contains('libmpv');
+    final baseProxyReason = useProxy != null
         ? (useProxy ? 'caller_forced_proxy' : 'caller_forced_direct')
-        : (shouldUseProxy ? 'engine_proxy_enabled' : 'libmpv_direct');
+        : (preferProxyBySetting ? 'engine_proxy_enabled' : 'libmpv_direct');
+    final allowAutoHlsProxy = useProxy == null;
     final preferredNode = overrideCdnNode ?? settings.preferredNodeForSource(sourceId);
     final resolver = resolverForSource(sourceId);
     final parsedDuration = parsePlaybackDurationSeconds(video?.duration ?? '');
@@ -191,7 +205,8 @@ class PlaybackSourceCoordinator {
     if (hasEmbedOrM3u8Lines && resolver != null) {
       return _resolveEmbedLines(
         videoId: videoId, lines: lines, preferredLabel: preferredNode,
-        shouldUseProxy: shouldUseProxy, proxyReason: proxyReason,
+        shouldUseProxy: preferProxyBySetting, proxyReason: baseProxyReason,
+        allowAutoHlsProxy: allowAutoHlsProxy,
         resolver: resolver, durationSeconds: hintDurationSeconds, cancelToken: cancelToken,
       );
     }
@@ -236,7 +251,8 @@ class PlaybackSourceCoordinator {
 
     return _finalizeOnlineSource(
       videoId: videoId, selectedNode: selectedNode, orderedUrls: orderedUrls,
-      headers: headers, shouldUseProxy: shouldUseProxy, proxyReason: proxyReason,
+      headers: headers, shouldUseProxy: preferProxyBySetting,
+      proxyReason: baseProxyReason, allowAutoHlsProxy: allowAutoHlsProxy,
     );
   }
 
@@ -342,6 +358,7 @@ class PlaybackSourceCoordinator {
     required String preferredLabel,
     required bool shouldUseProxy,
     required String proxyReason,
+    required bool allowAutoHlsProxy,
     required StreamLineResolver resolver,
     int? durationSeconds,
     CancelToken? cancelToken,
@@ -397,6 +414,7 @@ class PlaybackSourceCoordinator {
       return _finalizeOnlineSource(
         videoId: videoId, selectedNode: selectedNode, orderedUrls: orderedUrls,
         headers: safeHeaders, shouldUseProxy: shouldUseProxy, proxyReason: proxyReason,
+        allowAutoHlsProxy: allowAutoHlsProxy,
         resolvedDurationSeconds: resolver.lookupCachedDurationSeconds(won.line.url),
         qualities: won.resolved.qualities, capabilities: won.resolved.capabilities,
         estimatedBytes: won.resolved.estimatedBytes,
@@ -429,16 +447,23 @@ class PlaybackSourceCoordinator {
             testSuccess: true,
           )
         : null;
-    if (currentSource.usesProxy) {
+    final autoHls = !currentSource.usesProxy &&
+        shouldEnableHlsProxy(url: safeQualityUrl, headers: safeHeaders);
+    final useProxy = currentSource.usesProxy || autoHls;
+    final proxyReason = autoHls ? 'hls_header_proxy' : currentSource.proxyReason;
+    if (useProxy) {
       final proxyUri = await _readStreamProxy().registerSession(
         videoId: videoId,
         cdnUrls: orderedUrls,
         headers: safeHeaders,
+        isHls: isHlsStreamUrl(safeQualityUrl),
       );
       return currentSource.copyWith(
         uriOrPath: proxyUri.toString(),
         selectedNode: nextNode,
         headers: safeHeaders,
+        usesProxy: true,
+        proxyReason: proxyReason,
         candidateUrls: orderedUrls,
         estimatedBytes: quality.estimatedBytes,
       );
@@ -455,6 +480,7 @@ class PlaybackSourceCoordinator {
   Future<ResolvedPlaybackSource> _finalizeOnlineSource({
     required String videoId, required CdnNode selectedNode, required List<String> orderedUrls,
     required Map<String, String> headers, required bool shouldUseProxy, required String proxyReason,
+    bool allowAutoHlsProxy = true,
     double? resolvedDurationSeconds, List<StreamQualityOption> qualities = const [],
     StreamLineCapabilities capabilities = const StreamLineCapabilities(), int? estimatedBytes,
   }) async {
@@ -462,12 +488,21 @@ class PlaybackSourceCoordinator {
     final safeHeaders = sanitizeHttpHeaders(headers);
     final safeUrls = _validateOrderedUrls([safeSelectedUrl, ...orderedUrls]);
     final safeNode = selectedNode.copyWith(url: safeSelectedUrl, headers: safeHeaders);
-    final uriOrPath = shouldUseProxy
-        ? (await _readStreamProxy().registerSession(videoId: videoId, cdnUrls: safeUrls, headers: safeHeaders)).toString()
+    final autoHls = !shouldUseProxy && allowAutoHlsProxy &&
+        shouldEnableHlsProxy(url: safeSelectedUrl, headers: safeHeaders);
+    final effectiveProxy = shouldUseProxy || autoHls;
+    final effectiveReason = autoHls ? 'hls_header_proxy' : proxyReason;
+    final uriOrPath = effectiveProxy
+        ? (await _readStreamProxy().registerSession(
+            videoId: videoId,
+            cdnUrls: safeUrls,
+            headers: safeHeaders,
+            isHls: isHlsStreamUrl(safeSelectedUrl),
+          )).toString()
         : safeSelectedUrl;
     return ResolvedPlaybackSource(
       uriOrPath: uriOrPath, isLocalFile: false, selectedNode: safeNode, headers: safeHeaders,
-      usesProxy: shouldUseProxy, proxyReason: proxyReason, candidateUrls: safeUrls,
+      usesProxy: effectiveProxy, proxyReason: effectiveReason, candidateUrls: safeUrls,
       resolvedDurationSeconds: resolvedDurationSeconds, qualities: qualities,
       capabilities: capabilities, estimatedBytes: estimatedBytes,
     );

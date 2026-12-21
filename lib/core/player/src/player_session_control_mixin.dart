@@ -52,6 +52,9 @@ mixin PlayerSessionControlMixin<S extends PlayerSessionControlView> on Notifier<
   void recordSessionProgress(double seconds);
 
   @protected
+  void onStartupPlaybackFailure(String reason) {}
+
+  @protected
   void updateControlState({
     bool? isPlaying, bool? isBuffering, bool? isLocked, bool? isOverlayVisible,
     int? aspectIndex, double? speed, bool? isLongPressSpeeding,
@@ -113,6 +116,7 @@ mixin PlayerSessionControlMixin<S extends PlayerSessionControlView> on Notifier<
           sessionTimers.cancelOverlayHide();
           updateControlState(isPlaying: false, isOverlayVisible: true);
         },
+        onStartupPlaybackFailure: onStartupPlaybackFailure,
       );
 
   @protected

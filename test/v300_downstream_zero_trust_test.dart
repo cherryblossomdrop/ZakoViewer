@@ -77,8 +77,9 @@ void main() {
       );
 
       final remoteProps = MediaKitPlayerKernel.buildProtocolProperties(isLocalFile: false);
-      expect(remoteProps['stream-lavf-o'], contains('protocol_whitelist=http,https,tcp,tls,crypto'));
-      expect(remoteProps['demuxer-lavf-o'], 'protocol_whitelist=http,https,tcp,tls,crypto');
+      expect(remoteProps['stream-lavf-o'], contains('protocol_whitelist=[http,https,tcp,tls,crypto]'));
+      expect(remoteProps['demuxer-lavf-o'], contains('allowed_extensions=ALL'));
+      expect(remoteProps['demuxer-lavf-o'], contains('protocol_whitelist=[http,https,tcp,tls,crypto]'));
       expect(remoteProps['stream-lavf-o'], isNot(contains('file')));
       expect(remoteProps['stream-lavf-o'], isNot(contains('lavfi')));
 

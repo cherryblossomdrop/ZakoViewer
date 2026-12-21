@@ -619,9 +619,9 @@ void main() {
       expect(container.read(settingsProvider).autoCheckUpdateOnStartup, isFalse);
       expect(find.text('版本更新'), findsOneWidget);
       expect(find.text('检查更新'), findsOneWidget);
-      expect(find.text('启动时自动检查更新'), findsOneWidget);
+      expect(find.text('自动更新'), findsOneWidget);
 
-      await tester.tap(find.text('启动时自动检查更新'));
+      await tester.tap(find.text('自动更新'));
       await tester.pump();
       expect(container.read(settingsProvider).autoCheckUpdateOnStartup, isTrue);
 

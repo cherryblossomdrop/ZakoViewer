@@ -176,6 +176,7 @@ class SettingsSwitchTile extends StatelessWidget {
     required this.subtitle,
     required this.value,
     required this.onChanged,
+    this.leadingIcon,
     this.borderRadius,
   });
 
@@ -183,6 +184,7 @@ class SettingsSwitchTile extends StatelessWidget {
   final String subtitle;
   final bool value;
   final ValueChanged<bool> onChanged;
+  final IconData? leadingIcon;
   final BorderRadius? borderRadius;
 
   @override
@@ -196,6 +198,14 @@ class SettingsSwitchTile extends StatelessWidget {
       onTap: () => onChanged(!value),
       child: Row(
         children: [
+          if (leadingIcon != null) ...[
+            Icon(
+              leadingIcon,
+              size: tokens.iconMediumLarge,
+              color: tokens.settingsIconColor,
+            ),
+            SizedBox(width: tokens.lg),
+          ],
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
+import 'package:zako_viewer/core/network/network_api.dart';
 import 'player_diagnostic_logger.dart';
 import 'player_security_guard.dart';
 import 'player_session_models.dart';
@@ -45,9 +46,7 @@ abstract interface class PlayerKernel {
 class MediaKitPlayerKernel implements PlayerKernel, PlayerKernelDiagnostics {
   MediaKitPlayerKernel() {
     ensureInitialized();
-    _player = Player(
-      configuration: const PlayerConfiguration(logLevel: MPVLogLevel.warn),
-    );
+    _player = Player(configuration: buildPlayerConfiguration());
     _controller = VideoController(_player);
     _widthSub = _player.stream.width.listen((w) {
       _lastWidth = w;
@@ -107,7 +106,41 @@ class MediaKitPlayerKernel implements PlayerKernel, PlayerKernelDiagnostics {
     );
   }
 
+  /// Returns a [PlayerConfiguration] compatible with stripped `libmpv` builds
+  /// that omit the Lua OSC script (`osc: true` avoids `media_kit`'s invalid
+  /// `_setProperty('osc', 'no')` call while `osd-level: 0` disables OSD).
+  static PlayerConfiguration buildPlayerConfiguration() =>
+      const PlayerConfiguration(osc: true, logLevel: MPVLogLevel.warn);
+
+  /// Returns baseline `libmpv` startup properties with properly bracket-quoted
+  /// `lavf-o` option lists and without the unsupported `osc` property.
+  static Map<String, String> buildLowLatencyProperties() => const {
+    'ytdl': 'no',
+    'load-scripts': 'no',
+    'osd-level': '0',
+    'tls-verify': 'no',
+    'network-timeout': '10',
+    'demuxer-lavf-probesize': '524288',
+    'demuxer-lavf-analyzeduration': '1',
+    'cache': 'yes',
+    'cache-secs': '60',
+    'demuxer-max-bytes': '67108864',
+    'demuxer-readahead-secs': '20',
+    'cache-pause-initial': 'no',
+    'cache-pause-wait': '0.3',
+    'vd-lavc-fast': 'yes',
+    'vd-lavc-dr': 'yes',
+    'stream-lavf-o':
+        'reconnect=1,reconnect_streamed=1,reconnect_delay_max=2,protocol_whitelist=[$kRemoteProtocolWhitelist]',
+    'demuxer-lavf-o':
+        'seg_max_retry=5,strict=experimental,allowed_extensions=ALL,protocol_whitelist=[$kRemoteProtocolWhitelist]',
+  };
+
   /// Computes `libmpv` protocol whitelist options for remote vs offline playback.
+  ///
+  /// Comma-separated `protocol_whitelist` values MUST be wrapped in `[...]`
+  /// for `libmpv` option-list parsing; otherwise libmpv splits on `,` and logs
+  /// `[cplayer] Expected '=' and a value.`
   static Map<String, String> buildProtocolProperties({
     required bool isLocalFile,
   }) {
@@ -119,9 +152,34 @@ class MediaKitPlayerKernel implements PlayerKernel, PlayerKernelDiagnostics {
     }
     return const {
       'stream-lavf-o':
-          'reconnect=1,reconnect_streamed=1,reconnect_delay_max=2,protocol_whitelist=$kRemoteProtocolWhitelist',
-      'demuxer-lavf-o': 'protocol_whitelist=$kRemoteProtocolWhitelist',
+          'reconnect=1,reconnect_streamed=1,reconnect_delay_max=2,protocol_whitelist=[$kRemoteProtocolWhitelist]',
+      'demuxer-lavf-o':
+          'seg_max_retry=5,strict=experimental,allowed_extensions=ALL,protocol_whitelist=[$kRemoteProtocolWhitelist]',
     };
+  }
+
+  /// Splits outgoing HTTP headers so `User-Agent` and `Referer` map to native
+  /// `libmpv` properties (`user-agent` / `referrer`) while remaining headers go
+  /// through `Media.httpHeaders`.
+  static ({String userAgent, String? referrer, Map<String, String> extraHeaders})
+  splitMpvHeaders(Map<String, String> headers) {
+    var userAgent = kDefaultNetworkUserAgent;
+    String? referrer;
+    final extra = <String, String>{};
+    for (final entry in headers.entries) {
+      final k = entry.key.trim();
+      final v = entry.value.trim();
+      if (k.isEmpty || v.isEmpty) continue;
+      final lower = k.toLowerCase();
+      if (lower == 'user-agent') {
+        userAgent = v;
+      } else if (lower == 'referer' || lower == 'referrer') {
+        referrer = v;
+      } else {
+        extra[k] = v;
+      }
+    }
+    return (userAgent: userAgent, referrer: referrer, extraHeaders: extra);
   }
 
   late final Player _player;
@@ -166,25 +224,7 @@ class MediaKitPlayerKernel implements PlayerKernel, PlayerKernelDiagnostics {
     try {
       final platform = _player.platform;
       if (platform is! NativePlayer) return;
-      const props = <String, String>{
-        'ytdl': 'no',
-        'load-scripts': 'no',
-        'tls-verify': 'no',
-        'network-timeout': '10',
-        'demuxer-lavf-probesize': '524288',
-        'demuxer-lavf-analyzeduration': '1',
-        'cache': 'yes',
-        'cache-secs': '60',
-        'demuxer-max-bytes': '67108864',
-        'demuxer-readahead-secs': '20',
-        'cache-pause-initial': 'no',
-        'cache-pause-wait': '0.3',
-        'vd-lavc-fast': 'yes',
-        'vd-lavc-dr': 'yes',
-        'stream-lavf-o':
-            'reconnect=1,reconnect_streamed=1,reconnect_delay_max=2,protocol_whitelist=$kRemoteProtocolWhitelist',
-        'demuxer-lavf-o': 'protocol_whitelist=$kRemoteProtocolWhitelist',
-      };
+      final props = buildLowLatencyProperties();
       for (final entry in props.entries) {
         if (_disposed) return;
         await platform.setProperty(entry.key, entry.value);
@@ -283,6 +323,8 @@ class MediaKitPlayerKernel implements PlayerKernel, PlayerKernelDiagnostics {
     await _configureFuture;
     if (_disposed) return;
     final platform = _player.platform;
+    Map<String, String>? mediaHeaders =
+        validated.headers.isEmpty ? null : validated.headers;
     if (platform is NativePlayer) {
       final protocolProps = buildProtocolProperties(
         isLocalFile: validated.isLocalFile,
@@ -291,13 +333,18 @@ class MediaKitPlayerKernel implements PlayerKernel, PlayerKernelDiagnostics {
         if (_disposed) return;
         await platform.setProperty(entry.key, entry.value);
       }
+      if (!validated.isLocalFile) {
+        final split = splitMpvHeaders(validated.headers);
+        await platform.setProperty('user-agent', split.userAgent);
+        await platform.setProperty('referrer', split.referrer ?? '');
+        mediaHeaders = split.extraHeaders.isEmpty ? null : split.extraHeaders;
+      } else {
+        mediaHeaders = null;
+      }
     }
     if (_disposed) return;
     await _player.open(
-      Media(
-        validated.target,
-        httpHeaders: validated.headers.isEmpty ? null : validated.headers,
-      ),
+      Media(validated.target, httpHeaders: mediaHeaders),
       play: autoPlay,
     );
     if (_disposed) {

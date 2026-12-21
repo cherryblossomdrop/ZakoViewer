@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:zako_viewer/core/js_engine/js_engine_api.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/network/network_api.dart';
+import 'local_hls_proxy_helper.dart';
 import 'player_security_guard.dart';
 
 typedef ProxyDiagnosticLogger =
@@ -20,20 +21,20 @@ class _ProxyStreamSession {
     required this.token,
     required this.cdnUrls,
     required this.headers,
+    required this.isHls,
   });
 
   final String videoId;
   final String token;
   final List<String> cdnUrls;
   final Map<String, String> headers;
-  int requests = 0;
-  int non2xxCount = 0;
-  int bytesRelayed = 0;
-  int tsPreambleStrippedCount = 0;
+  final bool isHls;
+  final HlsProxySessionState hls = HlsProxySessionState();
+  int requests = 0, non2xxCount = 0, bytesRelayed = 0, tsPreambleStrippedCount = 0;
 }
 
-/// Pure `dart:io` local HTTP Range proxy supporting multi-CDN failover and
-/// immediate upstream cancellation when a downstream seek aborts the socket.
+/// Pure `dart:io` local HTTP Range & HLS proxy with multi-CDN failover, header
+/// forwarding, spoofed TS `0x47` preamble stripping, and abort-on-disconnect.
 class LocalStreamProxy {
   LocalStreamProxy({
     this._dio,
@@ -44,6 +45,8 @@ class LocalStreamProxy {
   });
 
   static const String _tag = 'LocalStreamProxy';
+  static final RegExp _contentRangeRegex =
+      RegExp(r'^bytes\s+(\d+)-(\d+)/(\d+|\*)$', caseSensitive: false);
 
   Dio? _dio;
   Dio? _guardedDio;
@@ -56,6 +59,7 @@ class LocalStreamProxy {
   final LogBurstRateLimiter _warnLimiter = LogBurstRateLimiter();
   final Map<String, _ProxyStreamSession> _sessions = {};
   final Map<String, Set<CancelToken>> _activeTokens = {};
+  final Map<String, Set<ProxySegmentStatusListener>> _segmentListeners = {};
 
   HttpServer? _server;
   Future<int>? _startingFuture;
@@ -64,56 +68,56 @@ class LocalStreamProxy {
   int? get port => _server?.port;
   bool get isRunning => _server != null;
 
+  void addSegmentStatusListener(String videoId, ProxySegmentStatusListener cb) =>
+      _segmentListeners.putIfAbsent(videoId, () => {}).add(cb);
+
+  void removeSegmentStatusListener(String videoId, ProxySegmentStatusListener cb) {
+    final set = _segmentListeners[videoId];
+    if (set == null) return;
+    set.remove(cb);
+    if (set.isEmpty) _segmentListeners.remove(videoId);
+  }
+
+  void _notifySegmentStatus(String videoId, int status, int consecutive403) {
+    final listeners = _segmentListeners[videoId];
+    if (listeners == null || listeners.isEmpty) return;
+    for (final cb in List<ProxySegmentStatusListener>.of(listeners)) {
+      cb(status, consecutive403);
+    }
+  }
+
   Dio get _client {
     final existing = _guardedDio;
     if (existing != null) return existing;
-    final base = _dio ??= NetworkClientBundle().downloadDio;
     final wrapped = PlayerSecurityGuard.createGuardedDio(
-      base,
+      _dio ??= NetworkClientBundle().downloadDio,
       allowLoopbackForTest: allowLoopbackForTest,
       dnsLookup: dnsLookup,
       socketConnector: socketConnector,
     );
-    _guardedDio = wrapped.dio;
     _ownsGuardedDio = wrapped.ownsDio;
-    return wrapped.dio;
+    return _guardedDio = wrapped.dio;
   }
 
-  void _log(ZakoLogLevel level, String message) {
-    _onDiagnostic?.call(level, _tag, redactLogMessage(message));
-  }
+  void _log(ZakoLogLevel level, String message) =>
+      _onDiagnostic?.call(level, _tag, redactLogMessage(message));
 
   void _logRateLimitedWarn(String message) {
-    final accepted = _warnLimiter.accept(
+    for (final entry in _warnLimiter.accept(
       sourceKey: 'local_proxy',
       level: ZakoLogLevel.warn.label,
       tag: _tag,
       message: redactLogMessage(message),
-    );
-    for (final entry in accepted) {
-      _onDiagnostic?.call(
-        ZakoLogLevel.fromLabel(entry.level),
-        entry.tag,
-        entry.message,
-      );
+    )) {
+      _onDiagnostic?.call(ZakoLogLevel.fromLabel(entry.level), entry.tag, entry.message);
     }
   }
 
-  /// Lazily binds `127.0.0.1:0` on first use and returns the bound port.
   Future<int> ensureStarted() {
-    if (_disposed) {
-      throw StateError('LocalStreamProxy has been disposed');
-    }
+    if (_disposed) throw StateError('LocalStreamProxy has been disposed');
     final existing = _server;
-    if (existing != null) {
-      return Future<int>.value(existing.port);
-    }
-    final inFlight = _startingFuture;
-    if (inFlight != null) return inFlight;
-
-    final future = _bindServer();
-    _startingFuture = future;
-    return future;
+    if (existing != null) return Future<int>.value(existing.port);
+    return _startingFuture ??= _bindServer();
   }
 
   Future<int> _bindServer() async {
@@ -126,9 +130,7 @@ class LocalStreamProxy {
       _server = server;
       server.listen(
         _handleRequest,
-        onError: (Object error) {
-          _log(ZakoLogLevel.warn, 'Proxy server error: $error');
-        },
+        onError: (Object error) => _log(ZakoLogLevel.warn, 'Proxy server error: $error'),
       );
       _log(ZakoLogLevel.info, 'Bound local proxy on 127.0.0.1:${server.port}');
       return server.port;
@@ -137,101 +139,88 @@ class LocalStreamProxy {
     }
   }
 
-  /// Registers or updates a playback session for [videoId] and returns the
-  /// loopback URL `http://127.0.0.1:<port>/stream/<videoId>?token=<token>`.
+  /// Registers a playback session returning `/stream/<id>?token=...` or
+  /// `/hls/<id>/master.m3u8?token=...` when [isHls] is `true`.
   Future<Uri> registerSession({
     required String videoId,
     required List<String> cdnUrls,
     Map<String, String> headers = const {},
+    bool isHls = false,
   }) async {
     final validUrls = <String>[];
-    JsSecurityViolationException? firstSecurityViolation;
+    JsSecurityViolationException? firstViolation;
     for (final raw in cdnUrls) {
       final trimmed = raw.trim();
       if (trimmed.isEmpty) continue;
       try {
-        final safeUri = JsNetworkGuard.validateDownstreamUrl(
-          trimmed,
-          allowLoopbackForTest: allowLoopbackForTest,
+        validUrls.add(
+          JsNetworkGuard.validateDownstreamUrl(
+            trimmed,
+            allowLoopbackForTest: allowLoopbackForTest,
+          ).toString(),
         );
-        validUrls.add(safeUri.toString());
       } on JsSecurityViolationException catch (e) {
-        firstSecurityViolation ??= e;
+        firstViolation ??= e;
         _log(ZakoLogLevel.warn, 'Blocked unsafe proxy URL for $videoId: ${e.message}');
       }
     }
     if (validUrls.isEmpty) {
-      if (firstSecurityViolation != null) throw firstSecurityViolation;
+      if (firstViolation != null) throw firstViolation;
       throw ArgumentError.value(cdnUrls, 'cdnUrls', 'No valid HTTP CDN URLs');
     }
     final safeHeaders = sanitizeHttpHeaders(headers);
-
     final boundPort = await ensureStarted();
-    final staleSession = _sessions[videoId];
-    if (staleSession != null) {
-      PlayerSecurityGuard.unregisterProxySession(boundPort, staleSession.token);
-    }
-    final staleTokens = _activeTokens.remove(videoId);
-    if (staleTokens != null) {
-      for (final t in staleTokens) {
-        if (!t.isCancelled) t.cancel('Replaced stream session for $videoId');
-      }
-    }
+    final stale = _sessions[videoId];
+    if (stale != null) PlayerSecurityGuard.unregisterProxySession(boundPort, stale.token);
+    _cancelAllTokens(videoId, 'Replaced stream session for $videoId');
     final token = _generateToken();
     PlayerSecurityGuard.registerProxySession(boundPort, token);
-    _sessions[videoId] = _ProxyStreamSession(
+    final session = _ProxyStreamSession(
       videoId: videoId,
       token: token,
       cdnUrls: List<String>.unmodifiable(validUrls),
       headers: safeHeaders,
+      isHls: isHls,
     );
-
+    _sessions[videoId] = session;
+    if (isHls) session.hls.resetForMaster(validUrls.first);
     return Uri(
       scheme: 'http',
       host: InternetAddress.loopbackIPv4.address,
       port: boundPort,
-      path: '/stream/${Uri.encodeComponent(videoId)}',
+      path: isHls
+          ? '/hls/${Uri.encodeComponent(videoId)}/master.m3u8'
+          : '/stream/${Uri.encodeComponent(videoId)}',
       queryParameters: {'token': token},
     );
   }
 
-  /// Removes [videoId]'s session and cancels any in-flight upstream streams.
   void stopSession(String videoId) {
     final removed = _sessions.remove(videoId);
+    _segmentListeners.remove(videoId);
     final boundPort = _server?.port;
     if (removed != null && boundPort != null) {
       PlayerSecurityGuard.unregisterProxySession(boundPort, removed.token);
       _log(
         ZakoLogLevel.info,
-        'Session ended: ${formatLogFields({'videoId': videoId, 'requests': removed.requests, 'non2xx': removed.non2xxCount, 'bytes': removed.bytesRelayed, 'tsPreambleStripped': removed.tsPreambleStrippedCount})}',
+        'Session ended: ${formatLogFields({'videoId': videoId, 'hls': removed.isHls, 'requests': removed.requests, 'non2xx': removed.non2xxCount, 'status403': removed.hls.status403Count, 'bytes': removed.bytesRelayed, 'tsPreambleStripped': removed.tsPreambleStrippedCount, 'tsPreambleBytes': removed.hls.tsPreambleStrippedBytes})}',
       );
     }
-    final tokens = _activeTokens.remove(videoId);
-    if (tokens != null) {
-      for (final token in tokens) {
-        if (!token.isCancelled) {
-          token.cancel('Session stopped for $videoId');
-        }
-      }
-    }
+    _cancelAllTokens(videoId, 'Session stopped for $videoId');
   }
 
-  /// Shuts down the loopback server and cancels all active upstream requests.
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
     for (final videoId in _activeTokens.keys.toList()) {
       stopSession(videoId);
     }
-    for (final summary in _warnLimiter.flushPending(sourceKey: 'local_proxy')) {
-      _onDiagnostic?.call(
-        ZakoLogLevel.fromLabel(summary.level),
-        summary.tag,
-        summary.message,
-      );
+    for (final s in _warnLimiter.flushPending(sourceKey: 'local_proxy')) {
+      _onDiagnostic?.call(ZakoLogLevel.fromLabel(s.level), s.tag, s.message);
     }
     _warnLimiter.reset();
     _sessions.clear();
+    _segmentListeners.clear();
     final server = _server;
     _server = null;
     if (server != null) {
@@ -240,52 +229,107 @@ class LocalStreamProxy {
       await server.close(force: true);
       _log(ZakoLogLevel.info, 'Stopped local proxy on 127.0.0.1:$stoppedPort');
     }
-    if (_ownsGuardedDio) {
-      _guardedDio?.close(force: true);
-    }
+    if (_ownsGuardedDio) _guardedDio?.close(force: true);
     _guardedDio = null;
     _ownsGuardedDio = false;
   }
 
-  String _generateToken() {
-    final bytes = List<int>.generate(16, (_) => _random.nextInt(256));
-    return bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+  void _cancelAllTokens(String videoId, String reason) {
+    final tokens = _activeTokens.remove(videoId);
+    if (tokens == null) return;
+    for (final t in tokens) {
+      if (!t.isCancelled) t.cancel(reason);
+    }
   }
 
-  Future<void> _handleRequest(HttpRequest request) async {
-    final response = request.response;
-    response.bufferOutput = false;
+  String _generateToken() => List<int>.generate(16, (_) => _random.nextInt(256))
+      .map((b) => b.toRadixString(16).padLeft(2, '0'))
+      .join();
 
+  Future<void> _handleRequest(HttpRequest request) async {
+    final response = request.response..bufferOutput = false;
     final method = request.method.toUpperCase();
     if (method != 'GET' && method != 'HEAD') {
       response.statusCode = HttpStatus.methodNotAllowed;
-      await _safeClose(response);
-      return;
+      return _safeClose(response);
     }
-
-    final segments = request.uri.pathSegments;
-    if (segments.length != 2 || segments.first != 'stream') {
+    final segs = request.uri.pathSegments;
+    final isStream = segs.length == 2 && segs.first == 'stream';
+    final isHlsReq = segs.length == 3 && segs.first == 'hls';
+    if (!isStream && !isHlsReq) {
       response.statusCode = HttpStatus.notFound;
-      await _safeClose(response);
-      return;
+      return _safeClose(response);
     }
-
-    final videoId = Uri.decodeComponent(segments[1]);
-    final session = _sessions[videoId];
+    final session = _sessions[Uri.decodeComponent(segs[1])];
     if (session == null) {
       response.statusCode = HttpStatus.notFound;
-      await _safeClose(response);
-      return;
+      return _safeClose(response);
     }
-
-    final token = request.uri.queryParameters['token'];
-    if (token == null || token != session.token) {
+    if (request.uri.queryParameters['token'] != session.token) {
       response.statusCode = HttpStatus.forbidden;
-      await _safeClose(response);
-      return;
+      return _safeClose(response);
     }
-
+    if (isHlsReq) {
+      final asset = session.hls.assets[segs[2]];
+      if (asset == null) {
+        response.statusCode = HttpStatus.notFound;
+        return _safeClose(response);
+      }
+      return _handleHlsAssetRequest(request, response, session, asset);
+    }
     await _proxyWithFailover(request, response, session);
+  }
+
+  Future<void> _handleHlsAssetRequest(
+    HttpRequest request,
+    HttpResponse response,
+    _ProxyStreamSession session,
+    HlsProxyAsset asset,
+  ) async {
+    final cancelToken = CancelToken();
+    _trackToken(session.videoId, cancelToken);
+    session.requests++;
+    try {
+      await serveHlsProxyAsset(
+        dio: _client,
+        request: request,
+        response: response,
+        asset: asset,
+        headers: session.headers,
+        allowLoopbackForTest: allowLoopbackForTest,
+        cancelToken: cancelToken,
+        registerAsset: (child) => session.hls.registerAsset(
+          videoId: session.videoId,
+          token: session.token,
+          port: _server!.port,
+          asset: child,
+        ),
+        onBytesRelayed: (n) => session.bytesRelayed += n,
+        onNon2xx: (status, url) {
+          session.non2xxCount++;
+          if (status == HttpStatus.forbidden) {
+            session.hls.status403Count++;
+            session.hls.consecutiveSegment403Count++;
+          }
+          _logRateLimitedWarn(
+            'Upstream HLS non-2xx: ${formatLogFields({'status': status, 'kind': asset.kind.name, 'host': extractLogHost(url), 'videoId': session.videoId, 'consecutive403': session.hls.consecutiveSegment403Count})}',
+          );
+          _notifySegmentStatus(session.videoId, status, session.hls.consecutiveSegment403Count);
+        },
+        on2xxSegment: () {
+          session.hls.consecutiveSegment403Count = 0;
+          _notifySegmentStatus(session.videoId, HttpStatus.ok, 0);
+        },
+        onTsPreambleStripped: (stripped) {
+          session.tsPreambleStrippedCount++;
+          session.hls.tsPreambleStrippedBytes += stripped;
+        },
+        onLog: _log,
+        safeClose: _safeClose,
+      );
+    } finally {
+      _untrackToken(session.videoId, cancelToken);
+    }
   }
 
   Future<void> _proxyWithFailover(
@@ -300,48 +344,33 @@ class LocalStreamProxy {
       if (rangeHeader != null && rangeHeader.trim().isNotEmpty)
         HttpHeaders.rangeHeader: rangeHeader.trim(),
     };
-
-    var clientDisconnected = false;
-    var responseCompletedNormally = false;
-    var headersSent = false;
-    var securityBlocked = false;
-    CancelToken? currentCancelToken;
-
+    var clientDisconnected = false, completed = false, headersSent = false, securityBlocked = false;
+    CancelToken? activeToken;
     unawaited(
       response.done.then(
         (_) {
-          if (!responseCompletedNormally) {
+          if (!completed) {
             clientDisconnected = true;
-            currentCancelToken?.cancel('Downstream client closed connection');
+            activeToken?.cancel('Downstream client closed connection');
           }
         },
         onError: (_) {
           clientDisconnected = true;
-          currentCancelToken?.cancel('Downstream client socket error');
+          activeToken?.cancel('Downstream client socket error');
         },
       ),
     );
-
     session.requests++;
     for (var i = 0; i < session.cdnUrls.length; i++) {
-      if (clientDisconnected || _disposed || !_sessions.containsKey(session.videoId)) {
-        break;
-      }
-
+      if (clientDisconnected || _disposed || !_sessions.containsKey(session.videoId)) break;
       final targetUrl = session.cdnUrls[i];
       final targetUri = Uri.tryParse(targetUrl);
       final safeHost = extractLogHost(targetUrl);
       final safePath = targetUri == null
           ? ''
-          : redactUrlForLog(
-              targetUri.hasQuery
-                  ? '${targetUri.path}?${targetUri.query}'
-                  : targetUri.path,
-            );
-      final cancelToken = CancelToken();
-      currentCancelToken = cancelToken;
+          : redactUrlForLog(targetUri.hasQuery ? '${targetUri.path}?${targetUri.query}' : targetUri.path);
+      final cancelToken = activeToken = CancelToken();
       _trackToken(session.videoId, cancelToken);
-
       try {
         final upstream = await PlayerSecurityGuard.openGuardedStream(
           dio: _client,
@@ -351,7 +380,6 @@ class LocalStreamProxy {
           cancelToken: cancelToken,
           allowLoopbackForTest: allowLoopbackForTest,
         );
-
         final statusCode = upstream.statusCode ?? HttpStatus.badGateway;
         if (statusCode < 200 || statusCode >= 300) {
           session.non2xxCount++;
@@ -360,24 +388,17 @@ class LocalStreamProxy {
           );
         }
         if (statusCode >= 500 || statusCode < 200) {
-          if (!cancelToken.isCancelled) {
-            cancelToken.cancel('Failover on HTTP $statusCode');
-          }
+          if (!cancelToken.isCancelled) cancelToken.cancel('Failover on HTTP $statusCode');
           continue;
         }
-
         final expectedBytes = _copyResponseHeaders(upstream, response, statusCode);
         headersSent = true;
-
         if (request.method.toUpperCase() == 'HEAD') {
-          if (!cancelToken.isCancelled) {
-            cancelToken.cancel('HEAD headers satisfied');
-          }
-          responseCompletedNormally = true;
+          if (!cancelToken.isCancelled) cancelToken.cancel('HEAD headers satisfied');
+          completed = true;
           await _safeClose(response);
           return;
         }
-
         var bytesSent = 0;
         final body = upstream.data;
         if (body != null) {
@@ -401,150 +422,87 @@ class LocalStreamProxy {
             return;
           }
         }
-
-        if (clientDisconnected || _disposed) {
-          return;
-        }
-
+        if (clientDisconnected || _disposed) return;
         if (expectedBytes != null && bytesSent < expectedBytes) {
-          _log(
-            ZakoLogLevel.warn,
-            'Upstream truncated stream for ${session.videoId}: sent $bytesSent/$expectedBytes bytes; aborting socket',
-          );
+          _log(ZakoLogLevel.warn, 'Upstream truncated stream for ${session.videoId}: sent $bytesSent/$expectedBytes bytes; aborting socket');
           await _abortResponse(response);
           return;
         }
-
-        responseCompletedNormally = true;
+        completed = true;
         await _safeClose(response);
         return;
       } on JsSecurityViolationException catch (e) {
         securityBlocked = true;
-        _log(
-          ZakoLogLevel.warn,
-          'Security blocked upstream node #$i for ${session.videoId}: ${e.message}',
-        );
+        _log(ZakoLogLevel.warn, 'Security blocked upstream node #$i for ${session.videoId}: ${e.message}');
       } on DioException catch (e) {
         if (e.error is JsSecurityViolationException) {
           securityBlocked = true;
-          _log(
-            ZakoLogLevel.warn,
-            'Security blocked upstream node #$i for ${session.videoId}: ${e.error}',
-          );
+          _log(ZakoLogLevel.warn, 'Security blocked upstream node #$i for ${session.videoId}: ${e.error}');
           continue;
         }
-        if (CancelToken.isCancel(e) && clientDisconnected) {
-          return;
-        }
-        _log(
-          ZakoLogLevel.warn,
-          'Upstream node #$i failed for ${session.videoId}: ${e.type.name}',
-        );
-        if (headersSent) {
-          await _abortResponse(response);
-          return;
-        }
+        if (CancelToken.isCancel(e) && clientDisconnected) return;
+        _log(ZakoLogLevel.warn, 'Upstream node #$i failed for ${session.videoId}: ${e.type.name}');
+        if (headersSent) return _abortResponse(response);
       } catch (e) {
-        _log(
-          ZakoLogLevel.warn,
-          'Unexpected proxy error on node #$i for ${session.videoId}: $e',
-        );
-        if (headersSent) {
-          await _abortResponse(response);
-          return;
-        }
+        _log(ZakoLogLevel.warn, 'Unexpected proxy error on node #$i for ${session.videoId}: $e');
+        if (headersSent) return _abortResponse(response);
       } finally {
         _untrackToken(session.videoId, cancelToken);
-        if (identical(currentCancelToken, cancelToken)) {
-          currentCancelToken = null;
-        }
+        if (identical(activeToken, cancelToken)) activeToken = null;
       }
     }
-
     if (!clientDisconnected) {
       try {
-        response.statusCode = securityBlocked
-            ? HttpStatus.forbidden
-            : HttpStatus.badGateway;
+        response.statusCode = securityBlocked ? HttpStatus.forbidden : HttpStatus.badGateway;
       } catch (_) {}
       await _safeClose(response);
     }
   }
 
-  static final RegExp _contentRangeRegex = RegExp(
-    r'^bytes\s+(\d+)-(\d+)/(\d+|\*)$',
-    caseSensitive: false,
-  );
-
-  int? _copyResponseHeaders(
-    Response<ResponseBody> upstream,
-    HttpResponse response,
-    int statusCode,
-  ) {
+  int? _copyResponseHeaders(Response<ResponseBody> upstream, HttpResponse response, int statusCode) {
     response.statusCode = statusCode;
     final headers = upstream.headers;
-    response.headers.set(
-      HttpHeaders.acceptRangesHeader,
-      headers.value(HttpHeaders.acceptRangesHeader) ?? 'bytes',
-    );
-
+    response.headers.set(HttpHeaders.acceptRangesHeader, headers.value(HttpHeaders.acceptRangesHeader) ?? 'bytes');
     int? rangeExpectedBytes;
     final contentRange = headers.value(HttpHeaders.contentRangeHeader);
     if (contentRange != null && contentRange.isNotEmpty) {
       response.headers.set(HttpHeaders.contentRangeHeader, contentRange);
       final match = _contentRangeRegex.firstMatch(contentRange.trim());
       if (match != null) {
-        final start = int.tryParse(match.group(1)!);
-        final end = int.tryParse(match.group(2)!);
-        if (start != null && end != null && end >= start) {
-          rangeExpectedBytes = end - start + 1;
-        }
+        final s = int.tryParse(match.group(1)!), e = int.tryParse(match.group(2)!);
+        if (s != null && e != null && e >= s) rangeExpectedBytes = e - s + 1;
       }
     }
-
-    final contentLengthRaw = headers.value(HttpHeaders.contentLengthHeader);
-    final headerLength = contentLengthRaw != null
-        ? int.tryParse(contentLengthRaw)
-        : null;
-    final effectiveLength =
-        (statusCode == HttpStatus.partialContent && rangeExpectedBytes != null)
-            ? rangeExpectedBytes
-            : headerLength;
-    if (effectiveLength != null && effectiveLength >= 0) {
-      response.contentLength = effectiveLength;
-    }
-
+    final rawLen = headers.value(HttpHeaders.contentLengthHeader);
+    final effectiveLen = (statusCode == HttpStatus.partialContent && rangeExpectedBytes != null)
+        ? rangeExpectedBytes
+        : (rawLen != null ? int.tryParse(rawLen) : null);
+    if (effectiveLen != null && effectiveLen >= 0) response.contentLength = effectiveLen;
     final upstreamType = headers.value(HttpHeaders.contentTypeHeader);
-    if (upstreamType != null &&
-        upstreamType.trim().isNotEmpty &&
-        upstreamType.toLowerCase().contains('video/')) {
+    if (upstreamType != null && upstreamType.toLowerCase().contains('video/')) {
       response.headers.set(HttpHeaders.contentTypeHeader, upstreamType);
     } else {
       response.headers.contentType = ContentType('video', 'mp4');
     }
-    return effectiveLength;
+    return effectiveLen;
   }
 
   Future<void> _abortResponse(HttpResponse response) async {
     try {
-      final socket = await response.detachSocket(writeHeaders: false);
-      socket.destroy();
+      (await response.detachSocket(writeHeaders: false)).destroy();
     } catch (_) {
       await _safeClose(response);
     }
   }
 
-  void _trackToken(String videoId, CancelToken token) {
-    _activeTokens.putIfAbsent(videoId, () => <CancelToken>{}).add(token);
-  }
+  void _trackToken(String videoId, CancelToken token) =>
+      _activeTokens.putIfAbsent(videoId, () => {}).add(token);
 
   void _untrackToken(String videoId, CancelToken token) {
     final set = _activeTokens[videoId];
     if (set == null) return;
     set.remove(token);
-    if (set.isEmpty) {
-      _activeTokens.remove(videoId);
-    }
+    if (set.isEmpty) _activeTokens.remove(videoId);
   }
 
   Future<void> _safeClose(HttpResponse response) async {
@@ -554,17 +512,14 @@ class LocalStreamProxy {
   }
 }
 
-/// Lazily started loopback Range HTTP proxy shared by playback coordinators.
+/// Lazily started loopback Range/HLS HTTP proxy shared by playback coordinators.
 final localStreamProxyProvider = Provider<LocalStreamProxy>((ref) {
   final clients = ref.watch(networkClientsProvider);
   final logs = ref.read(logsProvider.notifier);
   final proxy = LocalStreamProxy(
     dio: clients.downloadDio,
-    onDiagnostic: (level, tag, message) =>
-        logs.appendLog(level.label, tag, message),
+    onDiagnostic: (level, tag, message) => logs.appendLog(level.label, tag, message),
   );
-  ref.onDispose(() {
-    unawaited(proxy.dispose());
-  });
+  ref.onDispose(() => unawaited(proxy.dispose()));
   return proxy;
 });

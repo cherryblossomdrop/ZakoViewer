@@ -54,19 +54,32 @@ class PlayerSessionNotifier extends Notifier<PlayerSessionState>
     );
   }
 
-  void _log(ZakoLogLevel level, String message) {
-    Future.microtask(() {
-      if (!ref.mounted) return;
-      ref.read(logsProvider.notifier).appendLog(level.label, _tag, message);
-    });
+  final PlayerStartupFailoverTracker _startupFailover = PlayerStartupFailoverTracker();
+
+  @override
+  void onStartupPlaybackFailure(String reason) {
+    if (_isDisposed || !ref.mounted || state.isLocalPlayback) return;
+    final failedName = _activeResolvedSource?.selectedNode?.name ?? state.activeNodeLabel;
+    final nextName = _startupFailover.recordFailureAndPickNext(
+      video: _activeVideo, failedName: failedName, failedUrl: _activeResolvedSource?.selectedNode?.url,
+    );
+    ref.read(cdnSmartRouterProvider).invalidateHostCache();
+    final ctrl = kernelController;
+    if (nextName != null && ctrl != null && ctrl.isOwnedBy(this)) {
+      _log(ZakoLogLevel.warn, 'startupFailover: ${formatLogFields({'videoId': args.videoId, 'failedLine': failedName ?? '', 'nextLine': nextName, 'reason': reason})}');
+      _activeResolvedSource = null;
+      state = state.copyWith(selectedCdnNode: nextName, activeNodeLabel: nextName, isBuffering: true, isVipLocked: false, clearPlaybackError: true, clearBufferingSpeed: true);
+      ctrl.resetOpenedFlag();
+      unawaited(_openResolvedSource(resumeSeconds: state.currentSeconds));
+      return;
+    }
+    _log(ZakoLogLevel.error, 'startupExhausted: ${formatLogFields({'videoId': args.videoId, 'failedCount': _startupFailover.failedNames.length, 'reason': reason})}');
+    ctrl?.pause();
+    state = state.copyWith(isPlaying: false, isBuffering: false, clearBufferingSpeed: true, playbackError: PlayerStartupFailoverTracker.formatExhaustedError(reason));
   }
 
-  PlayerDiagnosticLogger _kernelLogger() {
-    return (level, tag, message) {
-      if (!ref.mounted) return;
-      ref.read(logsProvider.notifier).appendLog(level.label, tag, message);
-    };
-  }
+  void _log(ZakoLogLevel level, String message) => Future.microtask(() { if (ref.mounted) ref.read(logsProvider.notifier).appendLog(level.label, _tag, message); });
+  PlayerDiagnosticLogger _kernelLogger() => (level, tag, message) { if (ref.mounted) ref.read(logsProvider.notifier).appendLog(level.label, tag, message); };
 
   @override
   void updateControlState({
@@ -380,7 +393,9 @@ class PlayerSessionNotifier extends Notifier<PlayerSessionState>
 
       final source = await ref.read(playbackSourceCoordinatorProvider).resolve(
         videoId: args.videoId, localPath: args.localPath, forceOnline: args.forceOnline,
-        video: resolvedVideo, overrideCdnNode: state.selectedCdnNode, cancelToken: resolveToken,
+        video: resolvedVideo, overrideCdnNode: state.selectedCdnNode,
+        excludedLineNames: _startupFailover.failedNames, excludedLineUrls: _startupFailover.failedUrls,
+        cancelToken: resolveToken,
       );
       if (_isDisposed || !ref.mounted || gen != _resolveGeneration ||
           !identical(kernelController, controller) || !controller.isOwnedBy(this)) {
@@ -452,6 +467,7 @@ class PlayerSessionNotifier extends Notifier<PlayerSessionState>
 
   Future<void> retryPlayback() async {
     if (_isDisposed || !ref.mounted) return;
+    _startupFailover.clear();
     state = state.copyWith(isVipLocked: false, clearPlaybackError: true);
     kernelController?.resetOpenedFlag();
     final liveMode = ref.read(liveNetworkModeProvider);
@@ -463,6 +479,7 @@ class PlayerSessionNotifier extends Notifier<PlayerSessionState>
   }
 
   void selectCdnNode(String node) {
+    _startupFailover.clear();
     _activeResolvedSource = null;
     state = state.copyWith(
       selectedCdnNode: node, activeNodeLabel: node, isVipLocked: false,

@@ -102,7 +102,9 @@ String formatCdnProbeRoundSummary({
 }) {
   final probeKind = nodes.any((n) => n.probeKind == 'manifest')
       ? 'manifest'
-      : 'segment';
+      : (nodes.isNotEmpty && nodes.every((n) => n.probeKind == 'manifest_only')
+            ? 'manifest_only'
+            : 'segment');
   final parts = <String>[];
   for (final n in nodes) {
     if (n.testSuccess) {

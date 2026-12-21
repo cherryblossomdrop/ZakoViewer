@@ -34,6 +34,8 @@ class PlayerSessionDiagnosticTracker {
     required this.sessionId,
     required this.videoId,
     this.onLog,
+    this.onStartupPlaybackFailure,
+    this.startup403Threshold = 3,
     this.stallThreshold = const Duration(seconds: 5),
     this.stallRepeatInterval = const Duration(seconds: 15),
     DateTime Function()? clock,
@@ -50,9 +52,16 @@ class PlayerSessionDiagnosticTracker {
   static const String _kKernelTag = 'PlayerKernel';
   static const String _kMpvTag = 'Libmpv';
 
+  static final RegExp _kHttp403Re = RegExp(
+    r'(?:http\s+error\s+403|server\s+returned\s+403|403\s+forbidden|status\s*=\s*403|\bhttp\s+403\b)',
+    caseSensitive: false,
+  );
+
   final String sessionId;
   final String videoId;
   final PlayerDiagnosticLogger? onLog;
+  final void Function(String reason)? onStartupPlaybackFailure;
+  final int startup403Threshold;
   final Duration stallThreshold;
   final Duration stallRepeatInterval;
   final DateTime Function() _clock;
@@ -60,6 +69,8 @@ class PlayerSessionDiagnosticTracker {
 
   DateTime? _openStartedAt;
   bool _hasFirstFrame = false;
+  int _consecutiveStartup403Count = 0;
+  bool _startupFailureTriggered = false;
   DateTime? _bufferingStartedAt;
   DateTime? _lastStallLoggedAt;
   bool _stallReported = false;
@@ -95,6 +106,8 @@ class PlayerSessionDiagnosticTracker {
     _cancelStallTimer();
     _openStartedAt = _clock();
     _hasFirstFrame = false;
+    _consecutiveStartup403Count = 0;
+    _startupFailureTriggered = false;
     _bufferingStartedAt = null;
     _lastStallLoggedAt = null;
     _stallReported = false;
@@ -124,6 +137,8 @@ class PlayerSessionDiagnosticTracker {
     if (positionSeconds != null) _positionSeconds = positionSeconds;
     if (_hasFirstFrame || _openStartedAt == null) return;
     _hasFirstFrame = true;
+    _consecutiveStartup403Count = 0;
+    _startupFailureTriggered = false;
     final elapsedMs = _clock().difference(_openStartedAt!).inMilliseconds;
     _emit(
       ZakoLogLevel.info,
@@ -209,6 +224,45 @@ class PlayerSessionDiagnosticTracker {
       _kKernelTag,
       'kernelError: ${formatLogFields({'session': sessionId, 'videoId': videoId, 'error': trimmed})}',
     );
+    _inspectStartupFailure(trimmed);
+  }
+
+  /// Reports an HLS proxy segment HTTP response status for startup failover tracking.
+  void reportProxySegmentStatus(int statusCode, int consecutive403) {
+    if (_disposed || _hasFirstFrame || _startupFailureTriggered) return;
+    if (statusCode >= 200 && statusCode < 300) {
+      _consecutiveStartup403Count = 0;
+      return;
+    }
+    if (statusCode == 403 && consecutive403 >= startup403Threshold) {
+      _triggerStartupFailure('proxy_segment_403_x$consecutive403');
+    }
+  }
+
+  void _inspectStartupFailure(String text) {
+    if (_disposed || _hasFirstFrame || _startupFailureTriggered) return;
+    final lower = text.toLowerCase();
+    if (lower.contains('failed to open')) {
+      _triggerStartupFailure('failed_to_open');
+      return;
+    }
+    if (_kHttp403Re.hasMatch(text)) {
+      _consecutiveStartup403Count++;
+      if (_consecutiveStartup403Count >= startup403Threshold) {
+        _triggerStartupFailure('hls_segment_403_x$_consecutiveStartup403Count');
+      }
+    }
+  }
+
+  void _triggerStartupFailure(String reason) {
+    if (_disposed || _hasFirstFrame || _startupFailureTriggered) return;
+    _startupFailureTriggered = true;
+    _emit(
+      ZakoLogLevel.warn,
+      _kKernelTag,
+      'startupFailure: ${formatLogFields({'session': sessionId, 'videoId': videoId, 'reason': reason})}',
+    );
+    onStartupPlaybackFailure?.call(reason);
   }
 
   void onHwDecFailure(String hwDecMode, Object error) {
@@ -248,6 +302,7 @@ class PlayerSessionDiagnosticTracker {
     for (final item in accepted) {
       _emit(ZakoLogLevel.fromLabel(item.level), item.tag, item.message);
     }
+    _inspectStartupFailure(rawText);
   }
 
   /// Flushes any suppressed `mpv` burst summary before teardown.

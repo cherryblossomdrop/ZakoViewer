@@ -219,3 +219,37 @@ PlayerSessionState applyMissingRemotePlayerState(
     playbackError: errorMessage ?? '当前线路解析失败，请切换节点或重试',
   );
 }
+
+/// Tracks failed startup lines and picks the next fallback line or terminal error.
+class PlayerStartupFailoverTracker {
+  final Set<String> failedNames = <String>{};
+  final Set<String> failedUrls = <String>{};
+
+  void clear() {
+    failedNames.clear();
+    failedUrls.clear();
+  }
+
+  String? recordFailureAndPickNext({
+    required VideoItem? video,
+    String? failedName,
+    String? failedUrl,
+  }) {
+    if (failedName != null && failedName.trim().isNotEmpty) {
+      failedNames.add(failedName.trim());
+    }
+    if (failedUrl != null && failedUrl.trim().isNotEmpty) {
+      failedUrls.add(failedUrl.trim());
+    }
+    for (final line in PlaybackSourceCoordinator.collectCandidateLines(video)) {
+      if (!failedNames.contains(line.name) && !failedUrls.contains(line.url)) {
+        return line.name;
+      }
+    }
+    return null;
+  }
+
+  static String formatExhaustedError(String reason) => reason.contains('403')
+      ? '视频分片拒绝访问 (403)，请切换线路或重试'
+      : '当前视频所有线路起播失败，请切换节点或重试';
+}

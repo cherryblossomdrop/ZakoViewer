@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
@@ -8,61 +9,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:zako_viewer/core/js_engine/js_engine_api.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/network/network_api.dart';
+import 'cdn_hls_probe_helper.dart';
+import 'cdn_node_model.dart';
 import 'cdn_probe_diagnostics.dart';
 
-/// Probed CDN endpoint metadata and throughput metrics.
-@immutable
-class CdnNode {
-  const CdnNode({
-    required this.index,
-    required this.name,
-    required this.url,
-    this.headers = const {},
-    this.latencyMs = -1,
-    this.speedBps = -1,
-    this.isTesting = false,
-    this.testSuccess = false,
-    this.statusCode,
-    this.probedBytes = 0,
-    this.probeKind = 'segment',
-    this.errorType,
-  });
-
-  final int index;
-  final String name;
-  final String url;
-  final Map<String, String> headers;
-  final int latencyMs;
-  final int speedBps;
-  final bool isTesting;
-  final bool testSuccess;
-  final int? statusCode;
-  final int probedBytes;
-  final String probeKind;
-  final String? errorType;
-
-  String get displayLatency => latencyMs >= 0 ? '${latencyMs}ms' : '--';
-
-  String get displaySpeed {
-    if (speedBps < 0) return '--';
-    if (speedBps >= 1024 * 1024) return '${(speedBps / (1024 * 1024)).toStringAsFixed(1)} MB/s';
-    if (speedBps >= 1024) return '${(speedBps / 1024).round()} KB/s';
-    return '$speedBps B/s';
-  }
-
-  CdnNode copyWith({
-    int? index, String? name, String? url, Map<String, String>? headers,
-    int? latencyMs, int? speedBps, bool? isTesting, bool? testSuccess,
-    int? statusCode, int? probedBytes, String? probeKind, String? errorType,
-  }) => CdnNode(
-    index: index ?? this.index, name: name ?? this.name, url: url ?? this.url,
-    headers: headers ?? this.headers, latencyMs: latencyMs ?? this.latencyMs,
-    speedBps: speedBps ?? this.speedBps, isTesting: isTesting ?? this.isTesting,
-    testSuccess: testSuccess ?? this.testSuccess, statusCode: statusCode ?? this.statusCode,
-    probedBytes: probedBytes ?? this.probedBytes, probeKind: probeKind ?? this.probeKind,
-    errorType: errorType ?? this.errorType,
-  );
-}
+export 'cdn_node_model.dart' show CdnNode;
 
 /// Concurrent Range probe engine for CDN lines.
 class CdnSpeedTester {
@@ -75,10 +26,13 @@ class CdnSpeedTester {
   });
 
   static const int testChunkBytes = 512 * 1024;
+  static const int hlsSegmentProbeBytes = 256 * 1024;
+  static const int hlsSegmentMaxWindowMs = 2000;
   static const int fastStartupChunkBytes = 32 * 1024;
   static const int maxProbeWindowMs = 1500;
+  static const int minThroughputBytes = 16 * 1024;
+  static const int minThroughputElapsedMs = 20;
   static const int maxRedirects = 5;
-  static const Set<int> _kRedirectStatuses = {301, 302, 303, 307, 308};
 
   final Dio dio;
   final void Function(ZakoLogLevel level, String tag, String message)? onDiagnostic;
@@ -129,6 +83,21 @@ class CdnSpeedTester {
     return (dio: guarded, ownsDio: true);
   }
 
+  /// Compares two probed nodes without penalizing fast large-payload transfers
+  /// that finished in under [minThroughputElapsedMs] (where `speedBps` is `-1`
+  /// to prevent 1ms display distortion).
+  static int compareNodesByRank(CdnNode a, CdnNode b) {
+    if (a.testSuccess != b.testSuccess) return a.testSuccess ? -1 : 1;
+    final aScore = a.speedBps >= 0 ? a.speedBps : (a.probedBytes >= minThroughputBytes ? (a.probedBytes * 1000) ~/ minThroughputElapsedMs : -1);
+    final bScore = b.speedBps >= 0 ? b.speedBps : (b.probedBytes >= minThroughputBytes ? (b.probedBytes * 1000) ~/ minThroughputElapsedMs : -1);
+    final speedCmp = bScore.compareTo(aScore);
+    if (speedCmp != 0) return speedCmp;
+    if (a.latencyMs < 0 && b.latencyMs < 0) return a.index.compareTo(b.index);
+    if (a.latencyMs < 0) return 1;
+    if (b.latencyMs < 0) return -1;
+    return a.latencyMs.compareTo(b.latencyMs);
+  }
+
   /// Probes all [urls] concurrently and returns nodes sorted by success,
   /// descending throughput (`speedBps`), and ascending latency (`latencyMs`).
   Future<List<CdnNode>> testAllNodes(
@@ -158,16 +127,8 @@ class CdnSpeedTester {
         }),
     ];
     final results = await Future.wait(futures);
-    final sorted = List<CdnNode>.from(results);
-    sorted.sort((a, b) {
-      if (a.testSuccess != b.testSuccess) return a.testSuccess ? -1 : 1;
-      final speedCmp = b.speedBps.compareTo(a.speedBps);
-      if (speedCmp != 0) return speedCmp;
-      if (a.latencyMs < 0 && b.latencyMs < 0) return a.index.compareTo(b.index);
-      if (a.latencyMs < 0) return 1;
-      if (b.latencyMs < 0) return -1;
-      return a.latencyMs.compareTo(b.latencyMs);
-    });
+    final sorted = List<CdnNode>.from(results)
+      ..sort(compareNodesByRank);
     return sorted;
   }
 
@@ -208,85 +169,61 @@ class CdnSpeedTester {
     final probeDio = guarded.dio;
     final connectWatch = Stopwatch()..start();
     try {
-      var requestHeaders = <String, String>{
+      final baseHeaders = <String, String>{
         'User-Agent': kDefaultNetworkUserAgent,
         ...safeHeaders,
-        'Range': 'bytes=0-${chunkBytes - 1}',
       };
-      Response<ResponseBody>? response;
-      for (var hop = 0; hop <= maxRedirects; hop++) {
-        final hopResp = await probeDio.get<ResponseBody>(
-          currentUri.toString(),
+      if (isHlsProbeCandidate(currentUri.toString())) {
+        return await _probeHlsNode(
+          probeDio: probeDio, index: index, nodeName: nodeName, originalUrl: url,
+          manifestUri: currentUri, baseHeaders: baseHeaders, safeHeaders: safeHeaders,
+          chunkBytes: chunkBytes, connectWatch: connectWatch,
+          connectTimeout: connectTimeout, receiveTimeout: receiveTimeout,
           cancelToken: cancelToken,
-          options: Options(
-            responseType: ResponseType.stream,
-            connectTimeout: connectTimeout,
-            receiveTimeout: receiveTimeout,
-            headers: requestHeaders,
-            followRedirects: false,
-            maxRedirects: 0,
-            validateStatus: (status) => status != null && status < 500,
-          ),
         );
-        final hopStatus = hopResp.statusCode ?? 0;
-        if (!_kRedirectStatuses.contains(hopStatus)) {
-          response = hopResp;
-          break;
-        }
-        final location = hopResp.headers.value('location')?.trim() ?? '';
-        await hopResp.data?.stream.drain<void>().catchError((_) {});
-        if (location.isEmpty || hop >= maxRedirects) {
-          return CdnNode(
-            index: index, name: nodeName, url: url, headers: safeHeaders,
-            statusCode: hopStatus, probeKind: probeKind, testSuccess: false,
-            errorType: location.isEmpty ? 'empty_redirect' : 'max_redirects',
-          );
-        }
-        final nextUri = JsNetworkGuard.validateDownstreamUrl(
-          currentUri.resolve(location).toString(),
-          allowLoopbackForTest: allowLoopbackForTest,
-        );
-        if (nextUri.host != currentUri.host) {
-          requestHeaders = Map<String, String>.of(requestHeaders)
-            ..removeWhere((k, _) => k.toLowerCase() == 'authorization');
-        }
-        currentUri = nextUri;
       }
-
-      final latencyMs = connectWatch.elapsedMilliseconds;
-      final statusCode = response?.statusCode ?? 0;
-      probeKind = inferCdnProbeKind(
-        currentUri.toString(),
-        contentType: response?.headers.value('content-type'),
+      final fetched = await fetchGuardedProbeResponse(
+        dio: probeDio, startUri: currentUri,
+        headers: {...baseHeaders, 'Range': 'bytes=0-${chunkBytes - 1}'},
+        maxRedirects: maxRedirects, allowLoopbackForTest: allowLoopbackForTest,
+        connectTimeout: connectTimeout, receiveTimeout: receiveTimeout, cancelToken: cancelToken,
       );
-      if (response == null || statusCode < 200 || statusCode >= 300 || response.data == null) {
-        await response?.data?.stream.drain<void>().catchError((_) {});
+      final latencyMs = connectWatch.elapsedMilliseconds;
+      final response = fetched.response;
+      if (response == null) {
+        return CdnNode(
+          index: index, name: nodeName, url: url, headers: safeHeaders,
+          statusCode: fetched.failedStatusCode, probeKind: probeKind,
+          testSuccess: false, errorType: fetched.errorType ?? 'redirect_failed',
+        );
+      }
+      final statusCode = response.statusCode ?? 0;
+      probeKind = inferCdnProbeKind(
+        fetched.finalUri.toString(), contentType: response.headers.value('content-type'),
+      );
+      if (statusCode < 200 || statusCode >= 300 || response.data == null) {
+        await response.data?.stream.drain<void>().catchError((_) {});
         return CdnNode(
           index: index, name: nodeName, url: url, headers: safeHeaders,
           latencyMs: latencyMs, statusCode: statusCode, probeKind: probeKind,
           testSuccess: false, errorType: 'HttpStatus($statusCode)',
         );
       }
-
-      var totalRead = 0;
-      final readWatch = Stopwatch()..start();
-      await for (final chunk in response.data!.stream) {
-        if (cancelToken?.isCancelled ?? false) break;
-        totalRead += chunk.length;
-        if (totalRead >= chunkBytes || readWatch.elapsedMilliseconds >= maxProbeWindowMs) {
-          break;
-        }
+      if (isHlsProbeCandidate(
+        fetched.finalUri.toString(), contentType: response.headers.value('content-type'),
+      )) {
+        await response.data!.stream.drain<void>().catchError((_) {});
+        return CdnNode(
+          index: index, name: nodeName, url: url, headers: safeHeaders,
+          latencyMs: latencyMs, statusCode: statusCode, probeKind: 'manifest_only',
+          testSuccess: false, errorType: 'manifest_without_segment',
+        );
       }
-      readWatch.stop();
-
-      final elapsedMs = readWatch.elapsedMilliseconds < 1 ? 1 : readWatch.elapsedMilliseconds;
-      final speedBps = (totalRead * 1000) ~/ elapsedMs;
-      return CdnNode(
-        index: index, name: nodeName, url: currentUri.toString(),
-        headers: safeHeaders, latencyMs: latencyMs, speedBps: speedBps,
-        statusCode: statusCode, probedBytes: totalRead, probeKind: probeKind,
-        isTesting: false, testSuccess: totalRead > 0,
-        errorType: totalRead > 0 ? null : 'empty_body',
+      return await _readProbeBody(
+        index: index, nodeName: nodeName, nodeUrl: fetched.finalUri.toString(),
+        safeHeaders: safeHeaders, stream: response.data!.stream,
+        latencyMs: latencyMs, statusCode: statusCode, probeKind: probeKind,
+        byteCap: chunkBytes, maxWindowMs: maxProbeWindowMs, cancelToken: cancelToken,
       );
     } on JsSecurityViolationException catch (e) {
       onDiagnostic?.call(
@@ -315,6 +252,81 @@ class CdnSpeedTester {
         probeDio.close(force: true);
       }
     }
+  }
+
+  Future<CdnNode> _probeHlsNode({
+    required Dio probeDio, required int index, required String nodeName,
+    required String originalUrl, required Uri manifestUri,
+    required Map<String, String> baseHeaders, required Map<String, String> safeHeaders,
+    required int chunkBytes, required Stopwatch connectWatch,
+    Duration? connectTimeout, Duration? receiveTimeout, CancelToken? cancelToken,
+  }) async {
+    final hlsRes = await resolveFirstHlsSegment(
+      dio: probeDio, manifestUri: manifestUri, headers: baseHeaders,
+      maxRedirects: maxRedirects, allowLoopbackForTest: allowLoopbackForTest,
+      connectWatch: connectWatch, connectTimeout: connectTimeout,
+      receiveTimeout: receiveTimeout, cancelToken: cancelToken,
+    );
+    final segUri = hlsRes.segmentUri;
+    if (segUri == null) {
+      return CdnNode(
+        index: index, name: nodeName, url: originalUrl, headers: safeHeaders,
+        latencyMs: hlsRes.manifestLatencyMs, statusCode: hlsRes.manifestStatusCode,
+        probeKind: 'manifest_only', testSuccess: false,
+        errorType: hlsRes.errorType ?? 'manifest_unresolved',
+      );
+    }
+    final segWatch = Stopwatch()..start();
+    final segFetched = await fetchGuardedProbeResponse(
+      dio: probeDio, startUri: segUri, headers: hlsRes.segmentHeaders,
+      maxRedirects: maxRedirects, allowLoopbackForTest: allowLoopbackForTest,
+      connectTimeout: connectTimeout, receiveTimeout: receiveTimeout,
+      cancelToken: cancelToken,
+    );
+    final segLatencyMs = segWatch.elapsedMilliseconds;
+    final segResp = segFetched.response;
+    final segStatus = segResp?.statusCode ?? segFetched.failedStatusCode ?? 0;
+    if (segResp == null || segStatus < 200 || segStatus >= 300 || segResp.data == null) {
+      await segResp?.data?.stream.drain<void>().catchError((_) {});
+      return CdnNode(
+        index: index, name: nodeName, url: originalUrl, headers: safeHeaders,
+        latencyMs: segLatencyMs, statusCode: segStatus > 0 ? segStatus : null,
+        probeKind: 'segment', testSuccess: false,
+        errorType: segStatus > 0 ? 'segment_http_$segStatus' : (segFetched.errorType ?? 'segment_failed'),
+      );
+    }
+    return _readProbeBody(
+      index: index, nodeName: nodeName, nodeUrl: originalUrl, safeHeaders: safeHeaders,
+      stream: segResp.data!.stream, latencyMs: segLatencyMs, statusCode: segStatus,
+      probeKind: 'segment', byteCap: math.min(chunkBytes, hlsSegmentProbeBytes),
+      maxWindowMs: hlsSegmentMaxWindowMs, cancelToken: cancelToken,
+    );
+  }
+
+  Future<CdnNode> _readProbeBody({
+    required int index, required String nodeName, required String nodeUrl,
+    required Map<String, String> safeHeaders, required Stream<List<int>> stream,
+    required int latencyMs, required int statusCode, required String probeKind,
+    required int byteCap, required int maxWindowMs, CancelToken? cancelToken,
+  }) async {
+    var totalRead = 0;
+    final readWatch = Stopwatch()..start();
+    await for (final chunk in stream) {
+      if (cancelToken?.isCancelled ?? false) break;
+      totalRead += chunk.length;
+      if (totalRead >= byteCap || readWatch.elapsedMilliseconds >= maxWindowMs) break;
+    }
+    readWatch.stop();
+    final rawElapsedMs = readWatch.elapsedMilliseconds;
+    final speedBps = (totalRead >= minThroughputBytes && rawElapsedMs >= minThroughputElapsedMs)
+        ? (totalRead * 1000) ~/ rawElapsedMs
+        : -1;
+    return CdnNode(
+      index: index, name: nodeName, url: nodeUrl, headers: safeHeaders,
+      latencyMs: latencyMs, speedBps: speedBps, statusCode: statusCode,
+      probedBytes: totalRead, probeKind: probeKind, isTesting: false,
+      testSuccess: totalRead > 0, errorType: totalRead > 0 ? null : 'empty_body',
+    );
   }
 }
 
@@ -409,11 +421,7 @@ class CdnSmartRouter {
     Timer? hardTimer;
 
     CdnNode pickBestWinner() {
-      winners.sort((a, b) {
-        final speedCmp = b.speedBps.compareTo(a.speedBps);
-        if (speedCmp != 0) return speedCmp;
-        return a.latencyMs.compareTo(b.latencyMs);
-      });
+      winners.sort(CdnSpeedTester.compareNodesByRank);
       return winners.first;
     }
 
@@ -428,18 +436,11 @@ class CdnSmartRouter {
         _lastFastestHost = host;
         _lastFastestAt = DateTime.now();
       }
-      _nodes = [
-        for (final n in _nodes) observedByIdx[n.index] ?? (n.index == winner.index ? winner : n),
-      ];
+      _nodes = [for (final n in _nodes) observedByIdx[n.index] ?? (n.index == winner.index ? winner : n)];
       speedTester.onDiagnostic?.call(
         ZakoLogLevel.info,
         'CdnSmartRouter',
-        formatCdnProbeRoundSummary(
-          mode: 'startup',
-          nodes: _nodes,
-          selected: winner,
-          reason: reason,
-        ),
+        formatCdnProbeRoundSummary(mode: 'startup', nodes: _nodes, selected: winner, reason: reason),
       );
       completer.complete(winner);
     }
@@ -456,10 +457,7 @@ class CdnSmartRouter {
       unawaited(
         speedTester
             .testSingleNode(
-              i,
-              candidate.url,
-              name: candidate.name,
-              headers: candidate.headers,
+              i, candidate.url, name: candidate.name, headers: candidate.headers,
               chunkBytes: CdnSpeedTester.fastStartupChunkBytes,
               connectTimeout: const Duration(milliseconds: 1200),
               receiveTimeout: const Duration(milliseconds: 1200),
@@ -486,10 +484,7 @@ class CdnSmartRouter {
                 }
               },
               onError: (Object err) {
-                observedByIdx[i] = candidate.copyWith(
-                  testSuccess: false,
-                  errorType: describeCdnProbeError(err),
-                );
+                observedByIdx[i] = candidate.copyWith(testSuccess: false, errorType: describeCdnProbeError(err));
                 finishedCount++;
                 if (finishedCount >= _nodes.length && !completer.isCompleted) {
                   finishRace(

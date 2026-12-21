@@ -44,17 +44,12 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
     return hasValidCompletedDownloadFile(task) ? task : null;
   }
 
-  void _persistWatch(VideoItem video, double posSec, double totalSec, {WatchHistoryStoreNotifier? notifier}) {
-    final aligned = alignVideoIdForWatchHistory(
-      video: video, requestedVideoId: videoId, currentEntries: _cachedHistoryEntries,
-    );
-    persistWatchHistoryProgress(
-      incognitoMode: notifier != null ? ref.read(settingsProvider).incognitoMode : _incognitoAtSession,
-      video: aligned, positionSeconds: posSec, totalSeconds: totalSec,
-      watchHistoryNotifier: notifier, currentEntries: _cachedHistoryEntries,
-      historyRepository: _historyRepo, onLog: _kernelLogger(),
-    );
-  }
+  void _persistWatch(VideoItem video, double posSec, double totalSec, {WatchHistoryStoreNotifier? notifier}) => persistWatchHistoryProgress(
+    incognitoMode: notifier != null ? ref.read(settingsProvider).incognitoMode : _incognitoAtSession,
+    video: alignVideoIdForWatchHistory(video: video, requestedVideoId: videoId, currentEntries: _cachedHistoryEntries),
+    positionSeconds: posSec, totalSeconds: totalSec, watchHistoryNotifier: notifier,
+    currentEntries: _cachedHistoryEntries, historyRepository: _historyRepo, onLog: _kernelLogger(),
+  );
 
   ResolvedPlaybackSource? get activeResolvedSource => _activeResolvedSource;
   bool _incognitoAtSession = false,
@@ -67,22 +62,35 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
   @override
   bool get revealOverlayOnPlayPauseToggle => true;
 
+  final StartupFailoverTracker _startupFailover = StartupFailoverTracker();
+
+  @override
+  void onStartupPlaybackFailure(String reason) {
+    if (_isDisposed || !ref.mounted || state.isLocalPlayback) return;
+    final failedName = _activeResolvedSource?.selectedNode?.name ?? state.activeNodeLabel;
+    final nextName = _startupFailover.recordFailureAndPickNext(
+      video: _activeVideo, failedName: failedName, failedUrl: _activeResolvedSource?.selectedNode?.url,
+    );
+    ref.read(cdnSmartRouterProvider).invalidateHostCache();
+    final ctrl = kernelController;
+    if (nextName != null && ctrl != null && ctrl.isOwnedBy(this)) {
+      _log(ZakoLogLevel.warn, 'startupFailover: ${formatLogFields({'videoId': videoId, 'failedLine': failedName ?? '', 'nextLine': nextName, 'reason': reason})}');
+      _activeResolvedSource = null;
+      state = state.copyWith(selectedCdnNode: nextName, activeNodeLabel: nextName, isBuffering: true, isVipLocked: false, clearPlaybackError: true, clearBufferingSpeed: true);
+      ctrl.resetOpenedFlag();
+      unawaited(_openResolvedSource());
+      return;
+    }
+    _log(ZakoLogLevel.error, 'startupExhausted: ${formatLogFields({'videoId': videoId, 'failedCount': _startupFailover.failedNames.length, 'reason': reason})}');
+    ctrl?.pause();
+    state = state.copyWith(isPlaying: false, isBuffering: false, clearBufferingSpeed: true, playbackError: StartupFailoverTracker.formatExhaustedError(reason));
+  }
+
   @override
   void onPlayPauseInteracted() => _hasUserInteracted = true;
 
-  void _log(ZakoLogLevel level, String message) {
-    Future.microtask(() {
-      if (!ref.mounted) return;
-      ref.read(logsProvider.notifier).appendLog(level.label, _tag, message);
-    });
-  }
-
-  PlayerDiagnosticLogger _kernelLogger() {
-    return (level, tag, message) {
-      if (!ref.mounted) return;
-      ref.read(logsProvider.notifier).appendLog(level.label, tag, message);
-    };
-  }
+  void _log(ZakoLogLevel level, String message) => Future.microtask(() { if (ref.mounted) ref.read(logsProvider.notifier).appendLog(level.label, _tag, message); });
+  PlayerDiagnosticLogger _kernelLogger() => (level, tag, message) { if (ref.mounted) ref.read(logsProvider.notifier).appendLog(level.label, tag, message); };
 
   @override
   void updateControlState({
@@ -229,7 +237,9 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
 
       final source = await ref.read(playbackSourceCoordinatorProvider).resolve(
         videoId: videoId, forceOnline: false, video: video,
-        overrideCdnNode: state.selectedCdnNode, cancelToken: resolveToken,
+        overrideCdnNode: state.selectedCdnNode,
+        excludedLineNames: _startupFailover.failedNames, excludedLineUrls: _startupFailover.failedUrls,
+        cancelToken: resolveToken,
       );
       if (_isDisposed || !ref.mounted || gen != _resolveGeneration ||
           !identical(kernelController, controller) || !controller.isOwnedBy(this)) {
@@ -301,6 +311,7 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
 
   Future<void> retryPlayback() async {
     if (_isDisposed || !ref.mounted) return;
+    _startupFailover.clear();
     state = state.copyWith(isVipLocked: false, clearPlaybackError: true);
     kernelController?.resetOpenedFlag();
     final liveMode = ref.read(liveNetworkModeProvider);
@@ -361,54 +372,32 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
   Future<void> _performRefreshRemoteDetail() async {
     if (_isDisposed || !ref.mounted || !ref.read(liveNetworkModeProvider)) return;
     _detailCancelToken?.cancel('superseded_detail_refresh');
-    final token = RequestCancelToken();
-    _detailCancelToken = token;
+    final token = _detailCancelToken = RequestCancelToken();
     final reqSeq = ++_detailRequestSeq;
     final existing = ref.read(videosByIdProvider)[videoId] ?? state.resolvedVideo;
     state = state.copyWith(isLoadingDetail: true, clearDetailError: true);
-
-    final res = await fetchAndCacheRemoteVideoDetail(
-      ref: ref, videoId: videoId, hasExistingVideo: existing != null, cancelToken: token,
-    );
+    final res = await fetchAndCacheRemoteVideoDetail(ref: ref, videoId: videoId, hasExistingVideo: existing != null, cancelToken: token);
     if (_isDisposed || !ref.mounted || token.isCancelled || reqSeq != _detailRequestSeq) return;
     final normalized = res.video;
     if (normalized == null) {
       final localTask = _findValidLocalDownloadTask(_activeVideo?.id);
       if (localTask != null) {
-        final fallback = buildVideoItemFromDownloadTask(
-          localTask, fallbackSourceId: ref.read(settingsProvider).activeSourceId,
-        );
-        _activeVideo = fallback;
+        final fallback = _activeVideo = buildVideoItemFromDownloadTask(localTask, fallbackSourceId: ref.read(settingsProvider).activeSourceId);
         _log(ZakoLogLevel.warn, 'hit=offline_download_fallback: ${formatLogFields({'videoId': videoId, 'canonicalId': fallback.id, 'reason': res.errorCategory ?? res.errorMessage ?? 'remote_unavailable'})}');
-        final applied = applyOfflineDownloadFallbackState(
-          state: state, fallbackVideo: fallback, offlineNotice: kOfflineDownloadDetailNotice,
-        );
+        final applied = applyOfflineDownloadFallbackState(state: state, fallbackVideo: fallback, offlineNotice: kOfflineDownloadDetailNotice);
         lastTrackedTotalSeconds = applied.nextTotal;
         state = applied.nextState;
-        if (kernelController != null && !kernelController!.hasOpened && !_isOpeningSource) {
-          await _openResolvedSource();
-        }
+        if (kernelController != null && !kernelController!.hasOpened && !_isOpeningSource) await _openResolvedSource();
         return;
       }
-      state = applyMissingRemoteDetailState(
-        state,
-        shouldSurfacePlaybackError: !hasPlayableDetailStreams(existing) &&
-            kernelController != null && !kernelController!.hasOpened && !_isOpeningSource,
-        errorMessage: res.errorMessage,
-      );
+      state = applyMissingRemoteDetailState(state, shouldSurfacePlaybackError: !hasPlayableDetailStreams(existing) && kernelController != null && !kernelController!.hasOpened && !_isOpeningSource, errorMessage: res.errorMessage);
       return;
     }
-
     _activeVideo = normalized;
-    final loaded = applyLoadedRemoteDetailState(
-      state: state, normalized: normalized, preferredNodeName: res.preferredNodeName,
-      kernelHasOpened: (kernelController?.hasOpened ?? false) || _isOpeningSource,
-    );
+    final loaded = applyLoadedRemoteDetailState(state: state, normalized: normalized, preferredNodeName: res.preferredNodeName, kernelHasOpened: (kernelController?.hasOpened ?? false) || _isOpeningSource);
     lastTrackedTotalSeconds = loaded.nextTotal;
     state = loaded.nextState;
-    if (kernelController != null && !kernelController!.hasOpened && !_isOpeningSource) {
-      await _openResolvedSource();
-    }
+    if (kernelController != null && !kernelController!.hasOpened && !_isOpeningSource) await _openResolvedSource();
   }
 
   @override
@@ -435,6 +424,7 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
   void setSpeed(double speed) => applySessionSpeed(speed);
 
   void selectCdnNode(String node) {
+    _startupFailover.clear();
     _activeResolvedSource = null;
     state = state.copyWith(
       selectedCdnNode: node, activeNodeLabel: node, isVipLocked: false,

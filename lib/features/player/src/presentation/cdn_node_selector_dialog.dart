@@ -306,12 +306,7 @@ class CdnProbeNotifier extends Notifier<CdnProbeState> {
         }),
     ]);
     final sorted = List<CdnNode>.from(tested)
-      ..sort((a, b) {
-        if (a.testSuccess != b.testSuccess) return a.testSuccess ? -1 : 1;
-        final speedCmp = b.speedBps.compareTo(a.speedBps);
-        if (speedCmp != 0) return speedCmp;
-        return a.latencyMs.compareTo(b.latencyMs);
-      });
+      ..sort(CdnSpeedTester.compareNodesByRank);
     final hasWinner = sorted.any((n) => n.testSuccess);
     final best = sorted.where((n) => n.testSuccess).firstOrNull ?? sorted.first;
     router.selectNode(best);
@@ -398,7 +393,9 @@ class _CdnNodeSelectorDialogState extends ConsumerState<_CdnNodeSelectorDialog> 
 
   String _subtitleFor(CdnNodeEntry node, bool globalTesting) {
     if (node.testSuccess) {
-      return '延迟 ${node.latencyMs}ms · 速度 ${node.bandwidthLabel}';
+      return node.bandwidthLabel == '--'
+          ? '延迟 ${node.latencyMs}ms'
+          : '延迟 ${node.latencyMs}ms · 速度 ${node.bandwidthLabel}';
     }
     if (node.isTesting || globalTesting) return '正在测速…';
     return node.hasTested ? '测速失败或连接不可用' : '未测速，点击可切换或测速';

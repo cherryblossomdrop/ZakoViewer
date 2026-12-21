@@ -403,24 +403,29 @@ void main() {
       );
 
       final resolver = _MockCachingStreamResolver();
+      final proxy = LocalStreamProxy();
+      addTearDown(proxy.dispose);
       final coordinator = PlaybackSourceCoordinator(
         readCompletedDownloads: () => CompletedDownloadsIndex(const {}),
         readSettings: () => const AppSettingsState(defaultEngine: 'libmpv (推荐)', preferredCdnNode: 'LINE ALPHA'),
         readCdnRouter: () => CdnSmartRouter(speedTester: CdnSpeedTester(dio: Dio())),
-        readStreamProxy: () => LocalStreamProxy(),
+        readStreamProxy: () => proxy,
         streamResolver: resolver,
       );
 
       final first = await coordinator.resolve(videoId: detail.id, video: detail);
       expect(first, isNotNull);
-      expect(first!.uriOrPath, 'https://cdn.streamhost.example/master.m3u8?round=1');
+      expect(first!.usesProxy, isTrue);
+      expect(first.proxyReason, 'hls_header_proxy');
+      expect(first.selectedNode?.url, 'https://cdn.streamhost.example/master.m3u8?round=1');
+      expect(first.uriOrPath, contains('/hls/${detail.id}/master.m3u8'));
       expect(first.headers['Referer'], 'https://embed.streamhost.example/');
       expect(first.headers['Origin'], 'https://embed.streamhost.example');
       expect(first.resolvedDurationSeconds, 3600.0);
       expect(resolver.resolveCalls, 1);
 
       final second = await coordinator.resolve(videoId: detail.id, video: detail);
-      expect(second?.uriOrPath, first.uriOrPath);
+      expect(second?.selectedNode?.url, first.selectedNode?.url);
       expect(resolver.resolveCalls, 1);
 
       final forced = await resolver.resolve(detail.namedLines.first, forceRefresh: true);

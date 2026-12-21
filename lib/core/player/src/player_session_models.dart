@@ -93,6 +93,7 @@ class PlayerKernelCallbacks {
     this.onPreparedChanged,
     this.onPendingSeekFlushed,
     this.onAudioExcluded,
+    this.onStartupPlaybackFailure,
   });
 
   final void Function(double seconds) onPosition;
@@ -106,6 +107,7 @@ class PlayerKernelCallbacks {
   final void Function(bool prepared)? onPreparedChanged;
   final void Function(double targetSeconds)? onPendingSeekFlushed;
   final void Function()? onAudioExcluded;
+  final void Function(String reason)? onStartupPlaybackFailure;
 }
 
 /// Builds [PlayerKernelCallbacks] wired to mounted & seek-ignore guards.
@@ -123,6 +125,7 @@ PlayerKernelCallbacks buildPlayerKernelCallbacks({
   required ValueChanged<double> onPendingSeekFlushed,
   required VoidCallback onAudioExcluded,
   required VoidCallback onCompleted,
+  ValueChanged<String>? onStartupPlaybackFailure,
 }) {
   return PlayerKernelCallbacks(
     onPosition: (sec) {
@@ -161,6 +164,11 @@ PlayerKernelCallbacks buildPlayerKernelCallbacks({
     onCompleted: () {
       if (isMounted()) onCompleted();
     },
+    onStartupPlaybackFailure: onStartupPlaybackFailure == null
+        ? null
+        : (reason) {
+            if (isMounted()) onStartupPlaybackFailure(reason);
+          },
   );
 }
 

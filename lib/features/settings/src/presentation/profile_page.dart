@@ -41,7 +41,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && mounted) {
-      unawaited(ref.read(appCacheSizeProvider.notifier).refresh());
+      unawaited(ref.read(appCacheSizeProvider.notifier).refreshIfStale());
     }
   }
 

@@ -861,6 +861,104 @@ void main() {
     ZakoToast.dismiss();
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('Tablet ProfilePage keeps cache pill stable across scroll/overscroll and enforces 30s resume cooldown', (tester) async {
+    addTearDown(tester.view.reset);
+    tester.view.devicePixelRatio = 1.0;
+    final dio = Dio();
+    addTearDown(dio.close);
+    final fakeCache = _CountingCoverCacheManager(initialBytes: 2 * 1024 * 1024, coverDio: dio);
+    final container = ProviderContainer(
+      overrides: [
+        windowBridgeProvider.overrideWithValue(NoopWindowBridge()),
+        storageBridgeProvider.overrideWithValue(NoopStorageBridge()),
+        storagePathsProvider.overrideWithValue(
+          const AppStoragePaths(
+            rootDir: './data',
+            dbDir: './data/db',
+            cacheDir: './data/cache',
+            logsDir: './data/logs',
+            configDir: './data/config',
+          ),
+        ),
+        coverCacheManagerProvider.overrideWithValue(fakeCache),
+        activeContentSourceProvider.overrideWithValue(const ActiveContentSource.none()),
+        enabledContentSourcesProvider.overrideWithValue(const []),
+        appPreferencesStoreProvider.overrideWithValue(
+          InMemoryAppPreferencesStore(const AppPreferencesSnapshot()),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    Future<void> pumpTablet(Size size) async {
+      tester.view.physicalSize = size;
+      final scheme = AppThemeBuilder.resolveColorScheme(
+        brightness: Brightness.light,
+        visualStyle: AppVisualStyle.material3,
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: AppThemeBuilder.buildMaterialTheme(
+              colorScheme: scheme,
+              visualStyle: AppVisualStyle.material3,
+              supportsNativeWindowEffects: false,
+            ),
+            home: const ProfilePage(),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 60));
+      await tester.pump(const Duration(milliseconds: 60));
+    }
+
+    await pumpTablet(const Size(1280, 800));
+    expect(fakeCache.computeCallCount, 1);
+    expect(find.text('已缓存 2.0 MB'), findsOneWidget);
+
+    // Repeated drags, jitter (<8px), and overscroll notifications must never rescan or hide badge.
+    for (final delta in [-4.0, 4.0, -120.0, 160.0, -3.0, 60.0]) {
+      await tester.dragFrom(const Offset(64, 300), Offset(0, delta));
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(find.text('已缓存 2.0 MB'), findsOneWidget);
+    }
+    final scrollElem = tester.element(find.byType(ListView));
+    final metrics = FixedScrollMetrics(
+      minScrollExtent: 0,
+      maxScrollExtent: 200,
+      pixels: 0,
+      viewportDimension: 600,
+      axisDirection: AxisDirection.down,
+      devicePixelRatio: 1.0,
+    );
+    OverscrollNotification(metrics: metrics, context: scrollElem, overscroll: -24.0).dispatch(scrollElem);
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(fakeCache.computeCallCount, 1);
+    expect(find.text('已缓存 2.0 MB'), findsOneWidget);
+
+    // Tablet portrait also preserves cached pill with 0 extra scans.
+    await pumpTablet(const Size(800, 1280));
+    expect(fakeCache.computeCallCount, 1);
+    expect(find.text('已缓存 2.0 MB'), findsOneWidget);
+
+    // Cooldown skips resume scan within 30s and runs stale refresh keeping previous label visible.
+    final now = DateTime.now();
+    await container.read(appCacheSizeProvider.notifier).refreshIfStale(now: now.add(const Duration(seconds: 10)));
+    expect(fakeCache.computeCallCount, 1);
+    final pending = Completer<int>();
+    fakeCache.nextComputeCompleter = pending;
+    final staleFuture = container.read(appCacheSizeProvider.notifier).refreshIfStale(now: now.add(const Duration(seconds: 31)));
+    await tester.pump(const Duration(milliseconds: 40));
+    expect(fakeCache.computeCallCount, 2);
+    expect(find.text('已缓存 2.0 MB'), findsOneWidget);
+    pending.complete(4 * 1024 * 1024);
+    await staleFuture;
+    await tester.pump(const Duration(milliseconds: 40));
+    expect(find.text('已缓存 4.0 MB'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }
 
 class _CountingCoverCacheManager extends CoverCacheManager {

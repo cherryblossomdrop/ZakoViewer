@@ -46,9 +46,14 @@ class PlayerPage extends ConsumerStatefulWidget {
 class _PlayerPageState extends ConsumerState<PlayerPage> {
   late final FullscreenPlayerModeNotifier _fullscreenNotifier;
   late final PlatformWindowBridge _windowBridge;
+  late final ScreenOrientationCoordinator _orientationCoordinator;
   late String _activeVideoId;
   late String _activeLocalPath;
   late bool _activeForceOnline;
+  bool _capturedEntryMetrics = false;
+  bool _enteredOnLargeScreen = false;
+  bool _enteredInPortrait = false;
+  bool _lockedLandscapeInFullscreen = false;
   bool _userOverrodeOrientation = false;
   bool _autoCorrectedOrientationAfterProbe = false;
   bool _restoredOrientationOnExit = false;
@@ -79,17 +84,37 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
     }
     if (target == _activeOrientationMode) return;
     _activeOrientationMode = target;
-    unawaited(_windowBridge.setPreferredScreenOrientation(target));
+    if (target == ScreenOrientationMode.landscape) {
+      _lockedLandscapeInFullscreen = true;
+    }
+    unawaited(_orientationCoordinator.applyOrientation(target));
   }
 
-  void _restorePortraitOnExit() {
+  void _restoreOrientationOnExit() {
     if (_restoredOrientationOnExit || !_windowBridge.supportsScreenOrientation) {
       return;
     }
     _restoredOrientationOnExit = true;
-    _activeOrientationMode = ScreenOrientationMode.portrait;
+    if (!_capturedEntryMetrics) {
+      final view = WidgetsBinding.instance.platformDispatcher.views.firstOrNull;
+      if (view != null && view.devicePixelRatio > 0) {
+        final logicalSize = view.physicalSize / view.devicePixelRatio;
+        _enteredOnLargeScreen = logicalSize.shortestSide >= 600.0;
+        _enteredInPortrait = logicalSize.height >= logicalSize.width;
+      }
+    }
+    final needsPortraitRestore =
+        _lockedLandscapeInFullscreen &&
+        _activeOrientationMode == ScreenOrientationMode.landscape;
+    _activeOrientationMode = needsPortraitRestore && !_enteredOnLargeScreen && _enteredInPortrait
+        ? ScreenOrientationMode.portrait
+        : ScreenOrientationMode.systemDefault;
     unawaited(
-      _windowBridge.setPreferredScreenOrientation(ScreenOrientationMode.portrait),
+      _orientationCoordinator.restoreAfterFullscreenExit(
+        isLargeScreen: _enteredOnLargeScreen,
+        enteredInPortrait: _enteredInPortrait,
+        lockedLandscapeInFullscreen: needsPortraitRestore,
+      ),
     );
   }
 
@@ -101,6 +126,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
     _activeForceOnline = widget.forceOnline;
     _fullscreenNotifier = ref.read(fullscreenPlayerModeProvider.notifier);
     _windowBridge = ref.read(windowBridgeProvider);
+    _orientationCoordinator = ref.read(screenOrientationCoordinatorProvider);
     final hasHandoff = widget.initialSeconds != null ||
         (widget.initialCdnNode?.trim().isNotEmpty ?? false) ||
         widget.initialSpeed != null ||
@@ -125,6 +151,17 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_capturedEntryMetrics) {
+      final size = MediaQuery.sizeOf(context);
+      _enteredOnLargeScreen = size.shortestSide >= 600.0;
+      _enteredInPortrait = size.height >= size.width;
+      _capturedEntryMetrics = true;
+    }
+  }
+
+  @override
   void didUpdateWidget(covariant PlayerPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.videoId != widget.videoId ||
@@ -139,14 +176,14 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
   @override
   void dispose() {
     Future.microtask(() => _fullscreenNotifier.setFullscreen(false));
-    _restorePortraitOnExit();
+    _restoreOrientationOnExit();
     super.dispose();
   }
 
   void _exitPlayer() {
     final session = ref.read(playerSessionProvider(_sessionArgs));
     ref.read(playerSessionProvider(_sessionArgs).notifier).releaseForDetailReturn();
-    _restorePortraitOnExit();
+    _restoreOrientationOnExit();
     final payload = PlayerFullscreenReturnPayload(
       videoId: _activeVideoId,
       seconds: session.currentSeconds,
@@ -170,7 +207,10 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
         ? ScreenOrientationMode.landscape
         : ScreenOrientationMode.portrait;
     _activeOrientationMode = nextMode;
-    await _windowBridge.setPreferredScreenOrientation(nextMode);
+    if (nextMode == ScreenOrientationMode.landscape) {
+      _lockedLandscapeInFullscreen = true;
+    }
+    await _orientationCoordinator.applyOrientation(nextMode);
     if (!mounted) return;
     ZakoToast.show(
       context,

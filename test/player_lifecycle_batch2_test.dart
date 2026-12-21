@@ -597,7 +597,15 @@ void main() {
         ),
       );
       await _pumpRouteTransition(tester);
-      expect(mobileBridge.lastOrientationMode, ScreenOrientationMode.portrait);
+      expect(mobileBridge.lastOrientationMode, ScreenOrientationMode.systemDefault);
+      expect(
+        mobileBridge.orientationHistory.sublist(mobileBridge.orientationHistory.length - 3),
+        [
+          ScreenOrientationMode.landscape,
+          ScreenOrientationMode.portrait,
+          ScreenOrientationMode.systemDefault,
+        ],
+      );
 
       // 2. Unprobed video defaults to landscape, late 9:16 probe auto-corrects to portrait,
       // and manual toggle prevents another late probe from overriding user choice.

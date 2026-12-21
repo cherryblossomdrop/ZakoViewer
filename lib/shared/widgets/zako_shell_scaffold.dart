@@ -76,8 +76,9 @@ class ZakoShellScaffold extends ConsumerWidget {
         final extendBodyForAcrylic =
             !useSideNav && style == AppVisualStyle.fluentAcrylic;
         final safeBottom = MediaQuery.paddingOf(context).bottom;
-        final bottomInset =
-            extendBodyForAcrylic ? (tokens.navBarHeight + safeBottom) : 0.0;
+        final bottomInset = extendBodyForAcrylic
+            ? (tokens.navBarHeight + safeBottom)
+            : (!usesCustomTitleBar && useSideNav ? safeBottom : 0.0);
 
         final shellContent = ZakoShellInsets(
           bottomOverlayInset: bottomInset,
@@ -91,22 +92,20 @@ class ZakoShellScaffold extends ConsumerWidget {
                   onSelectIndex: onSelectIndex,
                 ),
               Expanded(
-                child: _Layer1ContentPane(
-                  hasSideNav: useSideNav,
-                  usesCustomTitleBar: usesCustomTitleBar,
-                  child: body,
+                child: SafeArea(
+                  top: false,
+                  bottom: false,
+                  left: !usesCustomTitleBar && !useSideNav,
+                  right: !usesCustomTitleBar,
+                  child: _Layer1ContentPane(
+                    hasSideNav: useSideNav,
+                    usesCustomTitleBar: usesCustomTitleBar,
+                    child: body,
+                  ),
                 ),
               ),
             ],
           ),
-        );
-
-        final safeBody = SafeArea(
-          top: !usesCustomTitleBar && useSideNav,
-          bottom: !usesCustomTitleBar && useSideNav,
-          left: !usesCustomTitleBar,
-          right: !usesCustomTitleBar,
-          child: shellContent,
         );
 
         return DecoratedBox(
@@ -114,7 +113,7 @@ class ZakoShellScaffold extends ConsumerWidget {
           child: Scaffold(
             backgroundColor: tokens.transparent,
             extendBody: extendBodyForAcrylic,
-            body: safeBody,
+            body: shellContent,
             bottomNavigationBar: !useSideNav
                 ? ZakoAdaptiveBottomNav(
                     destinations: destinations,

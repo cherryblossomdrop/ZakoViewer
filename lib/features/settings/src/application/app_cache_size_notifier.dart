@@ -42,7 +42,10 @@ class AppCacheSizeState {
 /// [AppCacheSizeState.formattedLabel] during refreshes to prevent capsule
 /// flicker, and performs zero disk I/O in `build()`.
 class AppCacheSizeNotifier extends Notifier<AppCacheSizeState> {
+  static const Duration defaultResumeCooldown = Duration(seconds: 30);
+
   Future<void>? _inFlightRefresh;
+  DateTime? _lastMeasuredAt;
   int _epoch = 0;
 
   @override
@@ -66,15 +69,30 @@ class AppCacheSizeNotifier extends Notifier<AppCacheSizeState> {
     return refresh();
   }
 
-  /// Refreshes the disk cache measurement while keeping previous values visible.
-  Future<void> refresh() {
+  /// Refreshes only when the last measurement is missing or older than [cooldown].
+  Future<void> refreshIfStale({
+    Duration cooldown = defaultResumeCooldown,
+    DateTime? now,
+  }) {
     if (_inFlightRefresh != null) return _inFlightRefresh!;
-    final future = _runRefresh();
+    final last = _lastMeasuredAt;
+    if (state.hasMeasured &&
+        last != null &&
+        (now ?? DateTime.now()).difference(last) < cooldown) {
+      return Future<void>.value();
+    }
+    return refresh(now: now);
+  }
+
+  /// Refreshes the disk cache measurement while keeping previous values visible.
+  Future<void> refresh({DateTime? now}) {
+    if (_inFlightRefresh != null) return _inFlightRefresh!;
+    final future = _runRefresh(now: now);
     _inFlightRefresh = future;
     return future;
   }
 
-  Future<void> _runRefresh() async {
+  Future<void> _runRefresh({DateTime? now}) async {
     final epoch = ++_epoch;
     state = state.copyWith(isRefreshing: true);
     try {
@@ -82,6 +100,7 @@ class AppCacheSizeNotifier extends Notifier<AppCacheSizeState> {
           .read(coverCacheManagerProvider)
           .computeCacheBytes();
       if (!ref.mounted || epoch != _epoch) return;
+      _lastMeasuredAt = now ?? DateTime.now();
       final currentSettingsLabel = ref.read(settingsProvider).cacheSizeLabel;
       final adoptMeasured =
           bytes > 0 || currentSettingsLabel.isEmpty || state.hasMeasured;
@@ -106,9 +125,10 @@ class AppCacheSizeNotifier extends Notifier<AppCacheSizeState> {
 
   /// Synchronously resets visible state to `0 B`, clears disk cache, and
   /// updates once with the actual post-clear remaining bytes.
-  Future<void> clearCache() async {
+  Future<void> clearCache({DateTime? now}) async {
     final epoch = ++_epoch;
     _inFlightRefresh = null;
+    _lastMeasuredAt = now ?? DateTime.now();
     state = state.copyWith(
       cachedBytes: 0,
       formattedLabel: '0 B',
@@ -119,6 +139,7 @@ class AppCacheSizeNotifier extends Notifier<AppCacheSizeState> {
         .read(settingsProvider.notifier)
         .clearCacheAsync();
     if (!ref.mounted || epoch != _epoch) return;
+    _lastMeasuredAt = now ?? DateTime.now();
     state = state.copyWith(
       cachedBytes: remainingBytes,
       formattedLabel: StorageByteFormatter.formatBytes(remainingBytes),

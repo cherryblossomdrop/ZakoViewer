@@ -14,6 +14,14 @@ final windowBridgeProvider = Provider<PlatformWindowBridge>(
   (ref) => NoopWindowBridge(),
 );
 
+final screenOrientationCoordinatorProvider =
+    Provider<ScreenOrientationCoordinator>((ref) {
+      final bridge = ref.watch(windowBridgeProvider);
+      final coordinator = ScreenOrientationCoordinator(bridge);
+      ref.onDispose(coordinator.dispose);
+      return coordinator;
+    });
+
 final storageBridgeProvider = Provider<PlatformStorageBridge>(
   (ref) => NoopStorageBridge(),
 );

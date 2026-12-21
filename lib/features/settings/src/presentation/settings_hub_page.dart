@@ -34,7 +34,7 @@ class _SettingsHubPageState extends ConsumerState<SettingsHubPage>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && mounted) {
-      unawaited(ref.read(appCacheSizeProvider.notifier).refresh());
+      unawaited(ref.read(appCacheSizeProvider.notifier).refreshIfStale());
     }
   }
 

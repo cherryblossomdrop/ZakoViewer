@@ -1,4 +1,4 @@
-import 'dart:async' show unawaited;
+import 'dart:async' show Timer, unawaited;
 import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart';
@@ -27,6 +27,76 @@ ScreenOrientationMode preferredFullscreenOrientationForSize({
     return ScreenOrientationMode.portrait;
   }
   return ScreenOrientationMode.landscape;
+}
+
+/// Coordinates fullscreen orientation transitions and timed portrait unlocks
+/// so phones return cleanly to portrait without permanently locking rotation
+/// and tablets always unlock straight to free system orientation.
+class ScreenOrientationCoordinator {
+  ScreenOrientationCoordinator(
+    this._bridge, {
+    this.portraitUnlockDelay = defaultPortraitUnlockDelay,
+  });
+
+  static const Duration defaultPortraitUnlockDelay = Duration(milliseconds: 400);
+
+  final PlatformWindowBridge _bridge;
+  final Duration portraitUnlockDelay;
+
+  Timer? _pendingUnlockTimer;
+  int _generation = 0;
+  bool _disposed = false;
+
+  Future<void> applyOrientation(ScreenOrientationMode mode) async {
+    if (_disposed || !_bridge.supportsScreenOrientation) return;
+    _cancelPendingUnlock();
+    await _bridge.setPreferredScreenOrientation(mode);
+  }
+
+  Future<void> restoreAfterFullscreenExit({
+    required bool isLargeScreen,
+    required bool enteredInPortrait,
+    required bool lockedLandscapeInFullscreen,
+  }) async {
+    if (_disposed || !_bridge.supportsScreenOrientation) return;
+    final gen = _cancelPendingUnlock();
+    if (!isLargeScreen && enteredInPortrait && lockedLandscapeInFullscreen) {
+      await _bridge.setPreferredScreenOrientation(ScreenOrientationMode.portrait);
+      if (_disposed || gen != _generation) return;
+      _pendingUnlockTimer = Timer(portraitUnlockDelay, () {
+        if (_disposed || gen != _generation) return;
+        _pendingUnlockTimer = null;
+        unawaited(
+          _bridge.setPreferredScreenOrientation(
+            ScreenOrientationMode.systemDefault,
+          ),
+        );
+      });
+      return;
+    }
+    await _bridge.setPreferredScreenOrientation(
+      ScreenOrientationMode.systemDefault,
+    );
+  }
+
+  Future<void> resetToSystemDefault() async {
+    if (_disposed || !_bridge.supportsScreenOrientation) return;
+    _cancelPendingUnlock();
+    await _bridge.setPreferredScreenOrientation(
+      ScreenOrientationMode.systemDefault,
+    );
+  }
+
+  int _cancelPendingUnlock() {
+    _pendingUnlockTimer?.cancel();
+    _pendingUnlockTimer = null;
+    return ++_generation;
+  }
+
+  void dispose() {
+    _disposed = true;
+    _cancelPendingUnlock();
+  }
 }
 
 /// Pure Dart abstraction over platform window chrome and native surface effects.

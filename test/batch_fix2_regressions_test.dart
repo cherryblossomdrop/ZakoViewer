@@ -454,14 +454,28 @@ void main() {
           findsNothing,
         );
 
-        // Pop fullscreen -> resets orientation & syncs detail page to vid_3.
+        // Pop fullscreen -> restores portrait briefly then unlocks to free rotation & syncs detail page to vid_3.
         await tester.tap(
           find.descendant(of: playerPage, matching: find.byTooltip('退出播放')),
         );
         await tester.pump();
+        expect(mobileBridge.lastOrientationMode, ScreenOrientationMode.portrait);
         await tester.pump(const Duration(milliseconds: 600));
         await tester.pump(const Duration(milliseconds: 350));
-        expect(mobileBridge.lastOrientationMode, ScreenOrientationMode.portrait);
+        expect(
+          mobileBridge.lastOrientationMode,
+          ScreenOrientationMode.systemDefault,
+        );
+        expect(
+          mobileBridge.orientationHistory.sublist(
+            mobileBridge.orientationHistory.length - 3,
+          ),
+          [
+            ScreenOrientationMode.landscape,
+            ScreenOrientationMode.portrait,
+            ScreenOrientationMode.systemDefault,
+          ],
+        );
         expect(find.byType(VideoDetailPage), findsOneWidget);
         expect(find.text('测试视频三：第三集'), findsWidgets);
 
@@ -571,6 +585,154 @@ void main() {
 
         await verifyForStyle(AppVisualStyle.material3);
         await verifyForStyle(AppVisualStyle.fluentMica);
+      },
+    );
+
+    testWidgets(
+      '5. Tablet fullscreen exit unlocks straight to systemDefault; phone direct exit unlocks after brief portrait restore with generation guard',
+      (tester) async {
+        addTearDown(tester.view.reset);
+        tester.view.devicePixelRatio = 1.0;
+
+        // 5a. Tablet (1280x800, shortestSide=800 >= 600) from VideoDetailPage -> PlayerPage -> exit.
+        tester.view.physicalSize = const Size(1280, 800);
+        final tabletBridge = NoopWindowBridge()..supportsOrientationOverride = true;
+        final tabletContainer = _makeContainer(
+          windowBridge: tabletBridge,
+          kernelFactory: _StubPlayerKernel.new,
+        );
+        addTearDown(tabletContainer.dispose);
+
+        await tester.pumpWidget(_wrapRouterApp(tabletContainer));
+        await tester.pumpAndSettle();
+        tabletContainer.read(appRouterProvider).go('/video/vid_1');
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.tap(find.byTooltip('全屏播放'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(tabletBridge.lastOrientationMode, ScreenOrientationMode.landscape);
+        tabletBridge.orientationHistory.clear();
+
+        await tester.tap(
+          find.descendant(
+            of: find.byType(PlayerPage),
+            matching: find.byTooltip('退出播放'),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(tabletBridge.orientationHistory, contains(ScreenOrientationMode.systemDefault));
+        expect(tabletBridge.orientationHistory, isNot(contains(ScreenOrientationMode.portrait)));
+        expect(tabletBridge.lastOrientationMode, ScreenOrientationMode.systemDefault);
+
+        // 5b. Tablet direct entry (/downloads -> /player/:id -> exit, no detail page).
+        tabletContainer.read(appRouterProvider).go('/downloads');
+        await tester.pumpAndSettle();
+        tabletBridge.orientationHistory.clear();
+        tabletContainer.read(appRouterProvider).push('/player/vid_1');
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(tabletBridge.lastOrientationMode, ScreenOrientationMode.landscape);
+        tabletBridge.orientationHistory.clear();
+
+        await tester.tap(
+          find.descendant(
+            of: find.byType(PlayerPage),
+            matching: find.byTooltip('退出播放'),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(tabletBridge.orientationHistory, [ScreenOrientationMode.systemDefault]);
+        expect(tabletBridge.lastOrientationMode, ScreenOrientationMode.systemDefault);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 5));
+
+        // 5c. Phone (390x844, shortestSide < 600) direct exit (no detail page): portrait -> systemDefault.
+        tester.view.physicalSize = const Size(390, 844);
+        final phoneBridge = NoopWindowBridge()..supportsOrientationOverride = true;
+        final phoneContainer = _makeContainer(
+          windowBridge: phoneBridge,
+          kernelFactory: _StubPlayerKernel.new,
+        );
+        addTearDown(phoneContainer.dispose);
+
+        await tester.pumpWidget(_wrapRouterApp(phoneContainer));
+        await tester.pumpAndSettle();
+        phoneContainer.read(appRouterProvider).go('/downloads');
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        phoneContainer.read(appRouterProvider).push('/player/vid_1');
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(phoneBridge.lastOrientationMode, ScreenOrientationMode.landscape);
+        phoneBridge.orientationHistory.clear();
+
+        await tester.tap(
+          find.descendant(
+            of: find.byType(PlayerPage),
+            matching: find.byTooltip('退出播放'),
+          ),
+        );
+        await tester.pump();
+        expect(phoneBridge.lastOrientationMode, ScreenOrientationMode.portrait);
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(
+          phoneBridge.orientationHistory,
+          [ScreenOrientationMode.portrait, ScreenOrientationMode.systemDefault],
+        );
+
+        // 5d. Rapid re-entry within <400ms cancels stale unlock timer (generation guard).
+        phoneBridge.orientationHistory.clear();
+        phoneContainer.read(appRouterProvider).push('/player/vid_2');
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.tap(
+          find.descendant(
+            of: find.byType(PlayerPage),
+            matching: find.byTooltip('退出播放'),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 150));
+        expect(phoneBridge.lastOrientationMode, ScreenOrientationMode.portrait);
+        phoneContainer.read(appRouterProvider).push('/player/vid_3');
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 550));
+        expect(phoneBridge.lastOrientationMode, ScreenOrientationMode.landscape);
+
+        // 5e. Phone entered in landscape (844x390) unlocks straight to systemDefault without forcing portrait.
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 5));
+        tester.view.physicalSize = const Size(844, 390);
+        final landPhoneBridge = NoopWindowBridge()..supportsOrientationOverride = true;
+        final landPhoneContainer = _makeContainer(
+          windowBridge: landPhoneBridge,
+          kernelFactory: _StubPlayerKernel.new,
+        );
+        addTearDown(landPhoneContainer.dispose);
+        await tester.pumpWidget(_wrapRouterApp(landPhoneContainer));
+        await tester.pumpAndSettle();
+        landPhoneContainer.read(appRouterProvider).go('/downloads');
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        landPhoneContainer.read(appRouterProvider).push('/player/vid_1');
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        landPhoneBridge.orientationHistory.clear();
+        await tester.tap(
+          find.descendant(
+            of: find.byType(PlayerPage),
+            matching: find.byTooltip('退出播放'),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(landPhoneBridge.orientationHistory, [ScreenOrientationMode.systemDefault]);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 5));
       },
     );
   });

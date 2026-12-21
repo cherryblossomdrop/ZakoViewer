@@ -34,6 +34,7 @@ class VideoDetailPage extends ConsumerStatefulWidget {
 class _VideoDetailPageState extends ConsumerState<VideoDetailPage>
     with RouteAware {
   late final PlatformWindowBridge _windowBridge;
+  late final ScreenOrientationCoordinator _orientationCoordinator;
   RouteObserver<PageRoute<dynamic>>? _routeObserver;
   PageRoute<dynamic>? _subscribedRoute;
 
@@ -41,6 +42,7 @@ class _VideoDetailPageState extends ConsumerState<VideoDetailPage>
   void initState() {
     super.initState();
     _windowBridge = ref.read(windowBridgeProvider);
+    _orientationCoordinator = ref.read(screenOrientationCoordinatorProvider);
   }
 
   @override
@@ -91,11 +93,7 @@ class _VideoDetailPageState extends ConsumerState<VideoDetailPage>
     _routeObserver = null;
     _subscribedRoute = null;
     if (_windowBridge.supportsScreenOrientation) {
-      unawaited(
-        _windowBridge.setPreferredScreenOrientation(
-          ScreenOrientationMode.systemDefault,
-        ),
-      );
+      unawaited(_orientationCoordinator.resetToSystemDefault());
     }
     super.dispose();
   }

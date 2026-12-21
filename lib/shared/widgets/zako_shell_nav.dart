@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:zako_viewer/core/config/config_api.dart';
+import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'zako_glass_surface.dart';
 import 'zako_shell_scaffold.dart';
@@ -60,17 +61,25 @@ class ZakoAdaptiveBottomNav extends ConsumerWidget {
           )
         : KeyedSubtree(
             key: const ValueKey<bool>(false),
-            child: NavigationBar(
-              selectedIndex: currentIndex,
-              onDestinationSelected: onSelectIndex,
-              destinations: [
-                for (final item in destinations)
-                  NavigationDestination(
-                    icon: Icon(item.icon),
-                    selectedIcon: Icon(item.selectedIcon),
-                    label: item.label,
-                  ),
-              ],
+            child: ZakoChromeBarSurface(
+              showTopBorder: true,
+              enableBlur: false,
+              colorOverride: tokens.navSurfaceColor,
+              borderColorOverride: tokens.dividerColor,
+              borderWidthOverride: tokens.borderWidth,
+              child: NavigationBar(
+                backgroundColor: tokens.transparent,
+                selectedIndex: currentIndex,
+                onDestinationSelected: onSelectIndex,
+                destinations: [
+                  for (final item in destinations)
+                    NavigationDestination(
+                      icon: Icon(item.icon),
+                      selectedIcon: Icon(item.selectedIcon),
+                      label: item.label,
+                    ),
+                ],
+              ),
             ),
           );
 
@@ -195,6 +204,7 @@ class ZakoAdaptiveSideNav extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final tokens = AppTokens.of(context);
     final style = ref.watch(visualStyleProvider);
+    final usesCustomTitleBar = ref.watch(windowBridgeProvider).usesCustomTitleBar;
     final isFluentStyle = style != AppVisualStyle.material3;
 
     final winUiWidth =
@@ -298,24 +308,47 @@ class ZakoAdaptiveSideNav extends ConsumerWidget {
       ),
     );
 
+    final Widget safeWinUiPane = SafeArea(
+      top: !usesCustomTitleBar,
+      bottom: !usesCustomTitleBar,
+      left: !usesCustomTitleBar,
+      right: false,
+      child: winUiPaneContent,
+    );
+
+    final Widget safeMd3Rail = SafeArea(
+      top: !usesCustomTitleBar,
+      bottom: !usesCustomTitleBar,
+      left: !usesCustomTitleBar,
+      right: false,
+      child: md3RailContent,
+    );
+
     final Widget child = isFluentStyle
         ? KeyedSubtree(
             key: const ValueKey<bool>(true),
             child: useFrostedPane
                 ? ZakoChromeBarSurface(
                     showRightBorder: true,
-                    child: winUiPaneContent,
+                    child: safeWinUiPane,
                   )
                 : DecoratedBox(
                     decoration: BoxDecoration(
                       color: tokens.transparent,
                     ),
-                    child: winUiPaneContent,
+                    child: safeWinUiPane,
                   ),
           )
         : KeyedSubtree(
             key: const ValueKey<bool>(false),
-            child: md3RailContent,
+            child: ZakoChromeBarSurface(
+              showRightBorder: true,
+              enableBlur: false,
+              colorOverride: tokens.navSurfaceColor,
+              borderColorOverride: tokens.dividerColor,
+              borderWidthOverride: tokens.borderWidth,
+              child: safeMd3Rail,
+            ),
           );
 
     return AnimatedSwitcher(

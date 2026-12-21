@@ -34,6 +34,7 @@ export 'src/platform_providers.dart'
         liveNetworkModeProvider,
         platformCapabilitiesBridgeProvider,
         platformMediaControlBridgeProvider,
+        screenOrientationCoordinatorProvider,
         storageBridgeProvider,
         storagePathsProvider,
         windowBridgeProvider;
@@ -52,6 +53,7 @@ export 'src/platform_window_bridge.dart'
         AndroidWindowBridge,
         NoopWindowBridge,
         PlatformWindowBridge,
+        ScreenOrientationCoordinator,
         ScreenOrientationMode,
         WindowBackdropStyle,
         WindowsWindowBridge,

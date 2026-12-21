@@ -10,6 +10,7 @@ import 'package:zako_viewer/data/source/source_api.dart';
 import 'package:zako_viewer/features/home/home_api.dart';
 import 'package:zako_viewer/features/settings/settings_api.dart';
 import 'package:zako_viewer/shared/widgets/zako_button.dart';
+import 'package:zako_viewer/shared/widgets/zako_glass_surface.dart';
 import 'package:zako_viewer/shared/widgets/zako_page_topbar.dart';
 import 'package:zako_viewer/shared/widgets/zako_shell_nav.dart';
 
@@ -351,4 +352,199 @@ void main() {
       await verifyMenuAndDialog();
     },
   );
+
+  testWidgets(
+    'MD3 side nav and bottom nav share navSurfaceColor and 1px divider while Fluent desktop stays transparent',
+    (tester) async {
+      addTearDown(tester.view.reset);
+      tester.view.devicePixelRatio = 1.0;
+
+      for (final brightness in [Brightness.light, Brightness.dark]) {
+        final windowBridge = NoopWindowBridge();
+        final storageBridge = NoopStorageBridge();
+        final container = ProviderContainer(
+          overrides: [
+            appPreferencesStoreProvider.overrideWithValue(
+              InMemoryAppPreferencesStore(
+                AppPreferencesSnapshot(
+                  visualStyle: AppVisualStyle.material3,
+                  themeMode:
+                      brightness == Brightness.dark ? ThemeMode.dark : ThemeMode.light,
+                  settings: const AppSettingsState(activeSourceId: 'mock_video'),
+                ),
+              ),
+            ),
+            activeContentSourceProvider.overrideWithValue(
+              const ActiveContentSource(
+                kind: ActiveContentSourceKind.video,
+                sourceId: 'mock_video',
+                displayName: 'Mock Video',
+                isJsPlugin: true,
+              ),
+            ),
+            windowBridgeProvider.overrideWithValue(windowBridge),
+            storageBridgeProvider.overrideWithValue(storageBridge),
+            storagePathsProvider.overrideWithValue(
+              const AppStoragePaths(
+                rootDir: '/tmp/zako/data',
+                dbDir: '/tmp/zako/data/db',
+                cacheDir: '/tmp/zako/data/cache',
+                logsDir: '/tmp/zako/data/logs',
+                configDir: '/tmp/zako/data/config',
+              ),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        tester.view.physicalSize = const Size(420, 800);
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const ZakoViewerApp(),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final bottomFinder = find.byType(ZakoAdaptiveBottomNav);
+        expect(bottomFinder, findsOneWidget);
+        final bottomTokens = AppTokens.of(tester.element(bottomFinder));
+        final bottomChromeBox = tester.widget<DecoratedBox>(
+          find.descendant(
+            of: find.descendant(
+              of: bottomFinder,
+              matching: find.byType(ZakoChromeBarSurface),
+            ),
+            matching: find.byType(DecoratedBox),
+          ).first,
+        );
+        final bottomDecoration = bottomChromeBox.decoration as BoxDecoration;
+        expect(bottomDecoration.color, bottomTokens.navSurfaceColor);
+        expect(bottomDecoration.color, isNot(bottomTokens.surfaceColor));
+        final bottomBorder = bottomDecoration.border! as Border;
+        expect(bottomBorder.top.color, bottomTokens.dividerColor);
+        expect(bottomBorder.top.width, bottomTokens.borderWidth);
+        expect(
+          find.descendant(of: bottomFinder, matching: find.byType(BackdropFilter)),
+          findsNothing,
+        );
+
+        // Tablet landscape: side nav shares the exact same tonal navSurfaceColor and 1px right divider.
+        tester.view.physicalSize = const Size(1280, 800);
+        await tester.pumpAndSettle();
+        final sideFinder = find.byType(ZakoAdaptiveSideNav);
+        expect(sideFinder, findsOneWidget);
+        final sideTokens = AppTokens.of(tester.element(sideFinder));
+
+        BoxDecoration currentSideDecoration() {
+          final box = tester.widget<DecoratedBox>(
+            find.descendant(
+              of: find.descendant(
+                of: sideFinder,
+                matching: find.byType(ZakoChromeBarSurface),
+              ),
+              matching: find.byType(DecoratedBox),
+            ).first,
+          );
+          return box.decoration as BoxDecoration;
+        }
+
+        final homeSideDecoration = currentSideDecoration();
+        expect(homeSideDecoration.color, sideTokens.navSurfaceColor);
+        expect(homeSideDecoration.color, bottomDecoration.color);
+        expect(homeSideDecoration.color, isNot(sideTokens.surfaceColor));
+        final sideBorder = homeSideDecoration.border! as Border;
+        expect(sideBorder.right.color, sideTokens.dividerColor);
+        expect(sideBorder.right.width, sideTokens.borderWidth);
+        expect(
+          find.descendant(of: sideFinder, matching: find.byType(BackdropFilter)),
+          findsNothing,
+        );
+
+        // Switching across 推荐 / 收藏夹 / 我的 keeps side nav color unchanged.
+        await tester.tap(find.text('收藏夹'));
+        await tester.pumpAndSettle();
+        expect(currentSideDecoration().color, sideTokens.navSurfaceColor);
+
+        await tester.tap(find.text('我的'));
+        await tester.pumpAndSettle();
+        expect(currentSideDecoration().color, sideTokens.navSurfaceColor);
+      }
+
+      // Desktop Fluent Mica & Acrylic must keep Layer 0 side nav strictly transparent.
+      for (final fluentStyle in [
+        AppVisualStyle.fluentMica,
+        AppVisualStyle.fluentAcrylic,
+      ]) {
+        final desktopBridge = _DesktopFluentTestWindowBridge();
+        final container = ProviderContainer(
+          overrides: [
+            appPreferencesStoreProvider.overrideWithValue(
+              InMemoryAppPreferencesStore(
+                AppPreferencesSnapshot(
+                  visualStyle: fluentStyle,
+                  settings: const AppSettingsState(activeSourceId: 'mock_video'),
+                ),
+              ),
+            ),
+            activeContentSourceProvider.overrideWithValue(
+              const ActiveContentSource(
+                kind: ActiveContentSourceKind.video,
+                sourceId: 'mock_video',
+                displayName: 'Mock Video',
+                isJsPlugin: true,
+              ),
+            ),
+            windowBridgeProvider.overrideWithValue(desktopBridge),
+            storageBridgeProvider.overrideWithValue(NoopStorageBridge()),
+            storagePathsProvider.overrideWithValue(
+              const AppStoragePaths(
+                rootDir: '/tmp/zako/data',
+                dbDir: '/tmp/zako/data/db',
+                cacheDir: '/tmp/zako/data/cache',
+                logsDir: '/tmp/zako/data/logs',
+                configDir: '/tmp/zako/data/config',
+              ),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        tester.view.physicalSize = const Size(1280, 800);
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const ZakoViewerApp(),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final sideFinder = find.byType(ZakoAdaptiveSideNav);
+        expect(sideFinder, findsOneWidget);
+        final tokens = AppTokens.of(tester.element(sideFinder));
+        expect(
+          find.descendant(
+            of: sideFinder,
+            matching: find.byType(ZakoChromeBarSurface),
+          ),
+          findsNothing,
+        );
+        final box = tester.widget<DecoratedBox>(
+          find.descendant(
+            of: sideFinder,
+            matching: find.byType(DecoratedBox),
+          ).first,
+        );
+        expect((box.decoration as BoxDecoration).color, tokens.transparent);
+      }
+    },
+  );
+}
+
+class _DesktopFluentTestWindowBridge extends NoopWindowBridge {
+  @override
+  bool get usesCustomTitleBar => true;
+
+  @override
+  bool get supportsNativeWindowEffects => true;
 }

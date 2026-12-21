@@ -60,7 +60,7 @@ class _Md3SideNavItemState extends State<_Md3SideNavItem> {
                   widget.selected
                       ? widget.destination.selectedIcon
                       : widget.destination.icon,
-                  size: tokens.iconLargeAction,
+                  size: tokens.iconLg,
                   color: iconColor,
                 ),
               ),

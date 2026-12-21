@@ -510,14 +510,16 @@ void main() {
       await manager.commitInstall(lowerPreview);
 
       // 4) Higher minHostVersion on update -> rejected with HOST_VERSION_TOO_LOW.
+      final parts = kAppVersionName.split('.').map(int.parse).toList();
+      final nextPatchVersion = '${parts[0]}.${parts[1]}.${parts[2] + 1}';
       await expectLater(
         manager.prepareInstall(
-          _buildPluginBytes(id: 'demo_compat', version: '1.3.0', minHostVersion: '3.1.1'),
+          _buildPluginBytes(id: 'demo_compat', version: '1.3.0', minHostVersion: nextPatchVersion),
         ),
         throwsA(
           isA<JsSecurityViolationException>()
               .having((e) => e.code, 'code', 'HOST_VERSION_TOO_LOW')
-              .having((e) => e.message, 'message', contains('v3.1.1')),
+              .having((e) => e.message, 'message', contains('v$nextPatchVersion')),
         ),
       );
 

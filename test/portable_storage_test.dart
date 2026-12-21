@@ -123,9 +123,9 @@ void main() {
   test(
     'AppPreferencesSnapshot.fromJson gracefully ignores deprecated legacy keys and exposes version metadata',
     () {
-      expect(kAppVersionName, '3.1.0');
-      expect(kAppBuildNumber, 102);
-      expect(kAppDisplayVersion, '版本 3.1.0 (102)');
+      expect(kAppVersionName, '3.1.1');
+      expect(kAppBuildNumber, 103);
+      expect(kAppDisplayVersion, '版本 3.1.1 (103)');
 
       final legacy = AppPreferencesSnapshot.fromJson({
         'visualStyle': 'fluentMica',

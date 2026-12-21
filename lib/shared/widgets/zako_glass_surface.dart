@@ -123,6 +123,8 @@ class ZakoChromeBarSurface extends StatelessWidget {
     this.showBottomBorder = false,
     this.showRightBorder = false,
     this.colorOverride,
+    this.borderColorOverride,
+    this.borderWidthOverride,
     this.enableBlur = true,
   });
 
@@ -131,17 +133,22 @@ class ZakoChromeBarSurface extends StatelessWidget {
   final bool showBottomBorder;
   final bool showRightBorder;
   final Color? colorOverride;
+  final Color? borderColorOverride;
+  final double? borderWidthOverride;
   final bool enableBlur;
 
   @override
   Widget build(BuildContext context) {
     final tokens = AppTokens.of(context);
     final applyBlur = enableBlur && tokens.blurSigma > 0.15;
-    final hasBorder = tokens.chromeBorderWidth > 0;
+    final resolvedBorderWidth = borderWidthOverride ?? tokens.chromeBorderWidth;
+    final hasBorder = resolvedBorderWidth > 0;
+    final resolvedBorderColor = borderColorOverride ??
+        (applyBlur ? tokens.flyoutBorderColor : tokens.borderColor);
     final borderSide = hasBorder
         ? BorderSide(
-            color: applyBlur ? tokens.flyoutBorderColor : tokens.borderColor,
-            width: tokens.chromeBorderWidth,
+            color: resolvedBorderColor,
+            width: resolvedBorderWidth,
           )
         : BorderSide.none;
 

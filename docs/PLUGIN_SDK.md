@@ -1,8 +1,8 @@
-# ZakoViewer v3.0.0 JS 插件 SDK 契约手册
+# ZakoViewer v3.0.1 JS 插件 SDK 契约手册
 
-- **契约版本**：`v3.0.0-sdk.3`
-- **适用宿主版本**：`ZakoViewer v3.0.0+100`
-- **最后更新日期**：`2026-12-20`
+- **契约版本**：`v3.0.1-sdk.1`
+- **适用宿主版本**：`ZakoViewer v3.0.1+101`
+- **最后更新日期**：`2026-12-21`
 
 > 本手册是 ZakoViewer 插件契约的唯一权威文档（SSOT），全部数字与字段名取自宿主源码：
 > `lib/core/js_engine/src/{js_plugin_manifest, js_static_auditor, js_bootstrap_lockdown, js_host_bridge, js_network_guard, js_output_sanitizer, js_sandbox_runtime, quickjs_isolate_executor}.dart`
@@ -257,8 +257,11 @@
 `categories` 为空时宿主补一个 `推荐`；`channelId` 非空的分类会出现在远端分类列表中。宿主首页把选中项映射为 `getVideoLists` 入参：
 - `channel` ← 选中分类的 `channelId`；
 - `tags` ← 选中标签的 `queryValue`（无则标签文本），未选标签时取分类的 `tagQuery`；两者都存在且不同，则 `tags` 用标签值，分类 `tagQuery` 追加到 `keyword` 末尾；
-- `order` ← 选中分类的 `order`；为空时，用户手动排序则传 `mr`（发布日期）或 `mv`（观看数），仅限定时间范围时传 `mr`，否则为 `""`。
-- ⚠️ v3.0.0 宿主**不会**把 `sortOptions[].orderValue` 回传到 `order`，插件必须识别 `mr` / `mv` 两个固定值。
+- `order` 按以下四级优先级解析：
+  1. **分类自带排序**：选中分类的 `category.order` 非空时直接透传；
+  2. **插件动态排序**：`sortOptions` 非空且用户在排序弹窗中选中有效项时，原样透传该项的 `sortOptions[].orderValue`（宿主不会拼接升降序后缀，**排序方向应直接编码进 `orderValue`**，例如 `"rating_desc"`；切换数据源或刷新 `FilterCatalog` 后，不在新列表内的旧选中项会自动重置为空，且不会对动态排序结果做客户端重排）；
+  3. **旧插件手动排序兼容**：`sortOptions` 为空且用户手动排序时，回退传 `mr`（发布日期）或 `mv`（观看数）；
+  4. **非全时段兜底**：仅限定时间范围（非全时段）时传 `mr`，否则为 `""`（默认 `'推荐'` 分类且无筛选条件发往 `getVideoLists` 时回落 `'mv'`）。
 
 ### 5.2 `article` 插件
 

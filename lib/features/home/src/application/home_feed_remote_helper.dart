@@ -145,7 +145,7 @@ Future<HomeRemoteFetchResult> fetchHomeRemoteFeed({
       state.selectedTag.isEmpty &&
       state.timeRange == HomeTimeRange.all &&
       trimmedQuery.isEmpty &&
-      !state.hasUserAppliedSort &&
+      !hasActiveRemoteSort(state, catalog) &&
       state.currentPage == 1;
 
   if (useRecommend) {
@@ -184,7 +184,7 @@ Future<HomeRemoteFetchResult> fetchNextHomeRemotePage({
       state.selectedTag.isEmpty &&
       state.timeRange == HomeTimeRange.all &&
       trimmedQuery.isEmpty &&
-      !state.hasUserAppliedSort;
+      !hasActiveRemoteSort(state, catalog);
 
   if (isPureRecommend) {
     final moreRecs = await dataSource.getRecommend(cancelToken: cancelToken);

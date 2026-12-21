@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
@@ -80,16 +81,27 @@ abstract final class HomeFeedHelpers {
     WidgetRef ref,
     HomeFeedState feedState,
   ) async {
+    final isLiveMode = ref.read(liveNetworkModeProvider);
+    final sortOptions = isLiveMode
+        ? ref.read(activeSourceFilterCatalogProvider).sortOptions
+        : const <SourceSortOption>[];
     final result = await showHomeSortDialog(
       context: context,
       initialDimension: feedState.sortDimension,
       initialDirection: feedState.sortDirection,
+      dynamicSortOptions: sortOptions,
+      initialRemoteOrder: feedState.selectedRemoteOrder,
     );
     if (result != null && context.mounted) {
-      ref.read(homeFeedProvider.notifier).applySort(
-        dimension: result.dimension,
-        direction: result.direction,
-      );
+      final notifier = ref.read(homeFeedProvider.notifier);
+      if (result.isRemoteDynamic) {
+        notifier.applyRemoteSort(result.remoteOrder);
+      } else {
+        notifier.applySort(
+          dimension: result.dimension,
+          direction: result.direction,
+        );
+      }
     }
   }
 

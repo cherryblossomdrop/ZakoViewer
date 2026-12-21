@@ -76,6 +76,7 @@ class SourceScopedFilterSnapshot {
     this.tag = '',
     this.includeVip = true,
     this.timeRange = HomeTimeRange.all,
+    this.remoteOrder,
   });
 
   factory SourceScopedFilterSnapshot.fromState(HomeFeedState state) {
@@ -84,6 +85,7 @@ class SourceScopedFilterSnapshot {
       tag: state.selectedTag,
       includeVip: state.includeVip,
       timeRange: state.timeRange,
+      remoteOrder: state.selectedRemoteOrder,
     );
   }
 
@@ -91,6 +93,7 @@ class SourceScopedFilterSnapshot {
   final String tag;
   final bool includeVip;
   final HomeTimeRange timeRange;
+  final String? remoteOrder;
 
   /// Sanitizes this snapshot against [catalog] so incompatible source options never leak.
   SourceScopedFilterSnapshot sanitizeFor(SourceFilterCatalog catalog) {
@@ -103,8 +106,33 @@ class SourceScopedFilterSnapshot {
       tag: matchedTag?.label ?? '',
       includeVip: catalog.supportsVipFilter ? includeVip : true,
       timeRange: timeRange,
+      remoteOrder: sanitizeRemoteSortOrder(remoteOrder, catalog),
     );
   }
+}
+
+/// Returns `true` when [orderValue] matches one of [catalog]'s declared sort options.
+bool isValidRemoteSortOrder(String? orderValue, SourceFilterCatalog catalog) {
+  final trimmed = orderValue?.trim() ?? '';
+  if (trimmed.isEmpty || catalog.sortOptions.isEmpty) return false;
+  return catalog.sortOptions.any((opt) => opt.orderValue.trim() == trimmed);
+}
+
+/// Returns the trimmed [orderValue] if valid for [catalog], otherwise `null`.
+String? sanitizeRemoteSortOrder(
+  String? orderValue,
+  SourceFilterCatalog catalog,
+) {
+  return isValidRemoteSortOrder(orderValue, catalog)
+      ? orderValue!.trim()
+      : null;
+}
+
+/// Returns `true` when a user-selected sort applies to remote list fetching.
+bool hasActiveRemoteSort(HomeFeedState state, SourceFilterCatalog catalog) {
+  return catalog.sortOptions.isNotEmpty
+      ? isValidRemoteSortOrder(state.selectedRemoteOrder, catalog)
+      : state.hasUserAppliedSort;
 }
 
 /// Immutable state machine payload for the Home feed screen.
@@ -119,6 +147,7 @@ class HomeFeedState {
     this.sortDimension = HomeSortDimension.views,
     this.sortDirection = HomeSortDirection.desc,
     this.hasUserAppliedSort = false,
+    this.selectedRemoteOrder,
     this.isPaginatedMode = false,
     this.currentPage = 1,
     this.showHistoryPanel = false,
@@ -149,6 +178,7 @@ class HomeFeedState {
   final HomeSortDimension sortDimension;
   final HomeSortDirection sortDirection;
   final bool hasUserAppliedSort;
+  final String? selectedRemoteOrder;
   final bool isPaginatedMode;
   final int currentPage;
   final bool showHistoryPanel;
@@ -193,6 +223,7 @@ class HomeFeedState {
       (supportsVipFilter && !includeVip);
 
   bool get hasNonDefaultSort =>
+      (selectedRemoteOrder != null && selectedRemoteOrder!.trim().isNotEmpty) ||
       hasUserAppliedSort ||
       sortDimension != HomeSortDimension.views ||
       sortDirection != HomeSortDirection.desc;
@@ -206,6 +237,8 @@ class HomeFeedState {
     HomeSortDimension? sortDimension,
     HomeSortDirection? sortDirection,
     bool? hasUserAppliedSort,
+    String? selectedRemoteOrder,
+    bool clearSelectedRemoteOrder = false,
     bool? isPaginatedMode,
     int? currentPage,
     bool? showHistoryPanel,
@@ -240,6 +273,9 @@ class HomeFeedState {
       sortDimension: sortDimension ?? this.sortDimension,
       sortDirection: sortDirection ?? this.sortDirection,
       hasUserAppliedSort: hasUserAppliedSort ?? this.hasUserAppliedSort,
+      selectedRemoteOrder: clearSelectedRemoteOrder
+          ? null
+          : (selectedRemoteOrder ?? this.selectedRemoteOrder),
       isPaginatedMode: isPaginatedMode ?? this.isPaginatedMode,
       currentPage: currentPage ?? this.currentPage,
       showHistoryPanel: showHistoryPanel ?? this.showHistoryPanel,
@@ -313,11 +349,18 @@ resolveRemoteFeedQueryParams(
     keyword = baseKw;
   }
 
+  final dynamicOrder = sanitizeRemoteSortOrder(
+    state.selectedRemoteOrder,
+    catalog,
+  );
   final order = (catOption != null && catOption.order.isNotEmpty)
       ? catOption.order
-      : state.hasUserAppliedSort
-      ? (state.sortDimension == HomeSortDimension.publishDate ? 'mr' : 'mv')
-      : (state.timeRange != HomeTimeRange.all ? 'mr' : '');
+      : dynamicOrder ??
+            ((catalog.sortOptions.isEmpty && state.hasUserAppliedSort)
+                ? (state.sortDimension == HomeSortDimension.publishDate
+                      ? 'mr'
+                      : 'mv')
+                : (state.timeRange != HomeTimeRange.all ? 'mr' : ''));
 
   return (keyword: keyword, order: order, channel: channel, tags: tags);
 }

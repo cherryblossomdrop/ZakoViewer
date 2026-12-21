@@ -1,8 +1,8 @@
 # CODEBASE_INDEX.md (Symbolic Architecture DSL)
 
-`VERSION=3.0.1+101 | LAST_INDEXED_COMMIT=40f0005 | TOTAL_FILES=309 | TOTAL_LOC=95174 | ALL_DART_FILES<=700_LOC=TRUE | MODULES_ENCAPSULATED=29/29(100.0%)`
-`SUBTOTALS: @SEC1_ENTRY_HOST=14/2467 | @SEC2_CORE=82/21572 | @SEC3_DATA_SHARED=83/23962 | @SEC4_FEATURES=71/20624 | @SEC5_TESTS_SCRIPTS=59/26549`
-*(Note: `lib/main.dart` & `lib/app.dart` are listed under `@SEC1 ENTRY_HOST`, giving 238 `lib/` files = 66,785 LOC, 52 `test/` files = 24,835 LOC, 19 host/config/script files = 3,554 LOC; sum = 309 files / 95,174 LOC; pure zero-trust QuickJS-NG plugin host with only removable `assets/plugins/msn_news.js`.)*
+`VERSION=3.0.1+101 | LAST_INDEXED_COMMIT=3798092 | TOTAL_FILES=310 | TOTAL_LOC=95835 | ALL_DART_FILES<=700_LOC=TRUE | MODULES_ENCAPSULATED=29/29(100.0%)`
+`SUBTOTALS: @SEC1_ENTRY_HOST=14/2467 | @SEC2_CORE=82/21572 | @SEC3_DATA_SHARED=83/23962 | @SEC4_FEATURES=71/20746 | @SEC5_TESTS_SCRIPTS=60/27088`
+*(Note: `lib/main.dart` & `lib/app.dart` are listed under `@SEC1 ENTRY_HOST`, giving 238 `lib/` files = 66,907 LOC, 53 `test/` files = 25,374 LOC, 19 host/config/script files = 3,554 LOC; sum = 310 files / 95,835 LOC; pure zero-trust QuickJS-NG plugin host with only removable `assets/plugins/msn_news.js`.)*
 
 ---
 
@@ -221,14 +221,14 @@
 - `lib/features/history/src/application/watch_history_view_notifier.dart` | 189 | WatchHistoryViewNotifier => DayBuckets+Filter+Batch
 - `lib/features/history/src/presentation/watch_history_page.dart` | 382 | WatchHistoryPage => ContentKindSwitch[MsnHistory|MediaHistory]+VideoMetadataResolver+UnifiedZakoVideoCard+QueueSync
 - `lib/features/home/home_api.dart` | 17 | HomeModuleFacade => WhitelistExports[HomeFeedState,HomeFeedNotifier,HomeFeedProbeConfig,AdaptiveShell,showHomeFilterDialog,HomePage]
-- `lib/features/home/src/application/home_feed_filter_helper.dart` | 432 | HomeFeedState[loadingHint,canContinueProbeForward,skipNoticeSeq],resolveRemoteFeedQueryParams,filterAndSortRemoteHomeVideos => Query+VipFilterGuard+TimeRange
-- `lib/features/home/src/application/home_feed_notifier.dart` | 587 | HomeFeedNotifier,homeFeedProvider => ActiveSourceListen[SameIdHotReload]+SmartSkipState+ContinueProbe+LoadMoreSkip+1BasedPage
+- `lib/features/home/src/application/home_feed_filter_helper.dart` | 475 | HomeFeedState[selectedRemoteOrder,loadingHint,canContinueProbeForward,skipNoticeSeq],isValid/sanitizeRemoteSortOrder,hasActiveRemoteSort,resolveRemoteFeedQueryParams[4TierOrder],filterAndSortRemoteHomeVideos => DynamicSort+Query+VipFilterGuard+TimeRange
+- `lib/features/home/src/application/home_feed_notifier.dart` | 589 | HomeFeedNotifier,homeFeedProvider => ActiveSourceListen[SameIdHotReload+DynamicSortSanitize]+applyRemoteSort+NoDynamicClientResort+SmartSkipState+ContinueProbe+1BasedPage
 - `lib/features/home/src/application/home_feed_probe_helper.dart` | 407 | HomeFeedProbeConfig,probeNonEmptyFilteredPage,fillWaterfallPagesSequentially => ExpJump+BinaryBoundary+429Backoff+WaterfallBackfill
-- `lib/features/home/src/application/home_feed_remote_helper.dart` | 561 | executeSmartHomeFeedFetch,executeSmartHomeLoadMore,recordHomeSourceMetadata => SmartSkipCoordinator+RecommendFallback+SourceLineWarm
+- `lib/features/home/src/application/home_feed_remote_helper.dart` | 561 | executeSmartHomeFeedFetch[hasActiveRemoteSort],executeSmartHomeLoadMore,recordHomeSourceMetadata => SmartSkipCoordinator+RecommendFallback+SourceLineWarm
 - `lib/features/home/src/presentation/adaptive_shell.dart` | 51 | AdaptiveShell => 3TabShellBinding
-- `lib/features/home/src/presentation/home_action_helper.dart` | 296 | HomeFeedHelpers => MetadataSanitizer+ZygoteMenuDispatch
+- `lib/features/home/src/presentation/home_action_helper.dart` | 308 | HomeFeedHelpers[openSortDialog:DynamicOrLegacy] => MetadataSanitizer+ZygoteMenuDispatch
 - `lib/features/home/src/presentation/home_chrome_widgets.dart` | 253 | HomeSearchHistoryPanel,HomeFeedStatusPlaceholder[ContinueProbe],HomeWaterfallLoadMoreFooter => ProbeProgress+ContinueAction+SearchHistory
-- `lib/features/home/src/presentation/home_dialogs_and_sheets.dart` | 127 | HomeSortResult,showHomeSortDialog => SortDialog
+- `lib/features/home/src/presentation/home_dialogs_and_sheets.dart` | 192 | HomeSortResult[remote],showHomeSortDialog => ScrollableDynamicOrderOrLocalSortDialog
 - `lib/features/home/src/presentation/home_filter_sheet.dart` | 289 | HomeFilterResult,showHomeFilterDialog => Category,Tag,TimeRange,VipToggle
 - `lib/features/home/src/presentation/home_page.dart` | 563 | HomePage => ContentKindBody[MsnNewsHome|MediaGrid|NoPluginEmpty]+IntegratedHeader[ScrollTint,NoBlur]+SkipNoticeToast+ContinueProbe+WaterfallFooter+SingleTagChip+QueueSync
 - `lib/features/news/news_api.dart` | 7 | NewsModuleFacade => WhitelistExports[MsnNewsState,msnNewsProvider,MsnBookmarksView,MsnReadingHistoryView,MsnNewsDetailPage,MsnNewsHomeBody,showMsnFilterDialog,showMsnSortDialog]
@@ -323,6 +323,7 @@
 - `test/v300_redirect_cookie_and_ts_preamble_test.dart` | 438 | CrossOriginRedirectCookieStrip[Download&JsGuard]+SameOriginPreserve+Ts0x47PreambleStrip[Std,PngDecoy,Aes128,fMp4Skip,2048Limit]Tests
 - `test/v300_sandbox_download_challenge_hotfix_test.dart` | 529 | CircuitBreakerNetworkBoundary+FollowRedirectsFalse+PluginClearanceIsolation+DownloadsResolveDiagnostics+RealQuickJsCfForwardingTests
 - `test/v301_download_keep_alive_and_update_test.dart` | 638 | KeepAliveThrottle+MultiTaskAggregate+TimeoutReset+SemVerCompare+SkipDraftPre+OptInStartupZeroHttp+AssetMatch+Landscape844x390Dialog+AboutPageTests
+- `test/v301_dynamic_sort_and_alias_delete_test.dart` | 539 | DynamicSortOrderValue+CategoryOverride+LegacyMrMvFallback+SourceSwitchCatalogReset+OfflineLocalSort+AliasDeleteIsolationTests
 - `test/window_resize_and_density_test.dart` | 291 | BoundedDensity+ShortWide+LiveDragResizeZeroOverflowTests
 - `test/winui3_alignment_and_card_wrap_test.dart` | 318 | WinUI3OfficialAccent+SelectorBar+SoftActiveIcon+20x20RadioButton+Adaptive1To2LineCardMetaWrapTests
 - `scripts/build_all.ps1` | 125 | SerialPubGet>>StaggeredParallelJobs[Windows,Android,-NoPub]>>Sha256SumsManifest>>DistSummary

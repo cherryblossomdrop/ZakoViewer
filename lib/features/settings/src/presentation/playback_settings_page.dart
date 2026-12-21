@@ -114,6 +114,8 @@ class PlaybackSettingsPage extends ConsumerWidget {
     final colorScheme = theme.colorScheme;
     final settings = ref.watch(settingsProvider);
     final hwDecModes = ref.watch(effectiveHwDecModesProvider);
+    final engineOptions = ref.watch(effectivePlayerEnginesProvider);
+    final isSystemEngine = isSystemPlayerEngine(settings.defaultEngine);
     final usesWheel = ref.watch(
       platformCapabilitiesBridgeProvider.select(
         (c) => c.usesDesktopMouseWheelControls,
@@ -166,28 +168,28 @@ class PlaybackSettingsPage extends ConsumerWidget {
             children: [
               SettingsOptionSelectorTile<String>(
                 title: '默认播放内核',
-                subtitle: 'libmpv 支持跨平台硬解与 10-bit 色彩直通',
+                subtitle: engineOptions.length > 1
+                    ? 'libmpv 支持跨平台硬解与精准寻道；系统内核使用 Android Media3 ExoPlayer'
+                    : '当前平台仅支持 libmpv 内核（硬解与 10-bit 色彩直通）',
                 borderRadius: segmentedSettingsRadius(tokens, 0, 2),
-                selectedValue: kPlayerEngineOptions.contains(settings.defaultEngine)
+                selectedValue: engineOptions.contains(settings.defaultEngine)
                     ? settings.defaultEngine
-                    : kPlayerEngineOptions.first,
+                    : engineOptions.first,
                 options: [
-                  SettingsChoiceOption(
-                    value: kPlayerEngineOptions[0],
-                    label: kPlayerEngineOptions[0],
-                    buttonLabel: 'libmpv',
-                  ),
-                  SettingsChoiceOption(
-                    value: kPlayerEngineOptions[1],
-                    label: kPlayerEngineOptions[1],
-                    buttonLabel: '系统内核',
-                  ),
+                  for (final engine in engineOptions)
+                    SettingsChoiceOption(
+                      value: engine,
+                      label: engine,
+                      buttonLabel: isSystemPlayerEngine(engine) ? '系统内核' : 'libmpv',
+                    ),
                 ],
                 onSelected: notifier.setDefaultEngine,
               ),
               SettingsOptionSelectorTile<String>(
                 title: '硬件解码模式',
-                subtitle: '切换硬件加速或兼容软件解码回退策略',
+                subtitle: isSystemEngine
+                    ? '仅对 libmpv 内核生效（系统内核由 Android Media3 自动调度硬件解码）'
+                    : '切换硬件加速或兼容软件解码回退策略',
                 borderRadius: segmentedSettingsRadius(tokens, 1, 2),
                 selectedValue: hwDecModes.contains(settings.hwDecMode)
                     ? settings.hwDecMode

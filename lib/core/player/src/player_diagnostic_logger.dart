@@ -38,9 +38,12 @@ class PlayerSessionDiagnosticTracker {
     this.startup403Threshold = 3,
     this.stallThreshold = const Duration(seconds: 5),
     this.stallRepeatInterval = const Duration(seconds: 15),
+    String engineTag = 'Libmpv',
     DateTime Function()? clock,
     LogBurstRateLimiter? mpvLimiter,
-  }) : _clock = clock ?? DateTime.now,
+  }) : _engineTag = engineTag,
+       _engineLimiterKey = engineTag.toLowerCase(),
+       _clock = clock ?? DateTime.now,
        _mpvLimiter =
            mpvLimiter ??
            LogBurstRateLimiter(
@@ -50,7 +53,6 @@ class PlayerSessionDiagnosticTracker {
            );
 
   static const String _kKernelTag = 'PlayerKernel';
-  static const String _kMpvTag = 'Libmpv';
 
   static final RegExp _kHttp403Re = RegExp(
     r'(?:http\s+error\s+403|server\s+returned\s+403|403\s+forbidden|status\s*=\s*403|\bhttp\s+403\b)',
@@ -66,6 +68,15 @@ class PlayerSessionDiagnosticTracker {
   final Duration stallRepeatInterval;
   final DateTime Function() _clock;
   final LogBurstRateLimiter _mpvLimiter;
+  String _engineTag;
+  String _engineLimiterKey;
+
+  void setEngineTag(String tag) {
+    final normalized = tag.trim();
+    if (normalized.isEmpty) return;
+    _engineTag = normalized;
+    _engineLimiterKey = normalized.toLowerCase();
+  }
 
   DateTime? _openStartedAt;
   bool _hasFirstFrame = false;
@@ -100,6 +111,7 @@ class PlayerSessionDiagnosticTracker {
     required Map<String, String> headers,
     required String hwDecMode,
     required bool autoPlay,
+    String engineId = 'libmpv',
     String? lineName,
     String? qualityLabel,
   }) {
@@ -116,7 +128,7 @@ class PlayerSessionDiagnosticTracker {
     _emit(
       ZakoLogLevel.info,
       _kKernelTag,
-      'open: ${formatLogFields({'session': sessionId, 'videoId': videoId, 'sourceId': sourceId, 'line': lineName ?? '', 'quality': qualityLabel ?? '', 'host': host, 'streamType': streamType, 'headerKeys': headerKeys, 'hwdec': hwDecMode, 'isLocal': isLocalFile, 'proxy': usesProxy, 'proxyReason': proxyReason, 'autoPlay': autoPlay})}',
+      'open: ${formatLogFields({'session': sessionId, 'videoId': videoId, 'sourceId': sourceId, 'engine': engineId, 'line': lineName ?? '', 'quality': qualityLabel ?? '', 'host': host, 'streamType': streamType, 'headerKeys': headerKeys, 'hwdec': hwDecMode, 'isLocal': isLocalFile, 'proxy': usesProxy, 'proxyReason': proxyReason, 'autoPlay': autoPlay})}',
     );
   }
 
@@ -294,9 +306,9 @@ class PlayerSessionDiagnosticTracker {
     final msg = prefix.isEmpty ? rawText : '[$prefix] ${redactLogMessage(rawText)}';
 
     final accepted = _mpvLimiter.accept(
-      sourceKey: 'mpv',
+      sourceKey: _engineLimiterKey,
       level: level.label,
-      tag: _kMpvTag,
+      tag: _engineTag,
       message: msg,
     );
     for (final item in accepted) {
@@ -305,9 +317,9 @@ class PlayerSessionDiagnosticTracker {
     _inspectStartupFailure(rawText);
   }
 
-  /// Flushes any suppressed `mpv` burst summary before teardown.
+  /// Flushes any suppressed engine log burst summary before teardown.
   void flushPending() {
-    for (final item in _mpvLimiter.flushPending(sourceKey: 'mpv')) {
+    for (final item in _mpvLimiter.flushPending(sourceKey: _engineLimiterKey)) {
       _emit(ZakoLogLevel.fromLabel(item.level), item.tag, item.message);
     }
   }

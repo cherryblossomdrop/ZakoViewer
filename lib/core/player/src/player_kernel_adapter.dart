@@ -1,10 +1,14 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/duration/duration_api.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
+import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'local_stream_proxy.dart';
 import 'media_kit_player_kernel.dart';
 import 'playback_source_coordinator.dart';
@@ -12,6 +16,7 @@ import 'player_diagnostic_logger.dart';
 import 'player_history_helper.dart';
 import 'player_session_models.dart';
 import 'player_video_surface.dart';
+import 'system_player_kernel.dart';
 
 export 'media_kit_player_kernel.dart'
     show MediaKitPlayerKernel, PlayerKernel, PlayerKernelFactory;
@@ -75,10 +80,15 @@ class PlayerKernelSessionController implements AudioExcludableSession {
     _diagnostics = PlayerSessionDiagnosticTracker(
       sessionId: sessionId,
       videoId: _videoId,
+      engineTag: resolvePlayerKernelLogTag(kernel),
       onLog: onLog,
       onStartupPlaybackFailure: (reason) =>
           _callbacks?.onStartupPlaybackFailure?.call(reason),
     );
+    _bindKernelStreams(kernel);
+  }
+
+  void _bindKernelStreams(PlayerKernel kernel) {
     _subs.addAll([
       kernel.positionStream.listen(_handlePosition),
       kernel.durationStream.listen(_handleDuration),
@@ -476,6 +486,7 @@ class PlayerKernelSessionController implements AudioExcludableSession {
       headers: source.headers,
       hwDecMode: hwDecMode,
       autoPlay: autoPlay,
+      engineId: resolvePlayerKernelEngineId(kernel),
       lineName: source.selectedNode?.name,
       qualityLabel: qualityLabel ?? source.qualities.firstOrNull?.label,
     );
@@ -554,6 +565,34 @@ class PlayerKernelSessionController implements AudioExcludableSession {
     _pendingSeekSeconds = null;
     _resetInitialResumeState();
     _callbacks?.onPreparedChanged?.call(false);
+  }
+
+  /// Replaces the underlying playback kernel (e.g. hot-swapping between
+  /// `libmpv` and Android Media3 ExoPlayer), disposing the previous kernel.
+  void replaceKernel(PlayerKernel nextKernel) {
+    if (_disposed) {
+      unawaited(nextKernel.dispose());
+      return;
+    }
+    resetOpenedFlag();
+    final oldSubs = List<StreamSubscription<dynamic>>.of(_subs);
+    _subs.clear();
+    final oldKernel = _kernel;
+    _kernel = nextKernel;
+    _diagnostics.flushPending();
+    _diagnostics.setEngineTag(resolvePlayerKernelLogTag(nextKernel));
+    _bindKernelStreams(nextKernel);
+    unawaited(() async {
+      for (final sub in oldSubs) {
+        await sub.cancel();
+      }
+      if (oldKernel != null && !identical(oldKernel, nextKernel)) {
+        try {
+          await oldKernel.pause();
+        } catch (_) {}
+        await oldKernel.dispose();
+      }
+    }());
   }
 
   void play() {
@@ -647,6 +686,40 @@ class PlayerKernelSessionController implements AudioExcludableSession {
     ]);
   }
 }
+
+/// Returns the diagnostic engine identifier emitted in `PlayerKernel: open`.
+String resolvePlayerKernelEngineId(PlayerKernel kernel) =>
+    kernel is SystemPlayerKernel ? SystemPlayerKernel.kEngineId : 'libmpv';
+
+/// Returns the diagnostic log tag for forwarded messages from [kernel].
+String resolvePlayerKernelLogTag(PlayerKernel kernel) =>
+    kernel is SystemPlayerKernel ? SystemPlayerKernel.kLogTag : 'Libmpv';
+
+/// Creates the configured [PlayerKernel] for the active platform.
+///
+/// Only instantiates [SystemPlayerKernel] on Android when the user explicitly
+/// selects the system engine option; all other cases use [MediaKitPlayerKernel].
+PlayerKernel createConfiguredPlayerKernel({
+  required String configuredEngine,
+  @visibleForTesting bool? isAndroidOverride,
+  PlayerKernel Function()? createMediaKitKernel,
+  PlayerKernel Function()? createSystemKernel,
+}) {
+  final isAndroid = isAndroidOverride ?? (!kIsWeb && Platform.isAndroid);
+  if (isAndroid && isSystemPlayerEngine(configuredEngine)) {
+    return (createSystemKernel ?? SystemPlayerKernel.new)();
+  }
+  return (createMediaKitKernel ?? MediaKitPlayerKernel.new)();
+}
+
+/// Builds the production [PlayerKernelFactory] wired into `main.dart`.
+PlayerKernelFactory buildProductionPlayerKernelFactory(Ref ref) => () {
+  final normalized = normalizePlayerEngineForPlatform(
+    ref.read(settingsProvider).defaultEngine,
+    ref.read(effectivePlayerEnginesProvider),
+  );
+  return createConfiguredPlayerKernel(configuredEngine: normalized);
+};
 
 /// Lazy player kernel factory; `null` by default so widget tests stay hermetic
 /// and never load native `libmpv` libraries. Overridden in production `main.dart`.

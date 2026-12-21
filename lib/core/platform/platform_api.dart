@@ -9,9 +9,15 @@ export 'src/platform_capability_models.dart'
         ExternalPlayerApp,
         PlatformDiagnosticLevel,
         PublicExportResult,
+        isSystemPlayerEngine,
         kAndroidHwDecModes,
+        kAndroidPlayerEngines,
+        kLibmpvPlayerEngine,
+        kSystemPlayerEngine,
         kWindowsHwDecModes,
-        normalizeHwDecForPlatform;
+        kWindowsPlayerEngines,
+        normalizeHwDecForPlatform,
+        normalizePlayerEngineForPlatform;
 export 'src/platform_download_keep_alive_bridge.dart'
     show
         DownloadKeepAliveBridge,

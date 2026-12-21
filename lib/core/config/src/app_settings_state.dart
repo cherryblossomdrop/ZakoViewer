@@ -10,11 +10,16 @@ import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'app_preferences_store.dart';
 
-const List<String> kPlayerEngineOptions = ['libmpv (推荐)', '系统内核 (省电)'];
+const List<String> kPlayerEngineOptions = kAndroidPlayerEngines;
 
 /// Platform-filtered hardware decoding options for the active OS.
 final effectiveHwDecModesProvider = Provider<List<String>>(
   (ref) => ref.watch(platformCapabilitiesBridgeProvider).supportedHwDecModes,
+);
+
+/// Platform-filtered playback engine options for the active OS.
+final effectivePlayerEnginesProvider = Provider<List<String>>(
+  (ref) => ref.watch(platformCapabilitiesBridgeProvider).supportedPlayerEngines,
 );
 
 /// Immutable application settings state shared across settings pages and runtime.
@@ -177,11 +182,17 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
   @override
   AppSettingsState build() {
     final prefs = ref.watch(appPreferencesStoreProvider).current.settings;
-    final supported = ref
-        .watch(platformCapabilitiesBridgeProvider)
-        .supportedHwDecModes;
-    if (supported.isNotEmpty && !supported.contains(prefs.hwDecMode)) {
-      return prefs.copyWith(hwDecMode: supported.first);
+    final caps = ref.watch(platformCapabilitiesBridgeProvider);
+    final supportedHwDec = caps.supportedHwDecModes;
+    final supportedEngines = caps.supportedPlayerEngines;
+    final nextHwDec = normalizeHwDecForPlatform(prefs.hwDecMode, supportedHwDec);
+    final nextEngine = normalizePlayerEngineForPlatform(
+      prefs.defaultEngine,
+      supportedEngines,
+    );
+    if ((supportedHwDec.isNotEmpty && nextHwDec != prefs.hwDecMode) ||
+        (supportedEngines.isNotEmpty && nextEngine != prefs.defaultEngine)) {
+      return prefs.copyWith(hwDecMode: nextHwDec, defaultEngine: nextEngine);
     }
     return prefs;
   }
@@ -264,8 +275,16 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
   void setLongPressShareEnabled(bool value) =>
       _commit(state.copyWith(longPressShareEnabled: value));
 
-  void setDefaultEngine(String value) =>
-      _commit(state.copyWith(defaultEngine: value));
+  void setDefaultEngine(String value) {
+    final supported = ref
+        .read(platformCapabilitiesBridgeProvider)
+        .supportedPlayerEngines;
+    _commit(
+      state.copyWith(
+        defaultEngine: normalizePlayerEngineForPlatform(value, supported),
+      ),
+    );
+  }
 
   void setHwDecMode(String value) {
     final supported = ref

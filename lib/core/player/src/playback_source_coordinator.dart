@@ -15,6 +15,7 @@ import 'package:zako_viewer/core/duration/duration_api.dart';
 import 'package:zako_viewer/core/js_engine/js_engine_api.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/network/network_api.dart';
+import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'local_hls_proxy_helper.dart';
 import 'local_stream_proxy.dart';
 import 'player_security_guard.dart';
@@ -83,6 +84,7 @@ class PlaybackSourceCoordinator {
     required this._readSettings,
     required this._readCdnRouter,
     required this._readStreamProxy,
+    this.readSupportedEngines,
     this.streamResolver,
     this.readStreamResolver,
     this.readDefaultStreamHeaders,
@@ -98,7 +100,16 @@ class PlaybackSourceCoordinator {
   final AppSettingsState Function() _readSettings;
   final CdnSmartRouter Function() _readCdnRouter;
   final LocalStreamProxy Function() _readStreamProxy;
+  final List<String> Function()? readSupportedEngines;
   final StreamLineResolver? streamResolver;
+
+  bool _isEffectiveSystemEngine(AppSettingsState settings) {
+    final supported = readSupportedEngines?.call();
+    final effective = supported != null
+        ? normalizePlayerEngineForPlatform(settings.defaultEngine, supported)
+        : settings.defaultEngine;
+    return isSystemPlayerEngine(effective);
+  }
   final StreamLineResolver? Function(String sourceId)? readStreamResolver;
   final Map<String, String> Function(String sourceId)? readDefaultStreamHeaders;
   final Set<String> Function(Iterable<String> ids, {String sourceId})?
@@ -217,10 +228,11 @@ class PlaybackSourceCoordinator {
     onCandidateNamesObserved?.call(sourceId, [for (final l in allLines) l.name]);
     onCandidateCountObserved?.call(allLines.length);
 
-    final preferProxyBySetting = useProxy ?? !settings.defaultEngine.contains('libmpv');
+    final isSystemEngine = _isEffectiveSystemEngine(settings);
+    final preferProxyBySetting = useProxy ?? isSystemEngine;
     final baseProxyReason = useProxy != null
         ? (useProxy ? 'caller_forced_proxy' : 'caller_forced_direct')
-        : (preferProxyBySetting ? 'engine_proxy_enabled' : 'libmpv_direct');
+        : (isSystemEngine ? 'system_engine_proxy' : 'libmpv_direct');
     final allowAutoHlsProxy = useProxy == null;
     final preferredNode = overrideCdnNode ?? settings.preferredNodeForSource(sourceId);
     final resolver = resolverForSource(sourceId);
@@ -508,10 +520,15 @@ class PlaybackSourceCoordinator {
             testSuccess: true,
           )
         : null;
+    final forceSystemProxy =
+        !currentSource.usesProxy && _isEffectiveSystemEngine(_readSettings());
     final autoHls = !currentSource.usesProxy &&
+        !forceSystemProxy &&
         shouldEnableHlsProxy(url: safeQualityUrl, headers: safeHeaders);
-    final useProxy = currentSource.usesProxy || autoHls;
-    final proxyReason = autoHls ? 'hls_header_proxy' : currentSource.proxyReason;
+    final useProxy = currentSource.usesProxy || forceSystemProxy || autoHls;
+    final proxyReason = forceSystemProxy
+        ? 'system_engine_proxy'
+        : (autoHls ? 'hls_header_proxy' : currentSource.proxyReason);
     if (useProxy) {
       final proxyUri = await _readStreamProxy().registerSession(
         videoId: videoId,
@@ -647,6 +664,7 @@ final playbackSourceCoordinatorProvider = Provider<PlaybackSourceCoordinator>((
     readSettings: () => ref.read(settingsProvider),
     readCdnRouter: () => ref.read(cdnSmartRouterProvider),
     readStreamProxy: () => ref.read(localStreamProxyProvider),
+    readSupportedEngines: () => ref.read(effectivePlayerEnginesProvider),
     readStreamResolver: (sourceId) =>
         ref.read(dataSourceRegistryProvider).findById(sourceId)?.streamResolver,
     readDefaultStreamHeaders: (sourceId) =>

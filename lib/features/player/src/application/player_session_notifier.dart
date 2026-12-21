@@ -165,8 +165,14 @@ class PlayerSessionNotifier extends Notifier<PlayerSessionState>
     ref.listen<String>(settingsProvider.select((s) => s.hwDecMode),
         (_, n) => kernelController?.setHardwareDecoding(n));
     ref.listen<String>(settingsProvider.select((s) => s.defaultEngine), (p, n) {
-      if (p != null && p != n && kernelController != null && kernelController!.isOwnedBy(this)) {
-        kernelController!.resetOpenedFlag();
+      final ctrl = kernelController;
+      if (p != null && p != n && ctrl != null && ctrl.isOwnedBy(this)) {
+        final factory = ref.read(playerKernelFactoryProvider);
+        if (factory != null) {
+          ctrl.replaceKernel(factory());
+        } else {
+          ctrl.resetOpenedFlag();
+        }
         unawaited(_openResolvedSource(resumeSeconds: state.currentSeconds));
       }
     });

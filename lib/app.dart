@@ -67,7 +67,8 @@ class _ZakoViewerAppState extends ConsumerState<ZakoViewerApp> {
       _warmedUpKernel = true;
       _attachKeepAliveHandlers();
       if (ref.read(liveNetworkModeProvider) &&
-          ref.read(playerKernelFactoryProvider) != null) {
+          ref.read(playerKernelFactoryProvider) != null &&
+          !isSystemPlayerEngine(ref.read(settingsProvider).defaultEngine)) {
         Future.microtask(() {
           try {
             MediaKitPlayerKernel.ensureInitialized();

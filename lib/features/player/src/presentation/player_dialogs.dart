@@ -27,8 +27,6 @@ const List<double> kPlaybackSpeedOptions = [
   0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0,
 ];
 
-const List<String> kPlayerEngines = kPlayerEngineOptions;
-
 /// Maps aspect index (`0..3`) to [BoxFit] for inline & fullscreen viewports.
 BoxFit playerBoxFitForAspect(int aspectIndex) => switch (aspectIndex) {
   1 => BoxFit.cover,
@@ -444,6 +442,8 @@ Future<void> showPlayerEngineDialog({
             ref.watch(settingsProvider.select((s) => s.defaultEngine));
         final currentHwDec =
             ref.watch(settingsProvider.select((s) => s.hwDecMode));
+        final engines = ref.watch(effectivePlayerEnginesProvider);
+        final isSystemEngine = isSystemPlayerEngine(currentEngine);
         final icons = AppIcons.of(context);
         final theme = Theme.of(context);
 
@@ -454,7 +454,9 @@ Future<void> showPlayerEngineDialog({
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'libmpv 内核支持跨端硬解与精准寻道；系统内核适合低功耗播放：',
+                engines.length > 1
+                    ? 'libmpv 内核支持跨端硬解与精准寻道；系统内核基于 Android Media3 ExoPlayer：'
+                    : '当前平台仅支持 libmpv 内核，提供跨端硬解与精准寻道：',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -462,10 +464,10 @@ Future<void> showPlayerEngineDialog({
               SizedBox(height: tokens.sm),
               Flexible(
                 child: ZakoDialogScrollableList(
-                  itemCount: kPlayerEngines.length + 1,
+                  itemCount: engines.length + 1,
                   itemBuilder: (context, index) {
-                    if (index < kPlayerEngines.length) {
-                      final engine = kPlayerEngines[index];
+                    if (index < engines.length) {
+                      final engine = engines[index];
                       return ZakoDialogOptionTile(
                         leadingIcon: icons.hwDec,
                         title: engine,
@@ -482,7 +484,9 @@ Future<void> showPlayerEngineDialog({
                         ZakoDialogOptionTile(
                           leadingIcon: icons.settings,
                           title: '硬件解码模式',
-                          subtitle: '当前: $currentHwDec',
+                          subtitle: isSystemEngine
+                              ? '当前: $currentHwDec（仅 libmpv 生效）'
+                              : '当前: $currentHwDec',
                           trailing: Icon(icons.chevronRight, size: tokens.iconSm),
                           onTap: () {
                             Navigator.of(dialogContext).pop();
@@ -522,6 +526,9 @@ Future<void> showPlayerHwDecDialog({
       builder: (context, ref, _) {
         final currentMode =
             ref.watch(settingsProvider.select((s) => s.hwDecMode));
+        final currentEngine =
+            ref.watch(settingsProvider.select((s) => s.defaultEngine));
+        final isSystemEngine = isSystemPlayerEngine(currentEngine);
         final modes = ref.watch(effectiveHwDecModesProvider);
         final icons = AppIcons.of(context);
         final theme = Theme.of(context);
@@ -533,7 +540,9 @@ Future<void> showPlayerHwDecDialog({
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                '建议开启硬件解码以降低设备发热并维持高帧率：',
+                isSystemEngine
+                    ? '仅对 libmpv 生效（系统内核由 Android Media3 自动调度硬解）：'
+                    : '建议开启硬件解码以降低设备发热并维持高帧率：',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),

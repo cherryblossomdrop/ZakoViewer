@@ -24,7 +24,14 @@ export 'src/player_kernel_adapter.dart'
         PlayerKernelLogEntry,
         PlayerKernelSessionController,
         PlayerSessionDiagnosticTracker,
+        buildProductionPlayerKernelFactory,
+        createConfiguredPlayerKernel,
         playerKernelFactoryProvider;
+export 'src/system_player_kernel.dart'
+    show
+        SystemPlayerKernel,
+        SystemVideoControllerAdapter,
+        SystemVideoSnapshot;
 export 'src/player_session_control_mixin.dart' show PlayerSessionControlMixin;
 export 'src/player_session_coordinator.dart'
     show

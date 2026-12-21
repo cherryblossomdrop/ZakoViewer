@@ -197,7 +197,12 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
     ref.listen<String>(settingsProvider.select((s) => s.defaultEngine), (p, n) {
       final ctrl = kernelController;
       if (p != null && p != n && ctrl != null && ctrl.hasOpened && ctrl.isOwnedBy(this)) {
-        ctrl.resetOpenedFlag();
+        final factory = ref.read(playerKernelFactoryProvider);
+        if (factory != null) {
+          ctrl.replaceKernel(factory());
+        } else {
+          ctrl.resetOpenedFlag();
+        }
         unawaited(_openResolvedSource());
       }
     });

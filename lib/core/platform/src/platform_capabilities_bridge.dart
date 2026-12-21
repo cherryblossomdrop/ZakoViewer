@@ -34,6 +34,7 @@ abstract interface class PlatformCapabilitiesBridge {
   bool get supportsThemeColorCustomization;
   bool get supportsDynamicLauncherIcon;
   List<String> get supportedHwDecModes;
+  List<String> get supportedPlayerEngines;
   bool get usesDesktopMouseWheelControls;
   bool get supportsSystemShareSheet;
 
@@ -99,6 +100,7 @@ class NoopCapabilitiesBridge implements PlatformCapabilitiesBridge {
     this.supportsThemeColorCustomization = true,
     this.supportsDynamicLauncherIcon = true,
     this.supportedHwDecModes = kAndroidHwDecModes,
+    this.supportedPlayerEngines = kAndroidPlayerEngines,
     this.usesDesktopMouseWheelControls = false,
   });
 
@@ -108,6 +110,8 @@ class NoopCapabilitiesBridge implements PlatformCapabilitiesBridge {
   final bool supportsDynamicLauncherIcon;
   @override
   final List<String> supportedHwDecModes;
+  @override
+  final List<String> supportedPlayerEngines;
   @override
   final bool usesDesktopMouseWheelControls;
   String? lastOpenedUrl;
@@ -209,6 +213,8 @@ class WindowsCapabilitiesBridge implements PlatformCapabilitiesBridge {
   bool get supportsDynamicLauncherIcon => false;
   @override
   List<String> get supportedHwDecModes => kWindowsHwDecModes;
+  @override
+  List<String> get supportedPlayerEngines => kWindowsPlayerEngines;
   @override
   bool get usesDesktopMouseWheelControls => true;
   @override

@@ -36,6 +36,35 @@ String normalizeHwDecForPlatform(String mode, List<String> supported) =>
     ? mode
     : (supported.isNotEmpty ? supported.first : 'auto-safe');
 
+const String kLibmpvPlayerEngine = 'libmpv (推荐)';
+const String kSystemPlayerEngine = '系统内核 (省电)';
+
+const List<String> kAndroidPlayerEngines = <String>[
+  kLibmpvPlayerEngine,
+  kSystemPlayerEngine,
+];
+
+const List<String> kWindowsPlayerEngines = <String>[
+  kLibmpvPlayerEngine,
+];
+
+/// Returns `true` when [engine] refers to the platform system playback kernel.
+bool isSystemPlayerEngine(String engine) {
+  final trimmed = engine.trim();
+  return trimmed == kSystemPlayerEngine ||
+      trimmed == '系统播放器' ||
+      trimmed.contains('系统内核');
+}
+
+/// Normalizes [engine] to an entry in [supported], falling back safely.
+String normalizePlayerEngineForPlatform(String engine, List<String> supported) {
+  if (supported.contains(engine)) return engine;
+  if (isSystemPlayerEngine(engine) && supported.contains(kSystemPlayerEngine)) {
+    return kSystemPlayerEngine;
+  }
+  return supported.isNotEmpty ? supported.first : kLibmpvPlayerEngine;
+}
+
 /// Installed or preset external video player descriptor.
 @immutable
 class ExternalPlayerApp {

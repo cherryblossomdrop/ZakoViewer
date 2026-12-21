@@ -33,6 +33,7 @@ dependencies:
   screen_brightness: ^2.1.12
   sqlite3: ^3.9.2
   sqlite3_flutter_libs: ^0.6.0+eol
+  video_player: ^2.9.2
   volume_controller: ^3.7.1
   webview_flutter: ^4.14.1
   webview_windows: ^0.4.0

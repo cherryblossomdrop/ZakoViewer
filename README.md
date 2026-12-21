@@ -6,14 +6,14 @@
 
 ## 📊 工程源码规模统计
 
-截至 **v3.1.0+102**，全仓库实测核心源码与配置共计 **327** 个文件、**104,452** 行（分层 LOC 门禁：`lib/` 源码 ≤ 800 行硬上限、600 行软提醒；`test/` 测试 ≤ 1,000 行硬上限）：
+截至 **v3.1.0+102**，全仓库实测核心源码与配置共计 **329** 个文件、**105,827** 行（分层 LOC 门禁：`lib/` 源码 ≤ 800 行硬上限、600 行软提醒；`test/` 测试 ≤ 1,000 行硬上限）：
 
 | 语言 / 模块类型 | 文件数 | 源码行数 | 核心职责 |
 | :--- | :---: | :---: | :--- |
-| **Dart 业务与基座 (`lib/`)** | 251 | 72,395 | `2 × 3` 正交设计系统与 WinUI 3 中性灰阶、QuickJS-NG 零信任插件沙箱（含 `v3.1.0` `host.codec` / `host.hls` / 扩展 `host.crypto` 厚本体原语、可选 `minHostVersion` 兼容拦截）与双向净荷消毒阀门、全链路结构化日志与幂等全局脱敏/限流/异常生命周期可观测体系、动态 `FilterCatalog` 排序透传与四级优先级解析、通用 `media_kit` 播放器（内嵌/全屏无缝移交、防盗链头 HLS 本地代理与 `0x47` 脏头剥离、精确 `Content-Length`/RFC 7233 `Range` 416/206、禁用 `reconnect_at_eof=1` 防分片错位、起播 `start` 原生续播+首帧落地校验重试与低进度防倒洗、起播 `Failed to open`/连续 403 自动切线、双向规范化 `videoId` 别名索引与历史去重合并及离线下载兜底、手势 HUD、多画质与速率胶囊）、宿主 Master M3U8 自动接管清晰度展开与 `BANDWIDTH × 时长` 体积估算、HLS 真分片测速与防 1ms 失真路由、HLS/HTTP 多节点并发分片下载器与 Android 通知栏下载保活、GitHub API 403/429 限流网页重定向降级检查更新、Drift v8 响应式持久化与流式 ZIP 备份、全链 SSRF/路径穿越防线（已完成 **29/29 模块 100% 白名单接口封口**） |
-| **自动化测试套件 (`test/`)** | 57 | 28,423 | v3.1.0 起播 `start` 属性/续播落地重试/低进度防倒洗与双向别名 ID 匹配及历史去重合并回归测试、发版前代理 Range/EOF/断流重试与 `CdnProbe` 标签及 `minHostVersion` 回归测试、厚本体 SDK 原语与 Master M3U8 接管测试（含真 DLL 集成）、插件沙箱安全与真 QuickJS-NG DLL 集成、全链路日志幂等脱敏/限流/播放器诊断与导出头测试、libmpv 选项/HLS 代理/起播切线/真分片测速与更新 403 降级测试、动态排序与别名 ID 删除隔离、Android 下载保活与检查更新、SSRF/路径/魔数安全回归、播放器生命周期与别名/离线兜底、`2 × 3` 主题与 WinUI 3 控件对齐、HLS 下载与 Work-Stealing 降并发、Drift 持久化与 Windows 便携隔离测试 |
-| **原生宿主、构建与脚本** | 19 | 3,634 | `pubspec.yaml`、`analysis_options.yaml`、Android Kotlin/Gradle/Manifest/FileProvider/下载前台服务、Windows Win32/CMake/RC、桌面快捷方式脚本、架构/禁词/分层行数门禁与增量索引脚本、双端并行打包脚本 |
-| **总计** | **327** | **104,452** | **纯插件化零信任架构、厚本体 SDK 原语、双端单架构精简构建、绿色便携零残留** |
+| **Dart 业务与基座 (`lib/`)** | 252 | 73,147 | `2 × 3` 正交设计系统与 WinUI 3 中性灰阶、QuickJS-NG 零信任插件沙箱（含 `v3.1.0` `host.codec` / `host.hls` / 扩展 `host.crypto` 厚本体原语、可选 `minHostVersion` 兼容拦截）与双向净荷消毒阀门、全链路结构化日志与幂等全局脱敏/限流/异常生命周期可观测体系、动态 `FilterCatalog` 排序透传与四级优先级解析、双内核通用播放器（`media_kit`/`libmpv` + Android 原生 Media3 ExoPlayer `video_player`「系统内核 (省电)」及 `network_security_config.xml` 仅回环明文策略、Windows 自动归一为 `libmpv`、内嵌/全屏无缝移交、防盗链头 HLS 本地代理与 `0x47` 脏头剥离、精确 `Content-Length`/RFC 7233 `Range` 416/206、禁用 `reconnect_at_eof=1` 防分片错位、起播 `start` 原生续播+首帧落地校验重试与低进度防倒洗、起播 `Failed to open`/连续 403 自动切线、双向规范化 `videoId` 别名索引与历史去重合并及离线下载兜底、手势 HUD、多画质与速率胶囊）、宿主 Master M3U8 自动接管清晰度展开与 `BANDWIDTH × 时长` 体积估算、HLS 真分片测速与防 1ms 失真路由、HLS/HTTP 多节点并发分片下载器与 Android 通知栏下载保活、GitHub API 403/429 限流网页重定向降级检查更新、Drift v8 响应式持久化与流式 ZIP 备份、全链 SSRF/路径穿越防线（已完成 **29/29 模块 100% 白名单接口封口**） |
+| **自动化测试套件 (`test/`)** | 58 | 29,044 | v3.1.0 双内核分发/平台归一/`SystemPlayerKernel` 适配器与 `system_engine_proxy` 路由回归测试、起播 `start` 属性/续播落地重试/低进度防倒洗与双向别名 ID 匹配及历史去重合并回归测试、发版前代理 Range/EOF/断流重试与 `CdnProbe` 标签及 `minHostVersion` 回归测试、厚本体 SDK 原语与 Master M3U8 接管测试（含真 DLL 集成）、插件沙箱安全与真 QuickJS-NG DLL 集成、全链路日志幂等脱敏/限流/播放器诊断与导出头测试、libmpv 选项/HLS 代理/起播切线/真分片测速与更新 403 降级测试、动态排序与别名 ID 删除隔离、Android 下载保活与检查更新、SSRF/路径/魔数安全回归、播放器生命周期与别名/离线兜底、`2 × 3` 主题与 WinUI 3 控件对齐、HLS 下载与 Work-Stealing 降并发、Drift 持久化与 Windows 便携隔离测试 |
+| **原生宿主、构建与脚本** | 19 | 3,636 | `pubspec.yaml`、`analysis_options.yaml`、Android Kotlin/Gradle/Manifest/FileProvider/下载前台服务/回环明文安全配置、Windows Win32/CMake/RC、桌面快捷方式脚本、架构/禁词/分层行数门禁与增量索引脚本、双端并行打包脚本 |
+| **总计** | **329** | **105,827** | **纯插件化零信任架构、厚本体 SDK 原语、双端单架构精简构建、绿色便携零残留** |
 
 ---
 
@@ -33,8 +33,8 @@
 - **WinUI 3 纯正中性灰阶与平台边界**：`Fluent Mica` / `Fluent Acrylic` 锁定 `R == G == B` 纯正中性灰阶与官方强调色规范；Windows 11 支持原生 Mica / Acrylic、无边框自绘标题栏（最小 `360×540`）、`Segoe UI` + `Microsoft YaHei UI` 字体回退与一键创建桌面快捷方式；Android 支持 8 组莫奈线条动态图标与沉浸式状态栏。
 - **三维正交与 Zygote 基座**：视觉令牌 `AppTokens` $f(x)$、断点布局 `AppLayoutSpec` $g(w, h)$ 与有界密度 `AppDensitySpec` $d(w, h)$ 完全解耦；上下文/多选菜单与单行 `ZakoDropdown` 全宽对齐，严格执行四字对齐规范与 `Esc` 逐层退出。
 
-### 3. 🎬 通用 `media_kit` 播放器、HLS 多节点下载与智能路由
-- **通用空壳播放器**：基于 `media_kit` / `libmpv`（Windows 0% JVM 依赖），支持内嵌 16:9 与全屏零重载无缝移交、动态节点 HappyEyeballs 竞速与路由切换、多画质保进度切换、无边框手势 HUD 与缓冲速率胶囊；兼容插件规范化返回的 canonical `videoId` 别名映射（统一详情/下载/收藏/历史与续播匹配），并在已下载视频远端详情超时或失败时自动基于本地下载元数据离线兜底并播放本地文件。
+### 3. 🎬 双内核通用播放器、HLS 多节点下载与智能路由
+- **通用空壳双内核播放器**：默认 `media_kit` / `libmpv`（Windows 0% JVM 依赖，平台诚实仅暴露 `libmpv` 并自动归一历史配置）；Android 端新增真正基于官方 `video_player`（Media3 ExoPlayer）的「系统内核 (省电)」选项，配以仅放行 `127.0.0.1` / `localhost` 的 `network_security_config.xml` 并复用 `LocalStreamProxy`（`proxyReason=system_engine_proxy`），支持内嵌 16:9 与全屏零重载无缝移交、动态内核热切换、动态节点 HappyEyeballs 竞速与路由切换、多画质保进度切换、无边框手势 HUD 与缓冲速率胶囊；兼容插件规范化返回的 canonical `videoId` 别名映射（统一详情/下载/收藏/历史与续播匹配），并在已下载视频远端详情超时或失败时自动基于本地下载元数据离线兜底并播放本地文件。
 - **多节点并发、HLS 下载与保活更新**：支持多节点 Range 分片并发（Work-Stealing 尾部分片窃取与 `429`/超时阶梯降并发 `32→16→8→4→2→1`）、HLS Master/Media 分片下载、后台 `Isolate` AES-128 解密合并、伪装 TS 分片 `0x47` 同步字节脏头剥离、403 失败线路退避与自动刷新续传（续传优先沿用上次活跃线路以保留 HLS 分片进度）、超长 ID SHA-256 路径安全与魔数硬校验；**v3.0.1** 新增 Android 通知栏前台下载保活与「关于」页可选启动检查更新（默认关闭）。
 
 ### 4. 💾 Windows `./data/` 绿色便携 & 响应式 Drift 持久化
@@ -55,7 +55,7 @@ ZakoViewer/
 │   └── features/                           # detail, downloads, favorites, history, home, news, player, settings, watchlater (9/9 封口)
 ├── assets/plugins/                         # 内置可删除的 msn_news.js 资讯插件
 ├── docs/PLUGIN_SDK.md                      # 权威 JS 插件 SDK 契约手册（SSOT）
-├── test/                                   # 57 套单元、UI 回归与沙箱/真 DLL 测试
+├── test/                                   # 58 套单元、UI 回归与沙箱/真 DLL 测试
 ├── android/ & windows/                     # arm64-v8a Android 宿主与 Win11 x86_64 原生 Runner
 └── scripts/                                # 架构/禁词/行数门禁、增量索引校验与单架构并行打包脚本
 ```

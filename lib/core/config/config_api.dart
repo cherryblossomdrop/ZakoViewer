@@ -14,6 +14,7 @@ export 'src/app_settings_state.dart'
         FullscreenPlayerModeNotifier,
         coverBlurEnabledProvider,
         effectiveHwDecModesProvider,
+        effectivePlayerEnginesProvider,
         externalPluginsUnlockedProvider,
         fullscreenPlayerModeProvider,
         kPlayerEngineOptions,

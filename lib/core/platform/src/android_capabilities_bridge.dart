@@ -19,6 +19,8 @@ class AndroidCapabilitiesBridge implements PlatformCapabilitiesBridge {
   @override
   List<String> get supportedHwDecModes => kAndroidHwDecModes;
   @override
+  List<String> get supportedPlayerEngines => kAndroidPlayerEngines;
+  @override
   bool get usesDesktopMouseWheelControls => false;
   @override
   bool get supportsSystemShareSheet => true;

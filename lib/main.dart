@@ -111,8 +111,8 @@ Future<void> main() async {
         storageBridgeProvider.overrideWithValue(storageBridge),
         storagePathsProvider.overrideWithValue(storagePaths),
         windowBridgeProvider.overrideWithValue(windowBridge),
-        playerKernelFactoryProvider.overrideWithValue(
-          MediaKitPlayerKernel.new,
+        playerKernelFactoryProvider.overrideWith(
+          buildProductionPlayerKernelFactory,
         ),
         platformMediaControlBridgeProvider.overrideWithValue(
           mediaControlBridge,

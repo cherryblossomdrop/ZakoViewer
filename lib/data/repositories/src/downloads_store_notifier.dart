@@ -17,6 +17,7 @@ import 'package:zako_viewer/core/webview/webview_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
 import 'download_candidate_refresh.dart';
+import 'download_keep_alive_coordinator.dart';
 import 'download_line_backoff.dart';
 import 'download_resolve_diagnostics.dart';
 import 'download_runtime_helpers.dart';
@@ -55,11 +56,12 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
   @override
   DownloadsStoreState build() {
     final repo = ref.watch(downloadsRepositoryProvider);
-    final sub = repo.watchTasks()?.listen(
-      (tasks) => state = state.copyWith(
-        tasks: mergeDbTasksWithLiveOverlays(tasks, _liveOverlays),
-      ),
-    );
+    final keepAlive = ref.read(downloadKeepAliveCoordinatorProvider);
+    final sub = repo.watchTasks()?.listen((tasks) {
+      final merged = mergeDbTasksWithLiveOverlays(tasks, _liveOverlays);
+      state = state.copyWith(tasks: merged);
+      keepAlive.syncTasks(merged);
+    });
     ref.onDispose(() {
       sub?.cancel();
       for (final token in _resolveTokens.values) {
@@ -69,43 +71,38 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
       _launchEpochs.clear();
       _liveOverlays.clear();
       _lineBackoff.clearAll();
+      keepAlive.syncTasks(const []);
     });
     return DownloadsStoreState(tasks: repo.loadTasks());
   }
 
+  void _syncKeepAlive(List<DownloadTask> tasks) {
+    if (!ref.mounted) return;
+    ref.read(downloadKeepAliveCoordinatorProvider).syncTasks(tasks);
+  }
+
   VideoDataSource? _resolveTaskSource(String videoId, String persistedSourceId) =>
-      resolveDownloadVideoSource(
-        ref.read(dataSourceRegistryProvider),
-        videoId,
-        persistedSourceId,
-      );
+      resolveDownloadVideoSource(ref.read(dataSourceRegistryProvider), videoId, persistedSourceId);
 
   void _cancelPendingResolve(String videoId) {
     _launchEpochs[videoId] = (_launchEpochs[videoId] ?? 0) + 1;
     final token = _resolveTokens.remove(videoId);
-    if (token != null && !token.isCancelled) {
-      token.cancel('Download paused or removed');
-    }
+    if (token != null && !token.isCancelled) token.cancel('Download paused or removed');
   }
 
   void _commit(List<DownloadTask> nextTasks) {
     state = state.copyWith(tasks: nextTasks);
+    _syncKeepAlive(nextTasks);
     unawaited(ref.read(downloadsRepositoryProvider).saveTasks(nextTasks));
   }
 
-  void _updateTask(
-    String videoId,
-    DownloadTask Function(DownloadTask) transform, {
-    bool persist = true,
-  }) {
-    final next = [
-      for (final t in state.tasks)
-        if (t.videoId == videoId) transform(t) else t,
-    ];
+  void _updateTask(String videoId, DownloadTask Function(DownloadTask) transform, {bool persist = true}) {
+    final next = [for (final t in state.tasks) if (t.videoId == videoId) transform(t) else t];
     if (persist) {
       _commit(next);
     } else {
       state = state.copyWith(tasks: next);
+      _syncKeepAlive(next);
     }
   }
 

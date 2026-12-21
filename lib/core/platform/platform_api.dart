@@ -12,6 +12,11 @@ export 'src/platform_capability_models.dart'
         kAndroidHwDecModes,
         kWindowsHwDecModes,
         normalizeHwDecForPlatform;
+export 'src/platform_download_keep_alive_bridge.dart'
+    show
+        DownloadKeepAliveBridge,
+        DownloadNotificationPayload,
+        createDownloadKeepAliveBridge;
 export 'src/platform_media_control_bridge.dart'
     show
         NoopMediaControlBridge,
@@ -19,6 +24,7 @@ export 'src/platform_media_control_bridge.dart'
         createPlatformMediaControlBridge;
 export 'src/platform_providers.dart'
     show
+        downloadKeepAliveBridgeProvider,
         liveNetworkModeProvider,
         platformCapabilitiesBridgeProvider,
         platformMediaControlBridgeProvider,

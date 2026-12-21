@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dynamic_color/dynamic_color.dart';
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:flutter/scheduler.dart';
@@ -6,10 +8,15 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:zako_viewer/core/config/config_api.dart';
+import 'package:zako_viewer/core/logger/logger_api.dart';
+import 'package:zako_viewer/core/network/network_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'core/player/player_api.dart';
 import 'core/router/router_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
+import 'package:zako_viewer/data/repositories/repositories_api.dart';
+import 'shared/widgets/app_update_dialog.dart';
+import 'shared/widgets/zako_toast.dart';
 import 'shared/widgets/zako_window_title_bar.dart';
 
 /// Maps theme-layer [AppVisualStyle] to platform-layer [WindowBackdropStyle].
@@ -41,6 +48,7 @@ class _ZakoViewerAppState extends ConsumerState<ZakoViewerApp> {
   AppVisualStyle? _lastSyncedStyle;
   Brightness? _lastSyncedBrightness;
   bool _warmedUpKernel = false;
+  Timer? _startupUpdateTimer;
 
   @override
   void initState() {
@@ -48,6 +56,7 @@ class _ZakoViewerAppState extends ConsumerState<ZakoViewerApp> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _warmedUpKernel) return;
       _warmedUpKernel = true;
+      _attachKeepAliveHandlers();
       if (ref.read(liveNetworkModeProvider) &&
           ref.read(playerKernelFactoryProvider) != null) {
         Future.microtask(() {
@@ -56,7 +65,91 @@ class _ZakoViewerAppState extends ConsumerState<ZakoViewerApp> {
           } catch (_) {}
         });
       }
+      _scheduleStartupUpdateCheckIfEnabled();
     });
+  }
+
+  void _attachKeepAliveHandlers() {
+    final bridge = ref.read(downloadKeepAliveBridgeProvider);
+    bridge.setEventHandlers(
+      onNavigateRoute: _handleKeepAliveNavigateRoute,
+      onServiceTimeout: (fgsType) {
+        if (!mounted) return;
+        ref
+            .read(downloadKeepAliveCoordinatorProvider)
+            .handleServiceTimeout(fgsType);
+      },
+    );
+    unawaited(() async {
+      final initialRoute = await bridge.consumeInitialRoute();
+      if (!mounted || initialRoute == null || initialRoute.isEmpty) return;
+      _handleKeepAliveNavigateRoute(initialRoute);
+    }());
+  }
+
+  void _handleKeepAliveNavigateRoute(String route) {
+    if (!mounted || route != '/downloads') return;
+    final router = ref.read(appRouterProvider);
+    final currentPath = router.routerDelegate.currentConfiguration.uri.path;
+    if (currentPath != '/downloads') {
+      router.push('/downloads');
+    }
+  }
+
+  void _scheduleStartupUpdateCheckIfEnabled() {
+    if (!ref.read(liveNetworkModeProvider)) return;
+    if (!ref.read(settingsProvider).autoCheckUpdateOnStartup) return;
+    _startupUpdateTimer?.cancel();
+    _startupUpdateTimer = Timer(
+      const Duration(milliseconds: 2500),
+      () => unawaited(_runStartupUpdateCheck()),
+    );
+  }
+
+  Future<void> _runStartupUpdateCheck() async {
+    if (!mounted) return;
+    final settings = ref.read(settingsProvider);
+    if (!settings.autoCheckUpdateOnStartup) return;
+
+    final result = await ref.read(appUpdateServiceProvider).checkForUpdate(
+      currentVersion: kAppVersionName,
+      ignoredVersion: settings.ignoredUpdateVersion,
+      respectIgnored: true,
+      silent: true,
+    );
+    if (!mounted) return;
+    final logs = ref.read(logsProvider.notifier);
+    if (result.status != AppUpdateCheckStatus.updateAvailable ||
+        result.updateInfo == null) {
+      logs.debug(
+        'AppUpdate',
+        'Startup silent check finished: status=${result.status.name}',
+      );
+      return;
+    }
+
+    final info = result.updateInfo!;
+    final navContext =
+        ref.read(appRouterProvider).routerDelegate.navigatorKey.currentContext;
+    if (navContext == null || !navContext.mounted) return;
+    final action = await showAppUpdateDialog(context: navContext, info: info);
+    if (!mounted || action == null) return;
+    if (action == AppUpdateDialogAction.ignore) {
+      ref.read(settingsProvider.notifier).setIgnoredUpdateVersion(info.version);
+      if (navContext.mounted) {
+        ZakoToast.show(navContext, '已忽略 v${info.version}');
+      }
+    } else if (action == AppUpdateDialogAction.download) {
+      await ref
+          .read(platformCapabilitiesBridgeProvider)
+          .openExternalUrl(info.downloadUrl);
+    }
+  }
+
+  @override
+  void dispose() {
+    _startupUpdateTimer?.cancel();
+    super.dispose();
   }
 
   @override

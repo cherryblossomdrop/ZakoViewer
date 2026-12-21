@@ -77,6 +77,8 @@ class AppPreferencesSnapshot {
       'optimalDownloadThreadsBySource': settings.optimalDownloadThreadsBySource,
       'sfwBookmarkedArticleIds': settings.sfwBookmarkedArticleIds,
       'sfwReadHistoryIds': settings.sfwReadHistoryIds,
+      'autoCheckUpdateOnStartup': settings.autoCheckUpdateOnStartup,
+      'ignoredUpdateVersion': settings.ignoredUpdateVersion,
     },
   };
 
@@ -205,6 +207,15 @@ class AppPreferencesSnapshot {
         ),
         sfwBookmarkedArticleIds: stringListOr('sfwBookmarkedArticleIds'),
         sfwReadHistoryIds: stringListOr('sfwReadHistoryIds'),
+        autoCheckUpdateOnStartup: boolOr(
+          'autoCheckUpdateOnStartup',
+          defaults.autoCheckUpdateOnStartup,
+        ),
+        ignoredUpdateVersion:
+            settingsMap['ignoredUpdateVersion'] is String &&
+                (settingsMap['ignoredUpdateVersion']! as String).trim().isNotEmpty
+            ? (settingsMap['ignoredUpdateVersion']! as String).trim()
+            : null,
       ),
     );
   }

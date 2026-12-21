@@ -92,6 +92,20 @@ $distDir = Join-Path $repoRoot 'dist'
 Write-Host ""
 Write-Host "=== Packaged Artifacts in $distDir ==="
 if (Test-Path $distDir) {
+    $packageFiles = Get-ChildItem -Path $distDir -File |
+        Where-Object { $_.Extension -in '.apk', '.zip' } |
+        Sort-Object Name
+    if ($packageFiles.Count -gt 0) {
+        $sumLines = foreach ($pkg in $packageFiles) {
+            $hash = (Get-FileHash -Path $pkg.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($pkg.Name)"
+        }
+        $shaSumsPath = Join-Path $distDir 'SHA256SUMS.txt'
+        $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+        [System.IO.File]::WriteAllText($shaSumsPath, (($sumLines -join "`n") + "`n"), $utf8NoBom)
+        Write-Host "Generated checksum manifest: $shaSumsPath"
+    }
+
     $artifacts = Get-ChildItem -Path $distDir -File | Sort-Object Name
     if ($artifacts.Count -eq 0) {
         Write-Host "(No artifacts found in $distDir)"

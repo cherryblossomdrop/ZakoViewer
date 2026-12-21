@@ -169,6 +169,9 @@ Future<void> main() async {
     onDiagnostic: recordPlatformDiagnostic,
   );
   final mediaControlBridge = createPlatformMediaControlBridge();
+  final downloadKeepAliveBridge = createDownloadKeepAliveBridge(
+    onDiagnostic: recordPlatformDiagnostic,
+  );
 
   runApp(
     ProviderScope(
@@ -188,6 +191,9 @@ Future<void> main() async {
         ),
         platformCapabilitiesBridgeProvider.overrideWithValue(
           capabilitiesBridge,
+        ),
+        downloadKeepAliveBridgeProvider.overrideWithValue(
+          downloadKeepAliveBridge,
         ),
         zakoLogSinkProvider.overrideWithValue(logSink),
         zakoDatabaseProvider.overrideWithValue(database),

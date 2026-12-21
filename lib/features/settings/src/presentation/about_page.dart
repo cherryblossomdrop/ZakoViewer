@@ -6,8 +6,10 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:zako_viewer/core/config/config_api.dart';
+import 'package:zako_viewer/core/network/network_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
+import '../../../../shared/widgets/app_update_dialog.dart';
 import '../../../../shared/widgets/log_export_result_dialog.dart';
 import '../../../../shared/widgets/zako_adaptive_overlay.dart';
 import '../../../../shared/widgets/zako_button.dart';
@@ -58,11 +60,19 @@ const List<_LicenseSpec> _kLicenses = [
   ),
 ];
 
-/// About screen with 5-tap version gesture to unlock external plugin import.
-class AboutPage extends ConsumerWidget {
+/// About screen with 5-tap version gesture to unlock external plugin import
+/// and manual/opt-in startup update checking.
+class AboutPage extends ConsumerStatefulWidget {
   const AboutPage({super.key});
 
-  void _onVersionCardTapped(BuildContext context, WidgetRef ref) {
+  @override
+  ConsumerState<AboutPage> createState() => _AboutPageState();
+}
+
+class _AboutPageState extends ConsumerState<AboutPage> {
+  bool _checkingUpdate = false;
+
+  void _onVersionCardTapped(BuildContext context) {
     final outcome = ref.read(aboutUnlockProvider.notifier).registerTap();
     switch (outcome) {
       case AboutVersionTapOutcome.alreadyUnlocked:
@@ -71,6 +81,55 @@ class AboutPage extends ConsumerWidget {
         ZakoToast.show(context, '已开启外部插件安装权限');
       case AboutVersionTapOutcome.counting:
         break;
+    }
+  }
+
+  Future<void> _handleManualUpdateCheck() async {
+    if (_checkingUpdate) return;
+    setState(() => _checkingUpdate = true);
+    try {
+      final result = await ref.read(appUpdateServiceProvider).checkForUpdate(
+        currentVersion: kAppVersionName,
+        respectIgnored: false,
+        silent: false,
+      );
+      if (!mounted) return;
+      switch (result.status) {
+        case AppUpdateCheckStatus.updateAvailable:
+          final info = result.updateInfo;
+          if (info == null) return;
+          final action = await showAppUpdateDialog(context: context, info: info);
+          if (!mounted || action == null) return;
+          if (action == AppUpdateDialogAction.ignore) {
+            ref
+                .read(settingsProvider.notifier)
+                .setIgnoredUpdateVersion(info.version);
+            ZakoToast.show(context, '已忽略 v${info.version}');
+          } else if (action == AppUpdateDialogAction.download) {
+            final opened = await ref
+                .read(platformCapabilitiesBridgeProvider)
+                .openExternalUrl(info.downloadUrl);
+            if (!mounted) return;
+            if (!opened) {
+              await Clipboard.setData(ClipboardData(text: info.downloadUrl));
+              if (mounted) {
+                ZakoToast.show(context, '无法打开浏览器，已复制下载链接');
+              }
+            }
+          }
+        case AppUpdateCheckStatus.upToDate:
+        case AppUpdateCheckStatus.ignored:
+          ZakoToast.show(context, '当前已是最新版本');
+        case AppUpdateCheckStatus.error:
+          ZakoToast.show(
+            context,
+            result.errorMessage ?? '检查更新失败，请检查网络连接后重试',
+          );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _checkingUpdate = false);
+      }
     }
   }
 
@@ -136,11 +195,14 @@ class AboutPage extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final tokens = AppTokens.of(context);
     final icons = AppIcons.of(context);
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final autoCheckUpdate = ref.watch(
+      settingsProvider.select((s) => s.autoCheckUpdateOnStartup),
+    );
 
     return SettingsPageScaffold(
       title: '关于应用',
@@ -149,7 +211,7 @@ class AboutPage extends ConsumerWidget {
             borderRadius: BorderRadius.circular(tokens.heroCardRadius),
             colorOverride: tokens.heroCardColor,
             padding: EdgeInsets.all(tokens.xl),
-            onTap: () => _onVersionCardTapped(context, ref),
+            onTap: () => _onVersionCardTapped(context),
             child: Column(
               children: [
                 Text(
@@ -189,6 +251,71 @@ class AboutPage extends ConsumerWidget {
                 ),
               ],
             ),
+          ),
+          SettingsGroupColumn(
+            title: '版本更新',
+            children: [
+              SettingsSegmentedCard(
+                borderRadius: segmentedSettingsRadius(tokens, 0, 2),
+                onTap: _checkingUpdate ? null : _handleManualUpdateCheck,
+                child: Row(
+                  children: [
+                    Icon(
+                      icons.refresh,
+                      size: tokens.iconMediumLarge,
+                      color: tokens.settingsIconColor,
+                    ),
+                    SizedBox(width: tokens.lg),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '检查更新',
+                            style: theme.textTheme.bodyLarge?.copyWith(
+                              fontWeight: tokens.emphasisWeight,
+                            ),
+                          ),
+                          SizedBox(height: tokens.xxs),
+                          Text(
+                            '当前版本 v$kAppVersionName，点击检查 GitHub 新版本',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    SizedBox(width: tokens.sm),
+                    if (_checkingUpdate)
+                      Text(
+                        '正在检查…',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      )
+                    else
+                      Icon(
+                        icons.chevronRight,
+                        size: tokens.iconChevron,
+                        color: colorScheme.onSurfaceVariant.withValues(
+                          alpha: 0.6,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              SettingsSwitchTile(
+                title: '启动时自动检查更新',
+                subtitle: '开启后将在启动时静默检查 GitHub 新版本',
+                value: autoCheckUpdate,
+                borderRadius: segmentedSettingsRadius(tokens, 1, 2),
+                onChanged: ref
+                    .read(settingsProvider.notifier)
+                    .setAutoCheckUpdateOnStartup,
+              ),
+            ],
           ),
           ZakoSettingsGroup(
             title: '项目信息',

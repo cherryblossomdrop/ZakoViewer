@@ -8,6 +8,11 @@ export 'src/catalog_repository.dart'
         remoteVideosCacheProvider,
         trendingVideosProvider,
         videosByIdProvider;
+export 'src/download_keep_alive_coordinator.dart'
+    show
+        DownloadKeepAliveCoordinator,
+        buildDownloadNotificationPayload,
+        downloadKeepAliveCoordinatorProvider;
 export 'src/download_probe_service.dart'
     show
         DownloadProbeResult,

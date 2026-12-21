@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'platform_capabilities_bridge.dart';
+import 'platform_download_keep_alive_bridge.dart';
 import 'platform_media_control_bridge.dart';
 import 'platform_storage_bridge.dart';
 import 'platform_window_bridge.dart';
@@ -33,4 +34,8 @@ final platformMediaControlBridgeProvider = Provider<PlatformMediaControlBridge>(
 
 final platformCapabilitiesBridgeProvider = Provider<PlatformCapabilitiesBridge>(
   (ref) => NoopCapabilitiesBridge(),
+);
+
+final downloadKeepAliveBridgeProvider = Provider<DownloadKeepAliveBridge>(
+  (ref) => NoopDownloadKeepAliveBridge(),
 );

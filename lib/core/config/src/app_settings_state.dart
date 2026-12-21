@@ -48,6 +48,8 @@ class AppSettingsState {
     this.optimalDownloadThreadsBySource = const {},
     this.sfwBookmarkedArticleIds = const [],
     this.sfwReadHistoryIds = const [],
+    this.autoCheckUpdateOnStartup = false,
+    this.ignoredUpdateVersion,
   });
 
   final bool dynamicColor;
@@ -77,6 +79,8 @@ class AppSettingsState {
   final Map<String, int> optimalDownloadThreadsBySource;
   final List<String> sfwBookmarkedArticleIds;
   final List<String> sfwReadHistoryIds;
+  final bool autoCheckUpdateOnStartup;
+  final String? ignoredUpdateVersion;
 
   String preferredNodeForSource(String sourceId) {
     final normalized = sourceId.trim();
@@ -120,6 +124,9 @@ class AppSettingsState {
     Map<String, int>? optimalDownloadThreadsBySource,
     List<String>? sfwBookmarkedArticleIds,
     List<String>? sfwReadHistoryIds,
+    bool? autoCheckUpdateOnStartup,
+    String? ignoredUpdateVersion,
+    bool clearIgnoredUpdateVersion = false,
   }) {
     return AppSettingsState(
       dynamicColor: dynamicColor ?? this.dynamicColor,
@@ -157,6 +164,11 @@ class AppSettingsState {
       sfwBookmarkedArticleIds:
           sfwBookmarkedArticleIds ?? this.sfwBookmarkedArticleIds,
       sfwReadHistoryIds: sfwReadHistoryIds ?? this.sfwReadHistoryIds,
+      autoCheckUpdateOnStartup:
+          autoCheckUpdateOnStartup ?? this.autoCheckUpdateOnStartup,
+      ignoredUpdateVersion: clearIgnoredUpdateVersion
+          ? null
+          : (ignoredUpdateVersion ?? this.ignoredUpdateVersion),
     );
   }
 }
@@ -278,6 +290,20 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
   void unlockExternalPlugins() {
     if (state.externalPluginsUnlocked) return;
     _commit(state.copyWith(externalPluginsUnlocked: true));
+  }
+
+  /// Persists whether startup silently checks GitHub for a newer stable release.
+  void setAutoCheckUpdateOnStartup(bool value) =>
+      _commit(state.copyWith(autoCheckUpdateOnStartup: value));
+
+  /// Persists the version string ignored by silent startup update checks.
+  void setIgnoredUpdateVersion(String? version) {
+    final trimmed = version?.trim() ?? '';
+    if (trimmed.isEmpty) {
+      _commit(state.copyWith(clearIgnoredUpdateVersion: true));
+    } else {
+      _commit(state.copyWith(ignoredUpdateVersion: trimmed));
+    }
   }
 
   void setActiveSourceId(

@@ -107,7 +107,7 @@ void main() {
       // Navigate to subpage and ensure ZakoWindowTitleBar stays visible.
       await tester.tap(find.text('我的'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('外观设置'));
+      await tester.tap(find.text('外观风格'));
       await tester.pumpAndSettle();
       expect(find.byType(ZakoWindowTitleBar), findsOneWidget);
 

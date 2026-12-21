@@ -660,4 +660,228 @@ function searchVideos() { return { items: [], totalCount: 0, page: 1 }; }
       );
     },
   );
+
+  testWidgets(
+    '5. ProfilePage Scheme A verifies real icon asset, locked gate, dynamic/empty source card, and async cache clear',
+    (tester) async {
+      addTearDown(tester.view.reset);
+      tester.view
+        ..devicePixelRatio = 1.0
+        ..physicalSize = const Size(420, 860);
+
+      final tempDir = Directory.systemTemp.createTempSync('zako_prof_cache_');
+      addTearDown(() {
+        if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+      });
+      final alphaBytes = _buildPluginBytes(
+        id: 'demo.alpha',
+        name: 'Alpha 视频',
+        contentType: 'video',
+        body: '''
+function getRecommend() { return []; }
+function getVideoLists() { return { items: [], totalCount: 0, page: 1 }; }
+function getVideoDetail() { return null; }
+function searchVideos() { return { items: [], totalCount: 0, page: 1 }; }
+''',
+      );
+      final betaBytes = _buildPluginBytes(
+        id: 'demo.beta',
+        name: 'Beta 资讯',
+        contentType: 'article',
+        body: '''
+function getCategories() { return []; }
+function getArticles() { return []; }
+function getArticleDetail() { return null; }
+''',
+      );
+      final paths = _tempPaths(tempDir);
+      final cacheFile = File(path.join(paths.cacheDir, 'covers', 'sample.bin'));
+      cacheFile.parent.createSync(recursive: true);
+      cacheFile.writeAsBytesSync(Uint8List(2048));
+
+      final container = ProviderContainer(
+        overrides: [
+          windowBridgeProvider.overrideWithValue(NoopWindowBridge()),
+          storageBridgeProvider.overrideWithValue(NoopStorageBridge()),
+          storagePathsProvider.overrideWithValue(paths),
+          jsPluginExecutorFactoryProvider.overrideWithValue(
+            () => _FakePluginExecutor(
+              exportsByPlugin: (id, _) => id == 'demo.beta'
+                  ? const ['getCategories', 'getArticles', 'getArticleDetail']
+                  : const [
+                      'getRecommend',
+                      'getVideoLists',
+                      'getVideoDetail',
+                      'searchVideos',
+                    ],
+            ),
+          ),
+          jsPluginBundledAssetLoaderProvider.overrideWithValue(
+            (_) async => null,
+          ),
+          appPreferencesStoreProvider.overrideWithValue(
+            InMemoryAppPreferencesStore(
+              const AppPreferencesSnapshot(
+                settings: AppSettingsState(
+                  activeSourceId: 'demo.alpha',
+                  externalPluginsUnlocked: false,
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.runAsync(() async {
+        final manager = container.read(jsPluginManagerProvider.notifier);
+        await manager.ensureInitialized();
+        await manager.commitInstall(await manager.prepareInstall(alphaBytes));
+        await manager.commitInstall(await manager.prepareInstall(betaBytes));
+      });
+
+      await tester.pumpWidget(
+        _wrapThemed(container: container, child: const ProfilePage()),
+      );
+      await _pumpUntil(
+        tester,
+        () => find.textContaining('已缓存 ').evaluate().isNotEmpty,
+      );
+      await _pumpFrames(tester);
+
+      // Real logo.png asset rendered in brand header.
+      final logoImage = tester.widget<Image>(find.byType(Image).first);
+      expect(logoImage.image, isA<AssetImage>());
+      expect((logoImage.image as AssetImage).assetName, 'logo.png');
+
+      // Locked gate hides source status card & plugin manager button.
+      expect(find.text('ZakoViewer'), findsOneWidget);
+      expect(find.text('轻量化媒体播放器 v$kAppVersionName'), findsOneWidget);
+      expect(find.text('本地与在线媒体库'), findsOneWidget);
+      expect(find.text('片库概览'), findsOneWidget);
+      expect(find.text('当前数据源 · Alpha 视频'), findsNothing);
+      expect(find.text('插件管理'), findsNothing);
+
+      // Async cache size measured from temp file & displayed on 清理缓存 row.
+      await tester.scrollUntilVisible(find.text('清理缓存'), 200);
+      expect(find.text('已缓存 2.0 KB'), findsOneWidget);
+
+      // Unlocking exposes active source card with dynamic name and plugin count.
+      container.read(settingsProvider.notifier).unlockExternalPlugins();
+      await _pumpFrames(tester);
+      expect(find.text('当前数据源 · Alpha 视频'), findsOneWidget);
+      expect(find.text('已启用 2 个插件'), findsOneWidget);
+      expect(find.text('插件管理'), findsOneWidget);
+
+      // Clearing cache shows confirmation dialog and refreshes label to 0 B.
+      await tester.scrollUntilVisible(find.text('清理缓存'), 200);
+      await tester.tap(find.text('清理缓存'));
+      await _pumpFrames(tester);
+      expect(find.text('清理应用缓存'), findsOneWidget);
+      await tester.tap(find.text('确认清理'));
+      await _pumpUntil(
+        tester,
+        () => find.text('已缓存 0 B').evaluate().isNotEmpty,
+      );
+      await _pumpFrames(tester);
+      expect(find.text('已缓存 0 B'), findsOneWidget);
+      ZakoToast.dismiss();
+
+      // Empty / no-plugin state renders safe fallback without throwing.
+      final emptyContainer = ProviderContainer(
+        overrides: [
+          windowBridgeProvider.overrideWithValue(NoopWindowBridge()),
+          storageBridgeProvider.overrideWithValue(NoopStorageBridge()),
+          storagePathsProvider.overrideWithValue(paths),
+          activeContentSourceProvider.overrideWithValue(
+            const ActiveContentSource.none(),
+          ),
+          enabledContentSourcesProvider.overrideWithValue(const []),
+          appPreferencesStoreProvider.overrideWithValue(
+            InMemoryAppPreferencesStore(
+              const AppPreferencesSnapshot(
+                settings: AppSettingsState(externalPluginsUnlocked: true),
+              ),
+            ),
+          ),
+        ],
+      );
+      addTearDown(emptyContainer.dispose);
+      await tester.pumpWidget(
+        _wrapThemed(container: emptyContainer, child: const ProfilePage()),
+      );
+      await _pumpFrames(tester);
+      expect(find.text('当前数据源 · 未选择'), findsOneWidget);
+      expect(find.text('已启用 0 个插件'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    '6. ProfilePage Scheme A renders cleanly across 2x3 themes and responsive viewports',
+    (tester) async {
+      addTearDown(tester.view.reset);
+      final container = ProviderContainer(
+        overrides: [
+          windowBridgeProvider.overrideWithValue(NoopWindowBridge()),
+          storageBridgeProvider.overrideWithValue(NoopStorageBridge()),
+          storagePathsProvider.overrideWithValue(
+            const AppStoragePaths(
+              rootDir: './data',
+              dbDir: './data/db',
+              cacheDir: './data/cache',
+              logsDir: './data/logs',
+              configDir: './data/config',
+            ),
+          ),
+          activeContentSourceProvider.overrideWithValue(
+            const ActiveContentSource(
+              kind: ActiveContentSourceKind.video,
+              sourceId: 'demo.alpha',
+              displayName: 'Alpha 视频',
+              isJsPlugin: true,
+            ),
+          ),
+          appPreferencesStoreProvider.overrideWithValue(
+            InMemoryAppPreferencesStore(
+              const AppPreferencesSnapshot(
+                settings: AppSettingsState(externalPluginsUnlocked: true),
+              ),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      const sizes = [Size(360, 540), Size(844, 390), Size(1280, 800)];
+      for (final style in AppVisualStyle.values) {
+        for (final brightness in [Brightness.light, Brightness.dark]) {
+          final scheme = AppThemeBuilder.resolveColorScheme(
+            brightness: brightness,
+          );
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: MaterialApp(
+                theme: AppThemeBuilder.buildMaterialTheme(
+                  colorScheme: scheme,
+                  visualStyle: style,
+                  supportsNativeWindowEffects: style != AppVisualStyle.material3,
+                ),
+                home: const ProfilePage(),
+              ),
+            ),
+          );
+          for (final size in sizes) {
+            tester.view
+              ..devicePixelRatio = 1.0
+              ..physicalSize = size;
+            await _pumpFrames(tester, duration: const Duration(milliseconds: 120));
+            expect(find.byType(ProfilePage), findsOneWidget);
+            expect(tester.takeException(), isNull);
+          }
+        }
+      }
+    },
+  );
 }

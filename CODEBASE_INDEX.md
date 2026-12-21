@@ -1,8 +1,8 @@
 # CODEBASE_INDEX.md (Symbolic Architecture DSL)
 
-`VERSION=3.1.0+102 | LAST_INDEXED_COMMIT=83ffc3b | TOTAL_FILES=329 | TOTAL_LOC=105827 | ALL_LIB<=800_TEST<=1000_LOC=TRUE | MODULES_ENCAPSULATED=29/29(100.0%)`
-`SUBTOTALS: @SEC1_ENTRY_HOST=14/2462 | @SEC2_CORE=94/26532 | @SEC3_DATA_SHARED=85/24928 | @SEC4_FEATURES=71/21109 | @SEC5_TESTS_SCRIPTS=65/30796`
-*(Note: `lib/main.dart` & `lib/app.dart` are listed under `@SEC1 ENTRY_HOST`, giving 252 `lib/` files = 73,147 LOC, 58 `test/` files = 29,044 LOC, 19 host/config/script files = 3,636 LOC; sum = 329 files / 105,827 LOC; pure zero-trust QuickJS-NG plugin host with only removable `assets/plugins/msn_news.js`.)*
+`VERSION=3.1.0+102 | LAST_INDEXED_COMMIT=133edad | TOTAL_FILES=329 | TOTAL_LOC=106427 | ALL_LIB<=800_TEST<=1000_LOC=TRUE | MODULES_ENCAPSULATED=29/29(100.0%)`
+`SUBTOTALS: @SEC1_ENTRY_HOST=14/2463 | @SEC2_CORE=94/26532 | @SEC3_DATA_SHARED=85/25188 | @SEC4_FEATURES=71/21197 | @SEC5_TESTS_SCRIPTS=65/31047`
+*(Note: `lib/main.dart` & `lib/app.dart` are listed under `@SEC1 ENTRY_HOST`, giving 252 `lib/` files = 73,495 LOC, 58 `test/` files = 29,295 LOC, 19 host/config/script files = 3,637 LOC; sum = 329 files / 106,427 LOC; pure zero-trust QuickJS-NG plugin host with only removable `assets/plugins/msn_news.js`.)*
 
 ---
 
@@ -15,7 +15,7 @@
   - `features` (0): none
 
 ## @SEC1 ENTRY_HOST
-- `pubspec.yaml` | 96 | Deps[flutter_localizations,flutter_riverpod,go_router,fluent_ui,dynamic_color,flutter_acrylic,window_manager,drift,sqlite3,dio,media_kit,video_player,webview_flutter,webview_windows,archive,pointycastle,html,quickjs_engine]+Assets[assets/plugins/] => Version[3.1.0+102]
+- `pubspec.yaml` | 97 | Deps[flutter_localizations,flutter_riverpod,go_router,fluent_ui,dynamic_color,flutter_acrylic,window_manager,drift,sqlite3,dio,media_kit,video_player,webview_flutter,webview_windows,archive,pointycastle,html,quickjs_engine]+Assets[assets/plugins/,logo.png] => Version[3.1.0+102]
 - `analysis_options.yaml` | 49 | FlutterLints+DeadCode/NullCheckRules => Excludes[native_build_dirs]
 - `lib/main.dart` | 144 | main => Init[StorageBridge,DownloadKeepAliveBridge,FileLogSink(v3.1.0+102),GlobalErrorHooks(FlutterError,PlatformDispatcher),ProviderObserver]>>ProviderScope[Overrides]>>ZakoViewerApp
 - `lib/app.dart` | 434 | ZakoViewerApp,_RootBackdropHost => SingleRoot[MaterialApp.router+FluentTheme+zh_CNLocalizations]>>Orthogonal[ThemeMode*AppVisualStyle]>>KeepAliveHandlers+OptInStartupUpdateCheck(2.5s)
@@ -198,7 +198,7 @@
 - `lib/shared/widgets/zako_glass_surface.dart` | 199 | ZakoAcrylicGlassSheen,ZakoGlassSurface[DeflatedClip],ZakoChromeBarSurface[enableBlur] => AcrylicStack+GlassSheen+Layer1Surface
 - `lib/shared/widgets/zako_page_topbar.dart` | 211 | ZakoPageTopBar => SubpageAppBar+FluentIntegratedTopBar[TransparentRest,ScrolledForegroundDivider]
 - `lib/shared/widgets/zako_pagination_bar.dart` | 209 | ZakoPaginationBar,showZakoJumpPageDialog => SharedPaginationBar+PageJumpDialog
-- `lib/shared/widgets/zako_profile_widgets.dart` | 294 | ZakoProfileHeroRow,ZakoSettingsGroup,ZakoSettingsItem[onLongPress] => ProfileCards
+- `lib/shared/widgets/zako_profile_widgets.dart` | 554 | ZakoProfileBrandHeader,ZakoProfileMetricItem,ZakoProfileMetricsCard,ZakoProfileSourceStatusCard,ZakoSettingsGroup,ZakoSettingsItem[onLongPress] => SchemeAProfileCards+SettingsGroups
 - `lib/shared/widgets/zako_search_bar.dart` | 237 | ZakoSearchBar,ZakoScrollUnfocusScope => TextFieldTapRegion+OnTapUpOutside+EditableScrollGuard
 - `lib/shared/widgets/zako_select_tile.dart` | 178 | ZakoSelectTile,ZakoDialogScrollableList => MD3Highlight|FluentLeftAccentBar+OwnedScrollControllerScrollbarList
 - `lib/shared/widgets/zako_selectable_page_scaffold.dart` | 163 | SingleIdSelectionHelper,ZakoSelectablePageScaffold => PureSingleIdSelection+UnifiedSelectablePageShell
@@ -278,9 +278,9 @@
 - `lib/features/settings/src/presentation/plugin_install_review_dialog.dart` | 443 | showPluginInstallReviewDialog,showPluginUrlInputDialog => ZeroExecPermissionAndDiffReview+PrivilegeEscalationAlert+4CharActions
 - `lib/features/settings/src/presentation/plugin_management_cards.dart` | 197 | PluginTypeBadge,InstalledPluginCard,RestoreDefaultNewsCard => SlimCard[Name+TypeBadge,VersionDomains,Switch+More]+RestoreNews
 - `lib/features/settings/src/presentation/privacy_settings_page.dart` | 62 | PrivacySettingsPage => CoverBlur|Incognito|AutoNomedia
-- `lib/features/settings/src/presentation/profile_page.dart` | 146 | ProfilePage => ContentKindHeroMetric+OpenUniversalEntries
+- `lib/features/settings/src/presentation/profile_page.dart` | 233 | ProfilePage => SchemeA[BrandHeader+3ColMetrics+UnlockedSourceBar+5StreamlinedTools]+AsyncCacheSize+ThemeToggle+GearSettings
 - `lib/features/settings/src/presentation/settings_hub_page.dart` | 97 | SettingsHubPage => OpenUniversalSettingsGroups+CacheClear
-- `lib/features/settings/src/presentation/settings_tile_widgets.dart` | 372 | SettingsPageScaffold[sectionSpacing],SettingsSegmentedCard,SettingsSwitchTile,SettingsOptionSelectorTile,confirmClearAppCache,formatHexColor => UnifiedScaffold+FullWidthStretch+ZakoDropdown
+- `lib/features/settings/src/presentation/settings_tile_widgets.dart` | 373 | SettingsPageScaffold[sectionSpacing],SettingsSegmentedCard,SettingsSwitchTile,SettingsOptionSelectorTile,confirmClearAppCache[bool],formatHexColor => UnifiedScaffold+FullWidthStretch+ZakoDropdown
 - `lib/features/settings/src/presentation/share_settings_page.dart` | 99 | ShareSettingsPage => FullLinkToggle+CipherPreview
 - `lib/features/watchlater/watchlater_api.dart` | 6 | WatchLaterModuleFacade => WhitelistExports[WatchLaterViewNotifier,WatchLaterViewState,FilteredVideos,WatchLaterPage]
 - `lib/features/watchlater/src/application/watch_later_view_notifier.dart` | 129 | WatchLaterViewNotifier => QueueFilter+Batch
@@ -293,7 +293,7 @@
 - `test/batch3_network_cdn_download_test.dart` | 581 | AdapterCrypto+CdnProbe+MultiNodeRangeDownloadTests
 - `test/batch4_feature_notifiers_test.dart` | 525 | 8ModuleNotifiers+DynamicCdnProbe+NewestFirstLogOrder&Ui+AboutUnlockGateTests
 - `test/batch5_stream_proxy_and_player_test.dart` | 531 | LoopbackRangeProxy+PlaybackCoordinator+PlayerSession+DetailAutoPlayTests
-- `test/batch6_news_feed_and_downloader_worksteal_test.dart` | 547 | DefaultNewsMode+5TapUnlock+WorkStealing+429StepDown+MockSourceCfChallengeTests
+- `test/batch6_news_feed_and_downloader_worksteal_test.dart` | 564 | DefaultNewsMode+5TapUnlock+WorkStealing+429StepDown+MockSourceCfChallengeTests
 - `test/download_resilience_regression_test.dart` | 600 | IsolatedChunkTimeout+StreamIdle25s+MetaCompact31To4+InFlightCap+FailedErrorUiRetryTests
 - `test/download_stability_batch1_test.dart` | 606 | MinSplit2MiBCap+CooldownJitterQuiet+EffectiveTailStepDown+HostConcurrencyTtl+UnknownSocketBackoffTests
 - `test/batch_fix1_regressions_test.dart` | 442 | PaginatedWaterfallSync+LineCacheConfigMigrate+SourceLineIsolation+ShareCipherNoTitleLeakTests
@@ -301,7 +301,7 @@
 - `test/batch_fix3_privacy_migration_browser_test.dart` | 427 | NomediaGuard+FastRenameAnd2MiBIsolateMigration+PlatformQuickPaths+EditableFileBrowserTests
 - `test/player_engine_dispatch_test.dart` | 621 | PlatformEngineNorm+DualKernelFactoryDispatch+SystemPlayerKernel[VolumeNorm,ResumeSeek,Reopen,SnapshotMap,RedactedErrors,HotSwapEngineLog]+SystemEngineProxyRoutingTests
 - `test/player_lifecycle_batch2_test.dart` | 918 | PreReadySeekGuard+DurationCollapse+ProxyAbort+ZeroReloadHandoff+SingleActiveAudioExclusion+AspectOrientation+ResumeStartPropRetryLanding+ZeroPosOverwriteGuardTests
-- `test/full_screens_smoke_test.dart` | 245 | FullScreensSmoke+5TapShareUnlockTests
+- `test/full_screens_smoke_test.dart` | 255 | FullScreensSmoke+5TapShareUnlockTests
 - `test/home_dynamic_filter_test.dart` | 422 | DynamicSourceFilterCatalogs+CategoryTagCoexist+SourceSwitchSnapshot+TimeRangeGuard+FilterOverlayDraftTests
 - `test/home_vip_skip_and_filter_bar_test.dart` | 576 | SmartVipExpBinaryProbe+BackwardRestore+429Backoff+ContinueProbe+CancelMidProbe+WaterfallBackfill+SimplifiedFilterBarTests
 - `test/pass1_widgets_test.dart` | 322 | DesktopTitleBar+SeedColor+Blur+Pass1WidgetsTests
@@ -334,7 +334,7 @@
 - `test/v300_js_plugin_host_and_msn_test.dart` | 635 | PluginsDir+FileKvStore+BundledMsnRespectDelete+ZeroExecDiffRollbackTamper+EmptyNewsUi+RealQuickJsMsnTests
 - `test/v300_js_sandbox_security_test.dart` | 696 | ZeroExecManifest+ReDoS+StaticAudit+DnsRebinding+TunFakeIpBoundary+MediaUrl/M3u8/Proto/BiDi+HostQuotas+CircuitBreaker+RealQuickJsDllTests
 - `test/v300_plugin_hot_reload_update_test.dart` | 542 | Local/RemoteOverwriteAutoReload+CircuitReset+DomainClearancePrune+DerivedCacheInvalidate+RollbackGuard+ArticleHotReload+RealQuickJsDllTests
-- `test/v300_plugin_unlock_and_manager_ui_test.dart` | 663 | LockedPluginGate+5TapVersionPersist+AppBarPlusMenuDangerUrl+SlimCardDetailSheetDeleteConfirm&Restore+ZeroExecReviewUiTests
+- `test/v300_plugin_unlock_and_manager_ui_test.dart` | 887 | LockedPluginGate+5TapVersionPersist+AppBarPlusMenuDangerUrl+SlimCardDetailSheetDeleteConfirm&Restore+ZeroExecReviewUi+ProfileSchemeAGateCache&2x3ResponsiveTests
 - `test/v300_redirect_cookie_and_ts_preamble_test.dart` | 438 | CrossOriginRedirectCookieStrip[Download&JsGuard]+SameOriginPreserve+Ts0x47PreambleStrip[Std,PngDecoy,Aes128,fMp4Skip,2048Limit]Tests
 - `test/v300_sandbox_download_challenge_hotfix_test.dart` | 529 | CircuitBreakerNetworkBoundary+FollowRedirectsFalse+PluginClearanceIsolation+DownloadsResolveDiagnostics+RealQuickJsCfForwardingTests
 - `test/v301_download_keep_alive_and_update_test.dart` | 638 | KeepAliveThrottle+MultiTaskAggregate+TimeoutReset+SemVerCompare+SkipDraftPre+OptInStartupZeroHttp+AssetMatch+Landscape844x390Dialog+AboutPageTests

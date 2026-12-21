@@ -52,7 +52,7 @@ class SettingsPageScaffold extends StatelessWidget {
 }
 
 /// Prompts for confirmation and clears cached images, stream temp files, and network cache.
-Future<void> confirmClearAppCache(
+Future<bool> confirmClearAppCache(
   BuildContext context,
   WidgetRef ref,
   String cacheSizeLabel,
@@ -68,9 +68,10 @@ Future<void> confirmClearAppCache(
     cancelLabel: '取消操作',
     confirmLabel: '确认清理',
   );
-  if (!confirmed || !context.mounted) return;
+  if (!confirmed || !context.mounted) return false;
   ref.read(settingsProvider.notifier).clearCache();
   ZakoToast.show(context, '已清理应用缓存');
+  return true;
 }
 
 /// Formats [color] as `#RRGGBB` uppercase hex string.

@@ -106,7 +106,7 @@ void main() {
       // Push /settings/appearance from 我的 and verify side/bottom nav is hidden.
       await tester.tap(find.text('我的'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('外观设置'));
+      await tester.tap(find.text('外观风格'));
       await tester.pumpAndSettle();
       expect(find.byType(AppearanceSettingsPage), findsOneWidget);
       expect(find.byType(ZakoAdaptiveSideNav), findsNothing);
@@ -143,11 +143,11 @@ void main() {
           .pixels;
       expect(initialOffset, greaterThan(0));
 
-      // Navigate to 我的 -> 外观设置
+      // Navigate to 我的 -> 外观风格
       await tester.tap(find.text('我的'));
       await tester.pumpAndSettle();
-      expect(find.text('外观设置'), findsOneWidget);
-      await tester.tap(find.text('外观设置'));
+      expect(find.text('外观风格'), findsOneWidget);
+      await tester.tap(find.text('外观风格'));
       await tester.pumpAndSettle();
       expect(find.byType(AppearanceSettingsPage), findsOneWidget);
       expect(find.byType(ZakoAdaptiveBottomNav), findsNothing);
@@ -336,10 +336,10 @@ void main() {
       // Verify in MD3
       await verifyMenuAndDialog();
 
-      // Switch to Fluent Acrylic via 我的 -> 外观设置 and return to 推荐
+      // Switch to Fluent Acrylic via 我的 -> 外观风格 and return to 推荐
       await tester.tap(find.text('我的'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('外观设置'));
+      await tester.tap(find.text('外观风格'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Fluent Acrylic'));
       await tester.pumpAndSettle();

@@ -6,14 +6,14 @@
 
 ## 📊 工程源码规模统计
 
-截至 **v3.1.0+102**，全仓库实测核心源码与配置共计 **329** 个文件、**105,827** 行（分层 LOC 门禁：`lib/` 源码 ≤ 800 行硬上限、600 行软提醒；`test/` 测试 ≤ 1,000 行硬上限）：
+截至 **v3.1.0+102**，全仓库实测核心源码与配置共计 **329** 个文件、**106,427** 行（分层 LOC 门禁：`lib/` 源码 ≤ 800 行硬上限、600 行软提醒；`test/` 测试 ≤ 1,000 行硬上限）：
 
 | 语言 / 模块类型 | 文件数 | 源码行数 | 核心职责 |
 | :--- | :---: | :---: | :--- |
-| **Dart 业务与基座 (`lib/`)** | 252 | 73,147 | `2 × 3` 正交设计系统与 WinUI 3 中性灰阶、QuickJS-NG 零信任插件沙箱（含 `v3.1.0` `host.codec` / `host.hls` / 扩展 `host.crypto` 厚本体原语、可选 `minHostVersion` 兼容拦截）与双向净荷消毒阀门、全链路结构化日志与幂等全局脱敏/限流/异常生命周期可观测体系、动态 `FilterCatalog` 排序透传与四级优先级解析、双内核通用播放器（`media_kit`/`libmpv` + Android 原生 Media3 ExoPlayer `video_player`「系统内核 (省电)」及 `network_security_config.xml` 仅回环明文策略、Windows 自动归一为 `libmpv`、内嵌/全屏无缝移交、防盗链头 HLS 本地代理与 `0x47` 脏头剥离、精确 `Content-Length`/RFC 7233 `Range` 416/206、禁用 `reconnect_at_eof=1` 防分片错位、起播 `start` 原生续播+首帧落地校验重试与低进度防倒洗、起播 `Failed to open`/连续 403 自动切线、双向规范化 `videoId` 别名索引与历史去重合并及离线下载兜底、手势 HUD、多画质与速率胶囊）、宿主 Master M3U8 自动接管清晰度展开与 `BANDWIDTH × 时长` 体积估算、HLS 真分片测速与防 1ms 失真路由、HLS/HTTP 多节点并发分片下载器与 Android 通知栏下载保活、GitHub API 403/429 限流网页重定向降级检查更新、Drift v8 响应式持久化与流式 ZIP 备份、全链 SSRF/路径穿越防线（已完成 **29/29 模块 100% 白名单接口封口**） |
-| **自动化测试套件 (`test/`)** | 58 | 29,044 | v3.1.0 双内核分发/平台归一/`SystemPlayerKernel` 适配器与 `system_engine_proxy` 路由回归测试、起播 `start` 属性/续播落地重试/低进度防倒洗与双向别名 ID 匹配及历史去重合并回归测试、发版前代理 Range/EOF/断流重试与 `CdnProbe` 标签及 `minHostVersion` 回归测试、厚本体 SDK 原语与 Master M3U8 接管测试（含真 DLL 集成）、插件沙箱安全与真 QuickJS-NG DLL 集成、全链路日志幂等脱敏/限流/播放器诊断与导出头测试、libmpv 选项/HLS 代理/起播切线/真分片测速与更新 403 降级测试、动态排序与别名 ID 删除隔离、Android 下载保活与检查更新、SSRF/路径/魔数安全回归、播放器生命周期与别名/离线兜底、`2 × 3` 主题与 WinUI 3 控件对齐、HLS 下载与 Work-Stealing 降并发、Drift 持久化与 Windows 便携隔离测试 |
-| **原生宿主、构建与脚本** | 19 | 3,636 | `pubspec.yaml`、`analysis_options.yaml`、Android Kotlin/Gradle/Manifest/FileProvider/下载前台服务/回环明文安全配置、Windows Win32/CMake/RC、桌面快捷方式脚本、架构/禁词/分层行数门禁与增量索引脚本、双端并行打包脚本 |
-| **总计** | **329** | **105,827** | **纯插件化零信任架构、厚本体 SDK 原语、双端单架构精简构建、绿色便携零残留** |
+| **Dart 业务与基座 (`lib/`)** | 252 | 73,495 | `2 × 3` 正交设计系统与 WinUI 3 中性灰阶、QuickJS-NG 零信任插件沙箱（含 `v3.1.0` `host.codec` / `host.hls` / 扩展 `host.crypto` 厚本体原语、可选 `minHostVersion` 兼容拦截）与双向净荷消毒阀门、全链路结构化日志与幂等全局脱敏/限流/异常生命周期可观测体系、动态 `FilterCatalog` 排序透传与四级优先级解析、双内核通用播放器（`media_kit`/`libmpv` + Android 原生 Media3 ExoPlayer `video_player`「系统内核 (省电)」及 `network_security_config.xml` 仅回环明文策略、Windows 自动归一为 `libmpv`、内嵌/全屏无缝移交、防盗链头 HLS 本地代理与 `0x47` 脏头剥离、精确 `Content-Length`/RFC 7233 `Range` 416/206、禁用 `reconnect_at_eof=1` 防分片错位、起播 `start` 原生续播+首帧落地校验重试与低进度防倒洗、起播 `Failed to open`/连续 403 自动切线、双向规范化 `videoId` 别名索引与历史去重合并及离线下载兜底、手势 HUD、多画质与速率胶囊）、宿主 Master M3U8 自动接管清晰度展开与 `BANDWIDTH × 时长` 体积估算、HLS 真分片测速与防 1ms 失真路由、HLS/HTTP 多节点并发分片下载器与 Android 通知栏下载保活、GitHub API 403/429 限流网页重定向降级检查更新、Drift v8 响应式持久化与流式 ZIP 备份、全链 SSRF/路径穿越防线（已完成 **29/29 模块 100% 白名单接口封口**） |
+| **自动化测试套件 (`test/`)** | 58 | 29,295 | v3.1.0 双内核分发/平台归一/`SystemPlayerKernel` 适配器与 `system_engine_proxy` 路由回归测试、起播 `start` 属性/续播落地重试/低进度防倒洗与双向别名 ID 匹配及历史去重合并回归测试、发版前代理 Range/EOF/断流重试与 `CdnProbe` 标签及 `minHostVersion` 回归测试、厚本体 SDK 原语与 Master M3U8 接管测试（含真 DLL 集成）、插件沙箱安全与真 QuickJS-NG DLL 集成、全链路日志幂等脱敏/限流/播放器诊断与导出头测试、libmpv 选项/HLS 代理/起播切线/真分片测速与更新 403 降级测试、动态排序与别名 ID 删除隔离、Android 下载保活与检查更新、SSRF/路径/魔数安全回归、播放器生命周期与别名/离线兜底、`2 × 3` 主题与 WinUI 3 控件对齐、HLS 下载与 Work-Stealing 降并发、Drift 持久化与 Windows 便携隔离测试 |
+| **原生宿主、构建与脚本** | 19 | 3,637 | `pubspec.yaml`、`analysis_options.yaml`、Android Kotlin/Gradle/Manifest/FileProvider/下载前台服务/回环明文安全配置、Windows Win32/CMake/RC、桌面快捷方式脚本、架构/禁词/分层行数门禁与增量索引脚本、双端并行打包脚本 |
+| **总计** | **329** | **106,427** | **纯插件化零信任架构、厚本体 SDK 原语、双端单架构精简构建、绿色便携零残留** |
 
 ---
 

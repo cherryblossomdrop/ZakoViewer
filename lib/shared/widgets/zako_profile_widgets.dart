@@ -1,21 +1,20 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'package:zako_viewer/core/theme/theme_api.dart';
+import 'zako_button.dart';
 import 'zako_card.dart';
 
-/// Quick hero action descriptor for [ZakoProfileHeroRow].
+/// Quick library metric descriptor for [ZakoProfileMetricsCard].
 @immutable
-class ZakoProfileHeroAction {
-  const ZakoProfileHeroAction({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
+class ZakoProfileMetricItem {
+  const ZakoProfileMetricItem({
+    required this.value,
+    required this.label,
     required this.onTap,
   });
 
-  final IconData icon;
-  final String title;
-  final String subtitle;
+  final String value;
+  final String label;
   final VoidCallback onTap;
 }
 
@@ -39,34 +38,277 @@ class ZakoSettingsItem {
   final VoidCallback? onLongPress;
 }
 
-/// Hero quick-access row backed by [ZakoCard].
-class ZakoProfileHeroRow extends StatelessWidget {
-  const ZakoProfileHeroRow({
+/// Brand header displaying the real app icon asset with lightweight metadata.
+class ZakoProfileBrandHeader extends StatelessWidget {
+  const ZakoProfileBrandHeader({
     super.key,
-    required this.actions,
+    required this.appName,
+    required this.versionSubtitle,
+    required this.librarySubtitle,
+    this.iconAssetPath = 'logo.png',
   });
 
-  final List<ZakoProfileHeroAction> actions;
+  final String appName;
+  final String versionSubtitle;
+  final String librarySubtitle;
+  final String iconAssetPath;
 
   @override
   Widget build(BuildContext context) {
     final tokens = AppTokens.of(context);
+    final icons = AppIcons.of(context);
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final iconSize = (tokens.iconEmptyState + tokens.sm).clamp(52.0, 56.0);
+    final outerRadius = BorderRadius.circular(tokens.cardRadius);
+    final innerRadius = BorderRadius.circular(
+      (tokens.cardRadius - tokens.borderWidth).clamp(0.0, tokens.cardRadius),
+    );
 
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        for (var i = 0; i < actions.length; i++) ...[
-          if (i > 0) SizedBox(width: tokens.md),
-          Expanded(child: _HeroActionCard(action: actions[i])),
-        ],
+        DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: outerRadius,
+            border: Border.all(
+              color: tokens.dividerColor,
+              width: tokens.borderWidth,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: colorScheme.shadow.withValues(alpha: 0.08),
+                blurRadius: tokens.sm,
+                blurStyle: BlurStyle.outer,
+              ),
+            ],
+          ),
+          child: Padding(
+            padding: EdgeInsets.all(tokens.borderWidth),
+            child: ClipRRect(
+              borderRadius: innerRadius,
+              child: Image.asset(
+                iconAssetPath,
+                width: iconSize,
+                height: iconSize,
+                fit: BoxFit.cover,
+                filterQuality: FilterQuality.medium,
+                errorBuilder: (context, error, stackTrace) => Container(
+                  width: iconSize,
+                  height: iconSize,
+                  color: tokens.controlFillColor,
+                  alignment: Alignment.center,
+                  child: Icon(
+                    icons.playCircle,
+                    size: tokens.iconLg,
+                    color: tokens.settingsIconColor,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        SizedBox(width: tokens.lg),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                appName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleLarge?.copyWith(
+                  fontWeight: tokens.headingWeight,
+                ),
+              ),
+              SizedBox(height: tokens.xxs),
+              Text(
+                versionSubtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                ),
+              ),
+              SizedBox(height: tokens.xxs),
+              Text(
+                librarySubtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
       ],
     );
   }
 }
 
-class _HeroActionCard extends StatelessWidget {
-  const _HeroActionCard({required this.action});
+/// Neutral full-width 3-column library overview card with hairline dividers.
+class ZakoProfileMetricsCard extends StatelessWidget {
+  const ZakoProfileMetricsCard({
+    super.key,
+    required this.title,
+    required this.metrics,
+  });
 
-  final ZakoProfileHeroAction action;
+  final String title;
+  final List<ZakoProfileMetricItem> metrics;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    return ZakoCard(
+      backgroundColor: tokens.cardColor,
+      borderRadius: BorderRadius.circular(tokens.groupOuterRadius),
+      borderWidth: tokens.borderWidth,
+      borderColor: tokens.dividerColor,
+      padding: EdgeInsets.symmetric(
+        horizontal: tokens.lg,
+        vertical: tokens.md,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.labelLarge?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+              fontWeight: tokens.emphasisWeight,
+            ),
+          ),
+          SizedBox(height: tokens.sm),
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = 0; i < metrics.length; i++) ...[
+                  if (i > 0)
+                    Padding(
+                      padding: EdgeInsets.symmetric(vertical: tokens.sm),
+                      child: VerticalDivider(
+                        width: tokens.borderWidth,
+                        thickness: tokens.borderWidth,
+                        color: tokens.dividerColor,
+                      ),
+                    ),
+                  Expanded(child: _ProfileMetricCell(item: metrics[i])),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ProfileMetricCell extends StatefulWidget {
+  const _ProfileMetricCell({required this.item});
+
+  final ZakoProfileMetricItem item;
+
+  @override
+  State<_ProfileMetricCell> createState() => _ProfileMetricCellState();
+}
+
+class _ProfileMetricCellState extends State<_ProfileMetricCell> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final radius = BorderRadius.circular(tokens.cardInnerRadius);
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: AnimatedContainer(
+        duration: AppMotion.fast,
+        curve: AppMotion.standard,
+        decoration: BoxDecoration(
+          color: _hovered ? tokens.hoverOverlayColor : tokens.transparent,
+          borderRadius: radius,
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: widget.item.onTap,
+            borderRadius: radius,
+            splashColor: colorScheme.primary.withValues(
+              alpha: tokens.inkSplashOpacity,
+            ),
+            highlightColor: colorScheme.primary.withValues(
+              alpha: tokens.inkSplashOpacity * 0.6,
+            ),
+            hoverColor: tokens.transparent,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: tokens.minTapTarget),
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: tokens.xs,
+                  vertical: tokens.sm,
+                ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      widget.item.value,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.headlineSmall?.copyWith(
+                        fontWeight: tokens.headingWeight,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    SizedBox(height: tokens.xs),
+                    Text(
+                      widget.item.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Active data source summary bar shown only after external plugins unlock.
+class ZakoProfileSourceStatusCard extends StatelessWidget {
+  const ZakoProfileSourceStatusCard({
+    super.key,
+    required this.sourceName,
+    required this.enabledPluginCount,
+    required this.onManageTap,
+  });
+
+  final String sourceName;
+  final int enabledPluginCount;
+  final VoidCallback onManageTap;
 
   @override
   Widget build(BuildContext context) {
@@ -75,57 +317,75 @@ class _HeroActionCard extends StatelessWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
-    return ConstrainedBox(
-      constraints: BoxConstraints(minHeight: tokens.heroCardHeight),
-      child: ZakoCard(
-        backgroundColor: tokens.heroCardColor,
-        borderRadius: BorderRadius.circular(tokens.heroCardRadius),
-        padding: EdgeInsets.all(tokens.lg),
-        onTap: action.onTap,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Icon(
-                  action.icon,
-                  size: tokens.iconLargeAction,
-                  color: colorScheme.primary,
-                ),
-                Icon(
-                  icons.arrowForward,
-                  size: tokens.iconIntermediate,
-                  color: colorScheme.primary,
-                ),
-              ],
-            ),
-            Column(
+    return ZakoCard(
+      backgroundColor: tokens.cardColor,
+      borderRadius: BorderRadius.circular(tokens.groupOuterRadius),
+      borderWidth: tokens.borderWidth,
+      borderColor: tokens.dividerColor,
+      padding: EdgeInsets.symmetric(
+        horizontal: tokens.lg,
+        vertical: tokens.md,
+      ),
+      onTap: onManageTap,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Icon(
+            icons.dataSource,
+            size: tokens.iconMediumLarge,
+            color: tokens.settingsIconColor,
+          ),
+          SizedBox(width: tokens.md),
+          Expanded(
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  action.title,
+                  '当前数据源 · $sourceName',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: tokens.headingWeight,
+                  style: theme.textTheme.bodyLarge?.copyWith(
+                    fontWeight: tokens.emphasisWeight,
                   ),
                 ),
-                SizedBox(height: tokens.xxs),
-                Text(
-                  action.subtitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
+                SizedBox(height: tokens.xs),
+                Container(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: tokens.sm,
+                    vertical: tokens.xxs,
+                  ),
+                  decoration: BoxDecoration(
+                    color: tokens.controlFillColor,
+                    borderRadius: BorderRadius.circular(tokens.pillRadius),
+                    border: Border.all(
+                      color: tokens.dividerColor,
+                      width: tokens.borderWidth,
+                    ),
+                  ),
+                  child: Text(
+                    '已启用 $enabledPluginCount 个插件',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                    ),
                   ),
                 ),
               ],
             ),
-          ],
-        ),
+          ),
+          SizedBox(width: tokens.sm),
+          ZakoButton(
+            label: '插件管理',
+            icon: icons.arrowForward,
+            trailingIcon: true,
+            variant: ZakoButtonVariant.outlined,
+            compact: true,
+            borderRadius: BorderRadius.circular(tokens.pillRadius),
+            onPressed: onManageTap,
+          ),
+        ],
       ),
     );
   }

@@ -117,6 +117,10 @@ void main() {
 
       await tester.tap(find.text('我的'));
       await tester.pumpAndSettle();
+      expect(find.text('片库概览'), findsOneWidget);
+      expect(find.text('观看历史'), findsOneWidget);
+      expect(find.text('离线下载'), findsOneWidget);
+      expect(find.text('稍后再看'), findsOneWidget);
 
       // DownloadsPage: switch tabs and toggle pause/resume.
       await tester.tap(find.text('离线下载'));
@@ -136,7 +140,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // WatchHistoryPage
-      await tester.tap(find.text('历史记录'));
+      await tester.tap(find.text('观看历史'));
       await tester.pumpAndSettle();
       expect(find.byType(WatchHistoryPage), findsOneWidget);
       expect(find.text('今天'), findsOneWidget);
@@ -162,9 +166,12 @@ void main() {
       await tester.tap(find.text('我的'));
       await tester.pumpAndSettle();
 
-      // SettingsHubPage -> PrivacySettingsPage -> toggle cover blur
-      await tester.scrollUntilVisible(find.text('全部设置'), 200);
-      await tester.tap(find.text('全部设置'));
+      // Locked ProfilePage hides external plugin management entry.
+      expect(find.text('插件管理'), findsNothing);
+      expect(find.textContaining('当前数据源'), findsNothing);
+
+      // SettingsHubPage via top-right gear -> PrivacySettingsPage -> toggle cover blur
+      await tester.tap(find.byTooltip('设置'));
       await tester.pumpAndSettle();
       expect(find.byType(SettingsHubPage), findsOneWidget);
 
@@ -192,6 +199,13 @@ void main() {
       await tester.tap(find.byTooltip('返回'));
       await tester.pumpAndSettle();
 
+      // ShareSettingsPage
+      await tester.tap(find.text('分享设置'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ShareSettingsPage), findsOneWidget);
+      await tester.tap(find.byTooltip('返回'));
+      await tester.pumpAndSettle();
+
       // BackupRestorePage
       await tester.scrollUntilVisible(find.text('备份还原'), 200);
       await tester.tap(find.text('备份还原'));
@@ -200,11 +214,11 @@ void main() {
       await tester.tap(find.byTooltip('返回'));
       await tester.pumpAndSettle();
 
-      // Return to 我的 -> 关于应用 -> 5-tap unlock -> Share & DataSource & Logs
+      // Return to 我的 -> 关于 ZakoViewer -> 5-tap unlock -> Logs & DataSource
       await tester.tap(find.byTooltip('返回'));
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(find.text('关于应用'), 200);
-      await tester.tap(find.text('关于应用'));
+      await tester.scrollUntilVisible(find.text('关于 ZakoViewer'), 200);
+      await tester.tap(find.text('关于 ZakoViewer'));
       await tester.pumpAndSettle();
       expect(find.byType(AboutPage), findsOneWidget);
 
@@ -225,18 +239,14 @@ void main() {
       await tester.tap(find.byTooltip('返回'));
       await tester.pumpAndSettle();
 
-      // Return to 我的 and verify 分享设置 & 插件管理 open
+      // Return to 我的 and verify active source status bar & 插件管理 open
       await tester.tap(find.byTooltip('返回'));
       await tester.pumpAndSettle();
 
-      await tester.scrollUntilVisible(find.text('分享设置'), -200);
-      await tester.tap(find.text('分享设置'));
-      await tester.pumpAndSettle();
-      expect(find.byType(ShareSettingsPage), findsOneWidget);
-      await tester.tap(find.byTooltip('返回'));
-      await tester.pumpAndSettle();
-
-      await tester.scrollUntilVisible(find.text('插件管理'), 200);
+      await tester.scrollUntilVisible(find.text('当前数据源 · Mock Video'), -200);
+      expect(find.text('当前数据源 · Mock Video'), findsOneWidget);
+      expect(find.text('已启用 1 个插件'), findsOneWidget);
+      expect(find.text('插件管理'), findsOneWidget);
       await tester.tap(find.text('插件管理'));
       await tester.pumpAndSettle();
       expect(find.byType(DataSourceSettingsPage), findsOneWidget);

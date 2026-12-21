@@ -163,7 +163,7 @@ void main() {
       // Navigate to 外观设置 and test 3 styles + ThemeMode selector + ZakoSwitch.
       await tester.tap(find.text('我的'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('外观设置'));
+      await tester.tap(find.text('外观风格'));
       await tester.pumpAndSettle();
       expect(find.byType(AppearanceSettingsPage), findsOneWidget);
       expect(
@@ -413,7 +413,7 @@ void main() {
       // Verify WatchHistoryPage uses lazy SliverList + scrollCacheExtent.
       await tester.tap(find.text('我的'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('历史记录'));
+      await tester.tap(find.text('观看历史'));
       await tester.pumpAndSettle();
       final historyTokens = AppTokens.of(
         tester.element(find.byType(WatchHistoryPage)),

@@ -212,11 +212,22 @@ void main() {
 
       await tester.tap(find.text('我的'));
       await tester.pumpAndSettle();
-      for (final openEntry in ['离线下载', '稍后再看', '播放设置', '分享设置', '下载设置', '插件管理', '备份还原']) {
-        expect(find.text(openEntry), findsOneWidget);
+      expect(find.text('ZakoViewer'), findsOneWidget);
+      expect(find.text('本地与在线内容库'), findsOneWidget);
+      expect(find.text('片库概览'), findsOneWidget);
+      for (final metric in ['阅读历史', '资讯书签', '离线下载']) {
+        expect(find.text(metric), findsOneWidget);
       }
-      await tester.scrollUntilVisible(find.text('全部设置'), 200);
-      await tester.tap(find.text('全部设置'));
+      for (final tool in ['外观风格', '备份与还原', '清理缓存', '运行日志', '关于 ZakoViewer']) {
+        expect(find.text(tool), findsOneWidget);
+      }
+      expect(find.text('插件管理'), findsNothing);
+      expect(find.textContaining('当前数据源'), findsNothing);
+      for (final removed in ['播放设置', '隐私设置', '分享设置', '下载设置', '全部设置']) {
+        expect(find.text(removed), findsNothing);
+      }
+
+      await tester.tap(find.byTooltip('设置'));
       await tester.pumpAndSettle();
       for (final openEntry in ['播放设置', '下载设置', '插件管理', '分享设置', '备份还原']) {
         expect(find.text(openEntry), findsOneWidget);
@@ -230,8 +241,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('返回'));
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(find.text('关于应用'), 200);
-      await tester.tap(find.text('关于应用'));
+      await tester.scrollUntilVisible(find.text('关于 ZakoViewer'), 200);
+      await tester.tap(find.text('关于 ZakoViewer'));
       await tester.pumpAndSettle();
       expect(find.byType(AboutPage), findsOneWidget);
       expect(find.text('ZakoViewer'), findsOneWidget);
@@ -252,6 +263,12 @@ void main() {
       expect(find.text('libmpv / media_kit'), findsOneWidget);
       await tester.tap(find.text('我知道了'));
       await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('返回'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('当前数据源 · MSN 资讯'), -200);
+      expect(find.text('当前数据源 · MSN 资讯'), findsOneWidget);
+      expect(find.text('插件管理'), findsOneWidget);
 
       final router = container.read(appRouterProvider);
       router.go('/downloads');

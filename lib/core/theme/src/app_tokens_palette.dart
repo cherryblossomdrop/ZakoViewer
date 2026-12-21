@@ -53,6 +53,11 @@ class AppTokensPalette {
     required this.activeIconFgColor,
     required this.activeIconBorderColor,
     required this.selectedCardFillColor,
+    required this.glassCardColor,
+    required this.glassCardBorderColor,
+    required this.glassCardShadows,
+    required this.statusPillBgColor,
+    required this.statusPillBorderColor,
   });
 
   final Color surfaceColor;
@@ -102,6 +107,11 @@ class AppTokensPalette {
   final Color activeIconFgColor;
   final Color activeIconBorderColor;
   final Color selectedCardFillColor;
+  final Color glassCardColor;
+  final Color glassCardBorderColor;
+  final List<BoxShadow> glassCardShadows;
+  final Color statusPillBgColor;
+  final Color statusPillBorderColor;
 
   factory AppTokensPalette.resolve({
     required ColorScheme colorScheme,
@@ -168,6 +178,26 @@ class AppTokensPalette {
       case AppVisualStyle.material3:
         final md3CardColor =
             colorScheme.surfaceContainerHighest.withValues(alpha: 0.45);
+        final md3GlassCardColor = isDark
+            ? colorScheme.surfaceContainerHigh.withValues(alpha: 0.70)
+            : colorScheme.surface.withValues(alpha: 0.76);
+        final md3GlassBorderColor = isDark
+            ? const Color(0xFFFFFFFF).withValues(alpha: 0.10)
+            : const Color(0xFFFFFFFF).withValues(alpha: 0.75);
+        final md3GlassShadows = <BoxShadow>[
+          BoxShadow(
+            color: const Color(0xFF000000).withValues(alpha: isDark ? 0.16 : 0.05),
+            blurRadius: isDark ? 22.0 : 20.0,
+            blurStyle: BlurStyle.outer,
+            offset: Offset.zero,
+          ),
+        ];
+        final md3StatusPillBg = colorScheme.surfaceContainerHighest.withValues(
+          alpha: isDark ? 0.45 : 0.58,
+        );
+        final md3StatusPillBorder = colorScheme.outlineVariant.withValues(
+          alpha: isDark ? 0.24 : 0.30,
+        );
         return AppTokensPalette(
           surfaceColor: colorScheme.surface,
           layer1SurfaceColor: colorScheme.surface,
@@ -179,7 +209,7 @@ class AppTokensPalette {
           borderColor: const Color(0x00000000),
           specularHighlightColor: const Color(0x00000000),
           chromeBarColor: colorScheme.surface,
-          topBarScrolledColor: colorScheme.surface,
+          topBarScrolledColor: colorScheme.surface.withValues(alpha: 0.88),
           searchFillColor:
               colorScheme.surfaceContainerHighest.withValues(alpha: 0.72),
           searchBorderColor:
@@ -191,7 +221,7 @@ class AppTokensPalette {
           toastFgColor: colorScheme.onSecondaryContainer,
           toastBorderColor: colorScheme.primary.withValues(alpha: 0.55),
           sectionTitleColor: colorScheme.primary,
-          settingsIconColor: colorScheme.onSurface,
+          settingsIconColor: colorScheme.onSurfaceVariant,
           flyoutBorderColor: const Color(0x00000000),
           dividerColor: colorScheme.outlineVariant.withValues(alpha: 0.4),
           cardShadows: const <BoxShadow>[],
@@ -228,6 +258,11 @@ class AppTokensPalette {
             colorScheme.primary.withValues(alpha: 0.12),
             md3CardColor,
           ),
+          glassCardColor: md3GlassCardColor,
+          glassCardBorderColor: md3GlassBorderColor,
+          glassCardShadows: md3GlassShadows,
+          statusPillBgColor: md3StatusPillBg,
+          statusPillBorderColor: md3StatusPillBorder,
         );
       case AppVisualStyle.fluentMica:
         final cardColor = supportsNativeWindowEffects
@@ -333,6 +368,11 @@ class AppTokensPalette {
             colorScheme.primary.withValues(alpha: isDark ? 0.14 : 0.08),
             cardColor,
           ),
+          glassCardColor: cardColor,
+          glassCardBorderColor: fluentBorder,
+          glassCardShadows: const <BoxShadow>[],
+          statusPillBgColor: controlFillColor,
+          statusPillBorderColor: fluentBorder,
         );
       case AppVisualStyle.fluentAcrylic:
         final cardColor = supportsNativeWindowEffects
@@ -443,6 +483,11 @@ class AppTokensPalette {
             colorScheme.primary.withValues(alpha: isDark ? 0.14 : 0.08),
             cardColor,
           ),
+          glassCardColor: cardColor,
+          glassCardBorderColor: acrylicBorder,
+          glassCardShadows: const <BoxShadow>[],
+          statusPillBgColor: controlFillColor,
+          statusPillBorderColor: acrylicBorder,
         );
     }
   }

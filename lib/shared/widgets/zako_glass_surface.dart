@@ -184,6 +184,143 @@ class ZakoChromeBarSurface extends StatelessWidget {
   }
 }
 
+/// Lightweight, non-interactive ambient halo backdrop for Material 3 pages.
+///
+/// Uses a `RepaintBoundary`-cached `CustomPaint` with 3 wide radial gradients
+/// derived from the active `ColorScheme` (zero `BackdropFilter`).
+/// In Fluent Mica / Acrylic modes it passes [child] straight through so native
+/// window translucency is never obscured.
+class ZakoAmbientHaloBackdrop extends StatelessWidget {
+  const ZakoAmbientHaloBackdrop({
+    super.key,
+    required this.child,
+  });
+
+  static const Key backdropLayerKey = ValueKey<String>(
+    'zako_ambient_halo_backdrop_layer',
+  );
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
+    if (tokens.visualStyle != AppVisualStyle.material3) {
+      return child;
+    }
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        Positioned.fill(
+          child: RepaintBoundary(
+            key: backdropLayerKey,
+            child: IgnorePointer(
+              child: CustomPaint(
+                painter: _AmbientHaloPainter(
+                  baseColor: tokens.surfaceColor,
+                  primaryHalo: colorScheme.primary.withValues(
+                    alpha: isDark ? 0.10 : 0.14,
+                  ),
+                  tertiaryHalo: colorScheme.tertiary.withValues(
+                    alpha: isDark ? 0.08 : 0.12,
+                  ),
+                  secondaryContainerHalo: colorScheme.secondaryContainer
+                      .withValues(alpha: isDark ? 0.11 : 0.16),
+                ),
+                child: const SizedBox.expand(),
+              ),
+            ),
+          ),
+        ),
+        child,
+      ],
+    );
+  }
+}
+
+class _AmbientHaloPainter extends CustomPainter {
+  const _AmbientHaloPainter({
+    required this.baseColor,
+    required this.primaryHalo,
+    required this.tertiaryHalo,
+    required this.secondaryContainerHalo,
+  });
+
+  final Color baseColor;
+  final Color primaryHalo;
+  final Color tertiaryHalo;
+  final Color secondaryContainerHalo;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final bounds = Offset.zero & size;
+    canvas.drawRect(bounds, Paint()..color = baseColor);
+    if (size.isEmpty) return;
+
+    final maxDim = math.max(size.width, size.height);
+    _paintHalo(
+      canvas,
+      bounds,
+      center: Offset(size.width * 0.88, size.height * 0.08),
+      radius: maxDim * 0.72,
+      color: primaryHalo,
+      midFactor: 0.38,
+      midStop: 0.45,
+    );
+    _paintHalo(
+      canvas,
+      bounds,
+      center: Offset(size.width * 0.06, size.height * 0.48),
+      radius: maxDim * 0.68,
+      color: tertiaryHalo,
+      midFactor: 0.36,
+      midStop: 0.46,
+    );
+    _paintHalo(
+      canvas,
+      bounds,
+      center: Offset(size.width * 0.82, size.height * 0.92),
+      radius: maxDim * 0.74,
+      color: secondaryContainerHalo,
+      midFactor: 0.38,
+      midStop: 0.48,
+    );
+  }
+
+  void _paintHalo(
+    Canvas canvas,
+    Rect bounds, {
+    required Offset center,
+    required double radius,
+    required Color color,
+    required double midFactor,
+    required double midStop,
+  }) {
+    final paint = Paint()
+      ..shader = RadialGradient(
+        colors: [
+          color,
+          color.withValues(alpha: color.a * midFactor),
+          const Color(0x00000000),
+        ],
+        stops: [0.0, midStop, 1.0],
+      ).createShader(Rect.fromCircle(center: center, radius: radius));
+    canvas.drawRect(bounds, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _AmbientHaloPainter oldDelegate) {
+    return oldDelegate.baseColor != baseColor ||
+        oldDelegate.primaryHalo != primaryHalo ||
+        oldDelegate.tertiaryHalo != tertiaryHalo ||
+        oldDelegate.secondaryContainerHalo != secondaryContainerHalo;
+  }
+}
+
 BorderRadius _deflateGlassRadius(BorderRadius source, double delta) {
   if (delta <= 0) return source;
   Radius deflate(Radius r) => Radius.elliptical(

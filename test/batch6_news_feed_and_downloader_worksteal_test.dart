@@ -229,9 +229,10 @@ void main() {
 
       await tester.tap(find.byTooltip('设置'));
       await tester.pumpAndSettle();
-      for (final openEntry in ['播放设置', '下载设置', '插件管理', '分享设置', '备份还原']) {
+      for (final openEntry in ['播放设置', '下载设置', '分享设置', '备份还原']) {
         expect(find.text(openEntry), findsOneWidget);
       }
+      expect(find.text('插件管理'), findsNothing);
       await tester.tap(find.text('隐私设置'));
       await tester.pumpAndSettle();
       expect(find.text('封面高斯模糊'), findsOneWidget);

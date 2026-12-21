@@ -152,6 +152,11 @@ class AppTokens extends ThemeExtension<AppTokens> {
     required this.activeIconFgColor,
     required this.activeIconBorderColor,
     required this.selectedCardFillColor,
+    required this.glassCardColor,
+    required this.glassCardBorderColor,
+    required this.glassCardShadows,
+    required this.statusPillBgColor,
+    required this.statusPillBorderColor,
   });
 
   static const double compactMaxWidth = 600.0;
@@ -192,6 +197,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
 
   final List<BoxShadow> cardShadows;
   final List<BoxShadow> floatingShadows;
+  final List<BoxShadow> glassCardShadows;
 
   final Color surfaceColor, layer1SurfaceColor, cardColor, heroCardColor;
   final Color navSurfaceColor, navItemSelectedFillColor, controlFillColor;
@@ -212,6 +218,8 @@ class AppTokens extends ThemeExtension<AppTokens> {
   final Color selectorSelectedFillColor, selectorSelectedFgColor;
   final Color selectorSelectedBorderColor, activeIconBgColor;
   final Color activeIconFgColor, activeIconBorderColor, selectedCardFillColor;
+  final Color glassCardColor, glassCardBorderColor;
+  final Color statusPillBgColor, statusPillBorderColor;
 
   Color get transparent => const Color(0x00000000);
 

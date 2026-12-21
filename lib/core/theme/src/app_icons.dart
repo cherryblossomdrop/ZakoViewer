@@ -258,7 +258,7 @@ abstract final class AppIcons {
     vip: Icons.workspace_premium_rounded,
     externalApp: Icons.open_in_new_rounded,
     history: Icons.history_rounded,
-    download: Icons.download_rounded,
+    download: Icons.download_outlined,
     watchLater: Icons.watch_later_outlined,
     palette: Icons.palette_outlined,
     themeSystem: Icons.brightness_auto_rounded,

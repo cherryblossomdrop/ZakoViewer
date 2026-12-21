@@ -187,6 +187,10 @@ void main() {
                 tokens.ambientEndColor,
                 tokens.sectionTitleColor,
                 tokens.settingsIconColor,
+                tokens.glassCardColor,
+                tokens.glassCardBorderColor,
+                tokens.statusPillBgColor,
+                tokens.statusPillBorderColor,
               ]) {
                 _expectNeutralGrayscale(c);
               }

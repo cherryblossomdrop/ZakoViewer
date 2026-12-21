@@ -7,6 +7,7 @@ import '../../../../shared/widgets/zako_card.dart';
 import '../../../../shared/widgets/zako_confirm_dialog.dart';
 import '../../../../shared/widgets/zako_controls.dart';
 import '../../../../shared/widgets/zako_dropdown.dart';
+import '../../../../shared/widgets/zako_glass_surface.dart';
 import '../../../../shared/widgets/zako_page_topbar.dart';
 import '../../../../shared/widgets/zako_shell_scaffold.dart';
 import '../../../../shared/widgets/zako_toast.dart';
@@ -30,22 +31,26 @@ class SettingsPageScaffold extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = AppTokens.of(context);
     final bottomInset = ZakoShellInsets.bottomOf(context);
-    return Scaffold(
-      backgroundColor: tokens.surfaceColor,
-      appBar: ZakoPageTopBar(title: title, actions: actions),
-      body: ListView(
-        padding: EdgeInsets.fromLTRB(
-          tokens.lg,
-          tokens.md,
-          tokens.lg,
-          bottomInset + tokens.xl,
-        ),
-        children: [
-          for (var i = 0; i < children.length; i++) ...[
-            if (i > 0) SizedBox(height: sectionSpacing ?? tokens.sectionGap),
-            children[i],
+    return ZakoAmbientHaloBackdrop(
+      child: Scaffold(
+        backgroundColor:
+            tokens.isFluent ? tokens.surfaceColor : tokens.transparent,
+        appBar: ZakoPageTopBar(title: title, actions: actions),
+        body: ListView(
+          scrollCacheExtent: ScrollCacheExtent.pixels(tokens.scrollCacheExtent),
+          padding: EdgeInsets.fromLTRB(
+            tokens.lg,
+            tokens.md,
+            tokens.lg,
+            bottomInset + tokens.xl,
+          ),
+          children: [
+            for (var i = 0; i < children.length; i++) ...[
+              if (i > 0) SizedBox(height: sectionSpacing ?? tokens.sectionGap),
+              children[i],
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -152,7 +157,11 @@ class SettingsSegmentedCard extends StatelessWidget {
     final tokens = AppTokens.of(context);
     final card = ZakoCard(
       borderRadius: borderRadius ?? BorderRadius.circular(tokens.groupOuterRadius),
-      backgroundColor: colorOverride ?? tokens.cardColor,
+      backgroundColor: colorOverride ?? tokens.glassCardColor,
+      borderColor: tokens.glassCardBorderColor,
+      borderWidth: tokens.borderWidth,
+      shadows:
+          colorOverride != null ? const <BoxShadow>[] : tokens.glassCardShadows,
       padding: padding ??
           EdgeInsets.symmetric(horizontal: tokens.lg, vertical: tokens.md),
       onTap: onTap,

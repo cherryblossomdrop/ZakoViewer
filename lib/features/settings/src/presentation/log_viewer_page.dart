@@ -11,6 +11,7 @@ import '../../../../shared/widgets/zako_card.dart';
 import '../../../../shared/widgets/zako_confirm_dialog.dart';
 import '../../../../shared/widgets/zako_controls.dart';
 import '../../../../shared/widgets/zako_empty_state.dart';
+import '../../../../shared/widgets/zako_glass_surface.dart';
 import '../../../../shared/widgets/zako_page_topbar.dart';
 import '../../../../shared/widgets/zako_search_bar.dart';
 import '../../../../shared/widgets/zako_shell_scaffold.dart';
@@ -86,9 +87,11 @@ class LogViewerPage extends ConsumerWidget {
     final bottomInset = ZakoShellInsets.bottomOf(context);
 
     return ZakoScrollUnfocusScope(
-      child: Scaffold(
-        backgroundColor: tokens.surfaceColor,
-        appBar: ZakoPageTopBar(
+      child: ZakoAmbientHaloBackdrop(
+        child: Scaffold(
+          backgroundColor:
+              tokens.isFluent ? tokens.surfaceColor : tokens.transparent,
+          appBar: ZakoPageTopBar(
           title: '运行日志',
           actions: [
             ZakoIconButton(
@@ -256,6 +259,7 @@ class LogViewerPage extends ConsumerWidget {
                     ),
             ),
           ],
+        ),
         ),
       ),
     );

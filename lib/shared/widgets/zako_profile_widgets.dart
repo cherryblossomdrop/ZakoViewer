@@ -166,10 +166,11 @@ class ZakoProfileMetricsCard extends StatelessWidget {
     final colorScheme = theme.colorScheme;
 
     return ZakoCard(
-      backgroundColor: tokens.cardColor,
+      backgroundColor: tokens.glassCardColor,
       borderRadius: BorderRadius.circular(tokens.groupOuterRadius),
       borderWidth: tokens.borderWidth,
-      borderColor: tokens.dividerColor,
+      borderColor: tokens.glassCardBorderColor,
+      shadows: tokens.glassCardShadows,
       padding: EdgeInsets.symmetric(
         horizontal: tokens.lg,
         vertical: tokens.md,
@@ -318,10 +319,11 @@ class ZakoProfileSourceStatusCard extends StatelessWidget {
     final colorScheme = theme.colorScheme;
 
     return ZakoCard(
-      backgroundColor: tokens.cardColor,
+      backgroundColor: tokens.glassCardColor,
       borderRadius: BorderRadius.circular(tokens.groupOuterRadius),
       borderWidth: tokens.borderWidth,
-      borderColor: tokens.dividerColor,
+      borderColor: tokens.glassCardBorderColor,
+      shadows: tokens.glassCardShadows,
       padding: EdgeInsets.symmetric(
         horizontal: tokens.lg,
         vertical: tokens.md,
@@ -356,10 +358,10 @@ class ZakoProfileSourceStatusCard extends StatelessWidget {
                     vertical: tokens.xxs,
                   ),
                   decoration: BoxDecoration(
-                    color: tokens.controlFillColor,
+                    color: tokens.statusPillBgColor,
                     borderRadius: BorderRadius.circular(tokens.pillRadius),
                     border: Border.all(
-                      color: tokens.dividerColor,
+                      color: tokens.statusPillBorderColor,
                       width: tokens.borderWidth,
                     ),
                   ),
@@ -391,7 +393,7 @@ class ZakoProfileSourceStatusCard extends StatelessWidget {
   }
 }
 
-/// Settings group backed by [ZakoCard] and `AppTokens` lookup table $f(x)$.
+/// Unified translucent glass settings group with left-indented hairlines.
 class ZakoSettingsGroup extends StatelessWidget {
   const ZakoSettingsGroup({
     super.key,
@@ -402,44 +404,20 @@ class ZakoSettingsGroup extends StatelessWidget {
   final String title;
   final List<ZakoSettingsItem> items;
 
-  BorderRadius _radiusFor(AppTokens tokens, int index, int count) {
-    if (tokens.groupOuterRadius == tokens.groupInnerRadius || count == 1) {
-      return BorderRadius.circular(tokens.groupOuterRadius);
-    }
-    final outer = Radius.circular(tokens.groupOuterRadius);
-    final inner = Radius.circular(tokens.groupInnerRadius);
-    if (index == 0) {
-      return BorderRadius.only(
-        topLeft: outer,
-        topRight: outer,
-        bottomLeft: inner,
-        bottomRight: inner,
-      );
-    }
-    if (index == count - 1) {
-      return BorderRadius.only(
-        topLeft: inner,
-        topRight: inner,
-        bottomLeft: outer,
-        bottomRight: outer,
-      );
-    }
-    return BorderRadius.all(inner);
-  }
-
   @override
   Widget build(BuildContext context) {
     final tokens = AppTokens.of(context);
     final theme = Theme.of(context);
+    final dividerIndent = tokens.lg + tokens.iconMediumLarge + tokens.lg;
+    final dividerColor = tokens.dividerColor.withValues(
+      alpha: (tokens.dividerColor.a * 0.72).clamp(0.0, 1.0),
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: EdgeInsets.only(
-            left: tokens.xs,
-            bottom: tokens.sm,
-          ),
+          padding: EdgeInsets.only(left: tokens.xs, bottom: tokens.sm),
           child: Text(
             title,
             style: theme.textTheme.titleSmall?.copyWith(
@@ -448,48 +426,64 @@ class ZakoSettingsGroup extends StatelessWidget {
             ),
           ),
         ),
-        for (var i = 0; i < items.length; i++) ...[
-          if (i > 0) SizedBox(height: tokens.groupItemGap),
-          _SettingsRowCard(
-            item: items[i],
-            borderRadius: _radiusFor(tokens, i, items.length),
+        ZakoCard(
+          backgroundColor: tokens.glassCardColor,
+          borderRadius: BorderRadius.circular(tokens.groupOuterRadius),
+          borderColor: tokens.glassCardBorderColor,
+          borderWidth: tokens.borderWidth,
+          shadows: tokens.glassCardShadows,
+          padding: EdgeInsets.zero,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (var i = 0; i < items.length; i++) ...[
+                if (i > 0)
+                  Divider(
+                    height: tokens.borderWidth,
+                    thickness: tokens.borderWidth,
+                    indent: dividerIndent,
+                    endIndent: tokens.lg,
+                    color: dividerColor,
+                  ),
+                _SettingsGroupRow(item: items[i]),
+              ],
+            ],
           ),
-        ],
+        ),
       ],
     );
   }
 }
 
-class _SettingsRowCard extends StatelessWidget {
-  const _SettingsRowCard({
-    required this.item,
-    required this.borderRadius,
-  });
+class _SettingsGroupRow extends StatefulWidget {
+  const _SettingsGroupRow({required this.item});
 
   final ZakoSettingsItem item;
-  final BorderRadius borderRadius;
+
+  @override
+  State<_SettingsGroupRow> createState() => _SettingsGroupRowState();
+}
+
+class _SettingsGroupRowState extends State<_SettingsGroupRow> {
+  bool _hovered = false;
 
   @override
   Widget build(BuildContext context) {
+    final item = widget.item;
     final tokens = AppTokens.of(context);
     final icons = AppIcons.of(context);
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final isInteractive = item.onTap != null || item.onLongPress != null;
 
-    return ZakoCard(
-      borderRadius: borderRadius,
-      padding: EdgeInsets.symmetric(
-        horizontal: tokens.lg,
-        vertical: tokens.md,
-      ),
-      onTap: item.onTap,
-      onContextMenu:
-          item.onLongPress != null ? (_) => item.onLongPress!() : null,
+    final rowContent = Padding(
+      padding: EdgeInsets.symmetric(horizontal: tokens.lg, vertical: tokens.md),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final maxTrailingWidth = constraints.maxWidth.isFinite
-              ? (constraints.maxWidth * 0.42).clamp(48.0, 240.0)
-              : 180.0;
+              ? (constraints.maxWidth * 0.40).clamp(48.0, 200.0)
+              : 160.0;
           return Row(
             children: [
               Icon(
@@ -527,12 +521,29 @@ class _SettingsRowCard extends StatelessWidget {
                 SizedBox(width: tokens.sm),
                 ConstrainedBox(
                   constraints: BoxConstraints(maxWidth: maxTrailingWidth),
-                  child: Text(
-                    item.trailingText!,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: tokens.statusPillBgColor,
+                      borderRadius: BorderRadius.circular(tokens.pillRadius),
+                      border: Border.all(
+                        color: tokens.statusPillBorderColor,
+                        width: tokens.borderWidth,
+                      ),
+                    ),
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: tokens.intermediate,
+                        vertical: (tokens.xxs + tokens.xs) / 2,
+                      ),
+                      child: Text(
+                        item.trailingText!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -542,12 +553,40 @@ class _SettingsRowCard extends StatelessWidget {
                 Icon(
                   icons.chevronRight,
                   size: tokens.iconChevron,
-                  color: colorScheme.onSurfaceVariant.withValues(alpha: 0.6),
+                  color: colorScheme.onSurfaceVariant.withValues(alpha: 0.82),
                 ),
               ],
             ],
           );
         },
+      ),
+    );
+
+    return MouseRegion(
+      cursor: isInteractive ? SystemMouseCursors.click : MouseCursor.defer,
+      onEnter: isInteractive ? (_) => setState(() => _hovered = true) : null,
+      onExit: isInteractive ? (_) => setState(() => _hovered = false) : null,
+      child: AnimatedContainer(
+        duration: AppMotion.fast,
+        curve: AppMotion.standard,
+        color: (_hovered && isInteractive)
+            ? tokens.hoverOverlayColor
+            : tokens.transparent,
+        child: isInteractive
+            ? Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                  onTap: item.onTap,
+                  onLongPress: item.onLongPress,
+                  onSecondaryTapDown:
+                      item.onLongPress != null ? (_) => item.onLongPress!() : null,
+                  splashColor: colorScheme.primary.withValues(alpha: tokens.inkSplashOpacity),
+                  highlightColor: colorScheme.primary.withValues(alpha: tokens.inkSplashOpacity * 0.6),
+                  hoverColor: tokens.transparent,
+                  child: rowContent,
+                ),
+              )
+            : rowContent,
       ),
     );
   }

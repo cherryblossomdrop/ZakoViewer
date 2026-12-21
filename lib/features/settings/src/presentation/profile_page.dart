@@ -10,6 +10,7 @@ import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
 import '../../../../shared/widgets/zako_button.dart';
+import '../../../../shared/widgets/zako_glass_surface.dart';
 import '../../../../shared/widgets/zako_page_topbar.dart';
 import '../../../../shared/widgets/zako_profile_widgets.dart';
 import '../../../../shared/widgets/zako_shell_scaffold.dart';
@@ -141,92 +142,94 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
             ),
           ];
 
-    return Scaffold(
-      backgroundColor: tokens.transparent,
-      appBar: ZakoPageTopBar(
-        title: '我的',
-        showBackButton: false,
-        actions: [
-          const ZakoThemeModeToggleButton(),
-          ZakoIconButton(
-            tooltip: '设置',
-            icon: icons.settings,
-            iconSize: tokens.iconMd,
-            onPressed: () => context.push('/settings'),
-          ),
-          SizedBox(width: tokens.xs),
-        ],
-      ),
-      body: ListView(
-        scrollCacheExtent: ScrollCacheExtent.pixels(tokens.scrollCacheExtent),
-        padding: EdgeInsets.fromLTRB(
-          tokens.lg,
-          tokens.md,
-          tokens.lg,
-          bottomInset + tokens.xl,
+    return ZakoAmbientHaloBackdrop(
+      child: Scaffold(
+        backgroundColor: tokens.transparent,
+        appBar: ZakoPageTopBar(
+          title: '我的',
+          showBackButton: false,
+          actions: [
+            const ZakoThemeModeToggleButton(),
+            ZakoIconButton(
+              tooltip: '设置',
+              icon: icons.settings,
+              iconSize: tokens.iconMd,
+              onPressed: () => context.push('/settings'),
+            ),
+            SizedBox(width: tokens.xs),
+          ],
         ),
-        children: [
-          Center(
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: tokens.dialogMaxWidth * 2),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  ZakoProfileBrandHeader(
-                    appName: 'ZakoViewer',
-                    versionSubtitle: '轻量化媒体播放器 v$kAppVersionName',
-                    librarySubtitle: isArticleMode ? '本地与在线内容库' : '本地与在线媒体库',
-                  ),
-                  SizedBox(height: tokens.sectionGap),
-                  ZakoProfileMetricsCard(title: '片库概览', metrics: metrics),
-                  SizedBox(height: tokens.sectionGap),
-                  if (externalPluginsUnlocked) ...[
-                    ZakoProfileSourceStatusCard(
-                      sourceName: activeSourceName,
-                      enabledPluginCount: effectiveEnabledPluginCount,
-                      onManageTap: () => context.push('/settings/datasource'),
+        body: ListView(
+          scrollCacheExtent: ScrollCacheExtent.pixels(tokens.scrollCacheExtent),
+          padding: EdgeInsets.fromLTRB(
+            tokens.lg,
+            tokens.md,
+            tokens.lg,
+            bottomInset + tokens.xl,
+          ),
+          children: [
+            Center(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: tokens.dialogMaxWidth * 2),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ZakoProfileBrandHeader(
+                      appName: 'ZakoViewer',
+                      versionSubtitle: '轻量化媒体播放器 v$kAppVersionName',
+                      librarySubtitle: isArticleMode ? '本地与在线内容库' : '本地与在线媒体库',
                     ),
                     SizedBox(height: tokens.sectionGap),
-                  ],
-                  ZakoSettingsGroup(
-                    title: '常用工具',
-                    items: [
-                      ZakoSettingsItem(
-                        icon: icons.palette,
-                        title: '外观风格',
-                        trailingText: tokens.visualStyle.displayName,
-                        onTap: () => context.push('/settings/appearance'),
+                    ZakoProfileMetricsCard(title: '片库概览', metrics: metrics),
+                    SizedBox(height: tokens.sectionGap),
+                    if (externalPluginsUnlocked) ...[
+                      ZakoProfileSourceStatusCard(
+                        sourceName: activeSourceName,
+                        enabledPluginCount: effectiveEnabledPluginCount,
+                        onManageTap: () => context.push('/settings/datasource'),
                       ),
-                      ZakoSettingsItem(
-                        icon: icons.backup,
-                        title: '备份与还原',
-                        onTap: () => context.push('/backup-restore'),
-                      ),
-                      ZakoSettingsItem(
-                        icon: icons.clearCache,
-                        title: '清理缓存',
-                        trailingText: cacheTrailingText,
-                        onTap: () =>
-                            unawaited(_handleClearCache(effectiveCacheLabel)),
-                      ),
-                      ZakoSettingsItem(
-                        icon: icons.log,
-                        title: '运行日志',
-                        onTap: () => context.push('/logs'),
-                      ),
-                      ZakoSettingsItem(
-                        icon: icons.info,
-                        title: '关于 ZakoViewer',
-                        trailingText: 'v$kAppVersionName',
-                        onTap: () => context.push('/about'),
-                      ),
+                      SizedBox(height: tokens.sectionGap),
                     ],
-                  ),
-                ],
+                    ZakoSettingsGroup(
+                      title: '常用工具',
+                      items: [
+                        ZakoSettingsItem(
+                          icon: icons.palette,
+                          title: '外观风格',
+                          trailingText: tokens.visualStyle.displayName,
+                          onTap: () => context.push('/settings/appearance'),
+                        ),
+                        ZakoSettingsItem(
+                          icon: icons.backup,
+                          title: '备份与还原',
+                          onTap: () => context.push('/backup-restore'),
+                        ),
+                        ZakoSettingsItem(
+                          icon: icons.clearCache,
+                          title: '清理缓存',
+                          trailingText: cacheTrailingText,
+                          onTap: () =>
+                              unawaited(_handleClearCache(effectiveCacheLabel)),
+                        ),
+                        ZakoSettingsItem(
+                          icon: icons.log,
+                          title: '运行日志',
+                          onTap: () => context.push('/logs'),
+                        ),
+                        ZakoSettingsItem(
+                          icon: icons.info,
+                          title: '关于 ZakoViewer',
+                          trailingText: 'v$kAppVersionName',
+                          onTap: () => context.push('/about'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

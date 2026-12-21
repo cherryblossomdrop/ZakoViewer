@@ -1,18 +1,25 @@
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as path;
 import 'package:zako_viewer/app.dart';
 import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
 import 'package:zako_viewer/features/home/home_api.dart';
+import 'package:zako_viewer/features/settings/settings_api.dart';
 import 'package:zako_viewer/shared/widgets/zako_button.dart';
 import 'package:zako_viewer/shared/widgets/zako_card.dart';
 import 'package:zako_viewer/shared/widgets/zako_controls.dart';
+import 'package:zako_viewer/shared/widgets/zako_glass_surface.dart';
 import 'package:zako_viewer/shared/widgets/zako_page_topbar.dart';
 import 'package:zako_viewer/shared/widgets/zako_text_field.dart';
+import 'package:zako_viewer/shared/widgets/zako_toast.dart';
 
 Widget _wrapTheme(
   Widget child, {
@@ -375,8 +382,8 @@ void main() {
     }
   });
 
-  testWidgets('Fluent ZakoPageTopBar integrates transparently at rest and tints on scroll', (tester) async {
-    for (final style in [AppVisualStyle.fluentMica, AppVisualStyle.fluentAcrylic]) {
+  testWidgets('ZakoPageTopBar integrates transparently at rest and tints on scroll across MD3 and Fluent', (tester) async {
+    for (final style in AppVisualStyle.values) {
       for (final brightness in [Brightness.light, Brightness.dark]) {
         await tester.pumpWidget(
           _wrapTheme(
@@ -395,7 +402,7 @@ void main() {
             ),
           ),
         );
-        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 220));
 
         final topBarFinder = find.byType(ZakoPageTopBar);
         final tokens = AppTokens.of(tester.element(topBarFinder));
@@ -413,7 +420,7 @@ void main() {
         expect((restBox.decoration! as BoxDecoration).color, tokens.transparent);
 
         await tester.drag(find.byType(ListView), const Offset(0, -180));
-        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 260));
 
         final scrolledBox = tester.widget<AnimatedContainer>(
           find.descendant(
@@ -424,6 +431,219 @@ void main() {
         expect(
           (scrolledBox.decoration! as BoxDecoration).color,
           tokens.topBarScrolledColor,
+        );
+        expect(tester.takeException(), isNull);
+      }
+    }
+  });
+
+  test('Outlined download icon, chevron scale, and outer-only glass card shadow tokens', () {
+    final lightScheme = AppThemeBuilder.resolveColorScheme(
+      brightness: Brightness.light,
+      visualStyle: AppVisualStyle.material3,
+    );
+    final md3 = AppTokens.fromScheme(
+      colorScheme: lightScheme,
+      style: AppVisualStyle.material3,
+      supportsNativeWindowEffects: false,
+    );
+    final mica = AppTokens.fromScheme(
+      colorScheme: lightScheme,
+      style: AppVisualStyle.fluentMica,
+      supportsNativeWindowEffects: true,
+    );
+    final acrylic = AppTokens.fromScheme(
+      colorScheme: lightScheme,
+      style: AppVisualStyle.fluentAcrylic,
+      supportsNativeWindowEffects: true,
+    );
+
+    expect(AppIcons.material.download, Icons.download_outlined);
+    expect(md3.iconChevron, 18.0);
+    expect(md3.glassCardShadows, isNotEmpty);
+    expect(md3.glassCardShadows.single.blurStyle, BlurStyle.outer);
+    expect(md3.glassCardShadows.single.offset, Offset.zero);
+    expect(mica.glassCardShadows, isEmpty);
+    expect(acrylic.glassCardShadows, isEmpty);
+    expect(md3.lerp(mica, 0.5).glassCardShadows.single.blurStyle, BlurStyle.outer);
+  });
+
+  testWidgets('ZakoAmbientHaloBackdrop renders in MD3 and passes through in Fluent', (tester) async {
+    for (final style in AppVisualStyle.values) {
+      for (final brightness in [Brightness.light, Brightness.dark]) {
+        await tester.pumpWidget(
+          _wrapTheme(
+            style: style,
+            brightness: brightness,
+            ZakoAmbientHaloBackdrop(
+              key: ValueKey('halo_${style.name}_${brightness.name}'),
+              child: const Scaffold(
+                backgroundColor: Colors.transparent,
+                body: Center(child: Text('HaloChild')),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 260));
+
+        expect(find.text('HaloChild'), findsOneWidget);
+        expect(find.byType(BackdropFilter), findsNothing);
+        if (style == AppVisualStyle.material3) {
+          expect(find.byKey(ZakoAmbientHaloBackdrop.backdropLayerKey), findsOneWidget);
+          expect(
+            find.ancestor(
+              of: find.byKey(ZakoAmbientHaloBackdrop.backdropLayerKey),
+              matching: find.byType(ZakoAmbientHaloBackdrop),
+            ),
+            findsOneWidget,
+          );
+        } else {
+          expect(find.byKey(ZakoAmbientHaloBackdrop.backdropLayerKey), findsNothing);
+        }
+        expect(tester.takeException(), isNull);
+      }
+    }
+  });
+
+  testWidgets('SettingsHubPage verifies dual-line subtitles, pills, unlock gate, dividers, and viewports', (tester) async {
+    addTearDown(tester.view.reset);
+    final tempDir = Directory.systemTemp.createTempSync('zako_hub_cache_');
+    addTearDown(() {
+      if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+    });
+    final cacheDir = path.join(tempDir.path, 'cache');
+    final sampleFile = File(path.join(cacheDir, 'covers', 'thumb.bin'));
+    sampleFile.parent.createSync(recursive: true);
+    sampleFile.writeAsBytesSync(Uint8List(2048));
+
+    final container = ProviderContainer(
+      overrides: [
+        windowBridgeProvider.overrideWithValue(NoopWindowBridge()),
+        storageBridgeProvider.overrideWithValue(NoopStorageBridge()),
+        storagePathsProvider.overrideWithValue(
+          AppStoragePaths(
+            rootDir: tempDir.path,
+            dbDir: path.join(tempDir.path, 'db'),
+            cacheDir: cacheDir,
+            logsDir: path.join(tempDir.path, 'logs'),
+            configDir: path.join(tempDir.path, 'config'),
+          ),
+        ),
+        activeContentSourceProvider.overrideWithValue(
+          const ActiveContentSource(
+            kind: ActiveContentSourceKind.video,
+            sourceId: 'demo.alpha',
+            displayName: 'Alpha 视频',
+            isJsPlugin: true,
+          ),
+        ),
+        enabledContentSourcesProvider.overrideWithValue(const []),
+        appPreferencesStoreProvider.overrideWithValue(
+          InMemoryAppPreferencesStore(
+            const AppPreferencesSnapshot(
+              settings: AppSettingsState(
+                externalPluginsUnlocked: false,
+                downloadThreads: 16,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    Future<void> pumpUntil(bool Function() condition) async {
+      for (var i = 0; i < 40 && !condition(); i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+    }
+
+    tester.view
+      ..devicePixelRatio = 1.0
+      ..physicalSize = const Size(420, 860);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: AppThemeBuilder.buildMaterialTheme(
+            colorScheme: AppThemeBuilder.resolveColorScheme(
+              brightness: Brightness.light,
+              visualStyle: AppVisualStyle.material3,
+            ),
+            visualStyle: AppVisualStyle.material3,
+            supportsNativeWindowEffects: false,
+          ),
+          home: const SettingsHubPage(),
+        ),
+      ),
+    );
+    await pumpUntil(() => find.text('2.0 KB').evaluate().isNotEmpty);
+
+    expect(find.byKey(ZakoAmbientHaloBackdrop.backdropLayerKey), findsOneWidget);
+    expect(find.byType(BackdropFilter), findsNothing);
+    for (final subtitle in [
+      '主题、配色与双视觉风格',
+      '封面模糊、无痕浏览与防扫描',
+      '链接分享与暗号口令配置',
+      '解码内核、硬解与手势控制',
+      '并发线程、保存目录与权限',
+      '图片与网络临时缓存',
+      '导入导出 ZIP 数据与跨端备份',
+      '查看与导出应用诊断日志',
+    ]) {
+      expect(find.text(subtitle), findsOneWidget);
+    }
+    expect(find.text('Material 3'), findsOneWidget);
+    expect(find.text('libmpv'), findsOneWidget);
+    expect(find.text('16 线程'), findsOneWidget);
+    expect(find.text('2.0 KB'), findsOneWidget);
+    expect(find.text('插件管理'), findsNothing);
+
+    final divider = tester.widget<Divider>(find.byType(Divider).first);
+    expect(divider.indent, inInclusiveRange(52.0, 56.0));
+    expect(divider.endIndent, 16.0);
+
+    container.read(settingsProvider.notifier).unlockExternalPlugins();
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(find.text('插件管理'), findsOneWidget);
+    expect(find.text('插件启停、数据源切换与线路选优'), findsOneWidget);
+    expect(find.text('已启用 1 个'), findsOneWidget);
+
+    await tester.scrollUntilVisible(find.text('清理缓存'), 200);
+    await tester.tap(find.text('清理缓存'));
+    await tester.pump(const Duration(milliseconds: 120));
+    await tester.tap(find.text('确认清理'));
+    await pumpUntil(() => find.text('0 B').evaluate().isNotEmpty);
+    expect(find.text('0 B'), findsOneWidget);
+    ZakoToast.dismiss();
+
+    for (final style in [AppVisualStyle.material3, AppVisualStyle.fluentMica]) {
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: AppThemeBuilder.buildMaterialTheme(
+              colorScheme: AppThemeBuilder.resolveColorScheme(
+                brightness: Brightness.dark,
+                visualStyle: style,
+              ),
+              visualStyle: style,
+              supportsNativeWindowEffects: style != AppVisualStyle.material3,
+            ),
+            home: const SettingsHubPage(),
+          ),
+        ),
+      );
+      for (final size in [const Size(360, 540), const Size(844, 390)]) {
+        tester.view
+          ..devicePixelRatio = 1.0
+          ..physicalSize = size;
+        await tester.pump(const Duration(milliseconds: 260));
+        expect(find.byType(SettingsHubPage), findsOneWidget);
+        expect(
+          find.byKey(ZakoAmbientHaloBackdrop.backdropLayerKey),
+          style == AppVisualStyle.material3 ? findsOneWidget : findsNothing,
         );
         expect(tester.takeException(), isNull);
       }

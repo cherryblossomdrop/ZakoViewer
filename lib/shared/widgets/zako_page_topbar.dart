@@ -77,27 +77,6 @@ class ZakoPageTopBar extends StatelessWidget implements PreferredSizeWidget {
             ],
           );
 
-    if (!tokens.isFluent) {
-      return AppBar(
-        backgroundColor: tokens.surfaceColor,
-        surfaceTintColor: tokens.transparent,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        automaticallyImplyLeading: false,
-        leading: showBackButton
-            ? ZakoIconButton(
-                tooltip: '返回',
-                onPressed: () => _handleBack(context),
-                icon: icons.arrowBack,
-                iconSize: tokens.iconMd,
-              )
-            : null,
-        title: titleWidget,
-        actions: actions,
-        bottom: bottom,
-      );
-    }
-
     final barBody = SafeArea(
       bottom: false,
       child: Column(
@@ -114,7 +93,8 @@ class ZakoPageTopBar extends StatelessWidget implements PreferredSizeWidget {
                       tooltip: '返回',
                       onPressed: () => _handleBack(context),
                       icon: icons.arrowBack,
-                      iconSize: tokens.iconMd,
+                      iconSize: tokens.iconMediumLarge,
+                      iconColor: colorScheme.onSurface,
                     ),
                     SizedBox(width: tokens.xs),
                   ] else
@@ -130,15 +110,15 @@ class ZakoPageTopBar extends StatelessWidget implements PreferredSizeWidget {
       ),
     );
 
-    return _FluentIntegratedTopBar(
+    return _IntegratedTopBar(
       showBottomBorder: showBottomBorder,
       child: barBody,
     );
   }
 }
 
-class _FluentIntegratedTopBar extends StatefulWidget {
-  const _FluentIntegratedTopBar({
+class _IntegratedTopBar extends StatefulWidget {
+  const _IntegratedTopBar({
     required this.showBottomBorder,
     required this.child,
   });
@@ -147,11 +127,10 @@ class _FluentIntegratedTopBar extends StatefulWidget {
   final Widget child;
 
   @override
-  State<_FluentIntegratedTopBar> createState() =>
-      _FluentIntegratedTopBarState();
+  State<_IntegratedTopBar> createState() => _IntegratedTopBarState();
 }
 
-class _FluentIntegratedTopBarState extends State<_FluentIntegratedTopBar> {
+class _IntegratedTopBarState extends State<_IntegratedTopBar> {
   ScrollNotificationObserverState? _scrollNotificationObserver;
   bool _scrolledUnder = false;
 
@@ -186,8 +165,11 @@ class _FluentIntegratedTopBarState extends State<_FluentIntegratedTopBar> {
   @override
   Widget build(BuildContext context) {
     final tokens = AppTokens.of(context);
-    final showDivider =
-        _scrolledUnder && widget.showBottomBorder && tokens.chromeBorderWidth > 0;
+    final showDivider = _scrolledUnder && widget.showBottomBorder;
+    final borderWidth =
+        tokens.chromeBorderWidth > 0 ? tokens.chromeBorderWidth : tokens.borderWidth;
+    final borderColor =
+        tokens.chromeBorderWidth > 0 ? tokens.borderColor : tokens.dividerColor;
     return AnimatedContainer(
       duration: AppMotion.fast,
       curve: AppMotion.standard,
@@ -198,8 +180,8 @@ class _FluentIntegratedTopBarState extends State<_FluentIntegratedTopBar> {
           border: showDivider
               ? Border(
                   bottom: BorderSide(
-                    color: tokens.borderColor,
-                    width: tokens.chromeBorderWidth,
+                    color: borderColor,
+                    width: borderWidth,
                   ),
                 )
               : null,

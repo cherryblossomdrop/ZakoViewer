@@ -71,7 +71,7 @@ AppTokens _buildAppTokensFromScheme({
     toastRadius: isFluent ? 10.0 : 999.0,
     pillRadius: 999.0,
     iconXs: (14.0 * iScale).roundToDouble(),
-    iconChevron: (15.0 * iScale).roundToDouble(),
+    iconChevron: (18.0 * iScale).roundToDouble(),
     iconSm: (16.0 * iScale).roundToDouble(),
     iconIntermediate: (18.0 * iScale).roundToDouble(),
     iconMd: (20.0 * iScale).roundToDouble(),
@@ -188,6 +188,11 @@ AppTokens _buildAppTokensFromScheme({
     activeIconFgColor: palette.activeIconFgColor,
     activeIconBorderColor: palette.activeIconBorderColor,
     selectedCardFillColor: palette.selectedCardFillColor,
+    glassCardColor: palette.glassCardColor,
+    glassCardBorderColor: palette.glassCardBorderColor,
+    glassCardShadows: palette.glassCardShadows,
+    statusPillBgColor: palette.statusPillBgColor,
+    statusPillBorderColor: palette.statusPillBorderColor,
   );
 }
 
@@ -346,6 +351,11 @@ AppTokens _copyAppTokens(
     activeIconFgColor: source.activeIconFgColor,
     activeIconBorderColor: source.activeIconBorderColor,
     selectedCardFillColor: source.selectedCardFillColor,
+    glassCardColor: source.glassCardColor,
+    glassCardBorderColor: source.glassCardBorderColor,
+    glassCardShadows: source.glassCardShadows,
+    statusPillBgColor: source.statusPillBgColor,
+    statusPillBorderColor: source.statusPillBorderColor,
   );
 }
 
@@ -497,5 +507,12 @@ AppTokens _lerpAppTokens(AppTokens a, ThemeExtension<AppTokens>? other, double t
     activeIconFgColor: c(a.activeIconFgColor, other.activeIconFgColor),
     activeIconBorderColor: c(a.activeIconBorderColor, other.activeIconBorderColor),
     selectedCardFillColor: c(a.selectedCardFillColor, other.selectedCardFillColor),
+    glassCardColor: c(a.glassCardColor, other.glassCardColor),
+    glassCardBorderColor: c(a.glassCardBorderColor, other.glassCardBorderColor),
+    glassCardShadows:
+        BoxShadow.lerpList(a.glassCardShadows, other.glassCardShadows, t) ??
+        const <BoxShadow>[],
+    statusPillBgColor: c(a.statusPillBgColor, other.statusPillBgColor),
+    statusPillBorderColor: c(a.statusPillBorderColor, other.statusPillBorderColor),
   );
 }

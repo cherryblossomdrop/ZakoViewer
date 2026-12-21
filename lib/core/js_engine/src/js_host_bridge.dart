@@ -1,13 +1,13 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
-import 'package:crypto/crypto.dart';
 import 'package:html/parser.dart' as html_parser;
-import 'package:pointycastle/export.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/network/network_api.dart';
 import 'package:zako_viewer/core/webview/webview_api.dart';
 
+import 'js_host_codec.dart';
+import 'js_host_crypto.dart';
+import 'js_host_hls.dart';
 import 'js_network_guard.dart';
 import 'js_output_sanitizer.dart';
 import 'js_plugin_manifest.dart';
@@ -219,9 +219,66 @@ class JsHostCallSession {
       ),
       'crypto.md5' => _handleHash(args, isSha256: false),
       'crypto.sha256' => _handleHash(args, isSha256: true),
+      'crypto.hmacSha256' => _handleHmacSha256(args),
+      'crypto.randomHex' => _handleRandomHex(args),
       'crypto.base64Encode' => _handleBase64Encode(args),
       'crypto.base64Decode' => _handleBase64Decode(args),
       'crypto.aesDecrypt' => _handleAesDecrypt(args),
+      'codec.base64Encode' => _handleCodecSingleText(
+        args,
+        'text',
+        JsHostCodec.base64EncodeText,
+      ),
+      'codec.base64Decode' => _handleCodecSingleText(
+        args,
+        'input',
+        (v) => JsHostCodec.base64DecodeText(
+          v,
+          maxOutputBytes: _policy.maxCodecInputBytes,
+          pluginId: _pluginId,
+        ),
+      ),
+      'codec.base64UrlEncode' => _handleCodecSingleText(
+        args,
+        'text',
+        JsHostCodec.base64UrlEncodeText,
+      ),
+      'codec.base64UrlDecode' => _handleCodecSingleText(
+        args,
+        'input',
+        (v) => JsHostCodec.base64UrlDecodeText(
+          v,
+          maxOutputBytes: _policy.maxCodecInputBytes,
+          pluginId: _pluginId,
+        ),
+      ),
+      'codec.base64ToHex' => _handleCodecSingleText(
+        args,
+        'input',
+        (v) => JsHostCodec.base64ToHex(
+          v,
+          maxOutputBytes: _policy.maxCodecInputBytes,
+          pluginId: _pluginId,
+        ),
+      ),
+      'codec.hexToBase64' => _handleCodecSingleText(
+        args,
+        'hex',
+        (v) => JsHostCodec.hexToBase64(
+          v,
+          maxOutputBytes: _policy.maxCodecInputBytes,
+          pluginId: _pluginId,
+        ),
+      ),
+      'codec.decodeHtmlEntities' => _handleCodecSingleText(
+        args,
+        'html',
+        JsHostCodec.decodeHtmlEntities,
+      ),
+      'codec.parseSetCookies' => _handleCodecParseSetCookies(args),
+      'codec.mergeCookieHeader' => _handleCodecMergeCookieHeader(args),
+      'codec.resolveUrl' => _handleCodecResolveUrl(args),
+      'hls.parseM3u8' => _handleHlsParseM3u8(args),
       'log' => _handleLog(args),
       'kv.get' => _handleKvGet(args),
       'kv.set' => _handleKvSet(args),
@@ -349,8 +406,39 @@ class JsHostCallSession {
       maxBytes: _policy.maxCryptoInputBytes,
       allowEmpty: true,
     );
-    final bytes = utf8.encode(input);
-    return (isSha256 ? sha256 : md5).convert(bytes).toString();
+    return isSha256 ? JsHostCrypto.sha256Hex(input) : JsHostCrypto.md5Hex(input);
+  }
+
+  String _handleHmacSha256(Map<String, Object?> args) {
+    _bumpCryptoQuota();
+    final key = _requireString(
+      args,
+      'key',
+      maxBytes: _policy.maxCryptoInputBytes,
+      allowEmpty: true,
+    );
+    final message = _requireString(
+      args,
+      'message',
+      maxBytes: _policy.maxCryptoInputBytes,
+      allowEmpty: true,
+    );
+    return JsHostCrypto.hmacSha256Hex(key, message);
+  }
+
+  String _handleRandomHex(Map<String, Object?> args) {
+    _bumpCryptoQuota();
+    final rawLen = args['byteLength'];
+    final byteLength = switch (rawLen) {
+      int v => v,
+      num v when v.isFinite && v == v.roundToDouble() => v.toInt(),
+      _ => throw JsSecurityViolationException(
+        '宿主接口缺少整数参数 "byteLength"',
+        code: 'INVALID_HOST_ARG',
+        pluginId: _pluginId,
+      ),
+    };
+    return JsHostCrypto.randomHex(byteLength, pluginId: _pluginId);
   }
 
   String _handleBase64Encode(Map<String, Object?> args) {
@@ -361,7 +449,7 @@ class JsHostCallSession {
       maxBytes: _policy.maxCryptoInputBytes,
       allowEmpty: true,
     );
-    return base64Encode(utf8.encode(input));
+    return JsHostCrypto.base64EncodeText(input);
   }
 
   String _handleBase64Decode(Map<String, Object?> args) {
@@ -372,82 +460,132 @@ class JsHostCallSession {
       maxBytes: _policy.maxCryptoInputBytes * 2,
       allowEmpty: true,
     );
-    final decoded = base64Decode(input.replaceAll(RegExp(r'\s+'), ''));
-    if (decoded.length > _policy.maxCryptoInputBytes) {
-      throw JsSecurityViolationException(
-        'Base64 解码输出超过上限 ${_policy.maxCryptoInputBytes} 字节',
-        code: 'CRYPTO_QUOTA_EXCEEDED',
-        pluginId: _pluginId,
-      );
-    }
-    return utf8.decode(decoded, allowMalformed: true);
+    return JsHostCrypto.base64DecodeText(
+      input,
+      maxOutputBytes: _policy.maxCryptoInputBytes,
+      pluginId: _pluginId,
+    );
   }
 
   String _handleAesDecrypt(Map<String, Object?> args) {
     _bumpCryptoQuota();
-    final cipherB64 = _requireString(
+    final cipherText = _requireString(
       args,
       'cipherBase64',
       maxBytes: _policy.maxCryptoInputBytes * 2,
     );
-    final keyStr = _requireString(args, 'key', maxBytes: 128);
-    final ivStr = args['iv'] is String ? args['iv'] as String : '';
-    final mode = (args['mode'] is String ? args['mode'] as String : 'cbc')
-        .trim()
-        .toLowerCase();
+    final keyStr = _requireString(args, 'key', maxBytes: 256);
+    final ivStr = args['iv'] is String ? args['iv']! as String : '';
+    final mode = args['mode'] is String ? args['mode']! as String : 'cbc';
+    final opts = args['options'] is Map
+        ? args['options']! as Map
+        : const <Object?, Object?>{};
+    String optStr(String name, String fallback) =>
+        opts[name] is String ? opts[name]! as String : fallback;
+    final tagBits = opts['tagLengthBits'] is num
+        ? (opts['tagLengthBits']! as num).toInt()
+        : 128;
 
-    final cipherBytes = base64Decode(cipherB64.replaceAll(RegExp(r'\s+'), ''));
-    if (cipherBytes.length > _policy.maxCryptoInputBytes) {
-      throw JsSecurityViolationException(
-        'AES 密文体积超过上限 ${_policy.maxCryptoInputBytes} 字节',
-        code: 'CRYPTO_QUOTA_EXCEEDED',
-        pluginId: _pluginId,
-      );
-    }
-    final keyBytes = Uint8List.fromList(utf8.encode(keyStr));
-    if (keyBytes.length != 16 && keyBytes.length != 24 && keyBytes.length != 32) {
-      throw JsSecurityViolationException(
-        'AES 密钥长度必须为 16/24/32 字节',
-        code: 'CRYPTO_INVALID_KEY',
-        pluginId: _pluginId,
-      );
-    }
+    return JsHostCrypto.aesDecrypt(
+      cipherText: cipherText,
+      key: keyStr,
+      iv: ivStr,
+      mode: mode,
+      cipherEncoding: optStr('cipherEncoding', 'base64'),
+      keyEncoding: optStr('keyEncoding', 'utf8'),
+      ivEncoding: optStr('ivEncoding', 'utf8'),
+      outputEncoding: optStr('outputEncoding', 'utf8'),
+      aad: optStr('aad', ''),
+      aadEncoding: optStr('aadEncoding', 'utf8'),
+      tagLengthBits: tagBits,
+      maxOutputBytes: _policy.maxCryptoInputBytes,
+      pluginId: _pluginId,
+    );
+  }
 
-    final BlockCipher blockCipher;
-    final PaddedBlockCipherParameters<CipherParameters?, CipherParameters?>
-    params;
-    if (mode == 'ecb') {
-      blockCipher = ECBBlockCipher(AESEngine());
-      params = PaddedBlockCipherParameters<KeyParameter, Null>(
-        KeyParameter(keyBytes),
-        null,
-      );
-    } else if (mode == 'cbc') {
-      final ivBytes = Uint8List.fromList(utf8.encode(ivStr));
-      if (ivBytes.length != 16) {
-        throw JsSecurityViolationException(
-          'AES-CBC IV 长度必须为 16 字节',
-          code: 'CRYPTO_INVALID_IV',
-          pluginId: _pluginId,
-        );
-      }
-      blockCipher = CBCBlockCipher(AESEngine());
-      params = PaddedBlockCipherParameters<ParametersWithIV<KeyParameter>, Null>(
-        ParametersWithIV<KeyParameter>(KeyParameter(keyBytes), ivBytes),
-        null,
-      );
-    } else {
-      throw JsSecurityViolationException(
-        '不支持的 AES 模式: "$mode"',
-        code: 'CRYPTO_UNSUPPORTED_MODE',
-        pluginId: _pluginId,
-      );
-    }
+  String _handleCodecSingleText(
+    Map<String, Object?> args,
+    String key,
+    String Function(String value) transform,
+  ) {
+    _quota.consumeCodec();
+    final value = _requireString(
+      args,
+      key,
+      maxBytes: _policy.maxCodecInputBytes,
+      allowEmpty: true,
+    );
+    return transform(value);
+  }
 
-    final padded = PaddedBlockCipherImpl(PKCS7Padding(), blockCipher);
-    padded.init(false, params);
-    final plainBytes = padded.process(Uint8List.fromList(cipherBytes));
-    return utf8.decode(plainBytes);
+  Map<String, String> _handleCodecParseSetCookies(Map<String, Object?> args) {
+    _quota.consumeCodec();
+    final header = _requireString(
+      args,
+      'setCookieHeader',
+      maxBytes: _policy.maxCodecInputBytes,
+      allowEmpty: true,
+    );
+    return JsHostCodec.parseSetCookies(header);
+  }
+
+  String _handleCodecMergeCookieHeader(Map<String, Object?> args) {
+    _quota.consumeCodec();
+    final existing = _requireString(
+      args,
+      'existingCookie',
+      maxBytes: _policy.maxCodecInputBytes,
+      allowEmpty: true,
+    );
+    final incoming = _requireString(
+      args,
+      'setCookieHeader',
+      maxBytes: _policy.maxCodecInputBytes,
+      allowEmpty: true,
+    );
+    return JsHostCodec.mergeCookieHeader(existing, incoming);
+  }
+
+  String _handleCodecResolveUrl(Map<String, Object?> args) {
+    _quota.consumeCodec();
+    final baseUrl = _requireString(
+      args,
+      'baseUrl',
+      maxBytes: 4096,
+      allowEmpty: true,
+    );
+    final relativeUrl = _requireString(
+      args,
+      'relativeUrl',
+      maxBytes: 4096,
+      allowEmpty: true,
+    );
+    return JsHostCodec.resolveUrl(baseUrl, relativeUrl);
+  }
+
+  Map<String, Object?> _handleHlsParseM3u8(Map<String, Object?> args) {
+    _quota.consumeHls();
+    final content = _requireString(
+      args,
+      'content',
+      maxBytes: _policy.maxHlsInputBytes,
+      allowEmpty: true,
+    );
+    final baseUrl = _requireString(
+      args,
+      'baseUrl',
+      maxBytes: 4096,
+      allowEmpty: true,
+    );
+    final rawDuration = args['durationSec'];
+    final durationHint = rawDuration is num && rawDuration.isFinite && rawDuration > 0
+        ? rawDuration.toDouble()
+        : null;
+    return JsHostHls.parseM3u8(
+      content,
+      baseUrl,
+      durationSecHint: durationHint,
+    ).toJson();
   }
 
   void _bumpCryptoQuota() => _quota.consumeCrypto();

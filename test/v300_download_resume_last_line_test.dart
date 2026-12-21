@@ -129,6 +129,7 @@ class _ScriptedDownloader extends MultiNodeDownloader {
     required String videoId, required String title, required List<String> cdnUrls,
     required File outputFile, int threadCount = 16, String sourceId = '',
     Map<String, String> headers = const {}, int minSplitBytes = 2 * 1024 * 1024,
+    String targetQuality = '', int? durationSeconds, int initialEstimatedBytes = 0,
     void Function(int optimalThreads)? onOptimalThreadsDetected,
     required void Function(int, int, int, int) onProgress,
     required void Function(File) onComplete, required void Function(Object) onError,

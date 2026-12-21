@@ -58,6 +58,8 @@ class HlsStreamDownloader {
     required bool Function() isCancelled,
     required DownloaderProgressCallback onProgress,
     int initialEstimatedBytes = 0,
+    String targetQuality = '',
+    int? durationSeconds,
   }) async {
     final safeOutput = resolveSafeDownloadFile(outputFile, videoId: videoId);
     final tmpDir = resolveHlsTempDirectory(safeOutput, videoId: videoId);
@@ -77,6 +79,7 @@ class HlsStreamDownloader {
         playlistUrl: playlistUrl,
         headers: headers,
         cancelToken: sessionToken,
+        targetQuality: targetQuality,
       );
       if (isEffectivelyCancelled()) return 0;
 
@@ -169,8 +172,20 @@ class HlsStreamDownloader {
 
       final watch = Stopwatch()..start();
       final speedMeter = DownloadSpeedMeter();
+      final double effectiveDurationSec = plan.totalDurationSec > 0
+          ? plan.totalDurationSec
+          : (durationSeconds != null && durationSeconds > 0
+                ? durationSeconds.toDouble()
+                : 0.0);
+      final int derivedEstimateBytes =
+          (initialEstimatedBytes <= 0 &&
+              (resolvedMedia.variantBandwidth ?? 0) > 0 &&
+              effectiveDurationSec > 0)
+          ? ((resolvedMedia.variantBandwidth! * effectiveDurationSec) / 8.0)
+                .round()
+          : initialEstimatedBytes;
       final totalEstimator = HlsTotalBytesEstimator(
-        initialEstimateBytes: initialEstimatedBytes,
+        initialEstimateBytes: derivedEstimateBytes,
       );
       final reportIntervalMs = math.max(100, progressReportInterval.inMilliseconds);
       var lastReportMs = -reportIntervalMs;
@@ -331,20 +346,33 @@ class HlsStreamDownloader {
     }
   }
 
-  Future<({String url, String body})> _resolveMediaPlaylist({
+  Future<({String url, String body, int? variantBandwidth})> _resolveMediaPlaylist({
     required String playlistUrl,
     required Map<String, String> headers,
     required CancelToken cancelToken,
+    String targetQuality = '',
   }) async {
     var currentUrl = playlistUrl;
+    int? selectedBandwidth;
     for (var depth = 0; depth < 3; depth++) {
       final fetched = await _fetchPlaylistText(currentUrl, headers: headers, cancelToken: cancelToken);
-      if (!fetched.body.contains('#EXT-X-STREAM-INF')) return fetched;
-      final variant = HlsPlaylistParser.selectBestVariantUrl(fetched.url, fetched.body);
+      if (!fetched.body.contains('#EXT-X-STREAM-INF')) {
+        return (
+          url: fetched.url,
+          body: fetched.body,
+          variantBandwidth: selectedBandwidth,
+        );
+      }
+      final variant = HlsPlaylistParser.selectVariantForQuality(
+        fetched.url,
+        fetched.body,
+        targetQuality: targetQuality,
+      );
       if (variant == null) {
         throw const InvalidDownloadContentException('HLS 主列表无可用线路', detail: 'No variant URL found in master playlist');
       }
-      currentUrl = variant;
+      if (variant.bandwidth > 0) selectedBandwidth = variant.bandwidth;
+      currentUrl = variant.url;
     }
     throw const InvalidDownloadContentException('HLS 重定向层级过深', detail: 'Exceeded master playlist depth');
   }

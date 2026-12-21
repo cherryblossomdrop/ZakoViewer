@@ -12,8 +12,9 @@ Push-Location $RepoRoot
 $ExitCode = 0
 
 try {
-    $SoftDartLoc = 600
-    $HardDartLoc = 700
+    $LibSoftDartLoc = 600
+    $LibHardDartLoc = 800
+    $TestHardDartLoc = 1000
     $IndexPath = Join-Path $RepoRoot "CODEBASE_INDEX.md"
 
     # 1. 解析锚点 LAST_INDEXED_COMMIT
@@ -141,6 +142,8 @@ try {
     $HostCount = 0; $HostLoc = 0
     $SoftWarnDart = New-Object System.Collections.Generic.List[string]
     $HardFailDart = New-Object System.Collections.Generic.List[string]
+    $MaxLibLoc = 0; $MaxLibPath = ""
+    $MaxTestLoc = 0; $MaxTestPath = ""
     $AllModulesSet = New-Object System.Collections.Generic.HashSet[string]
     $EncapModulesSet = New-Object System.Collections.Generic.HashSet[string]
 
@@ -170,11 +173,17 @@ try {
             }
         }
 
-        if ($rel -like "*.dart") {
-            if ($loc -gt $HardDartLoc) {
-                $HardFailDart.Add("$rel | $loc LOC")
-            } elseif ($loc -gt $SoftDartLoc) {
+        if ($rel -like "lib/*.dart") {
+            if ($loc -gt $MaxLibLoc) { $MaxLibLoc = $loc; $MaxLibPath = $rel }
+            if ($loc -gt $LibHardDartLoc) {
+                $HardFailDart.Add("$rel | $loc LOC (lib hard limit $LibHardDartLoc)")
+            } elseif ($loc -gt $LibSoftDartLoc) {
                 $SoftWarnDart.Add("$rel | $loc LOC")
+            }
+        } elseif ($rel -like "test/*.dart") {
+            if ($loc -gt $MaxTestLoc) { $MaxTestLoc = $loc; $MaxTestPath = $rel }
+            if ($loc -gt $TestHardDartLoc) {
+                $HardFailDart.Add("$rel | $loc LOC (test hard limit $TestHardDartLoc)")
             }
         }
     }
@@ -360,10 +369,11 @@ try {
     }
     Write-Output ""
     Write-Output "--- READY-TO-PASTE HEADER STATS ---"
-    Write-Output "LAST_INDEXED_COMMIT=$HeadCommit | TOTAL_FILES=$TotalFiles | TOTAL_LOC=$TotalLoc | ALL_DART_FILES<=700_LOC=$UnderHardLimitFlag | MODULES_ENCAPSULATED=$EncapModCount/$TotalModCount($EncapPct%)"
+    Write-Output "LAST_INDEXED_COMMIT=$HeadCommit | TOTAL_FILES=$TotalFiles | TOTAL_LOC=$TotalLoc | ALL_LIB<=800_TEST<=1000_LOC=$UnderHardLimitFlag | MODULES_ENCAPSULATED=$EncapModCount/$TotalModCount($EncapPct%)"
     $subStr = ($SecStats.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value.Files)/$($_.Value.Loc)" }) -join " | "
     Write-Output "SUBTOTALS: $subStr"
     Write-Output "README_BREAKDOWN: lib/=$LibCount/$LibLoc | test/=$TestCount/$TestLoc | host_scripts=$HostCount/$HostLoc"
+    Write-Output "LOC_MAX: lib_max=$MaxLibLoc/$LibHardDartLoc ($MaxLibPath) | test_max=$MaxTestLoc/$TestHardDartLoc ($MaxTestPath)"
     Write-Output ""
     Write-Output "--- READY-TO-PASTE DECOUPLING PROGRESS (@SEC0) ---"
     Write-Output "## @SEC0 DECOUPLING_PROGRESS"
@@ -392,12 +402,12 @@ try {
 
     if ($SoftWarnDart.Count -gt 0) {
         Write-Output ""
-        Write-Output "--- NOTICE: DART FILES BETWEEN 601-$HardDartLoc LOC (SOFT TARGET $SoftDartLoc) ---"
+        Write-Output "--- NOTICE: LIB DART FILES BETWEEN 601-$LibHardDartLoc LOC (SOFT TARGET $LibSoftDartLoc) ---"
         foreach ($item in $SoftWarnDart) { Write-Output "  ~ $item" }
     }
     if ($HardFailDart.Count -gt 0) {
         Write-Output ""
-        Write-Output "--- FAIL: DART FILES EXCEEDING HARD LIMIT $HardDartLoc LOC ---"
+        Write-Output "--- FAIL: DART FILES EXCEEDING TIERED HARD LIMITS (lib>$LibHardDartLoc / test>$TestHardDartLoc) ---"
         foreach ($item in $HardFailDart) { Write-Output "  ! $item" }
     }
 

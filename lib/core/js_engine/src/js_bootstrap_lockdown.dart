@@ -187,19 +187,79 @@ String buildJsBootstrapLockdownScript({
       sha256: function (input) {
         return _sendHost("crypto.sha256", { input: input });
       },
+      hmacSha256: function (key, message) {
+        return _sendHost("crypto.hmacSha256", { key: key, message: message });
+      },
+      randomHex: function (byteLength) {
+        return _sendHost("crypto.randomHex", { byteLength: byteLength });
+      },
       base64Encode: function (input) {
         return _sendHost("crypto.base64Encode", { input: input });
       },
       base64Decode: function (input) {
         return _sendHost("crypto.base64Decode", { input: input });
       },
-      aesDecrypt: function (cipherBase64, key, iv, mode) {
-        return _sendHost("crypto.aesDecrypt", {
+      aesDecrypt: function (cipherBase64, key, iv, mode, options) {
+        const payload = {
           cipherBase64: cipherBase64,
           key: key,
           iv: iv === undefined ? "" : iv,
           mode: mode === undefined ? "cbc" : mode
+        };
+        if (options && typeof options === "object") {
+          payload.options = options;
+        }
+        return _sendHost("crypto.aesDecrypt", payload);
+      }
+    }),
+    codec: _freeze({
+      base64Encode: function (text) {
+        return _sendHost("codec.base64Encode", { text: text });
+      },
+      base64Decode: function (input) {
+        return _sendHost("codec.base64Decode", { input: input });
+      },
+      base64UrlEncode: function (text) {
+        return _sendHost("codec.base64UrlEncode", { text: text });
+      },
+      base64UrlDecode: function (input) {
+        return _sendHost("codec.base64UrlDecode", { input: input });
+      },
+      base64ToHex: function (input) {
+        return _sendHost("codec.base64ToHex", { input: input });
+      },
+      hexToBase64: function (hex) {
+        return _sendHost("codec.hexToBase64", { hex: hex });
+      },
+      decodeHtmlEntities: function (html) {
+        return _sendHost("codec.decodeHtmlEntities", { html: html });
+      },
+      parseSetCookies: function (setCookieHeader) {
+        return _sendHost("codec.parseSetCookies", { setCookieHeader: setCookieHeader });
+      },
+      mergeCookieHeader: function (existingCookie, setCookieHeader) {
+        return _sendHost("codec.mergeCookieHeader", {
+          existingCookie: existingCookie === undefined ? "" : existingCookie,
+          setCookieHeader: setCookieHeader === undefined ? "" : setCookieHeader
         });
+      },
+      resolveUrl: function (baseUrl, relativeUrl) {
+        return _sendHost("codec.resolveUrl", {
+          baseUrl: baseUrl === undefined ? "" : baseUrl,
+          relativeUrl: relativeUrl === undefined ? "" : relativeUrl
+        });
+      }
+    }),
+    hls: _freeze({
+      parseM3u8: function (content, baseUrl, durationSec) {
+        const payload = {
+          content: content,
+          baseUrl: baseUrl === undefined ? "" : baseUrl
+        };
+        if (typeof durationSec === "number") {
+          payload.durationSec = durationSec;
+        }
+        return _sendHost("hls.parseM3u8", payload);
       }
     }),
     log: function (level, msg) {

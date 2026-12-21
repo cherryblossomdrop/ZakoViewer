@@ -331,6 +331,8 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
           videoId: task.videoId, title: task.title, cdnUrls: effectiveUrls,
           outputFile: outputFile, threadCount: settings.downloadThreads.clamp(1, 32),
           sourceId: effectiveSourceId, headers: attemptHeaders,
+          targetQuality: task.quality, durationSeconds: durationHint,
+          initialEstimatedBytes: task.totalBytes > 0 ? task.totalBytes : 0,
           onOptimalThreadsDetected: (optimal) {
             if (!ref.mounted || _launchEpochs[task.videoId] != epoch) return;
             ref.read(settingsProvider.notifier).recordOptimalDownloadThreads(effectiveSourceId, optimal);

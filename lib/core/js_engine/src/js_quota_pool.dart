@@ -90,6 +90,8 @@ class JsHostQuotaPool {
   final _RefCountedQuota _httpQuota = _RefCountedQuota();
   final _RefCountedQuota _htmlQuota = _RefCountedQuota();
   final _RefCountedQuota _cryptoQuota = _RefCountedQuota();
+  final _RefCountedQuota _codecQuota = _RefCountedQuota();
+  final _RefCountedQuota _hlsQuota = _RefCountedQuota();
   final _RefCountedQuota _logQuota = _RefCountedQuota();
   String _pooledClearanceUa = '';
   Set<String> _pooledClearanceDomains = const {};
@@ -106,6 +108,8 @@ class JsHostQuotaPool {
     _httpQuota.enter(policy.maxHttpRequestsPerCall);
     _htmlQuota.enter(policy.maxHtmlCallsPerInvoke);
     _cryptoQuota.enter(policy.maxCryptoCallsPerInvoke);
+    _codecQuota.enter(policy.maxCodecCallsPerInvoke);
+    _hlsQuota.enter(policy.maxHlsCallsPerInvoke);
     _logQuota.enter(policy.maxLogCallsPerInvoke);
   }
 
@@ -135,6 +139,8 @@ class JsHostQuotaPool {
     _httpQuota.exit(_inFlight, policy.maxHttpRequestsPerCall);
     _htmlQuota.exit(_inFlight, policy.maxHtmlCallsPerInvoke);
     _cryptoQuota.exit(_inFlight, policy.maxCryptoCallsPerInvoke);
+    _codecQuota.exit(_inFlight, policy.maxCodecCallsPerInvoke);
+    _hlsQuota.exit(_inFlight, policy.maxHlsCallsPerInvoke);
     _logQuota.exit(_inFlight, policy.maxLogCallsPerInvoke);
     if (_inFlight == 0) {
       _pooledClearanceUa = '';
@@ -153,6 +159,8 @@ class JsHostQuotaPool {
     _httpQuota.reset();
     _htmlQuota.reset();
     _cryptoQuota.reset();
+    _codecQuota.reset();
+    _hlsQuota.reset();
     _logQuota.reset();
     _pooledClearanceUa = '';
     _pooledClearanceDomains = const {};
@@ -173,6 +181,18 @@ class JsHostQuotaPool {
   void consumeCrypto() => _cryptoQuota.consume(
     code: 'CRYPTO_QUOTA_EXCEEDED',
     message: '单次调用加解密次数超过上限 ${policy.maxCryptoCallsPerInvoke}',
+    pluginId: pluginId,
+  );
+
+  void consumeCodec() => _codecQuota.consume(
+    code: 'CODEC_QUOTA_EXCEEDED',
+    message: '单次调用编解码工具次数超过上限 ${policy.maxCodecCallsPerInvoke}',
+    pluginId: pluginId,
+  );
+
+  void consumeHls() => _hlsQuota.consume(
+    code: 'HLS_QUOTA_EXCEEDED',
+    message: '单次调用 HLS 解析次数超过上限 ${policy.maxHlsCallsPerInvoke}',
     pluginId: pluginId,
   );
 

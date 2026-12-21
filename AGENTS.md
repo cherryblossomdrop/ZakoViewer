@@ -1,6 +1,6 @@
 # ZakoViewer 项目专属架构与业务红线
 
-> **规则继承**：本项目严格继承全局 `GEMINI.md`、`~/.gemini/rules/ui-design.md` 与 `~/.gemini/rules/flutter.md`（通用工程纪律、索引优先三级按需读取、Design Token 零硬编码、GPU 亚克力约束、`Isolate` 并发、职责优先与 600/700 双档文件体量、触及即收敛单模块封口 SOP 及平台抽象原则均直接生效，此处不重复）。本文件仅定义 **ZakoViewer** 专属技术栈、架构契约与业务红线。
+> **规则继承**：本项目严格继承全局 `GEMINI.md`、`~/.gemini/rules/ui-design.md` 与 `~/.gemini/rules/flutter.md`（通用工程纪律、索引优先三级按需读取、Design Token 零硬编码、GPU 亚克力约束、`Isolate` 并发、职责优先与分层文件体量门禁：`lib/` 600 软提醒 / 800 硬上限、`test/` 1000 硬上限，触及即收敛单模块封口 SOP 及平台抽象原则均直接生效，此处不重复）。本文件仅定义 **ZakoViewer** 专属技术栈、架构契约与业务红线。
 >
 > **旧源码对照策略**：`main` 分支保留原版 Kotlin 源码与旧版 `CODEBASE_INDEX.md` 作为权威业务逻辑对照表。任何阶段查阅旧逻辑时，统一通过 `git show main:<path>` 只读查看，严禁修改或破坏 `main` 分支。
 
@@ -87,14 +87,14 @@
 
 - **应用标识与版本基线**：
   - Android `applicationId` 固定为 `moe.zako.viewer`，应用显示名固定为 `ZakoViewer`（严禁使用 `com.example`）。
-  - 跨平台插件化架构已定版至 **`3.0.0+100`** 纯插件宿主基线（彻底物理剥离全部历史内置视频源，仅保留通用空壳播放器 + 零信任 QuickJS-NG 插件生态）。
+  - 跨平台插件化架构已推进至 **`3.1.0+102`**（契约 `v3.1.0-sdk.1`，`apiVersion: 1`）纯插件宿主基线（彻底物理剥离全部历史内置视频源，仅保留通用空壳播放器 + 零信任 QuickJS-NG 插件生态）。
 - **索引增量实测同步（严禁全量读码）**：每次增删改源码文件后，先运行 `scripts/index_delta.ps1 -SyncLoc` 获取自 `LAST_INDEXED_COMMIT` 起的增量变更清单（`A`/`M`/`D`/`R`）、全盘对账、实测行数同步与 5 分区统计，仅读取变更文件局部更新 `CODEBASE_INDEX.md` 并刷新顶部统计与 `LAST_INDEXED_COMMIT`（严禁读取未变更源码文件）；更新索引后必须通过 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/index_delta.ps1 -Verify` 返回 `0`。
 - **单架构精准裁剪与包体控制**：拒绝塞入多套 CPU 架构库的肥胖通用包；除非后续用户明确指令针对特定架构独立分包，默认严格按目标平台单架构最小化打包，且**双端最终交付产物统一收口输出至项目根目录 `dist/` 下**（严禁将产物保留在 `build/app/outputs/flutter-apk/` 等中间编译目录）：
   - **Android 构建产物**：严格锁定 `arm64-v8a` 单一 ABI（通过 `--target-platform android-arm64` 与 Gradle `jniLibs.excludes` 双重剔除 `armeabi-v7a`、`armeabi`、`x86`、`x86_64`、`riscv64`），统一移动输出至 `dist/ZakoViewer-<versionName>-arm64-v8a-<buildType>.apk`，并清空 `build/app/outputs/flutter-apk/` 与 `build/app/outputs/apk/` 下的中间 `.apk` / `.sha1` 文件；本地 Gradle 子构建严禁附加 `--no-daemon`。
   - **Windows 构建产物**：严格锁定 64 位 `x86_64` 单一架构（64 位原生进程无需且无法加载 32 位 `x86` DLL，严禁打入 `arm64`、`x86` 32 位库及 `.pdb`/`.lib`/`.exp` 调试符号冗余），采用绿色便携 ZIP 分发，通过 `scripts/` 下打包脚本动态读取 `pubspec.yaml` 版本号并统一输出至 `dist/ZakoViewer-<versionName>-windows-x86_64-<buildType>-portable.zip`，且显式排除开发调试期生成的 `./data/{db,cache,logs,config}` 运行时目录。
 - **双端编译与产物目录汇报**：每次完成代码修改与编译后，必须同步编译 **Windows** 与 **Android** 双平台产物并统一收口至 `dist/` 目录，在最终回复中明确告知产物目录及完整文件路径。
 - **每窗门禁全绿自动本地存档**：每轮任务在全部四道门禁（`dart scripts/check_imports.dart --check-loc --progress`、`flutter analyze`、`flutter test`、`powershell -NoProfile -ExecutionPolicy Bypass -File scripts/index_delta.ps1 -Verify`）通过并核对 `git status --short` 无多余临时文件后，必须自动执行一次语义清晰的本地 `git commit` 存档；未经用户明确指令，严禁执行 `git push` 或创建发版 Tag。
-- **架构门禁自动强校验**：`scripts/check_imports.dart`（伴生 `scripts/check_imports_arch.dart`）除检查 29/29 `*_api.dart` 封口、`show` 白名单与禁跨 `src/` 外，已升级硬拦截模块级 Tarjan 0 循环依赖、层级方向与 `core -> data` 棘轮锁、`features`/`shared` 底层库（`dio`/`drift`/`sqlite3`/`media_kit*`/`dart:io`/`Platform.`）渗漏、全仓历史禁词扫描（`forbidden_terms`）及全仓门面 0 死导出。
+- **架构门禁自动强校验**：`scripts/check_imports.dart`（伴生 `scripts/check_imports_arch.dart`）除检查 29/29 `*_api.dart` 封口、`show` 白名单与禁跨 `src/` 外，已升级硬拦截模块级 Tarjan 0 循环依赖、层级方向与 `core -> data` 棘轮锁、`features`/`shared` 底层库（`dio`/`drift`/`sqlite3`/`media_kit*`/`dart:io`/`Platform.`）渗漏、全仓历史禁词扫描（`forbidden_terms`）、全仓门面 0 死导出，以及分层 LOC 门禁（`lib/` >600 软提醒 / >800 硬阻断，`test/` >1000 硬阻断）。
 - **本地验收与发布守卫**：未完成本阶段验收并获得用户明确确认前，严禁自动执行 `git push` 或创建发版 Tag；严禁提交任何敏感凭证（`keystore.properties`、`*.jks`、`*.keystore`、`local.properties`）。
 
 ### 测试防卡死铁律

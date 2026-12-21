@@ -6,6 +6,7 @@ export 'src/active_content_source.dart'
         activeContentSourceKindProvider,
         activeContentSourceProvider,
         enabledContentSourcesProvider;
+export 'src/hls_master_m3u8_helper.dart' show expandMasterM3u8IfNeeded;
 export 'src/msn/msn_news_models.dart'
     show MsnNewsArticle, kMsnCategories, kSeedMsnNewsArticles;
 export 'src/plugin/file_js_plugin_kv_store.dart' show FileJsPluginKvStore;

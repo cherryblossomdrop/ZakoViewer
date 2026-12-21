@@ -116,6 +116,9 @@ class MultiNodeDownloader {
     String sourceId = '',
     Map<String, String> headers = const {},
     int minSplitBytes = DownloadWorkStealer.defaultMinSplitBytes,
+    String targetQuality = '',
+    int? durationSeconds,
+    int initialEstimatedBytes = 0,
     void Function(int optimalThreads)? onOptimalThreadsDetected,
     required DownloaderProgressCallback onProgress,
     required DownloaderCompleteCallback onComplete,
@@ -164,6 +167,8 @@ class MultiNodeDownloader {
           videoId: videoId, playlistUrl: validUrls.first, outputFile: safeOutput, partFile: partFile,
           headers: safeHeaders, threadCount: threadCount, cancelToken: control.cancelToken,
           isCancelled: () => control.isPaused || control.cancelToken.isCancelled, onProgress: onProgress,
+          targetQuality: targetQuality, durationSeconds: durationSeconds,
+          initialEstimatedBytes: initialEstimatedBytes,
         );
         if (!control.isPaused && !control.cancelToken.isCancelled) {
           onOptimalThreadsDetected?.call(threadCount.clamp(1, HlsStreamDownloader.defaultMaxWorkers));
@@ -179,6 +184,8 @@ class MultiNodeDownloader {
           dio: activeDio, videoId: videoId, url: validUrls.first, outputFile: safeOutput,
           partFile: partFile, expectedTotal: probe.totalLength, headers: safeHeaders,
           threadCount: threadCount, control: control, onProgress: onProgress,
+          targetQuality: targetQuality, durationSeconds: durationSeconds,
+          initialEstimatedBytes: initialEstimatedBytes,
         );
         if (!control.isPaused && !control.cancelToken.isCancelled) {
           onOptimalThreadsDetected?.call(1);
@@ -496,6 +503,7 @@ class MultiNodeDownloader {
     required File partFile, required int expectedTotal, required Map<String, String> headers,
     required int threadCount, required _ActiveDownloadControl control,
     required DownloaderProgressCallback onProgress,
+    String targetQuality = '', int? durationSeconds, int initialEstimatedBytes = 0,
   }) async {
     final res = await _securityGuard.sendGuarded<ResponseBody>(
       dio: dio, method: 'GET', url: url, responseType: ResponseType.stream,
@@ -512,6 +520,8 @@ class MultiNodeDownloader {
         videoId: videoId, playlistUrl: res.finalUrl.toString(), outputFile: outputFile, partFile: partFile,
         headers: headers, threadCount: threadCount, cancelToken: control.cancelToken,
         isCancelled: () => control.isPaused || control.cancelToken.isCancelled, onProgress: onProgress,
+        targetQuality: targetQuality, durationSeconds: durationSeconds,
+        initialEstimatedBytes: initialEstimatedBytes,
       );
       return;
     }

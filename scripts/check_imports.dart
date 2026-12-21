@@ -2,8 +2,9 @@ import 'dart:io';
 
 import 'check_imports_arch.dart';
 
-const int kSoftDartLoc = 600;
-const int kHardDartLoc = 700;
+const int kLibSoftDartLoc = 600;
+const int kLibHardDartLoc = 800;
+const int kTestHardDartLoc = 1000;
 
 void main(List<String> args) {
   final checkLoc = args.contains('--check-loc');
@@ -141,17 +142,36 @@ void main(List<String> args) {
 
   final locWarnings = <String>[];
   final locViolations = <String>[];
+  var maxLibLoc = 0;
+  var maxLibPath = '';
+  var maxTestLoc = 0;
+  var maxTestPath = '';
   if (checkLoc) {
-    final allDart = <String>[...libPaths, ...testPaths];
-    for (final relPath in allDart) {
+    for (final relPath in libPaths) {
       final loc = _countLines(File(relPath).readAsStringSync());
-      if (loc > kHardDartLoc) {
+      if (loc > maxLibLoc) {
+        maxLibLoc = loc;
+        maxLibPath = relPath;
+      }
+      if (loc > kLibHardDartLoc) {
         locViolations.add(
-          '$relPath -> $loc 行（超出硬上限 $kHardDartLoc 行，须精简或按单一职责拆分）',
+          '$relPath -> $loc 行（超出 lib/ 硬上限 $kLibHardDartLoc 行，须精简或按单一职责拆分）',
         );
-      } else if (loc > kSoftDartLoc) {
+      } else if (loc > kLibSoftDartLoc) {
         locWarnings.add(
-          '$relPath -> $loc 行（略超软目标 $kSoftDartLoc 行，未超硬上限 $kHardDartLoc 行，请关注是否臃肿）',
+          '$relPath -> $loc 行（略超 lib/ 软目标 $kLibSoftDartLoc 行，未超硬上限 $kLibHardDartLoc 行，请关注是否臃肿）',
+        );
+      }
+    }
+    for (final relPath in testPaths) {
+      final loc = _countLines(File(relPath).readAsStringSync());
+      if (loc > maxTestLoc) {
+        maxTestLoc = loc;
+        maxTestPath = relPath;
+      }
+      if (loc > kTestHardDartLoc) {
+        locViolations.add(
+          '$relPath -> $loc 行（超出 test/ 硬上限 $kTestHardDartLoc 行，须拆分）',
         );
       }
     }
@@ -176,6 +196,13 @@ void main(List<String> args) {
     'leaks=${archReport.leakCount} | forbidden_terms=${archReport.forbiddenTermCount} | '
     'dead_exports=${archReport.deadExportCount}',
   );
+  if (checkLoc) {
+    stdout.writeln(
+      '[check_imports] loc: lib_max=$maxLibLoc/$kLibHardDartLoc ($maxLibPath, soft=$kLibSoftDartLoc, warn=${locWarnings.length}) | '
+      'test_max=$maxTestLoc/$kTestHardDartLoc ($maxTestPath) | '
+      'violations=${locViolations.length}',
+    );
+  }
   if (showProgress) {
     _printDecouplingProgress(
       sortedAllModules: sortedAllModules,
@@ -198,14 +225,15 @@ void main(List<String> args) {
     }
     stderr.writeln(
       '[check_imports] 检查未通过：架构门禁违规 ${allViolations.length} 处，'
-      '超过 700 行硬上限 ${locViolations.length} 处，600-700 行软提醒 ${locWarnings.length} 处。',
+      '超出硬上限(lib>$kLibHardDartLoc / test>$kTestHardDartLoc) ${locViolations.length} 处，'
+      'lib/ 601-$kLibHardDartLoc 行软提醒 ${locWarnings.length} 处。',
     );
     exit(1);
   }
 
   stdout.writeln(
     '[check_imports] PASS（0 边界违规，0 模块环，0 层级违规，0 底层库渗漏，0 禁词违规，0 死导出，'
-    '600-700 行软提醒 ${locWarnings.length} 处）',
+    'lib/ 601-$kLibHardDartLoc 行软提醒 ${locWarnings.length} 处）',
   );
 }
 

@@ -89,6 +89,7 @@ class PlaybackSourceCoordinator {
     this.onCandidateCountObserved,
     this.onCandidateNamesObserved,
     this.onLog,
+    this.probeDio,
     @visibleForTesting this.allowLoopbackForTest = false,
   });
 
@@ -102,6 +103,7 @@ class PlaybackSourceCoordinator {
   final void Function(int count)? onCandidateCountObserved;
   final void Function(String sourceId, List<String> names)? onCandidateNamesObserved;
   final void Function(ZakoLogLevel level, String tag, String message)? onLog;
+  final Dio? probeDio;
   final bool allowLoopbackForTest;
 
   /// Returns the stream line resolver associated with [sourceId], if any.
@@ -248,11 +250,27 @@ class PlaybackSourceCoordinator {
       ...defaultHeaders,
       ...selectedNode.headers,
     });
+    final expanded = (probeDio != null && isHlsStreamUrl(selectedNode.url))
+        ? await expandMasterM3u8IfNeeded(
+            resolved: ResolvedStreamResult(
+              url: selectedNode.url,
+              headers: headers,
+            ),
+            dio: probeDio,
+            headers: headers,
+            durationSeconds: hintDurationSeconds,
+            cancelToken: cancelToken,
+            allowLoopbackForTest: allowLoopbackForTest,
+          )
+        : null;
 
     return _finalizeOnlineSource(
       videoId: videoId, selectedNode: selectedNode, orderedUrls: orderedUrls,
       headers: headers, shouldUseProxy: preferProxyBySetting,
       proxyReason: baseProxyReason, allowAutoHlsProxy: allowAutoHlsProxy,
+      qualities: expanded?.qualities ?? const [],
+      capabilities: expanded?.capabilities ?? const StreamLineCapabilities(),
+      estimatedBytes: expanded?.estimatedBytes,
     );
   }
 
@@ -411,13 +429,28 @@ class PlaybackSourceCoordinator {
               isDirectMediaUrl(other.url))
             other.url,
       ];
+      final cachedDur = resolver.lookupCachedDurationSeconds(won.line.url);
+      final effectiveDurationSec = (cachedDur != null && cachedDur > 0)
+          ? cachedDur.round()
+          : durationSeconds;
+      final expanded = await expandMasterM3u8IfNeeded(
+        resolved: won.resolved.copyWith(
+          url: safeResolvedUrl,
+          headers: safeHeaders,
+        ),
+        dio: probeDio,
+        headers: safeHeaders,
+        durationSeconds: effectiveDurationSec,
+        cancelToken: cancelToken,
+        allowLoopbackForTest: allowLoopbackForTest,
+      );
       return _finalizeOnlineSource(
         videoId: videoId, selectedNode: selectedNode, orderedUrls: orderedUrls,
         headers: safeHeaders, shouldUseProxy: shouldUseProxy, proxyReason: proxyReason,
         allowAutoHlsProxy: allowAutoHlsProxy,
-        resolvedDurationSeconds: resolver.lookupCachedDurationSeconds(won.line.url),
-        qualities: won.resolved.qualities, capabilities: won.resolved.capabilities,
-        estimatedBytes: won.resolved.estimatedBytes,
+        resolvedDurationSeconds: cachedDur,
+        qualities: expanded.qualities, capabilities: expanded.capabilities,
+        estimatedBytes: expanded.estimatedBytes,
       );
     }
     return null;
@@ -596,5 +629,6 @@ final playbackSourceCoordinatorProvider = Provider<PlaybackSourceCoordinator>((
         .recordLines(sourceId, names),
     onLog: (level, tag, message) =>
         ref.read(logsProvider.notifier).appendLog(level.label, tag, message),
+    probeDio: ref.read(networkClientsProvider).speedTestDio,
   );
 });

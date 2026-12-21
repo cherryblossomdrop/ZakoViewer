@@ -1,12 +1,12 @@
-# ZakoViewer v3.0.1 JS 插件 SDK 契约手册
+# ZakoViewer v3.1.0 JS 插件 SDK 契约手册
 
-- **契约版本**：`v3.0.1-sdk.1`
-- **适用宿主版本**：`ZakoViewer v3.0.1+101`
+- **契约版本**：`v3.1.0-sdk.1`
+- **适用宿主版本**：`ZakoViewer v3.1.0+102`
 - **最后更新日期**：`2026-12-21`
 
 > 本手册是 ZakoViewer 插件契约的唯一权威文档（SSOT），全部数字与字段名取自宿主源码：
-> `lib/core/js_engine/src/{js_plugin_manifest, js_static_auditor, js_bootstrap_lockdown, js_host_bridge, js_network_guard, js_output_sanitizer, js_sandbox_runtime, quickjs_isolate_executor}.dart`
-> 与 `lib/data/source/src/plugin/{js_video_data_source, js_article_data_source, js_payload_valve, js_plugin_manager, js_plugin_storage_helper}.dart`。
+> `lib/core/js_engine/src/{js_plugin_manifest, js_static_auditor, js_bootstrap_lockdown, js_host_bridge, js_host_codec, js_host_crypto, js_host_hls, js_network_guard, js_output_sanitizer, js_quota_pool, js_sandbox_runtime, quickjs_isolate_executor}.dart`
+> 与 `lib/data/source/src/{hls_master_m3u8_helper, plugin/js_video_data_source, plugin/js_article_data_source, plugin/js_payload_valve, plugin/js_plugin_manager, plugin/js_plugin_storage_helper}.dart`。
 > 宿主架构与契约同步规范见 [`../AGENTS.md`](../AGENTS.md)。
 
 ---
@@ -83,7 +83,14 @@
 | `webviewChallenge` | `host.throwChallenge` | 同上（`webviewChallenge`）；声明后审计给出 info 级提示 |
 | `kvStorage` | `host.kv.get/set/remove` | 同上（`kvStorage`） |
 
-`host.html.*`、`host.crypto.*`、`host.log` 无需权限。
+`host.html.*`、`host.crypto.*`、`host.codec.*`、`host.hls.*`、`host.log` 无需额外权限。
+
+> **向下兼容策略（`apiVersion: 1`）**：`v3.1.0-sdk.1` 完整保留 `apiVersion: 1` 与全部 `v3.0.x` `host.*` 函数签名、参数及返回值语义，现存 `v3.0.x` 插件无需任何修改即可正常运行。新插件如需兼顾老宿主，可通过运行时特性探测回退：
+> ```js
+> const hasCodec = typeof host.codec === "object" && host.codec !== null;
+> const hasHls = typeof host.hls === "object" && host.hls !== null;
+> const hasHmac = typeof host.crypto.hmacSha256 === "function";
+> ```
 
 ## 3. 沙箱运行时约束
 
@@ -120,10 +127,14 @@
 | 单次返回节点数 | ≤ **500**（超出部分静默截断） | — |
 | `host.crypto.*` 次数 | **30**（共享） | `CRYPTO_QUOTA_EXCEEDED` |
 | 加解密输入 | ≤ **1 MiB**（Base64 / 密文文本参数 ≤ 2 MiB，解码后 ≤ 1 MiB） | `HOST_ARG_TOO_LARGE` / `CRYPTO_QUOTA_EXCEEDED` |
+| `host.codec.*` 次数 | **200**（共享，零网络访问） | `CODEC_QUOTA_EXCEEDED` |
+| `host.codec.*` 单次输入 / 输出 | 输入 ≤ **2 MiB**（`resolveUrl` 单参 ≤ 4096 字节），解码输出 ≤ **2 MiB** | `JSON_PAYLOAD_TOO_LARGE` / `HOST_ARG_TOO_LARGE` / `CODEC_OUTPUT_TOO_LARGE` |
+| `host.hls.parseM3u8` 次数 | **30**（零网络访问） | `HLS_QUOTA_EXCEEDED` |
+| `host.hls.parseM3u8` 清单输入 | ≤ **2 MiB**（`baseUrl` ≤ 4096 字节） | `JSON_PAYLOAD_TOO_LARGE` / `HOST_ARG_TOO_LARGE` |
 | `host.log` 次数 / 单条长度 | **20** / **1024** 字符（超长截断） | `LOG_QUOTA_EXCEEDED` |
 | KV 键 / 单值 / 总量 | **128** 字节 / **32 KiB** / **256 KiB**（按插件隔离） | `KV_KEY_INVALID` / `KV_VALUE_TOO_LARGE` / `KV_QUOTA_EXCEEDED` |
 
-> **并发调用配额隔离**：同一插件并发执行多个导出调用时，宿主采用引用计数配额池——每次在途调用进入时按 `12 / 30 / 30 / 20` 独立扩容，退出时立即收紧为 `min(allowed, used + inFlight * perCallLimit)`（全部在途调用结束时归零），保证并发线路互不踩爆且已完成调用的剩余配额绝不泄漏给仍在运行的调用。
+> **并发调用配额隔离**：同一插件并发执行多个导出调用时，宿主采用引用计数配额池——每次在途调用进入时按 `12 (http) / 30 (html) / 30 (crypto) / 200 (codec) / 30 (hls) / 20 (log)` 独立扩容，退出时立即收紧为 `min(allowed, used + inFlight * perCallLimit)`（全部在途调用结束时归零），保证并发线路互不踩爆且已完成调用的剩余配额绝不泄漏给仍在运行的调用。
 
 ### 4.2 `host.http.request(opts)` → `Promise<Response>`
 
@@ -149,21 +160,49 @@
 
 每次调用都会重新解析整段 `html`；尽量一次取全量属性，避免在循环中调用。
 
-### 4.4 `host.crypto`
+### 4.4 `host.crypto`（零额外权限，配额 30 次/调用）
 | 签名 | 返回 | 说明 |
 | :--- | :--- | :--- |
 | `md5(input: string)` | 小写 hex | 对 UTF-8 字节求摘要 |
-| `sha256(input: string)` | 小写 hex | 同上 |
+| `sha256(input: string)` | 小写 hex | 对 UTF-8 字节求摘要 |
+| `hmacSha256(key: string, message: string)` | 小写 hex | `v3.1.0` 新增；HMAC-SHA256 摘要 |
+| `randomHex(byteLength: int)` | 小写 hex | `v3.1.0` 新增；密码学安全随机字节，`byteLength` 限定 `1..64`（越界抛 `CRYPTO_INVALID_LENGTH`） |
 | `base64Encode(input: string)` | string | 对 UTF-8 字节编码（标准 Base64） |
 | `base64Decode(input: string)` | string | 先去除空白；结果按 UTF-8 **容错**解码，二进制内容会失真 |
-| `aesDecrypt(cipherBase64, key, iv = "", mode = "cbc")` | string | `mode` 仅 `cbc` / `ecb`；PKCS7；`key` UTF-8 字节长度须为 16/24/32（`CRYPTO_INVALID_KEY`），CBC 的 `iv` 须为 16 字节（`CRYPTO_INVALID_IV`）；明文必须是合法 UTF-8 |
+| `aesDecrypt(cipherText, key, iv = "", mode = "cbc", options?)` | string | 兼容 `v3.0.x` 4 参调用；`mode` 支持 `cbc` / `ecb` / `gcm`；`key` 解码后须为 16/24/32 字节（`CRYPTO_INVALID_KEY`），CBC `iv` 须为 16 字节，GCM `iv` 须为 12–64 字节且认证失败抛 `CRYPTO_AUTH_FAILED`。`v3.1.0` 可选第 5 参数 `options`：`{ cipherEncoding?: "base64"\|"hex"\|"utf8", keyEncoding?: "utf8"\|"hex"\|"base64", ivEncoding?: "utf8"\|"hex"\|"base64", outputEncoding?: "utf8"\|"hex"\|"base64", aad?: string, aadEncoding?: "utf8"\|"hex"\|"base64", tagLengthBits?: 96\|104\|112\|120\|128 }` |
 
-### 4.5 `host.log(level, msg)` → `Promise<true>`
+### 4.5 `host.codec`（`v3.1.0` 新增，零额外权限，零网络，配额 200 次/调用）
+单次字符串输入与解码输出均限制 ≤ **2 MiB**（`resolveUrl` 单参 ≤ 4096 字节）。
+
+| 签名 | 返回 | 说明 |
+| :--- | :--- | :--- |
+| `base64Encode(text: string)` | string | UTF-8 文本转标准 Base64（带 `=` 填充） |
+| `base64Decode(input: string)` | string | 容错空白与缺失 `=` 填充；非法字符/长度抛 `CODEC_INVALID_BASE64`；输出 UTF-8（容错） |
+| `base64UrlEncode(text: string)` | string | UTF-8 文本转 URL-safe Base64URL（无 `=` 填充） |
+| `base64UrlDecode(input: string)` | string | 自动处理 `-` / `_`、空白与缺失 `=` 填充，输出 UTF-8（容错） |
+| `base64ToHex(input: string)` | string | 兼容标准 Base64 与 Base64URL，二进制安全输出小写 hex |
+| `hexToBase64(hex: string)` | string | 容错空白与 `0x` 前缀，二进制安全输出标准 Base64；非法抛 `CODEC_INVALID_HEX` |
+| `decodeHtmlEntities(html: string)` | string | 仅解码实体、不剥离标签；覆盖常用命名实体（`&amp;` `&lt;` `&gt;` `&quot;` `&apos;` `&nbsp;` `&hellip;` `&mdash;` `&ndash;` 等）及十进制 `&#...;` / 十六进制 `&#x...;` 数值实体（非法码点原样保留） |
+| `parseSetCookies(setCookieHeader: string)` | `{ [name]: value }` | 按 RFC 规则剥离 `Expires=Wed, 21 Oct ...` 日期逗号后拆分多条 `Set-Cookie`，仅提取名值，忽略 `Path`/`Domain`/`HttpOnly`/`Secure`/`SameSite`/`Max-Age`/`Expires` 等属性 |
+| `mergeCookieHeader(existingCookie, setCookieHeader)` | string | 将新 `Set-Cookie` 合并覆盖到既有 `Cookie` 头（新值为空删除对应键），返回规范化 `k1=v1; k2=v2` |
+| `resolveUrl(baseUrl, relativeUrl)` | string | 基于 Dart `Uri.resolve` 安全解析相对链接，仅放行 `http` / `https`，拒绝 `javascript:`、`data:`、`file:` 等危险协议及控制字符/反斜杠（非法返回 `""`） |
+
+### 4.6 `host.hls`（`v3.1.0` 新增，零额外权限，零网络，配额 30 次/调用）
+单次 `content` 输入 ≤ **2 MiB**，`baseUrl` ≤ **4096** 字节。
+
+| 签名 | 返回 |
+| :--- | :--- |
+| `parseM3u8(content: string, baseUrl: string, durationSec?: number)` | `{ isMaster: bool, variants: Variant[], segmentCount: int, totalDurationSec: double, isEncrypted: bool, hasInitMap: bool, firstSegmentUrl: string \| null, estimatedBytes: int \| null }` |
+
+- `variants` 按 `bandwidth`、`height`、`width` 从高到低排序，每项为 `{ url, bandwidth, width, height, label, codecs }`；`url` 经 `resolveUrl` 转为绝对 URL（危险 URI 自动丢弃），`label` 优先取 `"${height}P"` 否则取 `NAME` 属性。
+- `estimatedBytes` 仅在存在有效 `bandwidth > 0` 与有效时长（清单内 `#EXTINF` 累加时长或可选 `durationSec`）时返回 `round(bandwidth * durationSec / 8)`，否则为 `null`。
+
+### 4.7 `host.log(level, msg)` → `Promise<true>`
 - `level`：`DEBUG` / `INFO` / `WARN`（或 `WARNING`）/ `ERROR`，大小写不敏感，其他值按 `INFO` 处理。
 - `msg` 被压成单行、去除 ANSI / BiDi 控制字符、截断到 1024 字符并自动脱敏 Token，日志标签为 `[JsPlugin:<id>]`。
 - 超过 20 次会抛错，建议封装 `_safeLog` 吞掉日志自身的异常。
 
-### 4.6 `host.kv`（需 `kvStorage`）
+### 4.8 `host.kv`（需 `kvStorage`）
 | 签名 | 返回 |
 | :--- | :--- |
 | `host.kv.get(key)` | `string \| null` |
@@ -172,7 +211,7 @@
 
 持久化到 `<pluginsDir>/kv/<id>.json`（原子写入），按插件隔离，卸载插件时清空。
 
-### 4.7 `host.throwChallenge(url)`（需 `webviewChallenge`）
+### 4.9 `host.throwChallenge(url)`（需 `webviewChallenge`）
 - `url` 必须在白名单内且为 **HTTPS**（`CHALLENGE_REQUIRES_HTTPS`）。
 - **总是 reject**：宿主抛出 `CloudflareChallengeException`，并携带排序后的 `allowedDomains` 作为 WebView 可访问范围。
 - 插件必须把 reject 的原始错误对象**原样 rethrow** 到导出函数之外，宿主才能识别为挑战并弹出验证；挑战异常会重置熔断计数。
@@ -244,6 +283,7 @@
 - `qualities[].id` 非法时回退为 `q_<序号>`，`label` 为空时取 `id`。
 - `supportsQualitySelection` 在画质数 > 1 时自动为 `true`；`isHls` 在 URL 含 `.m3u8` 时自动为 `true`。
 - `durationSeconds > 0` 会按线路 URL 缓存，供下载体积估算使用。
+- **宿主 Master M3U8 自动接管（`v3.1.0`）**：插件可直接返回一个 Master `.m3u8` URL（及对应 `headers`）而无需在插件内耗费额外 HTTP 配额展开子清单。宿主在播放协调（`PlaybackSourceCoordinator`）、下载探测（`DownloadProbeService`）与 HLS 下载器（`HlsStreamDownloader`）阶段会自动拉取并审计 Master M3U8、展开最多 8 个画质变体、按目标清晰度（如 `1080P` / `720P` / 最高画质）选流，并在插件未提供 `estimatedBytes` 时基于 `BANDWIDTH × 时长 / 8` 自动补齐体积估算；已提供真实大小、直链 MP4 或已展开 Media M3U8 均保持原有行为不变。
 
 **`FilterCatalog`**
 ```json

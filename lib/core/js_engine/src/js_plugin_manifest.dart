@@ -131,6 +131,10 @@ class JsSandboxPolicy {
     this.maxHtmlCallsPerInvoke = 30,
     this.maxCryptoInputBytes = 1024 * 1024,
     this.maxCryptoCallsPerInvoke = 30,
+    this.maxCodecInputBytes = 2 * 1024 * 1024,
+    this.maxCodecCallsPerInvoke = 200,
+    this.maxHlsInputBytes = 2 * 1024 * 1024,
+    this.maxHlsCallsPerInvoke = 30,
     this.maxLogEntryBytes = 1024,
     this.maxLogCallsPerInvoke = 20,
     this.maxKvKeyBytes = 128,
@@ -155,6 +159,10 @@ class JsSandboxPolicy {
   final int maxHtmlCallsPerInvoke;
   final int maxCryptoInputBytes;
   final int maxCryptoCallsPerInvoke;
+  final int maxCodecInputBytes;
+  final int maxCodecCallsPerInvoke;
+  final int maxHlsInputBytes;
+  final int maxHlsCallsPerInvoke;
   final int maxLogEntryBytes;
   final int maxLogCallsPerInvoke;
   final int maxKvKeyBytes;

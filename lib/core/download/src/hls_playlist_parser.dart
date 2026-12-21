@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:pointycastle/export.dart';
 
+import 'package:zako_viewer/core/js_engine/js_engine_api.dart';
 import 'package:zako_viewer/core/network/network_api.dart';
 import 'download_content_validator.dart';
 
@@ -41,10 +42,12 @@ class HlsMediaPlan {
   const HlsMediaPlan({
     required this.initMapUrl,
     required this.segments,
+    this.totalDurationSec = 0,
   });
 
   final String? initMapUrl;
   final List<HlsSegmentSpec> segments;
+  final double totalDurationSec;
 }
 
 /// Pure M3U8 playlist parser and Isolate AES-128-CBC segment merger.
@@ -54,38 +57,66 @@ abstract final class HlsPlaylistParser {
   static const int _kMaxSpoofedPreambleScanBytes = 2048;
 
   static final RegExp _attrRe = RegExp(r'([A-Z0-9-]+)=("([^"]*)"|[^,]*)');
+  static final RegExp _extInfRe = RegExp(r'^#EXTINF:\s*([0-9]+(?:\.[0-9]+)?)');
+  static final RegExp _qualityDigitsRe = RegExp(r'(\d+)');
 
-  /// Picks the highest-bandwidth variant URI from a Master Playlist.
-  static String? selectBestVariantUrl(String baseUrl, String masterContent) {
-    final lines = const LineSplitter().convert(masterContent);
-    String? bestUrl;
-    var bestBandwidth = -1;
-    var pendingBandwidth = 0;
-    var expectUri = false;
+  /// Picks the variant matching [targetQuality] (e.g. `1080P`, `720P`),
+  /// falling back to the nearest height or highest-bandwidth variant.
+  static ParsedHlsVariant? selectVariantForQuality(
+    String baseUrl,
+    String masterContent, {
+    String targetQuality = '',
+  }) {
+    final parsed = JsHostHls.parseM3u8(masterContent, baseUrl);
+    if (parsed.variants.isEmpty) return null;
+    final variants = [
+      for (final v in parsed.variants)
+        if (isHttpUrl(v.url)) v,
+    ];
+    if (variants.isEmpty) return null;
 
-    for (final raw in lines) {
-      final line = raw.trim();
-      if (line.isEmpty) continue;
-      if (line.startsWith('#EXT-X-STREAM-INF:')) {
-        final attrs = parseAttributes(
-          line.substring('#EXT-X-STREAM-INF:'.length),
-        );
-        pendingBandwidth = int.tryParse(attrs['BANDWIDTH'] ?? '') ?? 0;
-        expectUri = true;
-        continue;
-      }
-      if (line.startsWith('#')) continue;
-      if (expectUri) {
-        expectUri = false;
-        final resolved = resolveUri(baseUrl, line);
-        if (resolved != null && pendingBandwidth >= bestBandwidth) {
-          bestBandwidth = pendingBandwidth;
-          bestUrl = resolved;
-        }
+    final normalized = targetQuality.trim().toUpperCase();
+    if (normalized.isEmpty ||
+        normalized == 'AUTO' ||
+        normalized == '自动' ||
+        normalized == 'BEST' ||
+        normalized == 'HIGHEST') {
+      return variants.first;
+    }
+
+    for (final v in variants) {
+      if (v.label.trim().toUpperCase() == normalized) {
+        return v;
       }
     }
-    return bestUrl;
+
+    final digitsMatch = _qualityDigitsRe.firstMatch(normalized);
+    final targetHeight = digitsMatch != null
+        ? int.tryParse(digitsMatch.group(1)!)
+        : null;
+    if (targetHeight != null && targetHeight > 0) {
+      for (final v in variants) {
+        if (v.height == targetHeight) return v;
+      }
+      ParsedHlsVariant? nearest;
+      var bestDiff = 1 << 30;
+      for (final v in variants) {
+        if (v.height <= 0) continue;
+        final diff = (v.height - targetHeight).abs();
+        if (diff < bestDiff) {
+          bestDiff = diff;
+          nearest = v;
+        }
+      }
+      if (nearest != null) return nearest;
+    }
+
+    return variants.first;
   }
+
+  /// Picks the highest-bandwidth variant URI from a Master Playlist.
+  static String? selectBestVariantUrl(String baseUrl, String masterContent) =>
+      selectVariantForQuality(baseUrl, masterContent)?.url;
 
   /// Parses an HLS Media Playlist into segment URLs, optional fMP4 init map, and AES keys.
   static HlsMediaPlan parseMediaPlaylist({
@@ -98,10 +129,19 @@ abstract final class HlsPlaylistParser {
     HlsKeySpec? activeKey;
     final segments = <HlsSegmentSpec>[];
     var segIndex = 0;
+    var totalDurationSec = 0.0;
 
     for (final raw in lines) {
       final line = raw.trim();
       if (line.isEmpty) continue;
+      if (line.startsWith('#EXTINF:')) {
+        final m = _extInfRe.firstMatch(line);
+        final sec = m != null ? double.tryParse(m.group(1)!) : null;
+        if (sec != null && sec.isFinite && sec > 0) {
+          totalDurationSec += sec;
+        }
+        continue;
+      }
       if (line.startsWith('#EXT-X-MEDIA-SEQUENCE:')) {
         mediaSequence =
             int.tryParse(line.substring('#EXT-X-MEDIA-SEQUENCE:'.length)) ?? 0;
@@ -155,7 +195,11 @@ abstract final class HlsPlaylistParser {
       );
       segIndex++;
     }
-    return HlsMediaPlan(initMapUrl: initMapUrl, segments: segments);
+    return HlsMediaPlan(
+      initMapUrl: initMapUrl,
+      segments: segments,
+      totalDurationSec: totalDurationSec,
+    );
   }
 
   static Map<String, String> parseAttributes(String raw) {

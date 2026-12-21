@@ -5,6 +5,10 @@ export 'src/js_host_bridge.dart'
         JsHostBridge,
         JsPluginKvStore,
         JsPluginLogCallback;
+export 'src/js_host_codec.dart' show JsHostCodec;
+export 'src/js_host_crypto.dart' show JsHostCrypto;
+export 'src/js_host_hls.dart'
+    show JsHostHls, ParsedHlsPlaylist, ParsedHlsVariant;
 export 'src/js_network_guard.dart'
     show
         JsDnsLookup,

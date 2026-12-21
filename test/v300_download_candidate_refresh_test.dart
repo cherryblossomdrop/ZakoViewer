@@ -82,6 +82,9 @@ class _RecordingFakeDownloader extends MultiNodeDownloader {
     String sourceId = '',
     Map<String, String> headers = const {},
     int minSplitBytes = 2 * 1024 * 1024,
+    String targetQuality = '',
+    int? durationSeconds,
+    int initialEstimatedBytes = 0,
     void Function(int optimalThreads)? onOptimalThreadsDetected,
     required void Function(
       int downloadedBytes,

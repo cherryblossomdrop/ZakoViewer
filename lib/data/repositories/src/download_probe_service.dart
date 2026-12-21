@@ -81,9 +81,20 @@ String? selectQualityUrlFromResolved(
 /// Source-agnostic download probe service delegating quality discovery and
 /// byte-size estimation strictly through [VideoDataSource] contracts.
 class DownloadProbeService {
-  DownloadProbeService(this._ref);
+  DownloadProbeService(
+    this._ref, {
+    @visibleForTesting this.allowLoopbackForTest = false,
+  });
 
   final Ref _ref;
+  final bool allowLoopbackForTest;
+
+  Dio? _resolveProbeDio(VideoDataSource? source) {
+    if (source?.probeDio != null) return source!.probeDio;
+    return _ref.read(liveNetworkModeProvider)
+        ? _ref.read(networkClientsProvider).speedTestDio
+        : null;
+  }
 
   VideoDataSource? resolveDataSource(VideoItem video) {
     final registry = _ref.read(dataSourceRegistryProvider);
@@ -177,7 +188,34 @@ class DownloadProbeService {
         ...baseHeaders,
         ...preResolvedHeaders,
       });
+      final expanded = await expandMasterM3u8IfNeeded(
+        resolved: ResolvedStreamResult(
+          url: preResolvedUrl,
+          headers: merged,
+          estimatedBytes: preResolvedEstimatedBytes,
+        ),
+        dio: _resolveProbeDio(source),
+        headers: merged,
+        durationSeconds: durationSeconds,
+        cancelToken: cancelToken,
+        allowLoopbackForTest: allowLoopbackForTest,
+      );
+      final expandedConcrete = [
+        for (final q in expanded.qualities)
+          if (!q.isAuto) q,
+      ];
+      if (expandedConcrete.length > 1) {
+        return DownloadProbeResult(
+          supportsQualitySelection: true,
+          qualities: expanded.qualities,
+          resolvedUrl: expandedConcrete.first.url,
+          headers: merged,
+          estimatedBytes:
+              expandedConcrete.first.estimatedBytes ?? expanded.estimatedBytes,
+        );
+      }
       final est = preResolvedEstimatedBytes ??
+          expanded.estimatedBytes ??
           await source?.estimateStreamBytes(
             url: preResolvedUrl,
             headers: merged,
@@ -238,16 +276,24 @@ class DownloadProbeService {
       );
       final won = outcome.stream;
       if (won != null) {
-        final resolved = won.resolved;
         final merged = Map<String, String>.unmodifiable({
           ...baseHeaders,
-          ...resolved.headers,
+          ...won.resolved.headers,
         });
+        final resolved = await expandMasterM3u8IfNeeded(
+          resolved: won.resolved,
+          dio: _resolveProbeDio(source),
+          headers: merged,
+          durationSeconds: durationSeconds,
+          cancelToken: cancelToken,
+          allowLoopbackForTest: allowLoopbackForTest,
+        );
         final concrete = [
           for (final q in resolved.qualities)
             if (!q.isAuto) q,
         ];
-        if (supportsQuality && concrete.length > 1) {
+        if ((supportsQuality || resolved.capabilities.supportsQualitySelection) &&
+            concrete.length > 1) {
           return DownloadProbeResult(
             supportsQualitySelection: true,
             qualities: resolved.qualities,

@@ -12,6 +12,7 @@ import 'package:zako_viewer/features/settings/settings_api.dart';
 import 'package:zako_viewer/shared/widgets/zako_button.dart';
 import 'package:zako_viewer/shared/widgets/zako_glass_surface.dart';
 import 'package:zako_viewer/shared/widgets/zako_page_topbar.dart';
+import 'package:zako_viewer/shared/widgets/zako_profile_widgets.dart';
 import 'package:zako_viewer/shared/widgets/zako_shell_nav.dart';
 
 Widget _buildTestApp({
@@ -536,6 +537,246 @@ void main() {
           ).first,
         );
         expect((box.decoration as BoxDecoration).color, tokens.transparent);
+      }
+    },
+  );
+
+  testWidgets(
+    'ProfilePage and SettingsPageScaffold share unified halo canvas behind transparent topbar and animate scrolled tint',
+    (tester) async {
+      addTearDown(tester.view.reset);
+      tester.view
+        ..devicePixelRatio = 1.0
+        ..physicalSize = const Size(420, 560)
+        ..padding = const FakeViewPadding(top: 32);
+
+      Future<void> pumpStandalonePage({
+        required Widget page,
+        required AppVisualStyle style,
+        required Brightness brightness,
+        required bool supportsNativeWindowEffects,
+      }) async {
+        final windowBridge = supportsNativeWindowEffects
+            ? _DesktopFluentTestWindowBridge()
+            : NoopWindowBridge();
+        final scheme = AppThemeBuilder.resolveColorScheme(
+          brightness: brightness,
+          visualStyle: style,
+        );
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              appPreferencesStoreProvider.overrideWithValue(
+                InMemoryAppPreferencesStore(
+                  AppPreferencesSnapshot(
+                    visualStyle: style,
+                    settings: const AppSettingsState(activeSourceId: 'mock_video'),
+                  ),
+                ),
+              ),
+              activeContentSourceProvider.overrideWithValue(
+                const ActiveContentSource(
+                  kind: ActiveContentSourceKind.video,
+                  sourceId: 'mock_video',
+                  displayName: 'Mock Video',
+                  isJsPlugin: true,
+                ),
+              ),
+              enabledContentSourcesProvider.overrideWithValue(const []),
+              windowBridgeProvider.overrideWithValue(windowBridge),
+              storageBridgeProvider.overrideWithValue(NoopStorageBridge()),
+              storagePathsProvider.overrideWithValue(
+                const AppStoragePaths(
+                  rootDir: '/tmp/zako/data',
+                  dbDir: '/tmp/zako/data/db',
+                  cacheDir: '/tmp/zako/data/cache',
+                  logsDir: '/tmp/zako/data/logs',
+                  configDir: '/tmp/zako/data/config',
+                ),
+              ),
+            ],
+            child: MaterialApp(
+              key: ValueKey(
+                '${page.runtimeType}_${style.name}_${brightness.name}',
+              ),
+              theme: AppThemeBuilder.buildMaterialTheme(
+                colorScheme: scheme,
+                visualStyle: style,
+                supportsNativeWindowEffects: supportsNativeWindowEffects,
+              ),
+              home: page,
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 60));
+        await tester.pump(const Duration(milliseconds: 60));
+      }
+
+      // MD3 Light & Dark: unified halo backdrop, extended transparent topbar, 180ms animated tint + hairline.
+      for (final pageEntry in <(String, Widget, Finder)>[
+        (
+          'ProfilePage',
+          const ProfilePage(),
+          find.byType(ZakoProfileBrandHeader),
+        ),
+        (
+          'SettingsHubPage',
+          const SettingsHubPage(),
+          find.byType(ZakoSettingsGroup),
+        ),
+      ]) {
+        final (label, page, firstContentFinder) = pageEntry;
+        for (final brightness in [Brightness.light, Brightness.dark]) {
+          await pumpStandalonePage(
+            page: page,
+            style: AppVisualStyle.material3,
+            brightness: brightness,
+            supportsNativeWindowEffects: false,
+          );
+
+          final scaffoldFinder = find.byType(Scaffold).first;
+          final topBarFinder = find.byType(ZakoPageTopBar);
+          final haloFinder = find.byType(ZakoAmbientHaloBackdrop);
+          final listViewFinder = find.byType(ListView);
+
+          expect(haloFinder, findsOneWidget, reason: '$label/$brightness halo');
+          expect(
+            find.byKey(ZakoAmbientHaloBackdrop.backdropLayerKey),
+            findsOneWidget,
+            reason: '$label/$brightness backdrop layer',
+          );
+          expect(
+            find.ancestor(
+              of: scaffoldFinder,
+              matching: haloFinder,
+            ),
+            findsOneWidget,
+            reason: '$label/$brightness halo wraps Scaffold',
+          );
+          expect(
+            find.ancestor(
+              of: topBarFinder,
+              matching: haloFinder,
+            ),
+            findsOneWidget,
+            reason: '$label/$brightness halo wraps ZakoPageTopBar',
+          );
+          expect(
+            find.byType(BackdropFilter),
+            findsNothing,
+            reason: '$label/$brightness zero BackdropFilter in MD3',
+          );
+
+          final scaffold = tester.widget<Scaffold>(scaffoldFinder);
+          expect(scaffold.backgroundColor, Colors.transparent);
+          expect(scaffold.extendBodyBehindAppBar, isTrue);
+
+          final topBarContext = tester.element(topBarFinder);
+          final tokens = AppTokens.of(topBarContext);
+          final colorScheme = Theme.of(topBarContext).colorScheme;
+          final expectedScrolledColor = brightness == Brightness.dark
+              ? colorScheme.surfaceContainerHigh.withValues(alpha: 0.84)
+              : colorScheme.surface.withValues(alpha: 0.84);
+          expect(tokens.topBarScrolledColor, expectedScrolledColor);
+
+          expect(
+            tester.getTopLeft(listViewFinder).dy,
+            0.0,
+            reason: '$label/$brightness ListView extends behind topbar',
+          );
+          expect(
+            tester.getTopLeft(firstContentFinder.first).dy,
+            32.0 + kToolbarHeight + tokens.md,
+            reason: '$label/$brightness first content clears status bar + topbar without double SafeArea',
+          );
+
+          AnimatedContainer findTopBarContainer() =>
+              tester.widget<AnimatedContainer>(
+                find.descendant(
+                  of: topBarFinder,
+                  matching: find.byType(AnimatedContainer),
+                ).first,
+              );
+
+          final restContainer = findTopBarContainer();
+          expect(restContainer.duration, const Duration(milliseconds: 180));
+          expect(restContainer.curve, Curves.easeOutCubic);
+          expect(
+            (restContainer.decoration! as BoxDecoration).color,
+            Colors.transparent,
+          );
+          final restBorder =
+              (restContainer.foregroundDecoration! as BoxDecoration).border!
+                  as Border;
+          expect(restBorder.bottom.color.a, 0.0);
+
+          await tester.drag(listViewFinder, const Offset(0, -160));
+          await tester.pump(const Duration(milliseconds: 240));
+          final scrollablePosition = tester
+              .state<ScrollableState>(
+                find.descendant(
+                  of: listViewFinder,
+                  matching: find.byType(Scrollable),
+                ),
+              )
+              .position;
+          expect(
+            scrollablePosition.pixels,
+            greaterThan(ZakoPageTopBar.kScrollUnderThreshold),
+            reason: '$label/$brightness must scroll past 8px threshold',
+          );
+
+          final scrolledContainer = findTopBarContainer();
+          expect(
+            (scrolledContainer.decoration! as BoxDecoration).color,
+            expectedScrolledColor,
+          );
+          final scrolledBorder =
+              (scrolledContainer.foregroundDecoration! as BoxDecoration).border!
+                  as Border;
+          expect(scrolledBorder.bottom.width, 1.0);
+          expect(scrolledBorder.bottom.color, tokens.dividerColor);
+          expect(tester.takeException(), isNull);
+        }
+      }
+
+      // Fluent Mica & Acrylic: halo passes through cleanly, zero topbar blur, native translucency preserved.
+      for (final fluentStyle in [
+        AppVisualStyle.fluentMica,
+        AppVisualStyle.fluentAcrylic,
+      ]) {
+        for (final isProfile in [true, false]) {
+          final page =
+              isProfile ? const ProfilePage() : const SettingsHubPage();
+          await pumpStandalonePage(
+            page: page,
+            style: fluentStyle,
+            brightness: Brightness.dark,
+            supportsNativeWindowEffects: true,
+          );
+
+          expect(
+            find.byKey(ZakoAmbientHaloBackdrop.backdropLayerKey),
+            findsNothing,
+          );
+          expect(
+            find.descendant(
+              of: find.byType(ZakoPageTopBar),
+              matching: find.byType(BackdropFilter),
+            ),
+            findsNothing,
+          );
+          final scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
+          final tokens = AppTokens.of(tester.element(find.byType(ZakoPageTopBar)));
+          expect(scaffold.extendBodyBehindAppBar, isTrue);
+          if (isProfile) {
+            expect(scaffold.backgroundColor, Colors.transparent);
+          } else {
+            expect(scaffold.backgroundColor, tokens.surfaceColor);
+            expect(tokens.surfaceColor.a, lessThan(1.0));
+          }
+          expect(tester.takeException(), isNull);
+        }
       }
     },
   );

@@ -130,28 +130,33 @@ class _ProfilePageState extends ConsumerState<ProfilePage>
             ),
           ];
 
+    final topBar = ZakoPageTopBar(
+      title: '我的',
+      showBackButton: false,
+      actions: [
+        const ZakoThemeModeToggleButton(),
+        ZakoIconButton(
+          tooltip: '设置',
+          icon: icons.settings,
+          iconSize: tokens.iconMd,
+          onPressed: () => context.push('/settings'),
+        ),
+        SizedBox(width: tokens.xs),
+      ],
+    );
+    final topBarInset =
+        MediaQuery.paddingOf(context).top + topBar.preferredSize.height;
+
     return ZakoAmbientHaloBackdrop(
       child: Scaffold(
         backgroundColor: tokens.transparent,
-        appBar: ZakoPageTopBar(
-          title: '我的',
-          showBackButton: false,
-          actions: [
-            const ZakoThemeModeToggleButton(),
-            ZakoIconButton(
-              tooltip: '设置',
-              icon: icons.settings,
-              iconSize: tokens.iconMd,
-              onPressed: () => context.push('/settings'),
-            ),
-            SizedBox(width: tokens.xs),
-          ],
-        ),
+        extendBodyBehindAppBar: true,
+        appBar: topBar,
         body: ListView(
           scrollCacheExtent: ScrollCacheExtent.pixels(tokens.scrollCacheExtent),
           padding: EdgeInsets.fromLTRB(
             tokens.lg,
-            tokens.md,
+            topBarInset + tokens.md,
             tokens.lg,
             bottomInset + tokens.xl,
           ),

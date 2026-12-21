@@ -209,7 +209,9 @@ class AppTokensPalette {
           borderColor: const Color(0x00000000),
           specularHighlightColor: const Color(0x00000000),
           chromeBarColor: colorScheme.surface,
-          topBarScrolledColor: colorScheme.surface.withValues(alpha: 0.88),
+          topBarScrolledColor: isDark
+              ? colorScheme.surfaceContainerHigh.withValues(alpha: 0.84)
+              : colorScheme.surface.withValues(alpha: 0.84),
           searchFillColor:
               colorScheme.surfaceContainerHighest.withValues(alpha: 0.72),
           searchBorderColor:

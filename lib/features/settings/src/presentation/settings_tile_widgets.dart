@@ -33,16 +33,20 @@ class SettingsPageScaffold extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = AppTokens.of(context);
     final bottomInset = ZakoShellInsets.bottomOf(context);
+    final topBar = ZakoPageTopBar(title: title, actions: actions);
+    final topBarInset =
+        MediaQuery.paddingOf(context).top + topBar.preferredSize.height;
     return ZakoAmbientHaloBackdrop(
       child: Scaffold(
         backgroundColor:
             tokens.isFluent ? tokens.surfaceColor : tokens.transparent,
-        appBar: ZakoPageTopBar(title: title, actions: actions),
+        extendBodyBehindAppBar: true,
+        appBar: topBar,
         body: ListView(
           scrollCacheExtent: ScrollCacheExtent.pixels(tokens.scrollCacheExtent),
           padding: EdgeInsets.fromLTRB(
             tokens.lg,
-            tokens.md,
+            topBarInset + tokens.md,
             tokens.lg,
             bottomInset + tokens.xl,
           ),

@@ -204,23 +204,22 @@ class _IntegratedTopBarState extends State<_IntegratedTopBar> {
       builder: (context, scrolledUnder, child) {
         final showDivider = scrolledUnder && widget.showBottomBorder;
         return AnimatedContainer(
-          duration: AppMotion.fast,
-          curve: AppMotion.standard,
-          color: scrolledUnder ? tokens.topBarScrolledColor : tokens.transparent,
-          child: DecoratedBox(
-            position: DecorationPosition.foreground,
-            decoration: BoxDecoration(
-              border: showDivider
-                  ? Border(
-                      bottom: BorderSide(
-                        color: borderColor,
-                        width: borderWidth,
-                      ),
-                    )
-                  : null,
-            ),
-            child: child,
+          duration: AppMotion.topBar,
+          curve: AppMotion.emphasized,
+          decoration: BoxDecoration(
+            color: scrolledUnder ? tokens.topBarScrolledColor : tokens.transparent,
           ),
+          foregroundDecoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(
+                color: showDivider
+                    ? borderColor
+                    : borderColor.withValues(alpha: 0.0),
+                width: borderWidth,
+              ),
+            ),
+          ),
+          child: child,
         );
       },
     );

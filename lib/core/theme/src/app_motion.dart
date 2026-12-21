@@ -3,6 +3,7 @@ import 'package:flutter/animation.dart';
 /// Centralized motion durations and easing curves.
 abstract final class AppMotion {
   static const Duration fast = Duration(milliseconds: 120);
+  static const Duration topBar = Duration(milliseconds: 180);
   static const Duration medium = Duration(milliseconds: 220);
   static const Duration slow = Duration(milliseconds: 320);
   static const Duration themeSwitch = Duration(milliseconds: 280);

@@ -6,14 +6,14 @@
 
 ## 📊 工程源码规模统计
 
-截至 **v3.0.0+100**，全仓库实测核心源码与配置共计 **295** 个文件、**88,261** 行（所有 `.dart` 文件均严格控制在 700 行硬上限内，且全部 `lib/` 源码保持在 600 行软目标内）：
+截至 **v3.0.0+100**，全仓库实测核心源码与配置共计 **303** 个文件、**92,895** 行（所有 `.dart` 文件均严格控制在 700 行硬上限内，且全部 `lib/` 源码保持在 600 行软目标内）：
 
 | 语言 / 模块类型 | 文件数 | 源码行数 | 核心职责 |
 | :--- | :---: | :---: | :--- |
-| **Dart 业务与基座 (`lib/`)** | 232 | 63,996 | `2 × 3` 正交设计系统与 WinUI 3 中性灰阶、QuickJS-NG 零信任插件沙箱与双向净荷消毒阀门、通用 `media_kit` 播放器（内嵌/全屏无缝移交、手势 HUD、多画质与速率胶囊）、HLS/HTTP 多节点并发分片下载器、Drift v5 响应式持久化与流式 ZIP 备份、全链 SSRF/路径穿越防线（已完成 **29/29 模块 100% 白名单接口封口**） |
-| **自动化测试套件 (`test/`)** | 45 | 21,143 | 插件沙箱安全与真 QuickJS-NG DLL 集成、SSRF/路径/魔数安全回归、播放器生命周期与手势、`2 × 3` 主题与 WinUI 3 控件对齐、HLS 下载与 Work-Stealing 降并发、Drift 持久化与 Windows 便携隔离测试 |
+| **Dart 业务与基座 (`lib/`)** | 234 | 65,577 | `2 × 3` 正交设计系统与 WinUI 3 中性灰阶、QuickJS-NG 零信任插件沙箱与双向净荷消毒阀门、通用 `media_kit` 播放器（内嵌/全屏无缝移交、规范化 `videoId` 别名映射与离线下载兜底、手势 HUD、多画质与速率胶囊）、HLS/HTTP 多节点并发分片下载器、Drift v8 响应式持久化与流式 ZIP 备份、全链 SSRF/路径穿越防线（已完成 **29/29 模块 100% 白名单接口封口**） |
+| **自动化测试套件 (`test/`)** | 51 | 24,196 | 插件沙箱安全与真 QuickJS-NG DLL 集成、SSRF/路径/魔数安全回归、播放器生命周期与别名/离线兜底、`2 × 3` 主题与 WinUI 3 控件对齐、HLS 下载与 Work-Stealing 降并发、Drift 持久化与 Windows 便携隔离测试 |
 | **原生宿主、构建与脚本** | 18 | 3,122 | `pubspec.yaml`、`analysis_options.yaml`、Android Kotlin/Gradle/Manifest/FileProvider、Windows Win32/CMake/RC、桌面快捷方式脚本、架构/禁词/行数门禁与增量索引脚本、双端并行打包脚本 |
-| **总计** | **295** | **88,261** | **纯插件化零信任架构、双端单架构精简构建、绿色便携零残留** |
+| **总计** | **303** | **92,895** | **纯插件化零信任架构、双端单架构精简构建、绿色便携零残留** |
 
 ---
 
@@ -24,7 +24,7 @@
 - **两阶段插件门禁**：默认锁定外部 `.js` 插件导入，于「关于」页版本号 5 连击解锁 `externalPluginsUnlocked` 后，支持从本地文件或 HTTPS URL 导入兼容的视频/资讯 `.js` 插件，并在启用后自动激活对应视图。
 - **零信任防线与真 JS 沙箱**：
   - 安装前执行零执行静态审计、权限声明与权限变更 Diff 人工复核、`sha256` 校验与 `.bak` 原子回滚；
-  - 运行期基于独立 `Isolate` + `QuickJS-NG` C 桥接库隔离执行，强制单插件内存/超时与 256KiB KV 配额、DNS 防重绑定与 SSRF 内网拦截、导出结构由 `JsPayloadValve` 强制校验、熔断器自动隔离异常插件；
+  - 运行期基于独立 `Isolate` + `QuickJS-NG` C 桥接库隔离执行，强制单插件内存/超时与 256KiB KV 配额、并发配额相互隔离、DNS 防重绑定与 SSRF 内网拦截（兼容 TUN Fake-IP）、跨主机重定向自动剥离 `Authorization` 与显式 `Cookie`、导出结构由 `JsPayloadValve` 强制校验、熔断器自动隔离异常插件，支持覆盖更新热重载（自动清除隔离状态并失效缓存）；
   - 下游播放器、HLS 解析器、CDN 智能路由与封面缓存均配备独立的 URL 安全、Redirect 跟踪与文件名防穿越守卫。
 - **插件开发契约（SSOT）**：编写或校验外部 JS 插件时，统一以主仓权威文档 [`docs/PLUGIN_SDK.md`](docs/PLUGIN_SDK.md) 为准。
 
@@ -34,12 +34,12 @@
 - **三维正交与 Zygote 基座**：视觉令牌 `AppTokens` $f(x)$、断点布局 `AppLayoutSpec` $g(w, h)$ 与有界密度 `AppDensitySpec` $d(w, h)$ 完全解耦；上下文/多选菜单与单行 `ZakoDropdown` 全宽对齐，严格执行四字对齐规范与 `Esc` 逐层退出。
 
 ### 3. 🎬 通用 `media_kit` 播放器、HLS 多节点下载与智能路由
-- **通用空壳播放器**：基于 `media_kit` / `libmpv`（Windows 0% JVM 依赖），支持内嵌 16:9 与全屏零重载无缝移交、动态节点 HappyEyeballs 竞速与路由切换、多画质保进度切换、无边框手势 HUD 与缓冲速率胶囊。
-- **多节点并发与 HLS 下载器**：支持多节点 Range 分片并发（Work-Stealing 尾部分片窃取与 `429`/超时阶梯降并发 `32→16→8→4→2→1`）、HLS Master/Media 分片下载、后台 `Isolate` AES-128 解密合并、403 自动刷新续传、超长 ID SHA-256 路径安全与魔数硬校验。
+- **通用空壳播放器**：基于 `media_kit` / `libmpv`（Windows 0% JVM 依赖），支持内嵌 16:9 与全屏零重载无缝移交、动态节点 HappyEyeballs 竞速与路由切换、多画质保进度切换、无边框手势 HUD 与缓冲速率胶囊；兼容插件规范化返回的 canonical `videoId` 别名映射（统一详情/下载/收藏/历史与续播匹配），并在已下载视频远端详情超时或失败时自动基于本地下载元数据离线兜底并播放本地文件。
+- **多节点并发与 HLS 下载器**：支持多节点 Range 分片并发（Work-Stealing 尾部分片窃取与 `429`/超时阶梯降并发 `32→16→8→4→2→1`）、HLS Master/Media 分片下载、后台 `Isolate` AES-128 解密合并、伪装 TS 分片 `0x47` 同步字节脏头剥离、403 失败线路退避与自动刷新续传（续传优先沿用上次活跃线路以保留 HLS 分片进度）、超长 ID SHA-256 路径安全与魔数硬校验。
 
 ### 4. 💾 Windows `./data/` 绿色便携 & 响应式 Drift 持久化
 - **Windows `./data/` 零残留**：运行时数据库（`data/db/`）、封面缓存（`data/cache/`）、版本隔离诊断日志（`data/logs/`）、偏好设置（`data/config/`）及插件目录（`data/plugins/`）全部收口于可执行文件同级 `./data/`，不写入 `%AppData%`、`%LocalAppData%` 或注册表。
-- **Drift v5 与流式备份**：响应式 `ZakoDatabase` + `Isolate` 流式 ZIP 备份/还原，向后兼容历史备份格式；内置安全路径验证的弹出式文件/目录浏览器与公共导出目录支持。
+- **Drift v8 与流式备份**：响应式 `ZakoDatabase` + `Isolate` 流式 ZIP 备份/还原，向后兼容历史备份格式；内置安全路径验证的弹出式文件/目录浏览器与公共导出目录支持。
 
 ---
 
@@ -55,7 +55,7 @@ ZakoViewer/
 │   └── features/                           # detail, downloads, favorites, history, home, news, player, settings, watchlater (9/9 封口)
 ├── assets/plugins/                         # 内置可删除的 msn_news.js 资讯插件
 ├── docs/PLUGIN_SDK.md                      # 权威 JS 插件 SDK 契约手册（SSOT）
-├── test/                                   # 45 套单元、UI 回归与沙箱/真 DLL 测试
+├── test/                                   # 51 套单元、UI 回归与沙箱/真 DLL 测试
 ├── android/ & windows/                     # arm64-v8a Android 宿主与 Win11 x86_64 原生 Runner
 └── scripts/                                # 架构/禁词/行数门禁、增量索引校验与单架构并行打包脚本
 ```
@@ -69,6 +69,8 @@ ZakoViewer/
 dart scripts/check_imports.dart --check-loc --progress
 flutter analyze
 flutter test
+$env:LIBQUICKJSC_TEST_PATH = "$PWD\build\windows\x64\runner\Release\quickjs_c_bridge_plugin.dll"
+flutter test --no-pub test/v300_concurrent_quota_quarantine_dialog_test.dart test/v300_js_plugin_host_and_msn_test.dart test/v300_js_sandbox_security_test.dart test/v300_plugin_hot_reload_update_test.dart test/v300_sandbox_download_challenge_hotfix_test.dart -r expanded
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/index_delta.ps1 -Verify
 ```
 

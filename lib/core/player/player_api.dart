@@ -15,6 +15,7 @@ export 'src/media_kit_player_kernel.dart'
 export 'src/player_history_helper.dart'
     show
         PlayerDiagnosticLogger,
+        alignVideoIdForWatchHistory,
         persistWatchHistoryProgress,
         resolveSavedPlaybackSeconds;
 export 'src/player_kernel_adapter.dart'

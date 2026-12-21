@@ -157,6 +157,16 @@ Future<void> executeSharedPlayerMoreAction({
   try {
     switch (action) {
       case 'favorite':
+        final favIds = <String>{
+          if (videoId.trim().isNotEmpty) videoId.trim(),
+          if (video != null && video.id.trim().isNotEmpty) video.id.trim(),
+        };
+        final existingFavId = ref
+            .read(favoritesStoreProvider)
+            .items
+            .where((i) => favIds.contains(i.videoId))
+            .firstOrNull
+            ?.videoId;
         await pickFavoriteFolderId(
           context: context,
           folders: ref.read(favoritesStoreProvider).folders,
@@ -165,7 +175,7 @@ Future<void> executeSharedPlayerMoreAction({
               .createFolder(name, parentId: parentId),
           onSelected: (folderId) => ref
               .read(favoritesStoreProvider.notifier)
-              .addVideoToFolder(videoId, folderId),
+              .addVideoToFolder(existingFavId ?? videoId, folderId),
           successToast: '已加入收藏夹',
         );
       case 'watch_later':
@@ -250,12 +260,12 @@ Future<void> promptAndEnqueueVideoDownload({
   required WidgetRef ref,
   required VideoItem video,
   ResolvedPlaybackSource? preResolvedSource,
+  String? aliasVideoId,
 }) async {
-  final existing = ref
-      .read(downloadsStoreProvider)
-      .tasks
-      .where((t) => t.videoId == video.id)
-      .firstOrNull;
+  final existing = findMatchingDownloadTask(
+    ref.read(downloadsStoreProvider).tasks,
+    [video.id, if (aliasVideoId != null && aliasVideoId.trim().isNotEmpty) aliasVideoId],
+  );
   if (existing != null) {
     ZakoToast.show(
       context,

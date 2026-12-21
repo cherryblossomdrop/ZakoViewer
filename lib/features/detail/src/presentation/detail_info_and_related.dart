@@ -13,6 +13,7 @@ import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import '../../../player/player_api.dart' show promptAndEnqueueVideoDownload;
 import '../application/video_detail_notifier.dart';
 import '../../../../shared/widgets/folder_tree_dialog.dart';
+import '../../../../shared/widgets/zako_button.dart';
 import '../../../../shared/widgets/zako_card.dart';
 import '../../../../shared/widgets/zako_controls.dart';
 import '../../../../shared/widgets/zako_glass_surface.dart';
@@ -23,9 +24,18 @@ class DetailInfoAndActionsSection extends ConsumerWidget {
   const DetailInfoAndActionsSection({
     super.key,
     required this.video,
+    this.sessionVideoId,
+    this.offlineNotice,
   });
 
   final VideoItem video;
+  final String? sessionVideoId;
+  final String? offlineNotice;
+
+  String get _sessionId {
+    final trimmed = sessionVideoId?.trim() ?? '';
+    return trimmed.isNotEmpty ? trimmed : video.id;
+  }
 
   void _searchTag(BuildContext context, String tag) {
     context.go('/home?q=${Uri.encodeComponent(tag)}');
@@ -36,7 +46,7 @@ class DetailInfoAndActionsSection extends ConsumerWidget {
     WidgetRef ref,
   ) async {
     final resolved = await ref.read(playbackSourceCoordinatorProvider).resolve(
-          videoId: video.id,
+          videoId: _sessionId,
           forceOnline: false,
           video: video,
           useProxy: false,
@@ -102,18 +112,26 @@ class DetailInfoAndActionsSection extends ConsumerWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
-    final isFavorited = ref.watch(
+    final sid = _sessionId;
+    final candidateIds = <String>{
+      if (sid.isNotEmpty) sid,
+      if (video.id.isNotEmpty) video.id,
+    };
+    final existingFav = ref.watch(
       favoritesStoreProvider.select(
-        (s) => s.items.any((i) => i.videoId == video.id),
+        (s) => s.items.where((i) => candidateIds.contains(i.videoId)).firstOrNull,
       ),
     );
+    final isFavorited = existingFav != null;
     final downloadTask = ref.watch(
       downloadsStoreProvider.select(
-        (s) => s.tasks.where((t) => t.videoId == video.id).firstOrNull,
+        (s) => findMatchingDownloadTask(s.tasks, candidateIds),
       ),
     );
     final isInWatchLater = ref.watch(
-      watchLaterStoreProvider.select((list) => list.any((v) => v.id == video.id)),
+      watchLaterStoreProvider.select(
+        (list) => list.any((v) => candidateIds.contains(v.id)),
+      ),
     );
 
     final clickableTags = <String>[
@@ -137,6 +155,41 @@ class DetailInfoAndActionsSection extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (offlineNotice != null && offlineNotice!.trim().isNotEmpty) ...[
+            ZakoGlassSurface(
+              padding: EdgeInsets.symmetric(
+                horizontal: tokens.md,
+                vertical: tokens.sm,
+              ),
+              borderRadius: BorderRadius.circular(tokens.cardInnerRadius),
+              child: Row(
+                children: [
+                  Icon(
+                    icons.info,
+                    size: tokens.iconSm,
+                    color: colorScheme.primary,
+                  ),
+                  SizedBox(width: tokens.sm),
+                  Expanded(
+                    child: Text(
+                      offlineNotice!,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                  ZakoIconButton(
+                    icon: icons.refresh,
+                    tooltip: '重新加载',
+                    onPressed: () => ref
+                        .read(videoDetailSessionProvider(sid).notifier)
+                        .refreshRemoteDetail(),
+                  ),
+                ],
+              ),
+            ),
+            SizedBox(height: tokens.sm),
+          ],
           if (video.isVip) ...[
             DecoratedBox(
               decoration: BoxDecoration(
@@ -227,7 +280,7 @@ class DetailInfoAndActionsSection extends ConsumerWidget {
                         .createFolder(name, parentId: parentId),
                     onSelected: (folderId) => ref
                         .read(favoritesStoreProvider.notifier)
-                        .addVideoToFolder(video.id, folderId),
+                        .addVideoToFolder(existingFav?.videoId ?? video.id, folderId),
                     successToast: '已加入收藏夹',
                   ),
                 ),
@@ -252,13 +305,14 @@ class DetailInfoAndActionsSection extends ConsumerWidget {
                       );
                     } else {
                       final preResolved = ref
-                          .read(videoDetailSessionProvider(video.id).notifier)
+                          .read(videoDetailSessionProvider(sid).notifier)
                           .activeResolvedSource;
                       promptAndEnqueueVideoDownload(
                         context: context,
                         ref: ref,
                         video: video,
                         preResolvedSource: preResolved,
+                        aliasVideoId: sid,
                       );
                     }
                   },
@@ -276,7 +330,7 @@ class DetailInfoAndActionsSection extends ConsumerWidget {
                     if (isInWatchLater) {
                       ref
                           .read(watchLaterStoreProvider.notifier)
-                          .removeBatch({video.id});
+                          .removeBatch(candidateIds);
                       ZakoToast.show(context, '已移出稍后再看');
                     } else {
                       ref.read(watchLaterStoreProvider.notifier).add(video);

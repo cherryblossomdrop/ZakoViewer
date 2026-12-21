@@ -44,6 +44,12 @@ export 'src/library_repositories.dart'
         historyRepositoryProvider;
 export 'src/source_line_loader.dart' show sourceLineLoaderProvider;
 export 'src/video_detail_remote_helper.dart'
-    show fetchAndCacheRemoteVideoDetail, healVideoDurationOnProbe;
+    show
+        buildVideoItemFromDownloadTask,
+        fetchAndCacheRemoteVideoDetail,
+        findMatchingDownloadTask,
+        hasValidCompletedDownloadFile,
+        healVideoDurationOnProbe,
+        kOfflineDownloadDetailNotice;
 export 'src/video_metadata_resolver.dart'
     show VideoMetadataResolver, videoCoverFallbackMapProvider;

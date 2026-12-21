@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:dio/dio.dart';
@@ -13,6 +14,86 @@ import 'package:zako_viewer/data/local/local_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
 import 'catalog_repository.dart';
+import 'video_metadata_resolver.dart';
+
+/// Notice displayed when remote detail loading fails but a valid local download exists.
+const String kOfflineDownloadDetailNotice = '离线模式：仅显示本地已下载信息';
+
+/// Returns `true` when [task] is completed and points to an existing local file.
+bool hasValidCompletedDownloadFile(DownloadTask? task) {
+  if (task == null || !task.isCompleted) return false;
+  final path = task.savePath.trim();
+  if (path.isEmpty) return false;
+  try {
+    return File(path).existsSync();
+  } catch (_) {
+    return false;
+  }
+}
+
+/// Finds the best matching [DownloadTask] across [candidateIds], preferring
+/// tasks backed by an existing completed file, then completed tasks, then any match.
+DownloadTask? findMatchingDownloadTask(
+  Iterable<DownloadTask> tasks,
+  Iterable<String> candidateIds,
+) {
+  final ids = <String>{
+    for (final raw in candidateIds)
+      if (raw.trim().isNotEmpty) raw.trim(),
+  };
+  if (ids.isEmpty) return null;
+  DownloadTask? completedFallback;
+  DownloadTask? anyFallback;
+  for (final task in tasks) {
+    if (!ids.contains(task.videoId.trim())) continue;
+    if (hasValidCompletedDownloadFile(task)) return task;
+    if (task.isCompleted) {
+      completedFallback ??= task;
+    } else {
+      anyFallback ??= task;
+    }
+  }
+  return completedFallback ?? anyFallback;
+}
+
+/// Builds a fallback [VideoItem] from a local [DownloadTask] for offline detail/playback.
+VideoItem buildVideoItemFromDownloadTask(
+  DownloadTask task, {
+  String? fallbackSourceId,
+}) {
+  final normalizedDuration = DurationFormatter.format(task.duration);
+  final sizeLabel = VideoMetadataResolver.resolveVideoSizeLabel(
+    completedTask: task,
+    catalogSizeLabel: task.sizeLabel,
+  );
+  final resolution = task.resolution.trim().isNotEmpty
+      ? task.resolution.trim()
+      : task.quality.trim();
+  final sourceId = task.sourceId.trim().isNotEmpty
+      ? task.sourceId.trim()
+      : (fallbackSourceId?.trim() ?? '');
+  return VideoItem(
+    id: task.videoId,
+    title: task.title.trim().isNotEmpty ? task.title.trim() : task.videoId,
+    barcode: task.videoId,
+    author: task.author,
+    viewsCount: 0,
+    viewsLabel: task.viewsLabel,
+    publishDate: '',
+    timestampDaysAgo: 0,
+    duration: normalizedDuration.isNotEmpty ? normalizedDuration : task.duration,
+    sizeLabel: sizeLabel,
+    resolution: resolution,
+    category: '离线缓存',
+    tags: const [],
+    company: '',
+    series: '',
+    isVip: false,
+    posterSeed: task.posterSeed,
+    coverUrl: task.coverUrl,
+    sourceId: sourceId,
+  );
+}
 
 /// Outcome returned by [fetchNormalizedRemoteVideoDetail].
 @immutable
@@ -54,12 +135,17 @@ void healVideoDurationOnProbe({
       VideoDurationManager.isInvalidDuration(activeVideo.duration)) {
     final healed = activeVideo.copyWith(duration: formatted);
     onUpdatedVideo(healed);
-    ref.read(remoteVideosCacheProvider.notifier).put(healed);
+    ref.read(remoteVideosCacheProvider.notifier).put(healed, aliasId: videoId);
     final db = ref.read(zakoDatabaseProvider);
     if (db != null) {
-      unawaited(
-        VideoDurationManager(db).updateDurationAcrossAllTables(videoId, formatted),
-      );
+      final manager = VideoDurationManager(db);
+      final targetIds = <String>{
+        if (videoId.trim().isNotEmpty) videoId.trim(),
+        if (healed.id.trim().isNotEmpty) healed.id.trim(),
+      };
+      for (final targetId in targetIds) {
+        unawaited(manager.updateDurationAcrossAllTables(targetId, formatted));
+      }
     }
   }
 }
@@ -86,6 +172,8 @@ Future<RemoteDetailFetchResult> fetchNormalizedRemoteVideoDetail({
             ? detail.copyWith(duration: healedDuration)
             : detail;
     return RemoteDetailFetchResult(video: normalized);
+  } on TimeoutException {
+    return const RemoteDetailFetchResult(errorMessage: '网络请求超时，请稍后重试');
   } on CloudflareChallengeException catch (e) {
     return RemoteDetailFetchResult(errorMessage: e.message);
   } on DataSourceException catch (e) {
@@ -98,9 +186,14 @@ Future<RemoteDetailFetchResult> fetchNormalizedRemoteVideoDetail({
   }
 }
 
-/// Caches [video] along with its related & trending lists into [remoteVideosCacheProvider].
-void cacheNormalizedVideoWithCollections(Ref ref, VideoItem video) {
-  final cache = ref.read(remoteVideosCacheProvider.notifier)..put(video);
+/// Caches [video] (and optional [requestedVideoId] alias) along with its related & trending lists.
+void cacheNormalizedVideoWithCollections(
+  Ref ref,
+  VideoItem video, {
+  String? requestedVideoId,
+}) {
+  final cache = ref.read(remoteVideosCacheProvider.notifier)
+    ..put(video, aliasId: requestedVideoId);
   if (video.relatedVideos.isNotEmpty) cache.putAll(video.relatedVideos);
   if (video.trendingVideos.isNotEmpty) cache.putAll(video.trendingVideos);
 }
@@ -137,17 +230,23 @@ fetchAndCacheRemoteVideoDetail({
       preferredNodeName: null,
     );
   }
-  cacheNormalizedVideoWithCollections(ref, normalized);
+  cacheNormalizedVideoWithCollections(ref, normalized, requestedVideoId: videoId);
   final db = ref.read(zakoDatabaseProvider);
   if (db != null) {
-    unawaited(
-      db.backfillVideoMetadata(
-        videoId: normalized.id,
-        author: normalized.author,
-        viewsLabel: normalized.viewsLabel,
-        coverUrl: normalized.coverUrl,
-      ),
-    );
+    final ids = <String>{
+      if (normalized.id.trim().isNotEmpty) normalized.id.trim(),
+      if (videoId.trim().isNotEmpty) videoId.trim(),
+    };
+    for (final targetId in ids) {
+      unawaited(
+        db.backfillVideoMetadata(
+          videoId: targetId,
+          author: normalized.author,
+          viewsLabel: normalized.viewsLabel,
+          coverUrl: normalized.coverUrl,
+        ),
+      );
+    }
   }
   final lines = collectCandidateStreamLines(normalized);
   final resolvedSourceId = resolveVideoSourceId(

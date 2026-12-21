@@ -42,6 +42,18 @@ class PlayerSessionNotifier extends Notifier<PlayerSessionState>
   RequestCancelToken? _detailCancelToken;
   RequestCancelToken? _resolveCancelToken;
 
+  void _persistWatch(VideoItem video, double posSec, double totalSec, {WatchHistoryStoreNotifier? notifier}) {
+    final aligned = alignVideoIdForWatchHistory(
+      video: video, requestedVideoId: args.videoId, currentEntries: _cachedHistoryEntries,
+    );
+    persistWatchHistoryProgress(
+      incognitoMode: notifier != null ? ref.read(settingsProvider).incognitoMode : _incognitoAtSession,
+      video: aligned, positionSeconds: posSec, totalSeconds: totalSec,
+      watchHistoryNotifier: notifier, currentEntries: _cachedHistoryEntries,
+      historyRepository: _historyRepo, onLog: _kernelLogger(),
+    );
+  }
+
   void _log(ZakoLogLevel level, String message) {
     Future.microtask(() {
       if (!ref.mounted) return;
@@ -157,8 +169,8 @@ class PlayerSessionNotifier extends Notifier<PlayerSessionState>
     }
 
     final savedSeconds = resolveSavedPlaybackSeconds(
-      videoId: args.videoId, storeEntries: _cachedHistoryEntries,
-      repoEntries: _historyRepo.loadEntries(), maxSeconds: totalSeconds,
+      videoId: args.videoId, aliasVideoIds: [?video?.id],
+      storeEntries: _cachedHistoryEntries, repoEntries: _historyRepo.loadEntries(), maxSeconds: totalSeconds,
     );
     _hasSavedPosition = savedSeconds != null && savedSeconds > 0;
     final currentSeconds = savedSeconds ?? 0.0;
@@ -305,12 +317,7 @@ class PlayerSessionNotifier extends Notifier<PlayerSessionState>
       sessionCoordinator.unregisterSession(offlineSessionId!);
     }
     if (_activeVideo != null && (_hasSavedPosition || _hasStartedPlayback || lastTrackedPositionSeconds > 0)) {
-      persistWatchHistoryProgress(
-        incognitoMode: _incognitoAtSession, video: _activeVideo,
-        positionSeconds: lastTrackedPositionSeconds, totalSeconds: lastTrackedTotalSeconds,
-        currentEntries: _cachedHistoryEntries, historyRepository: _historyRepo,
-        onLog: _kernelLogger(),
-      );
+      _persistWatch(_activeVideo!, lastTrackedPositionSeconds, lastTrackedTotalSeconds);
     }
     kernelController = null;
     if (ctrl != null) {
@@ -342,7 +349,13 @@ class PlayerSessionNotifier extends Notifier<PlayerSessionState>
     );
     lastTrackedTotalSeconds = loaded.nextTotal;
     state = loaded.nextState;
-    await _openResolvedSource(resumeSeconds: resumeSeconds);
+    final effectiveResume = resumeSeconds ??
+        (_hasSavedPosition ? null : resolveSavedPlaybackSeconds(
+          videoId: args.videoId, aliasVideoIds: [normalized.id],
+          storeEntries: ref.read(watchHistoryStoreProvider), repoEntries: _historyRepo.loadEntries(),
+          maxSeconds: loaded.nextTotal,
+        ));
+    await _openResolvedSource(resumeSeconds: effectiveResume);
   }
 
   Future<void> _openResolvedSource({double? resumeSeconds}) async {
@@ -515,11 +528,7 @@ class PlayerSessionNotifier extends Notifier<PlayerSessionState>
     _resolveCancelToken = null;
     if (offlineSessionId != null) sessionCoordinator.unregisterSession(offlineSessionId!);
     if (_activeVideo != null && (_hasSavedPosition || _hasStartedPlayback || lastTrackedPositionSeconds > 0)) {
-      persistWatchHistoryProgress(
-        incognitoMode: _incognitoAtSession, video: _activeVideo,
-        positionSeconds: lastTrackedPositionSeconds, totalSeconds: lastTrackedTotalSeconds,
-        currentEntries: _cachedHistoryEntries, historyRepository: _historyRepo,
-      );
+      _persistWatch(_activeVideo!, lastTrackedPositionSeconds, lastTrackedTotalSeconds);
     }
     final controller = kernelController;
     kernelController = null;
@@ -546,12 +555,9 @@ class PlayerSessionNotifier extends Notifier<PlayerSessionState>
     }
     _activeVideo = video;
     _cachedHistoryEntries = ref.read(watchHistoryStoreProvider);
-    persistWatchHistoryProgress(
-      incognitoMode: ref.read(settingsProvider).incognitoMode, video: video,
-      positionSeconds: seconds, totalSeconds: state.totalSeconds,
-      watchHistoryNotifier: ref.read(watchHistoryStoreProvider.notifier),
-      currentEntries: _cachedHistoryEntries, historyRepository: _historyRepo,
-      onLog: _kernelLogger(),
+    _persistWatch(
+      video, seconds, state.totalSeconds,
+      notifier: ref.read(watchHistoryStoreProvider.notifier),
     );
   }
 

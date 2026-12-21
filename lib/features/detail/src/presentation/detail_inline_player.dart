@@ -11,9 +11,19 @@ import '../application/video_detail_notifier.dart';
 
 /// 16:9 inline player viewport for [VideoDetailPage] backed by [videoDetailSessionProvider].
 class DetailInlinePlayerSection extends ConsumerWidget {
-  const DetailInlinePlayerSection({super.key, required this.video});
+  const DetailInlinePlayerSection({
+    super.key,
+    required this.video,
+    this.sessionVideoId,
+  });
 
   final VideoItem video;
+  final String? sessionVideoId;
+
+  String get _sessionId {
+    final trimmed = sessionVideoId?.trim() ?? '';
+    return trimmed.isNotEmpty ? trimmed : video.id;
+  }
 
   void _handleBack(BuildContext context) {
     context.canPop() ? context.pop() : context.go('/home');
@@ -23,8 +33,9 @@ class DetailInlinePlayerSection extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref,
   ) async {
-    final notifier = ref.read(videoDetailSessionProvider(video.id).notifier);
-    final session = ref.read(videoDetailSessionProvider(video.id));
+    final sid = _sessionId;
+    final notifier = ref.read(videoDetailSessionProvider(sid).notifier);
+    final session = ref.read(videoDetailSessionProvider(sid));
     final wasPlaying = session.isPlaying;
     notifier.prepareFullscreenHandoff();
     final node = session.selectedCdnNode ?? session.activeNodeLabel;
@@ -37,13 +48,14 @@ class DetailInlinePlayerSection extends ConsumerWidget {
       'playing': wasPlaying.toString(),
     };
     final target = Uri(
-      path: '/player/${video.id}',
+      path: '/player/$sid',
       queryParameters: queryParams,
     ).toString();
     final returned = await context.push<Object?>(target);
     if (!context.mounted) return;
     if (returned is PlayerFullscreenReturnPayload &&
         returned.videoId != null &&
+        returned.videoId != sid &&
         returned.videoId != video.id) {
       notifier.cancelFullscreenHandoffIfUnclaimed();
       context.pushReplacement('/video/${returned.videoId}');
@@ -57,10 +69,11 @@ class DetailInlinePlayerSection extends ConsumerWidget {
     WidgetRef ref,
     PlaybackQueueItem target,
   ) {
-    final related = ref.read(relatedVideosProvider(video.id));
+    final sid = _sessionId;
+    final related = ref.read(relatedVideosProvider(sid));
     final completed = ref.read(completedDownloadsProvider);
     ref.read(playbackQueueProvider.notifier).activateRelatedFallbackIfNeeded(
-      video.id,
+      sid,
       related,
       completedDownloads: completed,
     );
@@ -77,12 +90,13 @@ class DetailInlinePlayerSection extends ConsumerWidget {
     VideoDetailSessionState session,
     String action,
   ) {
-    final notifier = ref.read(videoDetailSessionProvider(video.id).notifier);
+    final sid = _sessionId;
+    final notifier = ref.read(videoDetailSessionProvider(sid).notifier);
     return executeSharedPlayerMoreAction(
       context: context,
       ref: ref,
       action: action,
-      videoId: video.id,
+      videoId: sid,
       video: video,
       isLocalPlayback: session.isLocalPlayback,
       currentSelectedCdnNode: session.selectedCdnNode ?? session.activeNodeLabel,
@@ -98,9 +112,10 @@ class DetailInlinePlayerSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final neighbors = ref.watch(playbackNeighborsProvider(video.id));
-    final session = ref.watch(videoDetailSessionProvider(video.id));
-    final notifier = ref.read(videoDetailSessionProvider(video.id).notifier);
+    final sid = _sessionId;
+    final neighbors = ref.watch(playbackNeighborsProvider(sid));
+    final session = ref.watch(videoDetailSessionProvider(sid));
+    final notifier = ref.read(videoDetailSessionProvider(sid).notifier);
 
     return AspectRatio(
       aspectRatio: 16.0 / 9.0,
@@ -109,7 +124,7 @@ class DetailInlinePlayerSection extends ConsumerWidget {
         useSafeArea: false,
         autofocus: false,
         data: ZakoPlayerStageData(
-          videoId: video.id,
+          videoId: sid,
           video: video,
           title: video.title,
           isLocalPlayback: session.isLocalPlayback,

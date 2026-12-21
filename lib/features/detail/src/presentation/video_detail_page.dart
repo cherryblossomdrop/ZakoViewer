@@ -103,12 +103,12 @@ class _VideoDetailPageState extends ConsumerState<VideoDetailPage>
   @override
   Widget build(BuildContext context) {
     final tokens = AppTokens.of(context);
-    final video = ref.watch(videosByIdProvider)[widget.videoId];
-    final (isLoadingDetail, detailError) = ref.watch(
+    final (isLoadingDetail, detailError, sessionVideo, offlineNotice) = ref.watch(
       videoDetailSessionProvider(widget.videoId).select(
-        (s) => (s.isLoadingDetail, s.detailError),
+        (s) => (s.isLoadingDetail, s.detailError, s.resolvedVideo, s.offlineNotice),
       ),
     );
+    final video = sessionVideo ?? ref.watch(videosByIdProvider)[widget.videoId];
 
     if (video == null) {
       return Scaffold(
@@ -143,8 +143,8 @@ class _VideoDetailPageState extends ConsumerState<VideoDetailPage>
       );
     }
 
-    final relatedVideos = ref.watch(relatedVideosProvider(video.id));
-    final trendingVideos = ref.watch(trendingVideosProvider(video.id));
+    final relatedVideos = ref.watch(relatedVideosProvider(widget.videoId));
+    final trendingVideos = ref.watch(trendingVideosProvider(widget.videoId));
 
     return Scaffold(
       backgroundColor: tokens.surfaceColor,
@@ -165,12 +165,18 @@ class _VideoDetailPageState extends ConsumerState<VideoDetailPage>
                   child: ColoredBox(
                     color: tokens.badgeBgColor.withValues(alpha: 1.0),
                     child: Center(
-                      child: DetailInlinePlayerSection(video: video),
+                      child: DetailInlinePlayerSection(
+                        video: video,
+                        sessionVideoId: widget.videoId,
+                      ),
                     ),
                   ),
                 );
               } else {
-                playerSliverChild = DetailInlinePlayerSection(video: video);
+                playerSliverChild = DetailInlinePlayerSection(
+                  video: video,
+                  sessionVideoId: widget.videoId,
+                );
               }
 
               return CustomScrollView(
@@ -180,22 +186,26 @@ class _VideoDetailPageState extends ConsumerState<VideoDetailPage>
                 slivers: [
                   SliverToBoxAdapter(child: playerSliverChild),
                   SliverToBoxAdapter(
-                    child: DetailInfoAndActionsSection(video: video),
+                    child: DetailInfoAndActionsSection(
+                      video: video,
+                      sessionVideoId: widget.videoId,
+                      offlineNotice: offlineNotice,
+                    ),
                   ),
                   SliverToBoxAdapter(
                     child: DetailCommentsSection(
-                      videoId: video.id,
+                      videoId: widget.videoId,
                       comments: video.comments,
                     ),
                   ),
                   DetailRelatedSliverSection(
-                    currentVideoId: video.id,
+                    currentVideoId: widget.videoId,
                     relatedVideos: relatedVideos,
                     isLoading: isLoadingDetail,
                   ),
                   if (trendingVideos.isNotEmpty)
                     DetailTrendingSliverSection(
-                      currentVideoId: video.id,
+                      currentVideoId: widget.videoId,
                       trendingVideos: trendingVideos,
                     ),
                   SliverPadding(padding: EdgeInsets.only(bottom: tokens.xl)),
@@ -209,10 +219,17 @@ class _VideoDetailPageState extends ConsumerState<VideoDetailPage>
               ),
               slivers: [
                 SliverToBoxAdapter(
-                  child: DetailInlinePlayerSection(video: video),
+                  child: DetailInlinePlayerSection(
+                    video: video,
+                    sessionVideoId: widget.videoId,
+                  ),
                 ),
                 SliverToBoxAdapter(
-                  child: DetailInfoAndActionsSection(video: video),
+                  child: DetailInfoAndActionsSection(
+                    video: video,
+                    sessionVideoId: widget.videoId,
+                    offlineNotice: offlineNotice,
+                  ),
                 ),
                 SliverPadding(
                   padding: EdgeInsets.only(bottom: tokens.xl),
@@ -243,19 +260,19 @@ class _VideoDetailPageState extends ConsumerState<VideoDetailPage>
                         padding: EdgeInsets.only(top: tokens.lg),
                         sliver: SliverToBoxAdapter(
                           child: DetailCommentsSection(
-                            videoId: video.id,
+                            videoId: widget.videoId,
                             comments: video.comments,
                           ),
                         ),
                       ),
                       DetailRelatedSliverSection(
-                        currentVideoId: video.id,
+                        currentVideoId: widget.videoId,
                         relatedVideos: relatedVideos,
                         isLoading: isLoadingDetail,
                       ),
                       if (trendingVideos.isNotEmpty)
                         DetailTrendingSliverSection(
-                          currentVideoId: video.id,
+                          currentVideoId: widget.videoId,
                           trendingVideos: trendingVideos,
                         ),
                       SliverPadding(

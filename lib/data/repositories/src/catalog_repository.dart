@@ -74,9 +74,16 @@ class RemoteVideosCacheNotifier extends Notifier<Map<String, VideoItem>> {
     }
   }
 
-  void put(VideoItem video) {
-    if (video.id.isEmpty) return;
-    state = Map.unmodifiable({...state, video.id: video});
+  void put(VideoItem video, {String? aliasId}) {
+    final canonicalId = video.id.trim();
+    final normalizedAlias = aliasId?.trim() ?? '';
+    if (canonicalId.isEmpty && normalizedAlias.isEmpty) return;
+    final next = Map<String, VideoItem>.from(state);
+    if (canonicalId.isNotEmpty) next[canonicalId] = video;
+    if (normalizedAlias.isNotEmpty && normalizedAlias != canonicalId) {
+      next[normalizedAlias] = video;
+    }
+    state = Map.unmodifiable(next);
   }
 
   void putAll(Iterable<VideoItem> videos) {

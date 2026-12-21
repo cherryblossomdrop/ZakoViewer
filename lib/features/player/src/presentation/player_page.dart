@@ -239,6 +239,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
           ref: ref,
           video: video,
           preResolvedSource: notifier.activeResolvedSource,
+          aliasVideoId: _activeVideoId,
         );
       } finally {
         if (mounted) notifier.scheduleControlsAutoHide();
@@ -281,8 +282,18 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
     final liveMode = ref.watch(liveNetworkModeProvider);
     final windowBridge = ref.watch(windowBridgeProvider);
     final neighbors = ref.watch(playbackNeighborsProvider(_activeVideoId));
-    final video = ref.watch(videosByIdProvider)[_activeVideoId] ??
-        (liveMode ? null : ref.watch(catalogVideosProvider).firstOrNull);
+    final catalogVideo = ref.watch(videosByIdProvider)[_activeVideoId];
+    final localTask = catalogVideo == null
+        ? ref.watch(
+            downloadsStoreProvider.select(
+              (s) => findMatchingDownloadTask(s.tasks, [_activeVideoId]),
+            ),
+          )
+        : null;
+    final video = catalogVideo ??
+        (localTask != null && localTask.isCompleted
+            ? buildVideoItemFromDownloadTask(localTask)
+            : (liveMode ? null : ref.watch(catalogVideosProvider).firstOrNull));
     final opaqueBlack = tokens.badgeBgColor.withValues(alpha: 1.0);
 
     return PopScope(

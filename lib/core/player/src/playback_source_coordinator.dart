@@ -130,19 +130,20 @@ class PlaybackSourceCoordinator {
   }) async {
     if (cancelToken?.isCancelled == true) return null;
     if (!forceOnline) {
-      final completed = _readCompletedDownloads()[videoId]?.savePath.trim() ?? '';
-      final candidates = [
+      final completedIndex = _readCompletedDownloads();
+      final canonicalId = video?.id.trim() ?? '';
+      final candidates = <String>{
         if (localPath.trim().isNotEmpty) localPath.trim(),
-        if (completed.isNotEmpty) completed,
-      ];
+        if ((completedIndex[videoId]?.savePath.trim() ?? '').isNotEmpty)
+          completedIndex[videoId]!.savePath.trim(),
+        if (canonicalId.isNotEmpty &&
+            canonicalId != videoId &&
+            (completedIndex[canonicalId]?.savePath.trim() ?? '').isNotEmpty)
+          completedIndex[canonicalId]!.savePath.trim(),
+      };
       for (final candidate in candidates) {
-        if (PlayerSecurityGuard.isSafeLocalFilePath(candidate) &&
-            File(candidate).existsSync()) {
-          return ResolvedPlaybackSource(
-            uriOrPath: candidate,
-            isLocalFile: true,
-            selectedNode: null,
-          );
+        if (PlayerSecurityGuard.isSafeLocalFilePath(candidate) && File(candidate).existsSync()) {
+          return ResolvedPlaybackSource(uriOrPath: candidate, isLocalFile: true, selectedNode: null);
         }
       }
     }

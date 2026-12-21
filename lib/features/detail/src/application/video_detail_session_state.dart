@@ -36,6 +36,8 @@ VideoDetailSessionState buildDetailStateFromReclaimedHandoff({
   required double totalSeconds,
   required String? fallbackNodeLabel,
   required bool isLoadingDetail,
+  VideoItem? resolvedVideo,
+  String? offlineNotice,
 }) {
   return VideoDetailSessionState(
     videoId: videoId,
@@ -53,6 +55,8 @@ VideoDetailSessionState buildDetailStateFromReclaimedHandoff({
     selectedCdnNode: reclaimed.selectedCdnNode,
     activeNodeLabel: reclaimed.activeNodeLabel ?? fallbackNodeLabel,
     isLoadingDetail: isLoadingDetail,
+    resolvedVideo: resolvedVideo,
+    offlineNotice: offlineNotice,
     availableQualities: reclaimed.availableQualities,
     selectedQualityId: reclaimed.selectedQualityId,
     bufferingSpeedBytesPerSec: reclaimed.bufferingSpeedBytesPerSec,
@@ -228,6 +232,30 @@ applyLoadedRemoteDetailState({
     activeNodeLabel: applyNode ? preferredNodeName : null,
     isLoadingDetail: false,
     clearDetailError: true,
+    resolvedVideo: normalized,
+    clearOfflineNotice: true,
+  );
+  return (nextState: nextState, nextTotal: nextTotal);
+}
+
+/// Computes state when remote detail fails but a valid local download exists.
+({VideoDetailSessionState nextState, double nextTotal})
+applyOfflineDownloadFallbackState({
+  required VideoDetailSessionState state,
+  required VideoItem fallbackVideo,
+  required String offlineNotice,
+}) {
+  final parsed = parsePlaybackDurationSeconds(fallbackVideo.duration);
+  final nextTotal = parsed > 0 ? parsed.toDouble() : state.totalSeconds;
+  final nextState = state.copyWith(
+    totalSeconds: nextTotal,
+    currentSeconds:
+        nextTotal > 0 ? state.currentSeconds.clamp(0.0, nextTotal) : state.currentSeconds,
+    isLoadingDetail: false,
+    clearDetailError: true,
+    clearPlaybackError: true,
+    resolvedVideo: fallbackVideo,
+    offlineNotice: offlineNotice,
   );
   return (nextState: nextState, nextTotal: nextTotal);
 }
@@ -282,6 +310,8 @@ class VideoDetailSessionState implements PlayerSessionControlView {
     this.activeNodeLabel,
     this.isLoadingDetail = false,
     this.detailError,
+    this.resolvedVideo,
+    this.offlineNotice,
     this.isVipLocked = false,
     this.playbackError,
     this.availableQualities = const [],
@@ -329,6 +359,8 @@ class VideoDetailSessionState implements PlayerSessionControlView {
   final String? activeNodeLabel;
   final bool isLoadingDetail;
   final String? detailError;
+  final VideoItem? resolvedVideo;
+  final String? offlineNotice;
   final bool isVipLocked;
   final String? playbackError;
   final List<StreamQualityOption> availableQualities;
@@ -409,6 +441,10 @@ class VideoDetailSessionState implements PlayerSessionControlView {
     bool? isLoadingDetail,
     String? detailError,
     bool clearDetailError = false,
+    VideoItem? resolvedVideo,
+    bool clearResolvedVideo = false,
+    String? offlineNotice,
+    bool clearOfflineNotice = false,
     bool? isVipLocked,
     String? playbackError,
     bool clearPlaybackError = false,
@@ -450,6 +486,8 @@ class VideoDetailSessionState implements PlayerSessionControlView {
           : (activeNodeLabel ?? this.activeNodeLabel),
       isLoadingDetail: isLoadingDetail ?? this.isLoadingDetail,
       detailError: clearDetailError ? null : (detailError ?? this.detailError),
+      resolvedVideo: clearResolvedVideo ? null : (resolvedVideo ?? this.resolvedVideo),
+      offlineNotice: clearOfflineNotice ? null : (offlineNotice ?? this.offlineNotice),
       isVipLocked: isVipLocked ?? this.isVipLocked,
       playbackError:
           clearPlaybackError ? null : (playbackError ?? this.playbackError),

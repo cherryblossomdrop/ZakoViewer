@@ -19,7 +19,12 @@ export 'src/player_history_helper.dart'
         persistWatchHistoryProgress,
         resolveSavedPlaybackSeconds;
 export 'src/player_kernel_adapter.dart'
-    show PlayerKernelSessionController, playerKernelFactoryProvider;
+    show
+        PlayerKernelDiagnostics,
+        PlayerKernelLogEntry,
+        PlayerKernelSessionController,
+        PlayerSessionDiagnosticTracker,
+        playerKernelFactoryProvider;
 export 'src/player_session_control_mixin.dart' show PlayerSessionControlMixin;
 export 'src/player_session_coordinator.dart'
     show

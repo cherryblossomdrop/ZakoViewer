@@ -68,8 +68,8 @@ class BackupRestoreManager {
           final norm = path.normalize(e.absolute.path);
           if (seen.add(norm)) files.add(e);
         }
-      } catch (_) {
-        // Ignore directory without storage permission yet.
+      } catch (e) {
+        _log(ZakoLogLevel.warn, 'Skipping backup scan dir $dirPath: ${formatLogFields({'errorType': e.runtimeType, 'error': e})}');
       }
     }
     files.sort((a, b) => path.basename(b.path).compareTo(path.basename(a.path)));
@@ -249,7 +249,9 @@ class BackupRestoreManager {
           ),
         );
         publicResult = await publicDetailedExporter(outputPath, fileName);
-        if (publicResult != null && publicResult.displayPath.trim().isNotEmpty) {
+        if (publicResult == null) {
+          _log(ZakoLogLevel.warn, 'Public backup export returned null; keeping local path=$outputPath');
+        } else if (publicResult.displayPath.trim().isNotEmpty) {
           finalPath = publicResult.displayPath.trim();
           if (path.normalize(finalPath) != path.normalize(outputPath)) {
             try {
@@ -286,7 +288,10 @@ class BackupRestoreManager {
         videoCount: videoSources.length,
       );
     } catch (e, st) {
-      _log(ZakoLogLevel.error, 'Export failed: $e\n$st');
+      _log(
+        ZakoLogLevel.error,
+        'Export failed: ${formatLogFields({'errorType': e.runtimeType, 'error': e, 'stack': summarizeErrorStack(st)})}',
+      );
       return BackupExportResult(success: false, errorMessage: '$e');
     }
   }
@@ -437,7 +442,10 @@ class BackupRestoreManager {
         coverCount: decoded.restoredCoverCount,
       );
     } catch (e, st) {
-      _log(ZakoLogLevel.error, 'Restore failed for $filePath: $e\n$st');
+      _log(
+        ZakoLogLevel.error,
+        'Restore failed: ${formatLogFields({'file': filePath, 'errorType': e.runtimeType, 'error': e, 'stack': summarizeErrorStack(st)})}',
+      );
       return BackupRestoreResult(success: false, errorMessage: '$e');
     }
   }

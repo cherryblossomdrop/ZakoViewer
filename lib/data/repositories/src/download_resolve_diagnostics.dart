@@ -281,3 +281,12 @@ String formatDownloadErrorReason(Object error) {
   }
   return '下载失败';
 }
+
+/// Formats a compact download task lifecycle transition log line.
+String formatDownloadTransitionLog(
+  String action, {
+  required String videoId,
+  String? sourceId,
+  Map<String, Object?> extra = const {},
+}) =>
+    'Task $action: ${formatLogFields({'videoId': videoId, if (sourceId != null && sourceId.isNotEmpty) 'sourceId': sourceId, ...extra})}';

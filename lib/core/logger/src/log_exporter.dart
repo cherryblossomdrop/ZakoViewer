@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -22,7 +23,7 @@ class DiagnosticLogExportResult {
   String? get displayPath => exportResult?.displayPath;
 }
 
-/// Builds diagnostic export text with version/platform header and log lines,
+/// Builds diagnostic export text with version/platform/OS header and log lines,
 /// preserving the caller's record order (chronological oldest-to-newest for
 /// standard diagnostic exports).
 String buildDiagnosticExportText(
@@ -31,13 +32,34 @@ String buildDiagnosticExportText(
   required int buildNumber,
   String? sessionId,
   Map<String, String> contextSummary = const {},
+  List<String>? installedPlugins,
+  bool? autoCheckUpdate,
 }) {
+  final osLabel = kIsWeb
+      ? 'web'
+      : '${Platform.operatingSystem} ${Platform.operatingSystemVersion}'.trim();
+  final hasPluginsInContext = contextSummary.containsKey('InstalledPlugins');
+  final hasUpdateInContext = contextSummary.containsKey('AutoCheckUpdate');
+  final pluginSummary = installedPlugins == null
+      ? null
+      : (installedPlugins.isEmpty
+            ? 'none'
+            : installedPlugins
+                  .map((p) => p.trim())
+                  .where((p) => p.isNotEmpty)
+                  .join(', '));
   final headerLines = <String>[
     '# ZakoViewer v$appVersion+$buildNumber (${defaultTargetPlatform.name})',
+    '# Platform: ${defaultTargetPlatform.name}',
+    '# OS: ${redactLogMessage(osLabel)}',
     if (sessionId != null && sessionId.trim().isNotEmpty)
       '# Session: ${sessionId.trim()}',
     '# Exported: ${formatLogTimestamp(DateTime.now())}',
     '# Entries: ${records.length}',
+    if (!hasPluginsInContext && pluginSummary != null)
+      '# InstalledPlugins: ${redactLogMessage(pluginSummary.isEmpty ? 'none' : pluginSummary)}',
+    if (!hasUpdateInContext && autoCheckUpdate != null)
+      '# AutoCheckUpdate: $autoCheckUpdate',
     for (final entry in contextSummary.entries)
       if (entry.value.trim().isNotEmpty)
         '# ${entry.key}: ${redactLogMessage(entry.value.trim())}',

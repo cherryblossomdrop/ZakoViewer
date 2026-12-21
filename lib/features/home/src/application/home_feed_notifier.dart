@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:zako_viewer/core/config/config_api.dart';
+import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/network/network_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'package:zako_viewer/core/share/share_api.dart';
@@ -158,7 +159,11 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> {
               baseCatalog: dataSource.defaultFilterCatalog,
             );
       }
-    } catch (_) {}
+    } catch (e) {
+      if (ref.mounted) {
+        ref.read(logsProvider.notifier).warn('HomeFeed', 'warmCategories failed: ${formatLogFields({'sourceId': dataSource.id, 'errorType': e.runtimeType, 'error': e})}');
+      }
+    }
   }
 
   /// Fetches live feed from [activeDataSourceProvider] when live mode is active.
@@ -169,97 +174,70 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> {
   }) async {
     if (!ref.mounted || !ref.read(liveNetworkModeProvider)) return;
     final dataSource = ref.read(activeDataSourceProvider);
-    if (dataSource == null) {
-      _setSourceDisabled();
-      return;
-    }
+    if (dataSource == null) { _setSourceDisabled(); return; }
 
     _cancelActiveRequest();
     final token = RequestCancelToken();
     _activeCancelToken = token;
     final catalog = ref.read(activeSourceFilterCatalogProvider);
     final config = ref.read(homeFeedProbeConfigProvider);
+    final watch = Stopwatch()..start();
+    final reqOrder = resolveEffectiveListOrder(state, catalog);
+    final reqPage = state.currentPage;
     state = state.copyWith(
-      status: HomeFeedStatus.loading,
-      isLoadingMore: false,
-      canContinueProbeForward: false,
-      clearLoadingHint: true,
-      clearLoadingMoreHint: true,
-      clearErrorMessage: true,
+      status: HomeFeedStatus.loading, isLoadingMore: false, canContinueProbeForward: false,
+      clearLoadingHint: true, clearLoadingMoreHint: true, clearErrorMessage: true,
     );
 
-    if (_warmedCategorySources.add(dataSource.id)) {
-      unawaited(_warmRemoteCategories(dataSource));
-    }
+    if (_warmedCategorySources.add(dataSource.id)) unawaited(_warmRemoteCategories(dataSource));
 
     try {
       final outcome = await executeSmartHomeFeedFetch(
-        dataSource: dataSource,
-        state: state,
-        catalog: catalog,
-        config: config,
-        cancelToken: token,
-        direction: direction,
-        filterItems: (raw) =>
-            _filterRemoteItems(raw, sourceIdOverride: dataSource.id),
-        onHintChanged: (hint) {
-          if (ref.mounted && !token.isCancelled) {
-            state = state.copyWith(loadingHint: hint);
-          }
-        },
+        dataSource: dataSource, state: state, catalog: catalog, config: config,
+        cancelToken: token, direction: direction,
+        filterItems: (raw) => _filterRemoteItems(raw, sourceIdOverride: dataSource.id),
+        onHintChanged: (hint) { if (ref.mounted && !token.isCancelled) state = state.copyWith(loadingHint: hint); },
         restorePageOnBackwardEmpty: restorePageOnBackwardEmpty,
         restoreRawOnBackwardEmpty: restoreRawOnBackwardEmpty,
       );
       if (!ref.mounted || token.isCancelled) return;
+      watch.stop();
 
       _rawFromRecommend = outcome.fromRecommend;
       _rawSourceId = dataSource.id;
       _rawRemoteItems = List<VideoItem>.unmodifiable(outcome.rawItems);
       if (outcome.rawItems.isNotEmpty) {
         ref.read(remoteVideosCacheProvider.notifier).putAll(outcome.rawItems);
-        recordHomeSourceMetadata(
-          ref,
-          dataSource,
-          outcome.rawItems,
-          warmLinesIfMissing: outcome.warmLines,
-        );
+        recordHomeSourceMetadata(ref, dataSource, outcome.rawItems, warmLinesIfMissing: outcome.warmLines);
       }
+      ref.read(logsProvider.notifier).info('HomeFeed', formatHomeFeedLoadSummary(
+        action: state.searchQuery.trim().isNotEmpty ? 'search' : 'load',
+        sourceId: dataSource.id, category: state.selectedCategory, order: reqOrder,
+        page: outcome.landedPage, items: outcome.filteredItems.length, elapsedMs: watch.elapsedMilliseconds,
+      ));
       state = state.copyWith(
-        status: HomeFeedStatus.ready,
-        currentPage: outcome.landedPage,
-        remoteItems: outcome.filteredItems,
-        remoteTotalCount: outcome.totalCount,
-        remotePageSize: outcome.pageSize,
-        hasMoreRemote: outcome.hasMore,
-        isLoadingMore: false,
-        canContinueProbeForward: outcome.canContinueProbeForward,
-        probeLastPage: outcome.probeLastPage,
-        lastProbeWasVipOnly: outcome.lastProbeWasVipOnly,
+        status: HomeFeedStatus.ready, currentPage: outcome.landedPage,
+        remoteItems: outcome.filteredItems, remoteTotalCount: outcome.totalCount,
+        remotePageSize: outcome.pageSize, hasMoreRemote: outcome.hasMore,
+        isLoadingMore: false, canContinueProbeForward: outcome.canContinueProbeForward,
+        probeLastPage: outcome.probeLastPage, lastProbeWasVipOnly: outcome.lastProbeWasVipOnly,
         skipNoticeMessage: outcome.skipNoticeMessage,
-        skipNoticeSeq: outcome.skipNoticeMessage != null
-            ? state.skipNoticeSeq + 1
-            : state.skipNoticeSeq,
-        clearLoadingHint: true,
-        clearLoadingMoreHint: true,
-        clearErrorMessage: true,
+        skipNoticeSeq: outcome.skipNoticeMessage != null ? state.skipNoticeSeq + 1 : state.skipNoticeSeq,
+        clearLoadingHint: true, clearLoadingMoreHint: true, clearErrorMessage: true,
       );
     } on CloudflareChallengeException catch (e) {
       if (!ref.mounted || token.isCancelled) return;
+      ref.read(logsProvider.notifier).warn('HomeFeed', 'challengeRequired: ${formatLogFields({'sourceId': dataSource.id, 'category': state.selectedCategory, 'order': reqOrder, 'page': reqPage, 'elapsedMs': watch.elapsedMilliseconds, 'errorType': e.runtimeType})}');
       state = state.copyWith(
-        status: HomeFeedStatus.error,
-        isLoadingMore: false,
-        clearLoadingHint: true,
-        errorMessage: e.message,
-        challengeSourceId: e.sourceId,
-        challengeUrl: e.targetUrl,
+        status: HomeFeedStatus.error, isLoadingMore: false, clearLoadingHint: true,
+        errorMessage: e.message, challengeSourceId: e.sourceId, challengeUrl: e.targetUrl,
         challengeAllowedDomains: e.allowedDomains,
       );
     } catch (e) {
       if (isRequestCancelledError(e) || !ref.mounted || token.isCancelled) return;
+      ref.read(logsProvider.notifier).warn('HomeFeed', 'loadFailed: ${formatLogFields({'sourceId': dataSource.id, 'category': state.selectedCategory, 'order': reqOrder, 'page': reqPage, 'errorCategory': classifyHomeFeedError(e), 'errorType': e.runtimeType, 'elapsedMs': watch.elapsedMilliseconds, 'error': e})}');
       state = state.copyWith(
-        status: HomeFeedStatus.error,
-        isLoadingMore: false,
-        clearLoadingHint: true,
+        status: HomeFeedStatus.error, isLoadingMore: false, clearLoadingHint: true,
         errorMessage: formatHomeRemoteErrorMessage(e),
       );
     }
@@ -291,6 +269,8 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> {
     final catalog = ref.read(activeSourceFilterCatalogProvider);
     final config = ref.read(homeFeedProbeConfigProvider);
     final nextPage = state.currentPage + 1;
+    final watch = Stopwatch()..start();
+    final reqOrder = resolveEffectiveListOrder(state, catalog);
     state = state.copyWith(
       isLoadingMore: true,
       loadingMoreHint: '正在加载更多视频...',
@@ -298,40 +278,32 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> {
 
     try {
       final outcome = await executeSmartHomeLoadMore(
-        dataSource: dataSource,
-        state: state,
-        catalog: catalog,
-        config: config,
-        cancelToken: token,
-        existingRawItems: _rawRemoteItems,
-        nextPage: nextPage,
-        filterItems: (raw) =>
-            _filterRemoteItems(raw, sourceIdOverride: dataSource.id),
-        onHintChanged: (hint) {
-          if (ref.mounted && !token.isCancelled) {
-            state = state.copyWith(loadingMoreHint: hint);
-          }
-        },
+        dataSource: dataSource, state: state, catalog: catalog, config: config,
+        cancelToken: token, existingRawItems: _rawRemoteItems, nextPage: nextPage,
+        filterItems: (raw) => _filterRemoteItems(raw, sourceIdOverride: dataSource.id),
+        onHintChanged: (hint) { if (ref.mounted && !token.isCancelled) state = state.copyWith(loadingMoreHint: hint); },
       );
       if (!ref.mounted || token.isCancelled) return;
-
+      watch.stop();
       _rawSourceId = dataSource.id;
       _rawRemoteItems = outcome.combinedRaw;
       if (outcome.newlyAddedRaw.isNotEmpty) {
         ref.read(remoteVideosCacheProvider.notifier).putAll(outcome.newlyAddedRaw);
         recordHomeSourceMetadata(ref, dataSource, outcome.newlyAddedRaw, warmLinesIfMissing: false);
       }
+      ref.read(logsProvider.notifier).info('HomeFeed', formatHomeFeedLoadSummary(
+        action: 'loadMore', sourceId: dataSource.id, category: state.selectedCategory,
+        order: reqOrder, page: outcome.landedPage, items: outcome.newlyAddedRaw.length,
+        elapsedMs: watch.elapsedMilliseconds,
+      ));
       state = state.copyWith(
-        currentPage: outcome.landedPage,
-        remoteItems: outcome.filteredItems,
-        remoteTotalCount: outcome.totalCount,
-        remotePageSize: outcome.pageSize,
-        hasMoreRemote: outcome.hasMore,
-        isLoadingMore: false,
-        clearLoadingMoreHint: true,
+        currentPage: outcome.landedPage, remoteItems: outcome.filteredItems,
+        remoteTotalCount: outcome.totalCount, remotePageSize: outcome.pageSize,
+        hasMoreRemote: outcome.hasMore, isLoadingMore: false, clearLoadingMoreHint: true,
       );
-    } catch (_) {
+    } catch (e) {
       if (!ref.mounted || token.isCancelled) return;
+      ref.read(logsProvider.notifier).warn('HomeFeed', 'loadMoreFailed: ${formatLogFields({'sourceId': dataSource.id, 'category': state.selectedCategory, 'order': reqOrder, 'page': nextPage, 'errorCategory': classifyHomeFeedError(e), 'errorType': e.runtimeType, 'elapsedMs': watch.elapsedMilliseconds})}');
       state = state.copyWith(isLoadingMore: false, clearLoadingMoreHint: true);
     }
   }

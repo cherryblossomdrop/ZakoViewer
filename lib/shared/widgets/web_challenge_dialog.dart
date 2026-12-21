@@ -51,7 +51,12 @@ Future<WebChallengeResult?> showWebChallengeDialog({
     barrierColor: AppTokens.of(context).overlayScrimColor,
     builder: (dialogContext) => _WebChallengeDialog(sourceId: sourceId, initialUrl: initialUrl, allowedDomains: allowedDomains),
   );
-  logs.info('WebChallenge', result != null ? 'Completed: ${formatLogFields({'sourceId': sourceId, 'cookieLen': result.cookie.length, 'hasUa': result.userAgent.isNotEmpty})}' : 'Cancelled: sourceId=$sourceId');
+  logs.info(
+    'WebChallenge',
+    result != null
+        ? 'outcome=solved: ${formatLogFields({'sourceId': sourceId, 'cookieLen': result.cookie.length, 'hasUa': result.userAgent.isNotEmpty})}'
+        : 'outcome=cancelled: sourceId=$sourceId',
+  );
   return result;
 }
 
@@ -172,9 +177,15 @@ class _WebChallengeDialogState extends ConsumerState<_WebChallengeDialog> {
           },
           onWebResourceError: (error) {
             if (!mounted || error.isForMainFrame != true) return;
+            final desc = error.description;
+            final isTimeout = desc.toLowerCase().contains('timed out') || desc.toLowerCase().contains('timeout');
+            ref.read(logsProvider.notifier).warn(
+              'WebChallenge',
+              '${isTimeout ? 'outcome=timeout' : 'pageError'}: ${formatLogFields({'sourceId': widget.sourceId, 'error': desc})}',
+            );
             setState(() {
               _loading = false;
-              _errorMessage = error.description;
+              _errorMessage = desc;
             });
           },
         ),

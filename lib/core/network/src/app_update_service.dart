@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'network_client_provider.dart';
 
 const String kGithubLatestReleaseApiUrl =
@@ -285,7 +286,10 @@ class AppUpdateService {
     String? ignoredVersion,
     Duration delay = const Duration(milliseconds: 2500),
   }) async {
-    if (!autoCheckEnabled) return null;
+    if (!autoCheckEnabled) {
+      _log('DEBUG', 'Startup check skipped (reason=auto_check_disabled)');
+      return null;
+    }
     if (delay > Duration.zero) {
       await Future<void>.delayed(delay);
     }
@@ -330,5 +334,9 @@ class AppUpdateService {
 
 /// Shared [AppUpdateService] backed by the lazy API Dio pool.
 final appUpdateServiceProvider = Provider<AppUpdateService>(
-  (ref) => AppUpdateService(dio: ref.watch(networkClientsProvider).apiDio),
+  (ref) => AppUpdateService(
+    dio: ref.watch(networkClientsProvider).apiDio,
+    onLog: (level, tag, message) =>
+        ref.read(logsProvider.notifier).appendLog(level, tag, message),
+  ),
 );

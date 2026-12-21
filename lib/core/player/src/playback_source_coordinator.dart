@@ -13,6 +13,7 @@ import 'package:zako_viewer/core/cdn/cdn_api.dart';
 import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/duration/duration_api.dart';
 import 'package:zako_viewer/core/js_engine/js_engine_api.dart';
+import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/network/network_api.dart';
 import 'local_stream_proxy.dart';
 import 'player_security_guard.dart';
@@ -26,6 +27,7 @@ class ResolvedPlaybackSource {
     required this.selectedNode,
     this.headers = const {},
     this.usesProxy = false,
+    this.proxyReason = '',
     this.candidateUrls = const [],
     this.resolvedDurationSeconds,
     this.qualities = const [],
@@ -38,6 +40,7 @@ class ResolvedPlaybackSource {
   final CdnNode? selectedNode;
   final Map<String, String> headers;
   final bool usesProxy;
+  final String proxyReason;
   final List<String> candidateUrls;
   final double? resolvedDurationSeconds;
   final List<StreamQualityOption> qualities;
@@ -50,26 +53,25 @@ class ResolvedPlaybackSource {
     CdnNode? selectedNode,
     Map<String, String>? headers,
     bool? usesProxy,
+    String? proxyReason,
     List<String>? candidateUrls,
     double? resolvedDurationSeconds,
     List<StreamQualityOption>? qualities,
     StreamLineCapabilities? capabilities,
     int? estimatedBytes,
-  }) {
-    return ResolvedPlaybackSource(
-      uriOrPath: uriOrPath ?? this.uriOrPath,
-      isLocalFile: isLocalFile ?? this.isLocalFile,
-      selectedNode: selectedNode ?? this.selectedNode,
-      headers: headers ?? this.headers,
-      usesProxy: usesProxy ?? this.usesProxy,
-      candidateUrls: candidateUrls ?? this.candidateUrls,
-      resolvedDurationSeconds:
-          resolvedDurationSeconds ?? this.resolvedDurationSeconds,
-      qualities: qualities ?? this.qualities,
-      capabilities: capabilities ?? this.capabilities,
-      estimatedBytes: estimatedBytes ?? this.estimatedBytes,
-    );
-  }
+  }) => ResolvedPlaybackSource(
+    uriOrPath: uriOrPath ?? this.uriOrPath,
+    isLocalFile: isLocalFile ?? this.isLocalFile,
+    selectedNode: selectedNode ?? this.selectedNode,
+    headers: headers ?? this.headers,
+    usesProxy: usesProxy ?? this.usesProxy,
+    proxyReason: proxyReason ?? this.proxyReason,
+    candidateUrls: candidateUrls ?? this.candidateUrls,
+    resolvedDurationSeconds: resolvedDurationSeconds ?? this.resolvedDurationSeconds,
+    qualities: qualities ?? this.qualities,
+    capabilities: capabilities ?? this.capabilities,
+    estimatedBytes: estimatedBytes ?? this.estimatedBytes,
+  );
 }
 
 /// Coordinates local offline cache lookup, CDN node selection/probing, embed
@@ -85,6 +87,7 @@ class PlaybackSourceCoordinator {
     this.readDefaultStreamHeaders,
     this.onCandidateCountObserved,
     this.onCandidateNamesObserved,
+    this.onLog,
     @visibleForTesting this.allowLoopbackForTest = false,
   });
 
@@ -97,6 +100,7 @@ class PlaybackSourceCoordinator {
   final Map<String, String> Function(String sourceId)? readDefaultStreamHeaders;
   final void Function(int count)? onCandidateCountObserved;
   final void Function(String sourceId, List<String> names)? onCandidateNamesObserved;
+  final void Function(ZakoLogLevel level, String tag, String message)? onLog;
   final bool allowLoopbackForTest;
 
   /// Returns the stream line resolver associated with [sourceId], if any.
@@ -143,28 +147,37 @@ class PlaybackSourceCoordinator {
       };
       for (final candidate in candidates) {
         if (PlayerSecurityGuard.isSafeLocalFilePath(candidate) && File(candidate).existsSync()) {
-          return ResolvedPlaybackSource(uriOrPath: candidate, isLocalFile: true, selectedNode: null);
+          final aliasMapped = canonicalId.isNotEmpty && canonicalId != videoId &&
+              completedIndex[videoId]?.savePath.trim() != candidate &&
+              completedIndex[canonicalId]?.savePath.trim() == candidate;
+          onLog?.call(
+            ZakoLogLevel.info,
+            'PlaybackSource',
+            'hit=local_file: ${formatLogFields({'videoId': videoId, if (aliasMapped) 'aliasMapped': '$videoId->$canonicalId'})}',
+          );
+          return ResolvedPlaybackSource(
+            uriOrPath: candidate, isLocalFile: true, selectedNode: null, proxyReason: 'local_file',
+          );
         }
       }
     }
 
     final lines = _filterLines(
-      collectCandidateStreamLines(
-        video,
-        allowLoopbackForTest: allowLoopbackForTest,
-      ),
+      collectCandidateStreamLines(video, allowLoopbackForTest: allowLoopbackForTest),
     );
-    if (lines.isEmpty) return null;
+    if (lines.isEmpty) {
+      onLog?.call(ZakoLogLevel.warn, 'PlaybackSource', 'No playable lines: videoId=$videoId');
+      return null;
+    }
     final settings = _readSettings();
-    final sourceId = resolveVideoSourceId(
-      video,
-      videoId: videoId,
-      fallbackActiveSourceId: settings.activeSourceId,
-    );
+    final sourceId = resolveVideoSourceId(video, videoId: videoId, fallbackActiveSourceId: settings.activeSourceId);
     onCandidateNamesObserved?.call(sourceId, [for (final l in lines) l.name]);
     onCandidateCountObserved?.call(lines.length);
 
     final shouldUseProxy = useProxy ?? !settings.defaultEngine.contains('libmpv');
+    final proxyReason = useProxy != null
+        ? (useProxy ? 'caller_forced_proxy' : 'caller_forced_direct')
+        : (shouldUseProxy ? 'engine_proxy_enabled' : 'libmpv_direct');
     final preferredNode = overrideCdnNode ?? settings.preferredNodeForSource(sourceId);
     final resolver = resolverForSource(sourceId);
     final parsedDuration = parsePlaybackDurationSeconds(video?.duration ?? '');
@@ -177,13 +190,9 @@ class PlaybackSourceCoordinator {
 
     if (hasEmbedOrM3u8Lines && resolver != null) {
       return _resolveEmbedLines(
-        videoId: videoId,
-        lines: lines,
-        preferredLabel: preferredNode,
-        shouldUseProxy: shouldUseProxy,
-        resolver: resolver,
-        durationSeconds: hintDurationSeconds,
-        cancelToken: cancelToken,
+        videoId: videoId, lines: lines, preferredLabel: preferredNode,
+        shouldUseProxy: shouldUseProxy, proxyReason: proxyReason,
+        resolver: resolver, durationSeconds: hintDurationSeconds, cancelToken: cancelToken,
       );
     }
 
@@ -226,11 +235,8 @@ class PlaybackSourceCoordinator {
     });
 
     return _finalizeOnlineSource(
-      videoId: videoId,
-      selectedNode: selectedNode,
-      orderedUrls: orderedUrls,
-      headers: headers,
-      shouldUseProxy: shouldUseProxy,
+      videoId: videoId, selectedNode: selectedNode, orderedUrls: orderedUrls,
+      headers: headers, shouldUseProxy: shouldUseProxy, proxyReason: proxyReason,
     );
   }
 
@@ -335,6 +341,7 @@ class PlaybackSourceCoordinator {
     required List<VideoStreamLine> lines,
     required String preferredLabel,
     required bool shouldUseProxy,
+    required String proxyReason,
     required StreamLineResolver resolver,
     int? durationSeconds,
     CancelToken? cancelToken,
@@ -388,15 +395,10 @@ class PlaybackSourceCoordinator {
             other.url,
       ];
       return _finalizeOnlineSource(
-        videoId: videoId,
-        selectedNode: selectedNode,
-        orderedUrls: orderedUrls,
-        headers: safeHeaders,
-        shouldUseProxy: shouldUseProxy,
-        resolvedDurationSeconds:
-            resolver.lookupCachedDurationSeconds(won.line.url),
-        qualities: won.resolved.qualities,
-        capabilities: won.resolved.capabilities,
+        videoId: videoId, selectedNode: selectedNode, orderedUrls: orderedUrls,
+        headers: safeHeaders, shouldUseProxy: shouldUseProxy, proxyReason: proxyReason,
+        resolvedDurationSeconds: resolver.lookupCachedDurationSeconds(won.line.url),
+        qualities: won.resolved.qualities, capabilities: won.resolved.capabilities,
         estimatedBytes: won.resolved.estimatedBytes,
       );
     }
@@ -451,53 +453,23 @@ class PlaybackSourceCoordinator {
   }
 
   Future<ResolvedPlaybackSource> _finalizeOnlineSource({
-    required String videoId,
-    required CdnNode selectedNode,
-    required List<String> orderedUrls,
-    required Map<String, String> headers,
-    required bool shouldUseProxy,
-    double? resolvedDurationSeconds,
-    List<StreamQualityOption> qualities = const [],
-    StreamLineCapabilities capabilities = const StreamLineCapabilities(),
-    int? estimatedBytes,
+    required String videoId, required CdnNode selectedNode, required List<String> orderedUrls,
+    required Map<String, String> headers, required bool shouldUseProxy, required String proxyReason,
+    double? resolvedDurationSeconds, List<StreamQualityOption> qualities = const [],
+    StreamLineCapabilities capabilities = const StreamLineCapabilities(), int? estimatedBytes,
   }) async {
-    final safeSelectedUrl = JsNetworkGuard.validateDownstreamUrl(
-      selectedNode.url,
-      allowLoopbackForTest: allowLoopbackForTest,
-    ).toString();
+    final safeSelectedUrl = JsNetworkGuard.validateDownstreamUrl(selectedNode.url, allowLoopbackForTest: allowLoopbackForTest).toString();
     final safeHeaders = sanitizeHttpHeaders(headers);
     final safeUrls = _validateOrderedUrls([safeSelectedUrl, ...orderedUrls]);
     final safeNode = selectedNode.copyWith(url: safeSelectedUrl, headers: safeHeaders);
-    if (shouldUseProxy) {
-      final proxyUri = await _readStreamProxy().registerSession(
-        videoId: videoId,
-        cdnUrls: safeUrls,
-        headers: safeHeaders,
-      );
-      return ResolvedPlaybackSource(
-        uriOrPath: proxyUri.toString(),
-        isLocalFile: false,
-        selectedNode: safeNode,
-        headers: safeHeaders,
-        usesProxy: true,
-        candidateUrls: safeUrls,
-        resolvedDurationSeconds: resolvedDurationSeconds,
-        qualities: qualities,
-        capabilities: capabilities,
-        estimatedBytes: estimatedBytes,
-      );
-    }
+    final uriOrPath = shouldUseProxy
+        ? (await _readStreamProxy().registerSession(videoId: videoId, cdnUrls: safeUrls, headers: safeHeaders)).toString()
+        : safeSelectedUrl;
     return ResolvedPlaybackSource(
-      uriOrPath: safeSelectedUrl,
-      isLocalFile: false,
-      selectedNode: safeNode,
-      headers: safeHeaders,
-      usesProxy: false,
-      candidateUrls: safeUrls,
-      resolvedDurationSeconds: resolvedDurationSeconds,
-      qualities: qualities,
-      capabilities: capabilities,
-      estimatedBytes: estimatedBytes,
+      uriOrPath: uriOrPath, isLocalFile: false, selectedNode: safeNode, headers: safeHeaders,
+      usesProxy: shouldUseProxy, proxyReason: proxyReason, candidateUrls: safeUrls,
+      resolvedDurationSeconds: resolvedDurationSeconds, qualities: qualities,
+      capabilities: capabilities, estimatedBytes: estimatedBytes,
     );
   }
 
@@ -587,5 +559,7 @@ final playbackSourceCoordinatorProvider = Provider<PlaybackSourceCoordinator>((
     onCandidateNamesObserved: (sourceId, names) => ref
         .read(sourceLineCacheProvider.notifier)
         .recordLines(sourceId, names),
+    onLog: (level, tag, message) =>
+        ref.read(logsProvider.notifier).appendLog(level.label, tag, message),
   );
 });

@@ -128,6 +128,11 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
 
     final catalogVideo = ref.read(videosByIdProvider)[videoId];
     final localTask = _findValidLocalDownloadTask(catalogVideo?.id);
+    if (catalogVideo != null) {
+      _log(ZakoLogLevel.info, 'hit=cache: ${formatLogFields({'videoId': videoId, 'canonicalId': catalogVideo.id})}');
+    } else if (localTask != null) {
+      _log(ZakoLogLevel.info, 'hit=offline_download_fallback: ${formatLogFields({'videoId': videoId, 'taskId': localTask.videoId})}');
+    }
     final existing = catalogVideo ??
         (localTask != null ? buildVideoItemFromDownloadTask(localTask) : resolveVideoForWatchHistory(ref, videoId));
     _activeVideo = existing;
@@ -266,6 +271,7 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
       final opened = await controller.openResolvedSource(
         source: source, hwDecMode: ref.read(settingsProvider).hwDecMode,
         autoPlay: shouldAutoPlay, resumeSeconds: effectiveResume, sourceId: sourceId,
+        qualityLabel: effectiveQualities.firstOrNull?.label,
       );
       if (_isDisposed || !ref.mounted || gen != _resolveGeneration ||
           !identical(kernelController, controller) || !controller.isOwnedBy(this)) {
@@ -373,6 +379,7 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
           localTask, fallbackSourceId: ref.read(settingsProvider).activeSourceId,
         );
         _activeVideo = fallback;
+        _log(ZakoLogLevel.warn, 'hit=offline_download_fallback: ${formatLogFields({'videoId': videoId, 'canonicalId': fallback.id, 'reason': res.errorCategory ?? res.errorMessage ?? 'remote_unavailable'})}');
         final applied = applyOfflineDownloadFallbackState(
           state: state, fallbackVideo: fallback, offlineNotice: kOfflineDownloadDetailNotice,
         );
@@ -476,6 +483,7 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
       source: nextSource, hwDecMode: ref.read(settingsProvider).hwDecMode,
       autoPlay: wasPlaying && !_isInFullscreenHandoff && !_isDisposed,
       resumeSeconds: resumeSeconds > 0 ? resumeSeconds : null, sourceId: sourceId,
+      qualityLabel: target.label,
     );
     if (_isDisposed || !ref.mounted || !opened) return;
     if (state.speed != 1.0) controller.setRate(state.speed);

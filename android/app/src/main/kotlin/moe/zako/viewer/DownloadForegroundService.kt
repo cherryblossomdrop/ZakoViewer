@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.util.Log
 
 /**
  * Lightweight Android foreground service that keeps active video downloads alive
@@ -63,17 +64,19 @@ class DownloadForegroundService : Service() {
                 }
                 true
             } catch (e: SecurityException) {
-                false
-            } catch (e: IllegalStateException) {
+                emitDiagnostic("WARN", "startForeground rejected (SecurityException): ${e.message}")
                 false
             } catch (e: Throwable) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
                     e is ForegroundServiceStartNotAllowedException
                 ) {
-                    false
+                    emitDiagnostic("WARN", "startForeground degraded (ForegroundServiceStartNotAllowedException): ${e.message}")
+                } else if (e is IllegalStateException) {
+                    emitDiagnostic("WARN", "startForeground failed (IllegalStateException): ${e.message}")
                 } else {
-                    false
+                    emitDiagnostic("WARN", "startForeground failed (${e.javaClass.simpleName}): ${e.message}")
                 }
+                false
             }
             if (!started) {
                 isForegroundStarted = false
@@ -81,6 +84,7 @@ class DownloadForegroundService : Service() {
                 return START_NOT_STICKY
             }
             isForegroundStarted = true
+            emitDiagnostic("INFO", "Foreground service started (dataSync)")
         } else {
             try {
                 val manager = getSystemService(NotificationManager::class.java)
@@ -95,6 +99,7 @@ class DownloadForegroundService : Service() {
 
     override fun onTimeout(startId: Int, fgsType: Int) {
         isForegroundStarted = false
+        emitDiagnostic("WARN", "Foreground service onTimeout (startId=$startId, fgsType=$fgsType)")
         try {
             stopForeground(STOP_FOREGROUND_REMOVE)
         } catch (_: Throwable) {
@@ -120,6 +125,7 @@ class DownloadForegroundService : Service() {
 
     private fun stopAndCleanup() {
         isForegroundStarted = false
+        emitDiagnostic("INFO", "Foreground service stopped")
         try {
             stopForeground(STOP_FOREGROUND_REMOVE)
         } catch (_: Throwable) {
@@ -187,6 +193,24 @@ class DownloadForegroundService : Service() {
         @Volatile
         var onTimeoutCallback: ((Int) -> Unit)? = null
 
+        @Volatile
+        var onDiagnosticCallback: ((String, String) -> Unit)? = null
+
+        private const val LOG_TAG = "DownloadFGS"
+
+        fun emitDiagnostic(level: String, message: String) {
+            try {
+                if (level == "WARN" || level == "ERROR") {
+                    Log.w(LOG_TAG, message)
+                } else {
+                    Log.i(LOG_TAG, message)
+                }
+                onDiagnosticCallback?.invoke(level, message)
+            } catch (_: Throwable) {
+                // Never break download execution due to logging failures.
+            }
+        }
+
         fun ensureNotificationChannel(context: Context) {
             try {
                 val manager = context.getSystemService(NotificationManager::class.java) ?: return
@@ -229,17 +253,19 @@ class DownloadForegroundService : Service() {
                 context.startForegroundService(intent)
                 true
             } catch (e: SecurityException) {
-                false
-            } catch (e: IllegalStateException) {
+                emitDiagnostic("WARN", "startForegroundService rejected (SecurityException): ${e.message}")
                 false
             } catch (e: Throwable) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
                     e is ForegroundServiceStartNotAllowedException
                 ) {
-                    false
+                    emitDiagnostic("WARN", "startForegroundService degraded (ForegroundServiceStartNotAllowedException): ${e.message}")
+                } else if (e is IllegalStateException) {
+                    emitDiagnostic("WARN", "startForegroundService failed (IllegalStateException): ${e.message}")
                 } else {
-                    false
+                    emitDiagnostic("WARN", "startForegroundService failed (${e.javaClass.simpleName}): ${e.message}")
                 }
+                false
             }
         }
 

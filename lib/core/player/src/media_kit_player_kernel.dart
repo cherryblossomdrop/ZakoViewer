@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
+import 'player_diagnostic_logger.dart';
 import 'player_security_guard.dart';
 import 'player_session_models.dart';
 import 'player_video_surface.dart';
@@ -41,10 +42,12 @@ abstract interface class PlayerKernel {
 ///
 /// Calls `MediaKit.ensureInitialized()` on first instantiation so app cold start
 /// and headless widget tests pay zero native library load cost.
-class MediaKitPlayerKernel implements PlayerKernel {
+class MediaKitPlayerKernel implements PlayerKernel, PlayerKernelDiagnostics {
   MediaKitPlayerKernel() {
     ensureInitialized();
-    _player = Player();
+    _player = Player(
+      configuration: const PlayerConfiguration(logLevel: MPVLogLevel.warn),
+    );
     _controller = VideoController(_player);
     _widthSub = _player.stream.width.listen((w) {
       _lastWidth = w;
@@ -57,6 +60,22 @@ class MediaKitPlayerKernel implements PlayerKernel {
     _bufferingSub = _player.stream.buffering.listen((buffering) {
       if (!buffering) {
         _resetBufferingSpeed();
+      }
+    });
+    _errorSub = _player.stream.error.listen((err) {
+      if (!_disposed && !_errorController.isClosed) {
+        _errorController.add(err);
+      }
+    });
+    _logSub = _player.stream.log.listen((log) {
+      if (!_disposed && !_logController.isClosed) {
+        _logController.add(
+          PlayerKernelLogEntry(
+            prefix: log.prefix,
+            level: log.level,
+            text: log.text,
+          ),
+        );
       }
     });
     _configureFuture = _applyLowLatencyProperties();
@@ -111,9 +130,15 @@ class MediaKitPlayerKernel implements PlayerKernel {
       StreamController<PlayerVideoSize>.broadcast();
   final StreamController<int?> _bufferingSpeedController =
       StreamController<int?>.broadcast();
+  final StreamController<String> _errorController =
+      StreamController<String>.broadcast();
+  final StreamController<PlayerKernelLogEntry> _logController =
+      StreamController<PlayerKernelLogEntry>.broadcast();
   StreamSubscription<int?>? _widthSub;
   StreamSubscription<int?>? _heightSub;
   StreamSubscription<bool>? _bufferingSub;
+  StreamSubscription<String>? _errorSub;
+  StreamSubscription<PlayerLog>? _logSub;
   Timer? _speedThrottleTimer;
   DateTime? _lastSpeedEmitAt;
   int? _pendingSpeed;
@@ -169,7 +194,17 @@ class MediaKitPlayerKernel implements PlayerKernel {
         _handleCacheSpeedRaw(raw);
       });
       _observingCacheSpeed = true;
-    } catch (_) {}
+    } catch (e) {
+      if (!_disposed && !_logController.isClosed) {
+        _logController.add(
+          PlayerKernelLogEntry(
+            prefix: 'properties',
+            level: 'warn',
+            text: 'Failed to apply libmpv properties: ${e.runtimeType}: $e',
+          ),
+        );
+      }
+    }
   }
 
   void _handleCacheSpeedRaw(String raw) {
@@ -230,6 +265,10 @@ class MediaKitPlayerKernel implements PlayerKernel {
   Stream<bool> get completedStream => _player.stream.completed;
   @override
   Stream<PlayerVideoSize> get videoSizeStream => _videoSizeController.stream;
+  @override
+  Stream<String> get errorStream => _errorController.stream;
+  @override
+  Stream<PlayerKernelLogEntry> get logStream => _logController.stream;
   @override
   PlayerVideoHandle? get videoController => _controller;
 
@@ -317,6 +356,8 @@ class MediaKitPlayerKernel implements PlayerKernel {
     await _widthSub?.cancel();
     await _heightSub?.cancel();
     await _bufferingSub?.cancel();
+    await _errorSub?.cancel();
+    await _logSub?.cancel();
     final platform = _player.platform;
     if (_observingCacheSpeed && platform is NativePlayer) {
       _observingCacheSpeed = false;
@@ -329,6 +370,8 @@ class MediaKitPlayerKernel implements PlayerKernel {
     }
     await _videoSizeController.close();
     await _bufferingSpeedController.close();
+    await _errorController.close();
+    await _logController.close();
     try {
       await _player.stop();
     } catch (_) {}

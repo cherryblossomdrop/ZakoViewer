@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:zako_viewer/core/js_engine/js_engine_api.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/network/network_api.dart';
+import 'cdn_probe_diagnostics.dart';
 
 /// Probed CDN endpoint metadata and throughput metrics.
 @immutable
@@ -21,6 +22,10 @@ class CdnNode {
     this.speedBps = -1,
     this.isTesting = false,
     this.testSuccess = false,
+    this.statusCode,
+    this.probedBytes = 0,
+    this.probeKind = 'segment',
+    this.errorType,
   });
 
   final int index;
@@ -31,41 +36,32 @@ class CdnNode {
   final int speedBps;
   final bool isTesting;
   final bool testSuccess;
+  final int? statusCode;
+  final int probedBytes;
+  final String probeKind;
+  final String? errorType;
 
   String get displayLatency => latencyMs >= 0 ? '${latencyMs}ms' : '--';
 
   String get displaySpeed {
     if (speedBps < 0) return '--';
-    if (speedBps >= 1024 * 1024) {
-      return '${(speedBps / (1024 * 1024)).toStringAsFixed(1)} MB/s';
-    }
-    if (speedBps >= 1024) {
-      return '${(speedBps / 1024).round()} KB/s';
-    }
+    if (speedBps >= 1024 * 1024) return '${(speedBps / (1024 * 1024)).toStringAsFixed(1)} MB/s';
+    if (speedBps >= 1024) return '${(speedBps / 1024).round()} KB/s';
     return '$speedBps B/s';
   }
 
   CdnNode copyWith({
-    int? index,
-    String? name,
-    String? url,
-    Map<String, String>? headers,
-    int? latencyMs,
-    int? speedBps,
-    bool? isTesting,
-    bool? testSuccess,
-  }) {
-    return CdnNode(
-      index: index ?? this.index,
-      name: name ?? this.name,
-      url: url ?? this.url,
-      headers: headers ?? this.headers,
-      latencyMs: latencyMs ?? this.latencyMs,
-      speedBps: speedBps ?? this.speedBps,
-      isTesting: isTesting ?? this.isTesting,
-      testSuccess: testSuccess ?? this.testSuccess,
-    );
-  }
+    int? index, String? name, String? url, Map<String, String>? headers,
+    int? latencyMs, int? speedBps, bool? isTesting, bool? testSuccess,
+    int? statusCode, int? probedBytes, String? probeKind, String? errorType,
+  }) => CdnNode(
+    index: index ?? this.index, name: name ?? this.name, url: url ?? this.url,
+    headers: headers ?? this.headers, latencyMs: latencyMs ?? this.latencyMs,
+    speedBps: speedBps ?? this.speedBps, isTesting: isTesting ?? this.isTesting,
+    testSuccess: testSuccess ?? this.testSuccess, statusCode: statusCode ?? this.statusCode,
+    probedBytes: probedBytes ?? this.probedBytes, probeKind: probeKind ?? this.probeKind,
+    errorType: errorType ?? this.errorType,
+  );
 }
 
 /// Concurrent Range probe engine for CDN lines.
@@ -90,20 +86,6 @@ class CdnSpeedTester {
   final JsDnsLookup? dnsLookup;
   final JsSocketConnector? socketConnector;
 
-  static String _resolveNodeName(int index, List<String>? names) {
-    if (names != null && index < names.length && names[index].trim().isNotEmpty) {
-      return names[index].trim();
-    }
-    return '线路 ${index + 1}';
-  }
-
-  static Map<String, String> _resolveHeaders(int index, List<Map<String, String>>? lineHeaders) {
-    if (lineHeaders != null && index < lineHeaders.length) {
-      return lineHeaders[index];
-    }
-    return const {};
-  }
-
   ({
     List<String> urls,
     List<String> names,
@@ -112,52 +94,14 @@ class CdnSpeedTester {
     List<String> urls, {
     List<String>? names,
     List<Map<String, String>>? lineHeaders,
-  }) {
-    final safeUrls = <String>[];
-    final safeNames = <String>[];
-    final safeHeaders = <Map<String, String>>[];
-    for (var i = 0; i < urls.length; i++) {
-      if (safeUrls.length >= CdnSmartRouter.maxCandidateNodes) {
-        onDiagnostic?.call(
-          ZakoLogLevel.warn,
-          'CdnSmartRouter',
-          'Truncated CDN candidate list from ${urls.length} to ${CdnSmartRouter.maxCandidateNodes} nodes',
-        );
-        break;
-      }
-      final raw = urls[i].trim();
-      final name = _resolveNodeName(i, names);
-      try {
-        final safeUri = JsNetworkGuard.validateDownstreamUrl(
-          raw,
-          allowLoopbackForTest: allowLoopbackForTest,
-        );
-        Map<String, String> cleanHeaders = const {};
-        final rawHdr = _resolveHeaders(i, lineHeaders);
-        if (rawHdr.isNotEmpty) {
-          try {
-            cleanHeaders = sanitizeHttpHeaders(rawHdr);
-          } on JsSecurityViolationException catch (e) {
-            onDiagnostic?.call(
-              ZakoLogLevel.warn,
-              'CdnSmartRouter',
-              'Stripped unsafe CDN headers for node $name: ${e.message}',
-            );
-          }
-        }
-        safeUrls.add(safeUri.toString());
-        safeNames.add(name);
-        safeHeaders.add(cleanHeaders);
-      } on JsSecurityViolationException catch (e) {
-        onDiagnostic?.call(
-          ZakoLogLevel.warn,
-          'CdnSmartRouter',
-          'Filtered unsafe CDN node ($name): ${e.message}',
-        );
-      }
-    }
-    return (urls: safeUrls, names: safeNames, lineHeaders: safeHeaders);
-  }
+  }) => sanitizeAndCapCdnNodes(
+    urls,
+    maxNodes: CdnSmartRouter.maxCandidateNodes,
+    allowLoopbackForTest: allowLoopbackForTest,
+    names: names,
+    lineHeaders: lineHeaders,
+    onDiagnostic: onDiagnostic,
+  );
 
   ({Dio dio, bool ownsDio}) _createGuardedProbeDio() {
     if (dio.httpClientAdapter is! IOHttpClientAdapter) {
@@ -239,6 +183,7 @@ class CdnSpeedTester {
     CancelToken? cancelToken,
   }) async {
     final nodeName = (name != null && name.trim().isNotEmpty) ? name.trim() : '线路 ${index + 1}';
+    var probeKind = inferCdnProbeKind(url);
     Uri currentUri;
     Map<String, String> safeHeaders;
     try {
@@ -253,7 +198,10 @@ class CdnSpeedTester {
         'CdnSpeedTester',
         'Blocked CDN probe ($nodeName): ${e.message}',
       );
-      return CdnNode(index: index, name: nodeName, url: url, testSuccess: false);
+      return CdnNode(
+        index: index, name: nodeName, url: url, testSuccess: false,
+        probeKind: probeKind, errorType: describeCdnProbeError(e),
+      );
     }
 
     final guarded = _createGuardedProbeDio();
@@ -288,7 +236,11 @@ class CdnSpeedTester {
         final location = hopResp.headers.value('location')?.trim() ?? '';
         await hopResp.data?.stream.drain<void>().catchError((_) {});
         if (location.isEmpty || hop >= maxRedirects) {
-          return CdnNode(index: index, name: nodeName, url: url, headers: safeHeaders, testSuccess: false);
+          return CdnNode(
+            index: index, name: nodeName, url: url, headers: safeHeaders,
+            statusCode: hopStatus, probeKind: probeKind, testSuccess: false,
+            errorType: location.isEmpty ? 'empty_redirect' : 'max_redirects',
+          );
         }
         final nextUri = JsNetworkGuard.validateDownstreamUrl(
           currentUri.resolve(location).toString(),
@@ -303,15 +255,16 @@ class CdnSpeedTester {
 
       final latencyMs = connectWatch.elapsedMilliseconds;
       final statusCode = response?.statusCode ?? 0;
+      probeKind = inferCdnProbeKind(
+        currentUri.toString(),
+        contentType: response?.headers.value('content-type'),
+      );
       if (response == null || statusCode < 200 || statusCode >= 300 || response.data == null) {
         await response?.data?.stream.drain<void>().catchError((_) {});
         return CdnNode(
-          index: index,
-          name: nodeName,
-          url: url,
-          headers: safeHeaders,
-          latencyMs: latencyMs,
-          testSuccess: false,
+          index: index, name: nodeName, url: url, headers: safeHeaders,
+          latencyMs: latencyMs, statusCode: statusCode, probeKind: probeKind,
+          testSuccess: false, errorType: 'HttpStatus($statusCode)',
         );
       }
 
@@ -329,14 +282,11 @@ class CdnSpeedTester {
       final elapsedMs = readWatch.elapsedMilliseconds < 1 ? 1 : readWatch.elapsedMilliseconds;
       final speedBps = (totalRead * 1000) ~/ elapsedMs;
       return CdnNode(
-        index: index,
-        name: nodeName,
-        url: currentUri.toString(),
-        headers: safeHeaders,
-        latencyMs: latencyMs,
-        speedBps: speedBps,
-        isTesting: false,
-        testSuccess: totalRead > 0,
+        index: index, name: nodeName, url: currentUri.toString(),
+        headers: safeHeaders, latencyMs: latencyMs, speedBps: speedBps,
+        statusCode: statusCode, probedBytes: totalRead, probeKind: probeKind,
+        isTesting: false, testSuccess: totalRead > 0,
+        errorType: totalRead > 0 ? null : 'empty_body',
       );
     } on JsSecurityViolationException catch (e) {
       onDiagnostic?.call(
@@ -344,12 +294,22 @@ class CdnSpeedTester {
         'CdnSpeedTester',
         'Blocked CDN probe redirect ($nodeName): ${e.message}',
       );
-      return CdnNode(index: index, name: nodeName, url: url, headers: safeHeaders, testSuccess: false);
+      return CdnNode(
+        index: index, name: nodeName, url: url, headers: safeHeaders,
+        probeKind: probeKind, testSuccess: false, errorType: describeCdnProbeError(e),
+      );
     } on DioException catch (e) {
       if (CancelToken.isCancel(e)) rethrow;
-      return CdnNode(index: index, name: nodeName, url: url, headers: safeHeaders, testSuccess: false);
-    } catch (_) {
-      return CdnNode(index: index, name: nodeName, url: url, headers: safeHeaders, testSuccess: false);
+      return CdnNode(
+        index: index, name: nodeName, url: url, headers: safeHeaders,
+        statusCode: e.response?.statusCode, probeKind: probeKind,
+        testSuccess: false, errorType: describeCdnProbeError(e),
+      );
+    } catch (e) {
+      return CdnNode(
+        index: index, name: nodeName, url: url, headers: safeHeaders,
+        probeKind: probeKind, testSuccess: false, errorType: describeCdnProbeError(e),
+      );
     } finally {
       if (guarded.ownsDio) {
         probeDio.close(force: true);
@@ -425,6 +385,16 @@ class CdnSmartRouter {
       for (final node in _nodes) {
         if (Uri.tryParse(node.url)?.host == _lastFastestHost) {
           _selectedNode = node;
+          speedTester.onDiagnostic?.call(
+            ZakoLogLevel.info,
+            'CdnSmartRouter',
+            formatCdnProbeRoundSummary(
+              mode: 'startup',
+              nodes: _nodes,
+              selected: node,
+              reason: 'host_cache_hit',
+            ),
+          );
           return node;
         }
       }
@@ -433,6 +403,7 @@ class CdnSmartRouter {
     final raceToken = CancelToken();
     final completer = Completer<CdnNode>();
     final winners = <CdnNode>[];
+    final observedByIdx = <int, CdnNode>{};
     var finishedCount = 0;
     Timer? graceTimer;
     Timer? hardTimer;
@@ -446,7 +417,7 @@ class CdnSmartRouter {
       return winners.first;
     }
 
-    void finishRace(CdnNode winner) {
+    void finishRace(CdnNode winner, String reason) {
       if (completer.isCompleted) return;
       graceTimer?.cancel();
       hardTimer?.cancel();
@@ -458,14 +429,26 @@ class CdnSmartRouter {
         _lastFastestAt = DateTime.now();
       }
       _nodes = [
-        for (final n in _nodes)
-          if (n.index == winner.index) winner else n,
+        for (final n in _nodes) observedByIdx[n.index] ?? (n.index == winner.index ? winner : n),
       ];
+      speedTester.onDiagnostic?.call(
+        ZakoLogLevel.info,
+        'CdnSmartRouter',
+        formatCdnProbeRoundSummary(
+          mode: 'startup',
+          nodes: _nodes,
+          selected: winner,
+          reason: reason,
+        ),
+      );
       completer.complete(winner);
     }
 
     hardTimer = Timer(const Duration(milliseconds: 900), () {
-      finishRace(winners.isNotEmpty ? pickBestWinner() : _nodes.first);
+      finishRace(
+        winners.isNotEmpty ? pickBestWinner() : _nodes.first,
+        winners.isNotEmpty ? 'hard_timeout_best_winner' : 'hard_timeout_fallback_first',
+      );
     });
 
     for (var i = 0; i < _nodes.length; i++) {
@@ -484,24 +467,35 @@ class CdnSmartRouter {
             )
             .then(
               (node) {
+                observedByIdx[i] = node;
                 finishedCount++;
                 if (node.testSuccess) {
                   winners.add(node);
                   if (winners.length == 1 && !completer.isCompleted) {
                     graceTimer = Timer(
                       const Duration(milliseconds: 80),
-                      () => finishRace(pickBestWinner()),
+                      () => finishRace(pickBestWinner(), 'fastest_startup_race'),
                     );
                   }
                 }
                 if (finishedCount >= _nodes.length && !completer.isCompleted) {
-                  finishRace(winners.isNotEmpty ? pickBestWinner() : _nodes.first);
+                  finishRace(
+                    winners.isNotEmpty ? pickBestWinner() : _nodes.first,
+                    winners.isNotEmpty ? 'all_finished_best' : 'all_failed_fallback_first',
+                  );
                 }
               },
-              onError: (_) {
+              onError: (Object err) {
+                observedByIdx[i] = candidate.copyWith(
+                  testSuccess: false,
+                  errorType: describeCdnProbeError(err),
+                );
                 finishedCount++;
                 if (finishedCount >= _nodes.length && !completer.isCompleted) {
-                  finishRace(winners.isNotEmpty ? pickBestWinner() : _nodes.first);
+                  finishRace(
+                    winners.isNotEmpty ? pickBestWinner() : _nodes.first,
+                    winners.isNotEmpty ? 'all_finished_best' : 'all_failed_fallback_first',
+                  );
                 }
               },
             ),
@@ -545,6 +539,7 @@ class CdnSmartRouter {
       _isTesting = false;
       onUpdate?.call(_nodes);
 
+      final hasWinner = tested.any((n) => n.testSuccess);
       final best = tested.where((n) => n.testSuccess).firstOrNull ??
           tested.firstOrNull ??
           CdnNode(index: 0, name: '线路 1', url: _sourceUrls.firstOrNull ?? '');
@@ -554,6 +549,16 @@ class CdnSmartRouter {
         _lastFastestHost = host;
         _lastFastestAt = DateTime.now();
       }
+      speedTester.onDiagnostic?.call(
+        ZakoLogLevel.info,
+        'CdnSmartRouter',
+        formatCdnProbeRoundSummary(
+          mode: 'full',
+          nodes: tested,
+          selected: best,
+          reason: hasWinner ? 'highest_throughput' : 'all_failed_fallback_first',
+        ),
+      );
       return best;
     } finally {
       _isTesting = false;

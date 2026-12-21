@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:zako_viewer/core/cdn/cdn_api.dart';
 import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/duration/duration_api.dart';
+import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/webview/webview_api.dart';
 import 'package:zako_viewer/data/local/local_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
@@ -98,10 +99,15 @@ VideoItem buildVideoItemFromDownloadTask(
 /// Outcome returned by [fetchNormalizedRemoteVideoDetail].
 @immutable
 class RemoteDetailFetchResult {
-  const RemoteDetailFetchResult({this.video, this.errorMessage});
+  const RemoteDetailFetchResult({
+    this.video,
+    this.errorMessage,
+    this.errorCategory,
+  });
 
   final VideoItem? video;
   final String? errorMessage;
+  final String? errorCategory;
 }
 
 /// Self-heals missing/invalid duration metadata across cache and local DB when
@@ -164,6 +170,7 @@ Future<RemoteDetailFetchResult> fetchNormalizedRemoteVideoDetail({
     if (detail == null) {
       return RemoteDetailFetchResult(
         errorMessage: hasExistingVideo ? null : '未找到对应视频 ($videoId)',
+        errorCategory: 'not_found',
       );
     }
     final healedDuration = DurationFormatter.format(detail.duration);
@@ -173,16 +180,31 @@ Future<RemoteDetailFetchResult> fetchNormalizedRemoteVideoDetail({
             : detail;
     return RemoteDetailFetchResult(video: normalized);
   } on TimeoutException {
-    return const RemoteDetailFetchResult(errorMessage: '网络请求超时，请稍后重试');
+    return const RemoteDetailFetchResult(
+      errorMessage: '网络请求超时，请稍后重试',
+      errorCategory: 'timeout',
+    );
   } on CloudflareChallengeException catch (e) {
-    return RemoteDetailFetchResult(errorMessage: e.message);
+    return RemoteDetailFetchResult(
+      errorMessage: e.message,
+      errorCategory: 'cloudflare_challenge',
+    );
   } on DataSourceException catch (e) {
-    return RemoteDetailFetchResult(errorMessage: e.message);
+    return RemoteDetailFetchResult(
+      errorMessage: e.message,
+      errorCategory: 'data_source',
+    );
   } on DioException catch (e) {
     if (CancelToken.isCancel(e)) return const RemoteDetailFetchResult();
-    return const RemoteDetailFetchResult(errorMessage: '网络请求失败，请稍后重试');
-  } catch (_) {
-    return const RemoteDetailFetchResult(errorMessage: '视频详情加载失败');
+    return RemoteDetailFetchResult(
+      errorMessage: '网络请求失败，请稍后重试',
+      errorCategory: 'dio_${e.type.name}',
+    );
+  } catch (e) {
+    return RemoteDetailFetchResult(
+      errorMessage: '视频详情加载失败',
+      errorCategory: e.runtimeType.toString(),
+    );
   }
 }
 
@@ -199,7 +221,7 @@ void cacheNormalizedVideoWithCollections(
 }
 
 /// Fetches, normalizes, caches, and updates observed CDN line names for [videoId].
-Future<({VideoItem? video, String? errorMessage, String? preferredNodeName})>
+Future<({VideoItem? video, String? errorMessage, String? errorCategory, String? preferredNodeName})>
 fetchAndCacheRemoteVideoDetail({
   required Ref ref,
   required String videoId,
@@ -211,22 +233,30 @@ fetchAndCacheRemoteVideoDetail({
         fallback: ref.read(activeDataSourceProvider),
       );
   if (dataSource == null) {
-    return (video: null, errorMessage: null, preferredNodeName: null);
+    return (video: null, errorMessage: null, errorCategory: 'no_source', preferredNodeName: null);
   }
+  final watch = Stopwatch()..start();
   final result = await fetchNormalizedRemoteVideoDetail(
     dataSource: dataSource,
     videoId: videoId,
     hasExistingVideo: hasExistingVideo,
     cancelToken: cancelToken,
   );
+  watch.stop();
   if (!ref.mounted || cancelToken.isCancelled) {
-    return (video: null, errorMessage: null, preferredNodeName: null);
+    return (video: null, errorMessage: null, errorCategory: null, preferredNodeName: null);
   }
+  final logs = ref.read(logsProvider.notifier);
   final normalized = result.video;
   if (normalized == null) {
+    logs.warn(
+      'VideoDetail',
+      'remoteFailed: ${formatLogFields({'videoId': videoId, 'sourceId': dataSource.id, 'reason': result.errorCategory ?? 'unknown', 'elapsedMs': watch.elapsedMilliseconds, 'error': result.errorMessage})}',
+    );
     return (
       video: null,
       errorMessage: result.errorMessage,
+      errorCategory: result.errorCategory,
       preferredNodeName: null,
     );
   }
@@ -254,6 +284,17 @@ fetchAndCacheRemoteVideoDetail({
     videoId: videoId,
     fallbackActiveSourceId: dataSource.id,
   );
+  final canonicalId = normalized.id.trim();
+  if (canonicalId.isNotEmpty && canonicalId != videoId.trim()) {
+    logs.info(
+      'VideoDetail',
+      'aliasMapped: ${formatLogFields({'requestedVideoId': videoId, 'canonicalId': canonicalId, 'sourceId': resolvedSourceId})}',
+    );
+  }
+  logs.info(
+    'VideoDetail',
+    'hit=remote: ${formatLogFields({'videoId': videoId, 'canonicalId': canonicalId, 'sourceId': resolvedSourceId, 'lines': lines.length, 'elapsedMs': watch.elapsedMilliseconds})}',
+  );
   if (lines.isNotEmpty) {
     ref
         .read(sourceLineCacheProvider.notifier)
@@ -266,6 +307,7 @@ fetchAndCacheRemoteVideoDetail({
   return (
     video: normalized,
     errorMessage: null,
+    errorCategory: null,
     preferredNodeName: prefLine?.name,
   );
 }

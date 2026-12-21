@@ -202,7 +202,8 @@ abstract final class HlsPlaylistParser {
   }
 
   /// Background-isolate entry point decrypting AES-128 segments and merging into [partPath].
-  static Future<void> mergeAndDecryptInIsolate({
+  /// Returns spoofed TS `0x47` preamble stripping counts for end-of-session summary logging.
+  static Future<({int strippedSegments, int strippedBytes})> mergeAndDecryptInIsolate({
     required String? initPath,
     required List<Map<String, Object?>> segments,
     required String partPath,
@@ -217,7 +218,7 @@ abstract final class HlsPlaylistParser {
   }
 
   /// Background-isolate worker decrypting AES-128 segments and merging into [partPath].
-  static void mergeAndDecryptSegmentsIsolate({
+  static ({int strippedSegments, int strippedBytes}) mergeAndDecryptSegmentsIsolate({
     required String? initPath,
     required List<Map<String, Object?>> segments,
     required String partPath,
@@ -225,6 +226,8 @@ abstract final class HlsPlaylistParser {
     final hasInitMap = initPath != null;
     final outFile = File(partPath);
     final raf = outFile.openSync(mode: FileMode.write);
+    var strippedSegments = 0;
+    var strippedBytes = 0;
     try {
       if (hasInitMap) {
         final initBytes = File(initPath).readAsBytesSync();
@@ -240,9 +243,14 @@ abstract final class HlsPlaylistParser {
         final payload = hasInitMap
             ? decrypted
             : _stripSpoofedTsPreamble(decrypted);
+        if (!hasInitMap && payload.length < decrypted.length) {
+          strippedSegments++;
+          strippedBytes += decrypted.length - payload.length;
+        }
         raf.writeFromSync(payload);
       }
       raf.flushSync();
+      return (strippedSegments: strippedSegments, strippedBytes: strippedBytes);
     } finally {
       raf.closeSync();
     }

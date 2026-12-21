@@ -122,7 +122,25 @@ class AndroidDownloadKeepAliveBridge implements DownloadKeepAliveBridge {
         final fgsType = args is Map && args['fgsType'] is int
             ? args['fgsType'] as int
             : 0;
+        _log(
+          PlatformDiagnosticLevel.warn,
+          'Native service timeout callback (fgsType=$fgsType)',
+        );
         _onServiceTimeout?.call(fgsType);
+      case 'onNativeDiagnostic':
+        final args = call.arguments;
+        if (args is Map) {
+          final levelStr = (args['level'] ?? 'INFO').toString().toUpperCase();
+          final message = (args['message'] ?? '').toString().trim();
+          if (message.isNotEmpty) {
+            final level = switch (levelStr) {
+              'ERROR' => PlatformDiagnosticLevel.error,
+              'WARN' || 'WARNING' => PlatformDiagnosticLevel.warn,
+              _ => PlatformDiagnosticLevel.info,
+            };
+            _log(level, message);
+          }
+        }
     }
     return null;
   }
@@ -133,7 +151,11 @@ class AndroidDownloadKeepAliveBridge implements DownloadKeepAliveBridge {
       final granted = await _channel.invokeMethod<bool>(
         'requestNotificationPermissionIfNeeded',
       );
-      return granted ?? false;
+      final ok = granted ?? false;
+      if (!ok) {
+        _log(PlatformDiagnosticLevel.warn, 'Notification permission denied');
+      }
+      return ok;
     } on MissingPluginException {
       return false;
     } on PlatformException catch (e) {
@@ -158,7 +180,14 @@ class AndroidDownloadKeepAliveBridge implements DownloadKeepAliveBridge {
         'startOrUpdate',
         payload.toChannelMap(),
       );
-      return ok ?? false;
+      final started = ok ?? false;
+      if (!started) {
+        _log(
+          PlatformDiagnosticLevel.warn,
+          'startOrUpdate returned false (service degraded or denied)',
+        );
+      }
+      return started;
     } on MissingPluginException {
       return false;
     } on PlatformException catch (e) {

@@ -364,3 +364,9 @@ Future<JsPluginRecord?> stageBundledPluginRecord({
     updatedAtMs: nowMs,
   );
 }
+
+/// Returns the first 8 characters of a SHA-256 hex string for concise logs.
+String shortPluginSha(String sha256) {
+  final trimmed = sha256.trim();
+  return trimmed.length <= 8 ? trimmed : trimmed.substring(0, 8);
+}

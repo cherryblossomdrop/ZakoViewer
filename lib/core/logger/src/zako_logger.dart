@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as path;
 
+import 'log_rate_limiter.dart';
 import 'log_sanitizer.dart';
 
 /// Maximum number of log entries retained in the in-memory ring buffer.
@@ -426,10 +427,20 @@ final zakoLogSinkProvider = Provider<ZakoLogSink>(
 
 /// Structured diagnostic logger backed by a 1000-entry ring buffer and [ZakoLogSink].
 class LogsNotifier extends Notifier<List<LogRecord>> {
-  LogsNotifier({LogRepeatThrottler? throttler})
-    : _throttler = throttler ?? LogRepeatThrottler();
+  LogsNotifier({
+    LogRepeatThrottler? throttler,
+    LogBurstRateLimiter? burstLimiter,
+  }) : _throttler = throttler ?? LogRepeatThrottler(),
+       _burstLimiter = burstLimiter ?? LogBurstRateLimiter();
+
+  static const Set<String> _kDefaultRateLimitedTags = {
+    'libmpv',
+    'mpv',
+    'localstreamproxy',
+  };
 
   final LogRepeatThrottler _throttler;
+  final LogBurstRateLimiter _burstLimiter;
   bool _forwardingSelfPush = false;
 
   @override
@@ -470,13 +481,43 @@ class LogsNotifier extends Notifier<List<LogRecord>> {
     }
   }
 
-  void appendLog(String level, String tag, String message) {
+  void appendLog(
+    String level,
+    String tag,
+    String message, {
+    String? rateLimitKey,
+  }) {
     final normalizedLevel = ZakoLogLevel.fromLabel(level).label;
     final redacted = redactLogMessage(message);
+    final effectiveKey = rateLimitKey ??
+        (_kDefaultRateLimitedTags.contains(tag.trim().toLowerCase())
+            ? tag.trim()
+            : null);
+
+    if (effectiveKey != null) {
+      final burstAccepted = _burstLimiter.accept(
+        sourceKey: effectiveKey,
+        level: normalizedLevel,
+        tag: tag,
+        message: redacted,
+      );
+      for (final entry in burstAccepted) {
+        _emitThroughRepeatThrottler(entry.level, entry.tag, entry.message);
+      }
+      return;
+    }
+
+    for (final summary in _burstLimiter.flushPending()) {
+      _emitThroughRepeatThrottler(summary.level, summary.tag, summary.message);
+    }
+    _emitThroughRepeatThrottler(normalizedLevel, tag, redacted);
+  }
+
+  void _emitThroughRepeatThrottler(String level, String tag, String message) {
     final accepted = _throttler.accept(
-      level: normalizedLevel,
+      level: level,
       tag: tag,
-      message: redacted,
+      message: message,
     );
     for (final entry in accepted) {
       _pushRecord(
@@ -489,8 +530,17 @@ class LogsNotifier extends Notifier<List<LogRecord>> {
     }
   }
 
-  /// Flushes any pending duplicate-suppression summary entry into the log buffer.
+  /// Flushes any pending burst-rate and duplicate-suppression summaries.
   void flushThrottled() {
+    for (final summary in _burstLimiter.flushPending()) {
+      _pushRecord(
+        LogRecord.now(
+          level: summary.level,
+          tag: summary.tag,
+          message: summary.message,
+        ),
+      );
+    }
     final pending = _throttler.flushPending();
     if (pending == null) return;
     _pushRecord(
@@ -519,6 +569,7 @@ class LogsNotifier extends Notifier<List<LogRecord>> {
 
   void clearLogs() {
     _throttler.reset();
+    _burstLimiter.reset();
     state = const [];
     unawaited(ref.read(zakoLogSinkProvider).clear());
   }

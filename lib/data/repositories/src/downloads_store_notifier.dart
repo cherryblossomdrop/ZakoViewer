@@ -84,10 +84,15 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
   VideoDataSource? _resolveTaskSource(String videoId, String persistedSourceId) =>
       resolveDownloadVideoSource(ref.read(dataSourceRegistryProvider), videoId, persistedSourceId);
 
+  void _logInfo(String message) => ref.read(logsProvider.notifier).info('DownloadsStore', message);
+
   void _cancelPendingResolve(String videoId) {
     _launchEpochs[videoId] = (_launchEpochs[videoId] ?? 0) + 1;
     final token = _resolveTokens.remove(videoId);
-    if (token != null && !token.isCancelled) token.cancel('Download paused or removed');
+    if (token != null && !token.isCancelled) {
+      token.cancel('Download paused or removed');
+      _logInfo(formatDownloadTransitionLog('cancel', videoId: videoId, extra: const {'reason': 'paused_or_removed'}));
+    }
   }
 
   void _commit(List<DownloadTask> nextTasks) {
@@ -447,6 +452,10 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
     if (target == null || target.isCompleted) return;
     final shouldResume = target.isPaused || target.isError;
     final isLive = ref.read(liveNetworkModeProvider) && target.cdnUrls.any(isHttpUrl);
+    _logInfo(formatDownloadTransitionLog(
+      shouldResume ? 'resume' : 'pause', videoId: videoId, sourceId: target.sourceId,
+      extra: {'live': isLive, 'wasError': target.isError},
+    ));
     if (isLive) {
       if (!shouldResume) {
         _liveOverlays.remove(videoId);
@@ -497,6 +506,9 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
       _updateTask(videoId, (t) => t.copyWith(savePath: newSavePath));
 
   void deleteTasks(Set<String> videoIds) {
+    if (videoIds.isNotEmpty) {
+      _logInfo('Task delete: ${formatLogFields({'count': videoIds.length, 'ids': videoIds.take(5).join('|')})}');
+    }
     for (final id in videoIds) {
       _liveOverlays.remove(id);
       _lineBackoff.clear(id);
@@ -539,47 +551,29 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
           )
         : './data/cache/downloads/${CoverCacheManager.sanitizeVideoId(fileKey)}.mp4';
     final built = buildEnqueuedDownloadTask(
-      video: video,
-      effectiveQuality: effectiveQuality,
-      liveDownload: liveDownload,
-      effectiveSourceId: effectiveSourceId,
-      targetPath: targetPath,
-      cdnUrls: cdnUrls,
-      estimatedBytes: estimatedBytes,
-      selectedQualityUrl: selectedQualityUrl,
+      video: video, effectiveQuality: effectiveQuality, liveDownload: liveDownload,
+      effectiveSourceId: effectiveSourceId, targetPath: targetPath, cdnUrls: cdnUrls,
+      estimatedBytes: estimatedBytes, selectedQualityUrl: selectedQualityUrl,
     );
     final task = built.task;
-    if (built.overlay != null) {
-      _liveOverlays[video.id] = built.overlay!;
-    }
+    if (built.overlay != null) _liveOverlays[video.id] = built.overlay!;
     _commit([task, ...state.tasks]);
-    ref.read(logsProvider.notifier).info(
-      'DownloadsStore',
-      'Enqueued download: ${formatLogFields({'videoId': video.id, 'sourceId': effectiveSourceId, 'quality': effectiveQuality, 'candidates': cdnUrls.length, 'live': liveDownload})}',
-    );
+    _logInfo(formatDownloadTransitionLog(
+      'enqueue', videoId: video.id, sourceId: effectiveSourceId,
+      extra: {'quality': effectiveQuality, 'candidates': cdnUrls.length, 'live': liveDownload},
+    ));
     if (liveDownload) {
       if (isHttpUrl(video.coverUrl)) {
         final settings = ref.read(settingsProvider);
         final coverHeaders = CoverCacheManager.buildRequestHeaders(
-          videoId: video.id,
-          coverUrl: video.coverUrl,
-          sourceCookies: settings.sourceCookies,
-          sourceUserAgents: settings.sourceUserAgents,
+          videoId: video.id, coverUrl: video.coverUrl,
+          sourceCookies: settings.sourceCookies, sourceUserAgents: settings.sourceUserAgents,
         );
-        unawaited(
-          ref.read(coverCacheManagerProvider).ensureCoverPersisted(
-            video.id,
-            video.coverUrl,
-            headers: coverHeaders,
-          ),
-        );
+        unawaited(ref.read(coverCacheManagerProvider).ensureCoverPersisted(
+          video.id, video.coverUrl, headers: coverHeaders,
+        ));
       }
-      _launchLiveDownload(
-        task,
-        File(targetPath),
-        initialSelectedUrl: selectedQualityUrl,
-        initialHeaders: extraHeaders,
-      );
+      _launchLiveDownload(task, File(targetPath), initialSelectedUrl: selectedQualityUrl, initialHeaders: extraHeaders);
     }
   }
 }

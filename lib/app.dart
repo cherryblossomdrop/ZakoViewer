@@ -49,10 +49,19 @@ class _ZakoViewerAppState extends ConsumerState<ZakoViewerApp> {
   Brightness? _lastSyncedBrightness;
   bool _warmedUpKernel = false;
   Timer? _startupUpdateTimer;
+  late final AppLifecycleLogObserver _lifecycleObserver;
 
   @override
   void initState() {
     super.initState();
+    _lifecycleObserver = AppLifecycleLogObserver(
+      initialState: WidgetsBinding.instance.lifecycleState,
+      onLog: (level, tag, message) {
+        if (!mounted) return;
+        ref.read(logsProvider.notifier).appendLog(level.label, tag, message);
+      },
+    );
+    WidgetsBinding.instance.addObserver(_lifecycleObserver);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _warmedUpKernel) return;
       _warmedUpKernel = true;
@@ -98,7 +107,13 @@ class _ZakoViewerAppState extends ConsumerState<ZakoViewerApp> {
 
   void _scheduleStartupUpdateCheckIfEnabled() {
     if (!ref.read(liveNetworkModeProvider)) return;
-    if (!ref.read(settingsProvider).autoCheckUpdateOnStartup) return;
+    if (!ref.read(settingsProvider).autoCheckUpdateOnStartup) {
+      ref.read(logsProvider.notifier).debug(
+        'AppUpdate',
+        'Startup check skipped (reason=auto_check_disabled)',
+      );
+      return;
+    }
     _startupUpdateTimer?.cancel();
     _startupUpdateTimer = Timer(
       const Duration(milliseconds: 2500),
@@ -109,7 +124,13 @@ class _ZakoViewerAppState extends ConsumerState<ZakoViewerApp> {
   Future<void> _runStartupUpdateCheck() async {
     if (!mounted) return;
     final settings = ref.read(settingsProvider);
-    if (!settings.autoCheckUpdateOnStartup) return;
+    if (!settings.autoCheckUpdateOnStartup) {
+      ref.read(logsProvider.notifier).debug(
+        'AppUpdate',
+        'Startup check skipped (reason=auto_check_disabled)',
+      );
+      return;
+    }
 
     final result = await ref.read(appUpdateServiceProvider).checkForUpdate(
       currentVersion: kAppVersionName,
@@ -148,6 +169,7 @@ class _ZakoViewerAppState extends ConsumerState<ZakoViewerApp> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(_lifecycleObserver);
     _startupUpdateTimer?.cancel();
     super.dispose();
   }

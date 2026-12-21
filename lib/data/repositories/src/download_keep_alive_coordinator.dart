@@ -204,7 +204,7 @@ class DownloadKeepAliveCoordinator {
     _lastIndeterminate = payload.indeterminate;
     _lastTitle = payload.title;
     final gen = ++_generation;
-    unawaited(_dispatchStartOrUpdate(gen, payload));
+    unawaited(_dispatchStartOrUpdate(gen, payload, isFirstStart: firstStart));
   }
 
   /// Called when Android 15+ reports foreground-service timeout via native callback.
@@ -229,12 +229,20 @@ class DownloadKeepAliveCoordinator {
 
   Future<void> _dispatchStartOrUpdate(
     int gen,
-    DownloadNotificationPayload payload,
-  ) async {
+    DownloadNotificationPayload payload, {
+    required bool isFirstStart,
+  }) async {
     if (!_permissionRequested) {
       _permissionRequested = true;
       try {
-        await bridge.requestNotificationPermissionIfNeeded();
+        final granted = await bridge.requestNotificationPermissionIfNeeded();
+        if (!granted) {
+          onLog?.call(
+            ZakoLogLevel.warn,
+            'DownloadKeepAlive',
+            'Notification permission denied; continuing download without alert',
+          );
+        }
       } catch (e) {
         onLog?.call(
           ZakoLogLevel.warn,
@@ -245,7 +253,20 @@ class DownloadKeepAliveCoordinator {
     }
     if (_disposed || gen != _generation || !_serviceRunning) return;
     try {
-      await bridge.startOrUpdate(payload);
+      final ok = await bridge.startOrUpdate(payload);
+      if (!ok) {
+        onLog?.call(
+          ZakoLogLevel.warn,
+          'DownloadKeepAlive',
+          'Foreground service startOrUpdate returned false (title=${payload.title})',
+        );
+      } else if (isFirstStart) {
+        onLog?.call(
+          ZakoLogLevel.info,
+          'DownloadKeepAlive',
+          'Foreground service active (tasks=$_lastActiveCount)',
+        );
+      }
     } catch (e) {
       onLog?.call(
         ZakoLogLevel.warn,
@@ -258,6 +279,11 @@ class DownloadKeepAliveCoordinator {
   Future<void> _safeStop() async {
     try {
       await bridge.stop();
+      onLog?.call(
+        ZakoLogLevel.info,
+        'DownloadKeepAlive',
+        'Foreground service stopped (no active downloads)',
+      );
     } catch (e) {
       onLog?.call(
         ZakoLogLevel.warn,

@@ -98,6 +98,14 @@ class MainActivity : FlutterActivity() {
                 mapOf("fgsType" to fgsType),
             )
         }
+        DownloadForegroundService.onDiagnosticCallback = { level, message ->
+            runOnUiThread {
+                downloadKeepAliveChannel?.invokeMethod(
+                    EVENT_ON_NATIVE_DIAGNOSTIC,
+                    mapOf("level" to level, "message" to message),
+                )
+            }
+        }
     }
 
     override fun onRequestPermissionsResult(
@@ -108,6 +116,12 @@ class MainActivity : FlutterActivity() {
         if (requestCode == REQ_POST_NOTIFICATIONS) {
             val granted = grantResults.isNotEmpty() &&
                 grantResults[0] == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                DownloadForegroundService.emitDiagnostic(
+                    "WARN",
+                    "POST_NOTIFICATIONS permission denied by user",
+                )
+            }
             val pending = pendingPermissionResult
             pendingPermissionResult = null
             pending?.success(granted)
@@ -118,6 +132,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         DownloadForegroundService.onTimeoutCallback = null
+        DownloadForegroundService.onDiagnosticCallback = null
         pendingPermissionResult?.success(false)
         pendingPermissionResult = null
         downloadKeepAliveChannel?.setMethodCallHandler(null)
@@ -180,6 +195,7 @@ class MainActivity : FlutterActivity() {
         const val METHOD_CONSUME_INITIAL_ROUTE = "consumeInitialRoute"
         const val EVENT_ON_NAVIGATE_ROUTE = "onNavigateRoute"
         const val EVENT_ON_SERVICE_TIMEOUT = "onServiceTimeout"
+        const val EVENT_ON_NATIVE_DIAGNOSTIC = "onNativeDiagnostic"
         const val REQ_POST_NOTIFICATIONS = 30103
     }
 }

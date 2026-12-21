@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:zako_viewer/core/cdn/cdn_api.dart';
 import 'package:zako_viewer/core/config/config_api.dart';
+import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/network/network_api.dart';
 import '../../../../core/player/player_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
@@ -270,12 +271,22 @@ class CdnProbeNotifier extends Notifier<CdnProbeState> {
       var targetUrl = line.url;
       var targetHeaders = line.headers;
       if (line.isEmbed) {
-        final resolved = await resolver?.resolve(line, cancelToken: token);
-        if (resolved == null) {
-          return CdnNode(index: idx, name: line.name, url: line.url, testSuccess: false);
+        try {
+          final resolved = await resolver?.resolve(line, cancelToken: token);
+          if (resolved == null) {
+            return CdnNode(
+              index: idx, name: line.name, url: line.url, testSuccess: false,
+              probeKind: 'manifest', errorType: 'embed_resolve_empty',
+            );
+          }
+          targetUrl = resolved.url;
+          targetHeaders = resolved.headers;
+        } catch (e) {
+          return CdnNode(
+            index: idx, name: line.name, url: line.url, testSuccess: false,
+            probeKind: 'manifest', errorType: describeCdnProbeError(e),
+          );
         }
-        targetUrl = resolved.url;
-        targetHeaders = resolved.headers;
       }
       return router.speedTester.testSingleNode(
         idx,
@@ -301,9 +312,19 @@ class CdnProbeNotifier extends Notifier<CdnProbeState> {
         if (speedCmp != 0) return speedCmp;
         return a.latencyMs.compareTo(b.latencyMs);
       });
+    final hasWinner = sorted.any((n) => n.testSuccess);
     final best = sorted.where((n) => n.testSuccess).firstOrNull ?? sorted.first;
     router.selectNode(best);
     if (ref.mounted) {
+      ref.read(logsProvider.notifier).info(
+        'CdnProbe',
+        formatCdnProbeRoundSummary(
+          mode: 'embed',
+          nodes: sorted,
+          selected: best,
+          reason: hasWinner ? 'highest_throughput' : 'all_failed_fallback_first',
+        ),
+      );
       state = CdnProbeState(isTesting: false, nodes: _mapNodes(sorted, forceHasTested: true));
     }
     return best;

@@ -5,6 +5,7 @@ import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/search/search_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
+import 'package:zako_viewer/data/source/source_api.dart';
 
 /// Immutable filter state for the diagnostic log viewer.
 @immutable
@@ -165,8 +166,21 @@ Map<String, String> buildDiagnosticContextSummary(WidgetRef ref) {
   final completedDownloads = downloads.where((t) => t.isCompleted).length;
   final favoritesCount = ref.read(favoritesStoreProvider).items.length;
   final watchLaterCount = ref.read(watchLaterStoreProvider).length;
+  final pluginRecords = ref.read(jsPluginManagerProvider).records;
+  final installedPlugins = pluginRecords.isEmpty
+      ? 'none'
+      : pluginRecords
+            .map((r) {
+              final state = r.quarantined
+                  ? 'quarantined'
+                  : (r.enabled ? 'enabled' : 'disabled');
+              return '${r.id}@${r.manifest.version}[$state]';
+            })
+            .join(', ');
   return Map<String, String>.unmodifiable({
     'ActiveSource': settings.activeSourceId,
+    'InstalledPlugins': installedPlugins,
+    'AutoCheckUpdate': settings.autoCheckUpdateOnStartup.toString(),
     'PlayerEngine': settings.defaultEngine,
     'HwDec': settings.hwDecMode,
     'Incognito': settings.incognitoMode.toString(),

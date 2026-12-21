@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:zako_viewer/core/cdn/cdn_api.dart';
 import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/js_engine/js_engine_api.dart';
+import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/network/network_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'package:zako_viewer/core/webview/webview_api.dart';
@@ -168,16 +169,16 @@ class JsPluginManager extends Notifier<JsPluginManagerState> {
     final manifest = report.manifest;
     if (!report.passed || manifest == null) {
       final first = report.criticalFindings.firstOrNull;
-      throw JsSecurityViolationException(
-        first?.message ?? '插件静态安全体检未通过',
-        code: first?.code ?? 'STATIC_AUDIT_FAILED',
-        pluginId: manifest?.id,
-      );
+      final code = first?.code ?? 'STATIC_AUDIT_FAILED';
+      final msg = first?.message ?? '插件静态安全体检未通过';
+      _log(ZakoLogLevel.warn, 'Static audit rejected: ${formatLogFields({'pluginId': manifest?.id ?? 'unknown', 'code': code, 'reason': msg})}');
+      throw JsSecurityViolationException(msg, code: code, pluginId: manifest?.id);
     }
 
     final existing = state.findById(manifest.id);
     final diff = computePluginDiffReport(manifest, existing);
     if (diff.isDowngrade && !allowDowngrade) {
+      _log(ZakoLogLevel.warn, 'Downgrade blocked: ${formatLogFields({'pluginId': manifest.id, 'prevVersion': diff.previousVersion, 'nextVersion': diff.nextVersion})}');
       throw JsSecurityViolationException(
         '检测到版本降级 (${diff.previousVersion} -> ${diff.nextVersion})，默认拦截以防回滚攻击',
         code: 'VERSION_DOWNGRADE_BLOCKED',
@@ -206,11 +207,10 @@ class JsPluginManager extends Notifier<JsPluginManagerState> {
         policy: _runtime.policy,
       );
       if (!recheck.passed || recheck.manifest == null) {
-        throw JsSecurityViolationException(
-          recheck.criticalFindings.firstOrNull?.message ?? '插件校验失败',
-          code: recheck.criticalFindings.firstOrNull?.code ?? 'STATIC_AUDIT_FAILED',
-          pluginId: preview.manifest.id,
-        );
+        final code = recheck.criticalFindings.firstOrNull?.code ?? 'STATIC_AUDIT_FAILED';
+        final msg = recheck.criticalFindings.firstOrNull?.message ?? '插件校验失败';
+        _log(ZakoLogLevel.warn, 'Commit integrity rejected: ${formatLogFields({'pluginId': preview.manifest.id, 'code': code, 'reason': msg})}');
+        throw JsSecurityViolationException(msg, code: code, pluginId: preview.manifest.id);
       }
 
       final manifest = preview.manifest;
@@ -239,13 +239,8 @@ class JsPluginManager extends Notifier<JsPluginManagerState> {
         } else {
           _inMemorySources[manifest.id] = Uint8List.fromList(preview.rawBytes);
         }
-        final nextRecords = [
-          for (final r in previousState.records)
-            if (r.id != manifest.id) r,
-          newRecord,
-        ];
-        final nextRemoved = Set<String>.of(previousState.removedBundledIds)
-          ..remove(manifest.id);
+        final nextRecords = [for (final r in previousState.records) if (r.id != manifest.id) r, newRecord];
+        final nextRemoved = Set<String>.of(previousState.removedBundledIds)..remove(manifest.id);
         final committedState = previousState.copyWith(
           records: List<JsPluginRecord>.unmodifiable(nextRecords),
           removedBundledIds: Set<String>.unmodifiable(nextRemoved),
@@ -264,8 +259,12 @@ class JsPluginManager extends Notifier<JsPluginManagerState> {
         if (targetPath.isNotEmpty) await cleanupPluginBackup(targetPath);
         _invalidatePluginDerivedCaches(manifest.id);
         state = committedState;
+        _log(ZakoLogLevel.info, existing == null
+            ? 'Installed plugin: ${formatLogFields({'pluginId': manifest.id, 'version': manifest.version, 'sha8': shortPluginSha(manifest.sha256)})}'
+            : 'Updated plugin: ${formatLogFields({'pluginId': manifest.id, 'version': '${existing.manifest.version}->${manifest.version}', 'sha8': '${shortPluginSha(existing.sha256)}->${shortPluginSha(manifest.sha256)}'})}');
         return newRecord;
       } catch (e) {
+        _log(ZakoLogLevel.error, 'Plugin commit rolled back: ${formatLogFields({'pluginId': manifest.id, 'errorType': e.runtimeType, 'error': e})}');
         await _runtime.disposePlugin(manifest.id);
         _runtime.restorePluginCircuit(manifest.id, prevCircuit);
         if (targetPath.isNotEmpty) {
@@ -480,6 +479,7 @@ class JsPluginManager extends Notifier<JsPluginManagerState> {
       );
       await writePluginManagerStateAtomic(_pluginsDir, nextState);
       state = nextState;
+      _log(ZakoLogLevel.info, 'Uninstalled plugin: ${formatLogFields({'pluginId': pluginId, 'prevVersion': existing?.manifest.version ?? '', 'prevSha8': existing != null ? shortPluginSha(existing.sha256) : ''})}');
     });
   }
 
@@ -542,6 +542,11 @@ class JsPluginManager extends Notifier<JsPluginManagerState> {
       state = nextState;
       return record;
     });
+  }
+
+  void _log(ZakoLogLevel level, String message) {
+    if (!ref.mounted) return;
+    ref.read(logsProvider.notifier).appendLog(level.label, 'PluginManager', message);
   }
 
   void _invalidatePluginDerivedCaches(String pluginId) {

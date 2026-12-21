@@ -8,12 +8,18 @@ import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'local_stream_proxy.dart';
 import 'media_kit_player_kernel.dart';
 import 'playback_source_coordinator.dart';
+import 'player_diagnostic_logger.dart';
 import 'player_history_helper.dart';
 import 'player_session_models.dart';
 import 'player_video_surface.dart';
 
 export 'media_kit_player_kernel.dart'
     show MediaKitPlayerKernel, PlayerKernel, PlayerKernelFactory;
+export 'player_diagnostic_logger.dart'
+    show
+        PlayerKernelDiagnostics,
+        PlayerKernelLogEntry,
+        PlayerSessionDiagnosticTracker;
 export 'player_history_helper.dart'
     show
         PlayerDiagnosticLogger,
@@ -65,6 +71,11 @@ class PlayerKernelSessionController implements AudioExcludableSession {
         );
       }
     });
+    _diagnostics = PlayerSessionDiagnosticTracker(
+      sessionId: sessionId,
+      videoId: _videoId,
+      onLog: onLog,
+    );
     _subs.addAll([
       kernel.positionStream.listen(_handlePosition),
       kernel.durationStream.listen(_handleDuration),
@@ -76,6 +87,14 @@ class PlayerKernelSessionController implements AudioExcludableSession {
         if (completed) _callbacks?.onCompleted();
       }),
       kernel.videoSizeStream.listen(_handleVideoSize),
+      if (kernel is PlayerKernelDiagnostics) ...[
+        (kernel as PlayerKernelDiagnostics).errorStream.listen(
+          _diagnostics.onKernelError,
+        ),
+        (kernel as PlayerKernelDiagnostics).logStream.listen(
+          _diagnostics.onKernelLog,
+        ),
+      ],
     ]);
   }
 
@@ -89,6 +108,7 @@ class PlayerKernelSessionController implements AudioExcludableSession {
   final String _videoId;
   final PlaybackSessionRegistry? _coordinator;
   final PlayerDiagnosticLogger? onLog;
+  late final PlayerSessionDiagnosticTracker _diagnostics;
   final List<StreamSubscription<dynamic>> _subs = [];
   PlayerKernelCallbacks? _callbacks;
   Object? _owner;
@@ -146,8 +166,10 @@ class PlayerKernelSessionController implements AudioExcludableSession {
 
   void _handlePosition(Duration pos) {
     final sec = pos.inMilliseconds / 1000.0;
+    _diagnostics.updateMetrics(positionSeconds: sec);
     if (sec > 0) {
       _hasMediaProgress = true;
+      _diagnostics.onFirstFrameCandidate(positionSeconds: sec);
       _tryMarkPrepared();
     }
     if (!_isPrepared && _pendingSeekSeconds != null) {
@@ -167,6 +189,7 @@ class PlayerKernelSessionController implements AudioExcludableSession {
     }
     _probedDurationSeconds = sec;
     _hasValidDuration = true;
+    _diagnostics.updateMetrics(durationSeconds: sec);
     _callbacks?.onDuration(sec);
     _tryMarkPrepared();
   }
@@ -174,6 +197,7 @@ class PlayerKernelSessionController implements AudioExcludableSession {
   void _handleBuffer(Duration buf) {
     final sec = buf.inMilliseconds / 1000.0;
     _bufferedSeconds = sec;
+    _diagnostics.updateMetrics(bufferedSeconds: sec);
     if (sec > 0) {
       _hasMediaProgress = true;
       _tryMarkPrepared();
@@ -191,6 +215,7 @@ class PlayerKernelSessionController implements AudioExcludableSession {
 
   void _handleBuffering(bool buffering) {
     _isBuffering = buffering;
+    _diagnostics.onBufferingChanged(buffering);
     _callbacks?.onBuffering?.call(buffering);
     if (!buffering) {
       _bufferingSpeedBytesPerSec = null;
@@ -208,6 +233,7 @@ class PlayerKernelSessionController implements AudioExcludableSession {
     if (!size.isValid) return;
     _videoSize = size;
     _hasMediaProgress = true;
+    _diagnostics.onFirstFrameCandidate();
     _callbacks?.onVideoSize?.call(size);
     _tryMarkPrepared();
   }
@@ -236,6 +262,7 @@ class PlayerKernelSessionController implements AudioExcludableSession {
     required bool autoPlay,
     double? resumeSeconds,
     String sourceId = '',
+    String? qualityLabel,
   }) async {
     final kernel = _kernel;
     if (_disposed || kernel == null || source == null) return false;
@@ -259,14 +286,35 @@ class PlayerKernelSessionController implements AudioExcludableSession {
     final streamType = source.isLocalFile
         ? 'local'
         : (source.uriOrPath.toLowerCase().contains('.m3u8') ? 'hls' : 'direct');
-    _log(
-      ZakoLogLevel.info,
-      'open: ${formatLogFields({'session': sessionId, 'videoId': _videoId, 'sourceId': sourceId, 'streamType': streamType, 'isLocal': source.isLocalFile, 'proxy': source.usesProxy, 'autoPlay': autoPlay})}',
+    final targetForHost = source.selectedNode?.url.isNotEmpty == true
+        ? source.selectedNode!.url
+        : source.uriOrPath;
+    final proxyReason = source.proxyReason.isNotEmpty
+        ? source.proxyReason
+        : (source.isLocalFile
+              ? 'local_file'
+              : (source.usesProxy ? 'proxy_enabled' : 'direct_enabled'));
+    _diagnostics.onOpen(
+      sourceId: sourceId,
+      streamType: streamType,
+      isLocalFile: source.isLocalFile,
+      usesProxy: source.usesProxy,
+      proxyReason: proxyReason,
+      targetUriOrPath: targetForHost,
+      headers: source.headers,
+      hwDecMode: hwDecMode,
+      autoPlay: autoPlay,
+      lineName: source.selectedNode?.name,
+      qualityLabel: qualityLabel ?? source.qualities.firstOrNull?.label,
     );
     if (autoPlay) {
       _coordinator?.claimActivePlayback(sessionId);
     }
-    await kernel.setHardwareDecoding(hwDecMode);
+    try {
+      await kernel.setHardwareDecoding(hwDecMode);
+    } catch (e) {
+      _diagnostics.onHwDecFailure(hwDecMode, e);
+    }
     if (_disposed || _kernel == null || gen != _openGeneration) {
       _log(
         ZakoLogLevel.warn,
@@ -278,11 +326,16 @@ class PlayerKernelSessionController implements AudioExcludableSession {
       }
       return false;
     }
-    await kernel.open(
-      source.uriOrPath,
-      headers: source.headers,
-      autoPlay: autoPlay && !_audioExcluded,
-    );
+    try {
+      await kernel.open(
+        source.uriOrPath,
+        headers: source.headers,
+        autoPlay: autoPlay && !_audioExcluded,
+      );
+    } catch (e) {
+      _diagnostics.onKernelError('open failed (${e.runtimeType}): $e');
+      rethrow;
+    }
     if (_disposed || _kernel == null || gen != _openGeneration) {
       _log(
         ZakoLogLevel.warn,
@@ -366,13 +419,17 @@ class PlayerKernelSessionController implements AudioExcludableSession {
   }
 
   void setVolume(double volume) => unawaited(_kernel?.setVolume(volume));
-  void setHardwareDecoding(String mode) =>
-      unawaited(_kernel?.setHardwareDecoding(mode));
+  void setHardwareDecoding(String mode) => unawaited(
+    _kernel?.setHardwareDecoding(mode).catchError(
+      (Object e) => _diagnostics.onHwDecFailure(mode, e),
+    ),
+  );
 
   Future<void> dispose({String reason = 'dispose'}) async {
     if (_disposed) return;
     _disposed = true;
     _openGeneration++;
+    _diagnostics.dispose();
     _coordinator?.unregisterSession(sessionId);
     _callbacks = null;
     _owner = null;

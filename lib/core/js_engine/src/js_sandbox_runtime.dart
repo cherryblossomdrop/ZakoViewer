@@ -81,9 +81,15 @@ class JsSandboxRuntime {
     final manifest = report.manifest;
     if (!report.passed || manifest == null) {
       final firstCritical = report.criticalFindings.firstOrNull;
+      final code = firstCritical?.code ?? 'STATIC_AUDIT_FAILED';
+      final message = firstCritical?.message ?? '插件静态安全体检未通过';
+      _bridgeLogWarning(
+        manifest?.id ?? 'unknown',
+        'Load rejected ($code): $message',
+      );
       throw JsSecurityViolationException(
-        firstCritical?.message ?? '插件静态安全体检未通过',
-        code: firstCritical?.code ?? 'STATIC_AUDIT_FAILED',
+        message,
+        code: code,
         pluginId: manifest?.id,
       );
     }

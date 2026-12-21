@@ -290,7 +290,7 @@ class HlsStreamDownloader {
       ];
 
       reachedMergeStage = true;
-      await HlsPlaylistParser.mergeAndDecryptInIsolate(
+      final mergeStats = await HlsPlaylistParser.mergeAndDecryptInIsolate(
         initPath: initFilePath,
         segments: mergeSpecs,
         partPath: partFile.path,
@@ -309,18 +309,23 @@ class HlsStreamDownloader {
 
       _log(
         ZakoLogLevel.info,
-        'HLS download completed: ${formatLogFields({'videoId': videoId, 'segments': totalSegments, 'bytes': verifiedLength, 'path': safeOutput.path})}',
+        'HLS download completed: ${formatLogFields({'videoId': videoId, 'segments': totalSegments, 'bytes': verifiedLength, 'tsPreambleStripped': mergeStats.strippedSegments, 'tsPreambleBytes': mergeStats.strippedBytes, 'path': safeOutput.path})}',
       );
       return verifiedLength;
-    } on InvalidDownloadContentException {
+    } on InvalidDownloadContentException catch (e) {
+      _log(ZakoLogLevel.warn, 'HLS invalid content: ${formatLogFields({'videoId': videoId, 'reason': e.detail.isNotEmpty ? e.detail : e.reason})}');
       await cleanupDirtyDownloadFiles([partFile]);
       if (reachedMergeStage) await _deleteDirectorySafe(tmpDir);
       rethrow;
-    } on JsSecurityViolationException {
+    } on JsSecurityViolationException catch (e) {
+      _log(ZakoLogLevel.warn, 'HLS security violation: ${formatLogFields({'videoId': videoId, 'code': e.code, 'error': e.message})}');
       await cleanupDirtyDownloadFiles([partFile]);
       await _deleteDirectorySafe(tmpDir);
       rethrow;
     } catch (e) {
+      if (reachedMergeStage && !isCancelled() && !(e is DioException && CancelToken.isCancel(e))) {
+        _log(ZakoLogLevel.error, 'HLS merge/write failed: ${formatLogFields({'videoId': videoId, 'errorType': e.runtimeType, 'error': e})}');
+      }
       if (!isCancelled() && !(e is DioException && CancelToken.isCancel(e))) await cleanupDirtyDownloadFiles([partFile]);
       rethrow;
     }
@@ -426,6 +431,10 @@ class HlsStreamDownloader {
         }
       }
     }
+    _log(
+      ZakoLogLevel.warn,
+      'HLS segment retries exhausted: ${formatLogFields({'attempts': maxAttempts, 'host': extractLogHost(url), 'status': _httpStatusOf(lastError ?? Object()) ?? 0, 'errorType': lastError?.runtimeType})}',
+    );
     throw lastError ?? StateError('Segment fetch failed');
   }
 

@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:zako_viewer/core/config/config_api.dart';
+import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
@@ -70,7 +71,12 @@ class RemoteVideosCacheNotifier extends Notifier<Map<String, VideoItem>> {
       }
     }
     if (removed) {
+      final removedCount = state.length - next.length;
       state = Map.unmodifiable(next);
+      ref.read(logsProvider.notifier).debug(
+        'CatalogCache',
+        'Evicted cached remote items: ${formatLogFields({'sourceId': normalized, 'removed': removedCount})}',
+      );
     }
   }
 

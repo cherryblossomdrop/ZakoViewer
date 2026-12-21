@@ -15,7 +15,7 @@ typedef ProxyDiagnosticLogger =
     void Function(ZakoLogLevel level, String tag, String message);
 
 class _ProxyStreamSession {
-  const _ProxyStreamSession({
+  _ProxyStreamSession({
     required this.videoId,
     required this.token,
     required this.cdnUrls,
@@ -26,6 +26,10 @@ class _ProxyStreamSession {
   final String token;
   final List<String> cdnUrls;
   final Map<String, String> headers;
+  int requests = 0;
+  int non2xxCount = 0;
+  int bytesRelayed = 0;
+  int tsPreambleStrippedCount = 0;
 }
 
 /// Pure `dart:io` local HTTP Range proxy supporting multi-CDN failover and
@@ -49,6 +53,7 @@ class LocalStreamProxy {
   final JsDnsLookup? dnsLookup;
   final JsSocketConnector? socketConnector;
   final Random _random = Random.secure();
+  final LogBurstRateLimiter _warnLimiter = LogBurstRateLimiter();
   final Map<String, _ProxyStreamSession> _sessions = {};
   final Map<String, Set<CancelToken>> _activeTokens = {};
 
@@ -75,7 +80,23 @@ class LocalStreamProxy {
   }
 
   void _log(ZakoLogLevel level, String message) {
-    _onDiagnostic?.call(level, _tag, message);
+    _onDiagnostic?.call(level, _tag, redactLogMessage(message));
+  }
+
+  void _logRateLimitedWarn(String message) {
+    final accepted = _warnLimiter.accept(
+      sourceKey: 'local_proxy',
+      level: ZakoLogLevel.warn.label,
+      tag: _tag,
+      message: redactLogMessage(message),
+    );
+    for (final entry in accepted) {
+      _onDiagnostic?.call(
+        ZakoLogLevel.fromLabel(entry.level),
+        entry.tag,
+        entry.message,
+      );
+    }
   }
 
   /// Lazily binds `127.0.0.1:0` on first use and returns the bound port.
@@ -180,6 +201,10 @@ class LocalStreamProxy {
     final boundPort = _server?.port;
     if (removed != null && boundPort != null) {
       PlayerSecurityGuard.unregisterProxySession(boundPort, removed.token);
+      _log(
+        ZakoLogLevel.info,
+        'Session ended: ${formatLogFields({'videoId': videoId, 'requests': removed.requests, 'non2xx': removed.non2xxCount, 'bytes': removed.bytesRelayed, 'tsPreambleStripped': removed.tsPreambleStrippedCount})}',
+      );
     }
     final tokens = _activeTokens.remove(videoId);
     if (tokens != null) {
@@ -198,12 +223,22 @@ class LocalStreamProxy {
     for (final videoId in _activeTokens.keys.toList()) {
       stopSession(videoId);
     }
+    for (final summary in _warnLimiter.flushPending(sourceKey: 'local_proxy')) {
+      _onDiagnostic?.call(
+        ZakoLogLevel.fromLabel(summary.level),
+        summary.tag,
+        summary.message,
+      );
+    }
+    _warnLimiter.reset();
     _sessions.clear();
     final server = _server;
     _server = null;
     if (server != null) {
-      PlayerSecurityGuard.unregisterProxyPort(server.port);
+      final stoppedPort = server.port;
+      PlayerSecurityGuard.unregisterProxyPort(stoppedPort);
       await server.close(force: true);
+      _log(ZakoLogLevel.info, 'Stopped local proxy on 127.0.0.1:$stoppedPort');
     }
     if (_ownsGuardedDio) {
       _guardedDio?.close(force: true);
@@ -287,12 +322,22 @@ class LocalStreamProxy {
       ),
     );
 
+    session.requests++;
     for (var i = 0; i < session.cdnUrls.length; i++) {
       if (clientDisconnected || _disposed || !_sessions.containsKey(session.videoId)) {
         break;
       }
 
       final targetUrl = session.cdnUrls[i];
+      final targetUri = Uri.tryParse(targetUrl);
+      final safeHost = extractLogHost(targetUrl);
+      final safePath = targetUri == null
+          ? ''
+          : redactUrlForLog(
+              targetUri.hasQuery
+                  ? '${targetUri.path}?${targetUri.query}'
+                  : targetUri.path,
+            );
       final cancelToken = CancelToken();
       currentCancelToken = cancelToken;
       _trackToken(session.videoId, cancelToken);
@@ -308,11 +353,13 @@ class LocalStreamProxy {
         );
 
         final statusCode = upstream.statusCode ?? HttpStatus.badGateway;
-        if (statusCode >= 500 || statusCode < 200) {
-          _log(
-            ZakoLogLevel.warn,
-            'Upstream node #$i returned HTTP $statusCode for ${session.videoId}; failing over',
+        if (statusCode < 200 || statusCode >= 300) {
+          session.non2xxCount++;
+          _logRateLimitedWarn(
+            'Upstream non-2xx: ${formatLogFields({'node': i, 'status': statusCode, 'host': safeHost, 'path': safePath, 'videoId': session.videoId})}',
           );
+        }
+        if (statusCode >= 500 || statusCode < 200) {
           if (!cancelToken.isCancelled) {
             cancelToken.cancel('Failover on HTTP $statusCode');
           }
@@ -342,6 +389,7 @@ class LocalStreamProxy {
               }
               response.add(chunk);
               bytesSent += chunk.length;
+              session.bytesRelayed += chunk.length;
             }
           } on SocketException {
             clientDisconnected = true;

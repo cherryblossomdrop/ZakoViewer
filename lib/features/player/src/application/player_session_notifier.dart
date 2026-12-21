@@ -428,6 +428,7 @@ class PlayerSessionNotifier extends Notifier<PlayerSessionState>
         autoPlay: state.isPlaying && !_isDisposed,
         resumeSeconds: targetSeconds > 0 ? targetSeconds : null,
         sourceId: sourceId,
+        qualityLabel: effectiveQualities.firstOrNull?.label,
       );
       if (_isDisposed || !ref.mounted || gen != _resolveGeneration ||
           !identical(kernelController, controller) || !controller.isOwnedBy(this)) {

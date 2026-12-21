@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:zako_viewer/core/duration/duration_api.dart';
+import 'package:zako_viewer/core/logger/logger_api.dart';
+import 'package:zako_viewer/core/network/network_api.dart';
 import 'package:zako_viewer/core/search/search_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
@@ -455,6 +457,27 @@ void sortHomeVideoItems(
     return sortDirection == HomeSortDirection.desc ? -cmp : cmp;
   });
 }
+
+/// Classifies a remote feed error into a concise diagnostic category.
+String classifyHomeFeedError(Object error) {
+  if (error is DataSourceException) return 'data_source';
+  if (isNetworkTimeoutError(error)) return 'timeout';
+  if (isRateLimitedError(error)) return 'rate_limited';
+  if (isNetworkRequestError(error)) return 'network';
+  return 'unknown';
+}
+
+/// Formats a compact summary line for a home feed list/search/loadMore call.
+String formatHomeFeedLoadSummary({
+  required String action,
+  required String sourceId,
+  required String category,
+  required String order,
+  required int page,
+  required int items,
+  required int elapsedMs,
+}) =>
+    '$action: ${formatLogFields({'sourceId': sourceId, 'category': category, 'order': order, 'page': page, 'items': items, 'elapsedMs': elapsedMs})}';
 
 /// Lazily filters, sorts, and caches home feed videos per [HomeFeedQuery].
 final homeFilteredVideosProvider =

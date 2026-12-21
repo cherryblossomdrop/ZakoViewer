@@ -5,6 +5,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as path;
 
+import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'favorite_dao.dart';
 import 'library_daos.dart';
 import 'sqlite_loader.dart';
@@ -40,8 +41,15 @@ class ZakoTableRef extends Table with TableInfo<ZakoTableRef, QueryRow> {
 
 /// Room v4 schema-compatible Drift SQLite database (`zakoviewer.db`).
 class ZakoDatabase extends GeneratedDatabase {
-  ZakoDatabase._(super.executor) {
+  ZakoDatabase._(super.executor, {this.onLog}) {
     driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+  }
+
+  /// Optional structured logger for schema creation, migration, and legacy rename.
+  final void Function(ZakoLogLevel level, String tag, String message)? onLog;
+
+  void _log(ZakoLogLevel level, String message) {
+    onLog?.call(level, 'ZakoDatabase', message);
   }
 
   /// Lazily opens `<dbDir>/zakoviewer.db` in a background isolate.
@@ -49,7 +57,10 @@ class ZakoDatabase extends GeneratedDatabase {
   /// Constructing this instance performs zero synchronous disk I/O; file
   /// creation, legacy `neoviewer.db` migration, and schema setup occur on first
   /// query or stream subscription.
-  factory ZakoDatabase.lazyFile(String dbDir) {
+  factory ZakoDatabase.lazyFile(
+    String dbDir, {
+    void Function(ZakoLogLevel level, String tag, String message)? onLog,
+  }) {
     return ZakoDatabase._(
       LazyDatabase(() async {
         ensureSqliteInitialized();
@@ -57,7 +68,7 @@ class ZakoDatabase extends GeneratedDatabase {
         if (!await dir.exists()) {
           await dir.create(recursive: true);
         }
-        await _migrateLegacyDatabaseFile(dbDir);
+        await _migrateLegacyDatabaseFile(dbDir, onLog: onLog);
         final dbFile = File(path.join(dbDir, 'zakoviewer.db'));
         return NativeDatabase.createInBackground(
           dbFile,
@@ -66,11 +77,14 @@ class ZakoDatabase extends GeneratedDatabase {
           },
         );
       }),
+      onLog: onLog,
     );
   }
 
   /// Opens an isolated in-memory SQLite database for unit tests.
-  factory ZakoDatabase.inMemory() {
+  factory ZakoDatabase.inMemory({
+    void Function(ZakoLogLevel level, String tag, String message)? onLog,
+  }) {
     ensureSqliteInitialized();
     return ZakoDatabase._(
       NativeDatabase.memory(
@@ -78,13 +92,17 @@ class ZakoDatabase extends GeneratedDatabase {
           rawDb.execute('PRAGMA foreign_keys = ON;');
         },
       ),
+      onLog: onLog,
     );
   }
 
   /// Wraps a custom [QueryExecutor] (useful for schema upgrade tests).
-  factory ZakoDatabase.fromExecutor(QueryExecutor executor) {
+  factory ZakoDatabase.fromExecutor(
+    QueryExecutor executor, {
+    void Function(ZakoLogLevel level, String tag, String message)? onLog,
+  }) {
     ensureSqliteInitialized();
-    return ZakoDatabase._(executor);
+    return ZakoDatabase._(executor, onLog: onLog);
   }
 
   late final ZakoTableRef favoriteFoldersTable = ZakoTableRef(
@@ -128,56 +146,67 @@ class ZakoDatabase extends GeneratedDatabase {
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (m) async {
+      _log(ZakoLogLevel.info, 'Creating schema v$schemaVersion');
       await _createAllTables();
       await _ensureDefaultRootFolder();
     },
     onUpgrade: (m, from, to) async {
-      if (from < 2) {
-        await customStatement(
-          "ALTER TABLE downloads ADD COLUMN cdnUrlsJson TEXT NOT NULL DEFAULT ''",
-        );
-      }
-      if (from < 3) {
-        await customStatement(
-          'CREATE TABLE IF NOT EXISTS search_history ('
-          'query TEXT PRIMARY KEY NOT NULL, '
-          'searchedAt INTEGER NOT NULL)',
-        );
-      }
-      if (from < 4) {
-        await customStatement(
-          "ALTER TABLE downloads ADD COLUMN duration TEXT NOT NULL DEFAULT ''",
-        );
-      }
-      if (from < 5) {
-        for (final table in const [
-          'favorite_items',
-          'watch_history',
-          'watch_later',
-          'downloads',
-        ]) {
+      _log(ZakoLogLevel.info, 'Migrating schema v$from -> v$to');
+      try {
+        if (from < 2) {
           await customStatement(
-            "ALTER TABLE $table ADD COLUMN author TEXT NOT NULL DEFAULT ''",
-          );
-          await customStatement(
-            "ALTER TABLE $table ADD COLUMN viewsLabel TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE downloads ADD COLUMN cdnUrlsJson TEXT NOT NULL DEFAULT ''",
           );
         }
-      }
-      if (from < 6) {
-        await customStatement(
-          "ALTER TABLE downloads ADD COLUMN sourceId TEXT NOT NULL DEFAULT ''",
+        if (from < 3) {
+          await customStatement(
+            'CREATE TABLE IF NOT EXISTS search_history ('
+            'query TEXT PRIMARY KEY NOT NULL, '
+            'searchedAt INTEGER NOT NULL)',
+          );
+        }
+        if (from < 4) {
+          await customStatement(
+            "ALTER TABLE downloads ADD COLUMN duration TEXT NOT NULL DEFAULT ''",
+          );
+        }
+        if (from < 5) {
+          for (final table in const [
+            'favorite_items',
+            'watch_history',
+            'watch_later',
+            'downloads',
+          ]) {
+            await customStatement(
+              "ALTER TABLE $table ADD COLUMN author TEXT NOT NULL DEFAULT ''",
+            );
+            await customStatement(
+              "ALTER TABLE $table ADD COLUMN viewsLabel TEXT NOT NULL DEFAULT ''",
+            );
+          }
+        }
+        if (from < 6) {
+          await customStatement(
+            "ALTER TABLE downloads ADD COLUMN sourceId TEXT NOT NULL DEFAULT ''",
+          );
+        }
+        if (from < 7) {
+          await customStatement(
+            "ALTER TABLE downloads ADD COLUMN quality TEXT NOT NULL DEFAULT ''",
+          );
+        }
+        if (from < 8) {
+          await customStatement(
+            'ALTER TABLE downloads ADD COLUMN lastLineName TEXT',
+          );
+        }
+        _log(ZakoLogLevel.info, 'Schema migration v$from -> v$to completed');
+      } catch (e, st) {
+        _log(
+          ZakoLogLevel.error,
+          'Schema migration v$from -> v$to failed: ${formatLogFields({'errorType': e.runtimeType, 'error': e, 'stack': summarizeErrorStack(st)})}',
         );
-      }
-      if (from < 7) {
-        await customStatement(
-          "ALTER TABLE downloads ADD COLUMN quality TEXT NOT NULL DEFAULT ''",
-        );
-      }
-      if (from < 8) {
-        await customStatement(
-          'ALTER TABLE downloads ADD COLUMN lastLineName TEXT',
-        );
+        rethrow;
       }
     },
     beforeOpen: (details) async {
@@ -406,7 +435,10 @@ class ZakoDatabase extends GeneratedDatabase {
     }
   }
 
-  static Future<void> _migrateLegacyDatabaseFile(String dbDir) async {
+  static Future<void> _migrateLegacyDatabaseFile(
+    String dbDir, {
+    void Function(ZakoLogLevel level, String tag, String message)? onLog,
+  }) async {
     final oldDb = File(path.join(dbDir, 'neoviewer.db'));
     final newDb = File(path.join(dbDir, 'zakoviewer.db'));
     if (!await oldDb.exists() || await newDb.exists()) return;
@@ -418,8 +450,17 @@ class ZakoDatabase extends GeneratedDatabase {
           await oldAux.rename('${newDb.path}$suffix');
         }
       }
-    } on FileSystemException {
-      // Leave legacy files untouched if rename is blocked; opener proceeds cleanly.
+      onLog?.call(
+        ZakoLogLevel.info,
+        'ZakoDatabase',
+        'Migrated legacy neoviewer.db -> zakoviewer.db',
+      );
+    } on FileSystemException catch (e) {
+      onLog?.call(
+        ZakoLogLevel.warn,
+        'ZakoDatabase',
+        'Legacy DB rename skipped: ${formatLogFields({'errorType': e.runtimeType, 'error': e.message})}',
+      );
     }
   }
 }

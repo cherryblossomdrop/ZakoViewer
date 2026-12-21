@@ -131,9 +131,9 @@ class MediaKitPlayerKernel implements PlayerKernel, PlayerKernelDiagnostics {
     'vd-lavc-fast': 'yes',
     'vd-lavc-dr': 'yes',
     'stream-lavf-o':
-        'reconnect=1,reconnect_streamed=1,reconnect_delay_max=2,protocol_whitelist=[$kRemoteProtocolWhitelist]',
+        'reconnect=1,reconnect_streamed=1,reconnect_at_eof=0,reconnect_delay_max=2,protocol_whitelist=[$kRemoteProtocolWhitelist]',
     'demuxer-lavf-o':
-        'seg_max_retry=5,strict=experimental,allowed_extensions=ALL,protocol_whitelist=[$kRemoteProtocolWhitelist]',
+        'reconnect_at_eof=0,seg_max_retry=5,strict=experimental,allowed_extensions=ALL,protocol_whitelist=[$kRemoteProtocolWhitelist]',
   };
 
   /// Computes `libmpv` protocol whitelist options for remote vs offline playback.
@@ -143,6 +143,7 @@ class MediaKitPlayerKernel implements PlayerKernel, PlayerKernelDiagnostics {
   /// `[cplayer] Expected '=' and a value.`
   static Map<String, String> buildProtocolProperties({
     required bool isLocalFile,
+    bool isLocalProxy = false,
   }) {
     if (isLocalFile) {
       return const {
@@ -150,11 +151,19 @@ class MediaKitPlayerKernel implements PlayerKernel, PlayerKernelDiagnostics {
         'demuxer-lavf-o': 'protocol_whitelist=$kLocalProtocolWhitelist',
       };
     }
+    if (isLocalProxy) {
+      return const {
+        'stream-lavf-o':
+            'reconnect=0,reconnect_streamed=0,reconnect_at_eof=0,protocol_whitelist=[$kRemoteProtocolWhitelist]',
+        'demuxer-lavf-o':
+            'reconnect=0,reconnect_streamed=0,reconnect_at_eof=0,seg_max_retry=3,strict=experimental,allowed_extensions=ALL,protocol_whitelist=[$kRemoteProtocolWhitelist]',
+      };
+    }
     return const {
       'stream-lavf-o':
-          'reconnect=1,reconnect_streamed=1,reconnect_delay_max=2,protocol_whitelist=[$kRemoteProtocolWhitelist]',
+          'reconnect=1,reconnect_streamed=1,reconnect_at_eof=0,reconnect_delay_max=2,protocol_whitelist=[$kRemoteProtocolWhitelist]',
       'demuxer-lavf-o':
-          'seg_max_retry=5,strict=experimental,allowed_extensions=ALL,protocol_whitelist=[$kRemoteProtocolWhitelist]',
+          'reconnect_at_eof=0,seg_max_retry=5,strict=experimental,allowed_extensions=ALL,protocol_whitelist=[$kRemoteProtocolWhitelist]',
     };
   }
 
@@ -328,6 +337,7 @@ class MediaKitPlayerKernel implements PlayerKernel, PlayerKernelDiagnostics {
     if (platform is NativePlayer) {
       final protocolProps = buildProtocolProperties(
         isLocalFile: validated.isLocalFile,
+        isLocalProxy: validated.kind == PlaybackTargetKind.localProxy,
       );
       for (final entry in protocolProps.entries) {
         if (_disposed) return;

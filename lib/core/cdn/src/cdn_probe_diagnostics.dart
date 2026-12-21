@@ -100,11 +100,23 @@ String formatCdnProbeRoundSummary({
   required CdnNode? selected,
   required String reason,
 }) {
-  final probeKind = nodes.any((n) => n.probeKind == 'manifest')
-      ? 'manifest'
-      : (nodes.isNotEmpty && nodes.every((n) => n.probeKind == 'manifest_only')
-            ? 'manifest_only'
-            : 'segment');
+  final hasRealSegmentProbe =
+      (selected != null &&
+          selected.probeKind == 'segment' &&
+          (selected.testSuccess || selected.probedBytes > 0)) ||
+      nodes.any(
+        (n) =>
+            n.probeKind == 'segment' &&
+            (n.testSuccess || n.probedBytes > 0),
+      );
+  final probeKind = hasRealSegmentProbe
+      ? 'segment'
+      : (nodes.any((n) => n.probeKind == 'manifest')
+            ? 'manifest'
+            : (nodes.isNotEmpty &&
+                      nodes.every((n) => n.probeKind == 'manifest_only')
+                  ? 'manifest_only'
+                  : 'segment'));
   final parts = <String>[];
   for (final n in nodes) {
     if (n.testSuccess) {

@@ -6,14 +6,14 @@
 
 ## 📊 工程源码规模统计
 
-截至 **v3.1.0+102**，全仓库实测核心源码与配置共计 **325** 个文件、**101,744** 行（分层 LOC 门禁：`lib/` 源码 ≤ 800 行硬上限、600 行软提醒；`test/` 测试 ≤ 1,000 行硬上限）：
+截至 **v3.1.0+102**，全仓库实测核心源码与配置共计 **326** 个文件、**102,907** 行（分层 LOC 门禁：`lib/` 源码 ≤ 800 行硬上限、600 行软提醒；`test/` 测试 ≤ 1,000 行硬上限）：
 
 | 语言 / 模块类型 | 文件数 | 源码行数 | 核心职责 |
 | :--- | :---: | :---: | :--- |
-| **Dart 业务与基座 (`lib/`)** | 250 | 70,790 | `2 × 3` 正交设计系统与 WinUI 3 中性灰阶、QuickJS-NG 零信任插件沙箱（含 `v3.1.0` `host.codec` / `host.hls` / 扩展 `host.crypto` 厚本体原语）与双向净荷消毒阀门、全链路结构化日志与幂等全局脱敏/限流/异常生命周期可观测体系、动态 `FilterCatalog` 排序透传与四级优先级解析、通用 `media_kit` 播放器（内嵌/全屏无缝移交、防盗链头 HLS 本地代理与 `0x47` 脏头剥离、起播 `Failed to open`/连续 403 自动切线、规范化 `videoId` 别名映射与离线下载兜底、手势 HUD、多画质与速率胶囊）、宿主 Master M3U8 自动接管清晰度展开与 `BANDWIDTH × 时长` 体积估算、HLS 真分片测速与防 1ms 失真路由、HLS/HTTP 多节点并发分片下载器与 Android 通知栏下载保活、GitHub API 403/429 限流网页重定向降级检查更新、Drift v8 响应式持久化与流式 ZIP 备份、全链 SSRF/路径穿越防线（已完成 **29/29 模块 100% 白名单接口封口**） |
-| **自动化测试套件 (`test/`)** | 56 | 27,320 | 厚本体 SDK 原语与 Master M3U8 接管测试（含真 DLL 集成）、插件沙箱安全与真 QuickJS-NG DLL 集成、全链路日志幂等脱敏/限流/播放器诊断与导出头测试、libmpv 选项/HLS 代理/起播切线/真分片测速与更新 403 降级测试、动态排序与别名 ID 删除隔离、Android 下载保活与检查更新、SSRF/路径/魔数安全回归、播放器生命周期与别名/离线兜底、`2 × 3` 主题与 WinUI 3 控件对齐、HLS 下载与 Work-Stealing 降并发、Drift 持久化与 Windows 便携隔离测试 |
+| **Dart 业务与基座 (`lib/`)** | 250 | 71,416 | `2 × 3` 正交设计系统与 WinUI 3 中性灰阶、QuickJS-NG 零信任插件沙箱（含 `v3.1.0` `host.codec` / `host.hls` / 扩展 `host.crypto` 厚本体原语、可选 `minHostVersion` 兼容拦截）与双向净荷消毒阀门、全链路结构化日志与幂等全局脱敏/限流/异常生命周期可观测体系、动态 `FilterCatalog` 排序透传与四级优先级解析、通用 `media_kit` 播放器（内嵌/全屏无缝移交、防盗链头 HLS 本地代理与 `0x47` 脏头剥离、精确 `Content-Length`/RFC 7233 `Range` 416/206、禁用 `reconnect_at_eof=1` 防分片错位、起播 `Failed to open`/连续 403 自动切线、规范化 `videoId` 别名映射与离线下载兜底、手势 HUD、多画质与速率胶囊）、宿主 Master M3U8 自动接管清晰度展开与 `BANDWIDTH × 时长` 体积估算、HLS 真分片测速与防 1ms 失真路由、HLS/HTTP 多节点并发分片下载器与 Android 通知栏下载保活、GitHub API 403/429 限流网页重定向降级检查更新、Drift v8 响应式持久化与流式 ZIP 备份、全链 SSRF/路径穿越防线（已完成 **29/29 模块 100% 白名单接口封口**） |
+| **自动化测试套件 (`test/`)** | 57 | 27,857 | v3.1.0 发版前代理 Range/EOF/断流重试与 `CdnProbe` 标签及 `minHostVersion` 回归测试、厚本体 SDK 原语与 Master M3U8 接管测试（含真 DLL 集成）、插件沙箱安全与真 QuickJS-NG DLL 集成、全链路日志幂等脱敏/限流/播放器诊断与导出头测试、libmpv 选项/HLS 代理/起播切线/真分片测速与更新 403 降级测试、动态排序与别名 ID 删除隔离、Android 下载保活与检查更新、SSRF/路径/魔数安全回归、播放器生命周期与别名/离线兜底、`2 × 3` 主题与 WinUI 3 控件对齐、HLS 下载与 Work-Stealing 降并发、Drift 持久化与 Windows 便携隔离测试 |
 | **原生宿主、构建与脚本** | 19 | 3,634 | `pubspec.yaml`、`analysis_options.yaml`、Android Kotlin/Gradle/Manifest/FileProvider/下载前台服务、Windows Win32/CMake/RC、桌面快捷方式脚本、架构/禁词/分层行数门禁与增量索引脚本、双端并行打包脚本 |
-| **总计** | **325** | **101,744** | **纯插件化零信任架构、厚本体 SDK 原语、双端单架构精简构建、绿色便携零残留** |
+| **总计** | **326** | **102,907** | **纯插件化零信任架构、厚本体 SDK 原语、双端单架构精简构建、绿色便携零残留** |
 
 ---
 
@@ -26,7 +26,7 @@
   - 安装前执行零执行静态审计、权限声明与权限变更 Diff 人工复核、`sha256` 校验与 `.bak` 原子回滚；
   - 运行期基于独立 `Isolate` + `QuickJS-NG` C 桥接库隔离执行，强制单插件内存/超时与 256KiB KV 配额、并发配额相互隔离、DNS 防重绑定与 SSRF 内网拦截（兼容 TUN Fake-IP）、跨主机重定向自动剥离 `Authorization` 与显式 `Cookie`、导出结构由 `JsPayloadValve` 强制校验、熔断器自动隔离异常插件，支持覆盖更新热重载（自动清除隔离状态并失效缓存）；
   - 下游播放器、HLS 解析器、CDN 智能路由与封面缓存均配备独立的 URL 安全、Redirect 跟踪与文件名防穿越守卫。
-- **插件开发契约（SSOT）**：编写或校验外部 JS 插件时，统一以主仓权威文档 [`docs/PLUGIN_SDK.md`](docs/PLUGIN_SDK.md)（`v3.1.0-sdk.1`，保持 `apiVersion: 1` 100% 向后兼容）为准；**v3.1.0** 新增 `host.codec`（Base64/Base64URL/Hex/HTML 实体/RFC Set-Cookie 解析合并/安全 URL 解析）、`host.hls.parseM3u8`、扩展 `host.crypto`（`hmacSha256`、`randomHex`、AES `ecb`/`cbc`/`gcm` + 多编码选项）以及宿主 Master M3U8 自动清晰度展开与体积估算接管。
+- **插件开发契约（SSOT）**：编写或校验外部 JS 插件时，统一以主仓权威文档 [`docs/PLUGIN_SDK.md`](docs/PLUGIN_SDK.md)（`v3.1.0-sdk.2`，保持 `apiVersion: 1` 100% 向后兼容）为准；**v3.1.0** 新增 `host.codec`（Base64/Base64URL/Hex/HTML 实体/RFC Set-Cookie 解析合并/安全 URL 解析）、`host.hls.parseM3u8`、扩展 `host.crypto`（`hmacSha256`、`randomHex`、AES `ecb`/`cbc`/`gcm` + 多编码选项）、宿主 Master M3U8 自动清晰度展开与体积估算接管以及可选 Manifest `minHostVersion` 宿主版本兼容门禁。
 
 ### 2. 🎨 `2 × 3` 正交双设计系统与双端桌面/移动适配
 - **单一根底座无损热切换**：`MaterialApp.router` 内嵌 `FluentTheme`，支持 `ThemeMode`（跟随系统 / 浅色 / 深色）× `AppVisualStyle`（`Material 3` / `Fluent Mica` / `Fluent Acrylic`）六态实时热切换，保留路由栈、焦点与滚动位置。
@@ -55,7 +55,7 @@ ZakoViewer/
 │   └── features/                           # detail, downloads, favorites, history, home, news, player, settings, watchlater (9/9 封口)
 ├── assets/plugins/                         # 内置可删除的 msn_news.js 资讯插件
 ├── docs/PLUGIN_SDK.md                      # 权威 JS 插件 SDK 契约手册（SSOT）
-├── test/                                   # 56 套单元、UI 回归与沙箱/真 DLL 测试
+├── test/                                   # 57 套单元、UI 回归与沙箱/真 DLL 测试
 ├── android/ & windows/                     # arm64-v8a Android 宿主与 Win11 x86_64 原生 Runner
 └── scripts/                                # 架构/禁词/行数门禁、增量索引校验与单架构并行打包脚本
 ```

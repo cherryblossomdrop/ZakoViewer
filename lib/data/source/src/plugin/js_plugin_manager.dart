@@ -175,6 +175,13 @@ class JsPluginManager extends Notifier<JsPluginManagerState> {
       throw JsSecurityViolationException(msg, code: code, pluginId: manifest?.id);
     }
 
+    try {
+      assertPluginHostVersionCompatible(manifest);
+    } on JsSecurityViolationException {
+      _log(ZakoLogLevel.warn, 'Host version rejected: ${formatLogFields({'pluginId': manifest.id, 'minHostVersion': manifest.minHostVersion ?? '', 'hostVersion': kAppVersionName})}');
+      rethrow;
+    }
+
     final existing = state.findById(manifest.id);
     final diff = computePluginDiffReport(manifest, existing);
     if (diff.isDowngrade && !allowDowngrade) {
@@ -214,6 +221,7 @@ class JsPluginManager extends Notifier<JsPluginManagerState> {
       }
 
       final manifest = preview.manifest;
+      assertPluginHostVersionCompatible(recheck.manifest!);
       final previousState = state;
       final existing = previousState.findById(manifest.id);
       final targetPath = resolvePluginScriptPath(_pluginsDir, manifest.id);

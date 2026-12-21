@@ -67,6 +67,8 @@ class JsPluginRecord {
       'apiVersion': manifest.apiVersion,
       if (manifest.videoIdPattern != null)
         'videoIdPattern': manifest.videoIdPattern,
+      if (manifest.minHostVersion != null)
+        'minHostVersion': manifest.minHostVersion,
       'allowedDomains': manifest.allowedDomains.toList()..sort(),
       'permissions': manifest.permissions.map((p) => p.wireValue).toList()
         ..sort(),
@@ -129,6 +131,15 @@ class JsPluginRecord {
       }
     }
 
+    final rawMinHost = mMap['minHostVersion'];
+    String? minHostVersion;
+    if (rawMinHost is String && rawMinHost.trim().isNotEmpty) {
+      final trimmed = rawMinHost.trim();
+      minHostVersion = (trimmed.startsWith('v') || trimmed.startsWith('V'))
+          ? trimmed.substring(1)
+          : trimmed;
+    }
+
     return JsPluginRecord(
       manifest: JsPluginManifest(
         id: id,
@@ -139,6 +150,7 @@ class JsPluginRecord {
         contentType: contentType,
         apiVersion: apiVersion,
         videoIdPattern: videoIdPattern,
+        minHostVersion: minHostVersion,
         allowedDomains: Set<String>.unmodifiable(domains),
         permissions: Set<JsPluginPermission>.unmodifiable(perms),
         sha256: sha.toLowerCase(),

@@ -1,6 +1,6 @@
 # ZakoViewer v3.1.0 JS 插件 SDK 契约手册
 
-- **契约版本**：`v3.1.0-sdk.1`
+- **契约版本**：`v3.1.0-sdk.2`
 - **适用宿主版本**：`ZakoViewer v3.1.0+102`
 - **最后更新日期**：`2026-12-21`
 
@@ -14,7 +14,7 @@
 ## 1. 插件生命周期速览
 
 ```
-导入 → 静态审计（零执行：体积/编码/字节码/Manifest/域名/禁词）→ 防降级 + Diff 预览
+导入 → 静态审计（零执行：体积/编码/字节码/Manifest/域名/禁词）→ 宿主版本兼容校验（可选 `minHostVersion` → `HOST_VERSION_TOO_LOW`）→ 防降级 + Diff 预览
      → 原子写入 → 冷启自检（锁定脚本 + 插件源码求值 → __zakoInspectExports 必需导出校验）
      → 失败自动回滚旧版本（PLUGIN_HEALTH_CHECK_FAILED）
 调用 → 每次导出调用独立配额会话 → 返回 JSON 消毒（≤ 2 MiB / 深度 ≤ 16）→ JsPayloadValve 出口裁剪
@@ -61,6 +61,7 @@
 | `allowedDomains` | ✅ | string[] | 非空；自动小写并去掉末尾 `.`；见 2.3 |
 | `permissions` | ✅ | string[] | 可为空数组；元素只能是下表权限（大小写敏感） |
 | `videoIdPattern` | ⬜ | string | ≤ 128 字符并通过防 ReDoS 校验（见 2.4）；空串视为未声明；宿主用它判定某个 videoId 是否归属本插件，未声明时恒为不归属 |
+| `minHostVersion` | ⬜ | string | 可选语义化版本号（如 `"3.1.0"`，允许可选 `v` 前缀、`-pre`、`+build`，≤ 32 字符）；省略或为空串时不限制（100% 兼容旧插件）；当宿主版本按 SemVer 严格小于 `minHostVersion` 时，安装/更新阶段抛出 `HOST_VERSION_TOO_LOW` |
 
 ### 2.3 `allowedDomains` 规则
 - 匹配规则：请求主机 `== 域名` 或以 `.域名` 结尾（声明 `example.com` 即覆盖全部子域）。
@@ -85,7 +86,7 @@
 
 `host.html.*`、`host.crypto.*`、`host.codec.*`、`host.hls.*`、`host.log` 无需额外权限。
 
-> **向下兼容策略（`apiVersion: 1`）**：`v3.1.0-sdk.1` 完整保留 `apiVersion: 1` 与全部 `v3.0.x` `host.*` 函数签名、参数及返回值语义，现存 `v3.0.x` 插件无需任何修改即可正常运行。新插件如需兼顾老宿主，可通过运行时特性探测回退：
+> **向下兼容策略（`apiVersion: 1`）**：`v3.1.0-sdk.2` 完整保留 `apiVersion: 1` 与全部 `v3.0.x` `host.*` 函数签名、参数及返回值语义，现存 `v3.0.x` 插件无需任何修改即可正常运行。新插件如需兼顾老宿主，可通过运行时特性探测回退：
 > ```js
 > const hasCodec = typeof host.codec === "object" && host.codec !== null;
 > const hasHls = typeof host.hls === "object" && host.hls !== null;

@@ -277,30 +277,45 @@ class CdnSpeedTester {
       );
     }
     final segWatch = Stopwatch()..start();
-    final segFetched = await fetchGuardedProbeResponse(
-      dio: probeDio, startUri: segUri, headers: hlsRes.segmentHeaders,
-      maxRedirects: maxRedirects, allowLoopbackForTest: allowLoopbackForTest,
-      connectTimeout: connectTimeout, receiveTimeout: receiveTimeout,
-      cancelToken: cancelToken,
-    );
-    final segLatencyMs = segWatch.elapsedMilliseconds;
-    final segResp = segFetched.response;
-    final segStatus = segResp?.statusCode ?? segFetched.failedStatusCode ?? 0;
-    if (segResp == null || segStatus < 200 || segStatus >= 300 || segResp.data == null) {
-      await segResp?.data?.stream.drain<void>().catchError((_) {});
+    try {
+      final segFetched = await fetchGuardedProbeResponse(
+        dio: probeDio, startUri: segUri, headers: hlsRes.segmentHeaders,
+        maxRedirects: maxRedirects, allowLoopbackForTest: allowLoopbackForTest,
+        connectTimeout: connectTimeout, receiveTimeout: receiveTimeout,
+        cancelToken: cancelToken,
+      );
+      final segLatencyMs = segWatch.elapsedMilliseconds;
+      final segResp = segFetched.response;
+      final segStatus = segResp?.statusCode ?? segFetched.failedStatusCode ?? 0;
+      if (segResp == null || segStatus < 200 || segStatus >= 300 || segResp.data == null) {
+        await segResp?.data?.stream.drain<void>().catchError((_) {});
+        return CdnNode(
+          index: index, name: nodeName, url: originalUrl, headers: safeHeaders,
+          latencyMs: segLatencyMs, statusCode: segStatus > 0 ? segStatus : null,
+          probeKind: 'segment', testSuccess: false,
+          errorType: segStatus > 0 ? 'segment_http_$segStatus' : (segFetched.errorType ?? 'segment_failed'),
+        );
+      }
+      return await _readProbeBody(
+        index: index, nodeName: nodeName, nodeUrl: originalUrl, safeHeaders: safeHeaders,
+        stream: segResp.data!.stream, latencyMs: segLatencyMs, statusCode: segStatus,
+        probeKind: 'segment', byteCap: math.min(chunkBytes, hlsSegmentProbeBytes),
+        maxWindowMs: hlsSegmentMaxWindowMs, cancelToken: cancelToken,
+      );
+    } on DioException catch (e) {
+      if (CancelToken.isCancel(e)) rethrow;
       return CdnNode(
         index: index, name: nodeName, url: originalUrl, headers: safeHeaders,
-        latencyMs: segLatencyMs, statusCode: segStatus > 0 ? segStatus : null,
-        probeKind: 'segment', testSuccess: false,
-        errorType: segStatus > 0 ? 'segment_http_$segStatus' : (segFetched.errorType ?? 'segment_failed'),
+        latencyMs: segWatch.elapsedMilliseconds, statusCode: e.response?.statusCode,
+        probeKind: 'segment', testSuccess: false, errorType: describeCdnProbeError(e),
+      );
+    } catch (e) {
+      return CdnNode(
+        index: index, name: nodeName, url: originalUrl, headers: safeHeaders,
+        latencyMs: segWatch.elapsedMilliseconds, probeKind: 'segment',
+        testSuccess: false, errorType: describeCdnProbeError(e),
       );
     }
-    return _readProbeBody(
-      index: index, nodeName: nodeName, nodeUrl: originalUrl, safeHeaders: safeHeaders,
-      stream: segResp.data!.stream, latencyMs: segLatencyMs, statusCode: segStatus,
-      probeKind: 'segment', byteCap: math.min(chunkBytes, hlsSegmentProbeBytes),
-      maxWindowMs: hlsSegmentMaxWindowMs, cancelToken: cancelToken,
-    );
   }
 
   Future<CdnNode> _readProbeBody({

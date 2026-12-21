@@ -4,7 +4,9 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as path;
+import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/js_engine/js_engine_api.dart';
+import 'package:zako_viewer/core/network/network_api.dart';
 
 import 'js_plugin_models.dart';
 
@@ -65,6 +67,27 @@ class _ParsedVersion {
       for (final part in s.split('.')) int.tryParse(part.trim()) ?? 0,
     ];
     return _ParsedVersion(core, pre);
+  }
+}
+
+/// Enforces optional `manifest.minHostVersion` compatibility against [hostVersion].
+///
+/// Plugins omitting `minHostVersion` remain unrestricted for backwards compatibility.
+void assertPluginHostVersionCompatible(
+  JsPluginManifest manifest, {
+  String hostVersion = kAppVersionName,
+}) {
+  final rawMin = manifest.minHostVersion?.trim();
+  if (rawMin == null || rawMin.isEmpty) return;
+  final displayRequired = (rawMin.startsWith('v') || rawMin.startsWith('V'))
+      ? rawMin.substring(1)
+      : rawMin;
+  if (compareSemVer(hostVersion, displayRequired) < 0) {
+    throw JsSecurityViolationException(
+      '该插件需要 ZakoViewer v$displayRequired 及以上版本（当前版本 v$hostVersion）',
+      code: 'HOST_VERSION_TOO_LOW',
+      pluginId: manifest.id,
+    );
   }
 }
 

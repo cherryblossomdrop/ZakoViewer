@@ -1,8 +1,8 @@
 # CODEBASE_INDEX.md (Symbolic Architecture DSL)
 
-`VERSION=3.1.0+102 | LAST_INDEXED_COMMIT=13b7872 | TOTAL_FILES=325 | TOTAL_LOC=101744 | ALL_LIB<=800_TEST<=1000_LOC=TRUE | MODULES_ENCAPSULATED=29/29(100.0%)`
-`SUBTOTALS: @SEC1_ENTRY_HOST=14/2459 | @SEC2_CORE=93/24941 | @SEC3_DATA_SHARED=84/24404 | @SEC4_FEATURES=71/20868 | @SEC5_TESTS_SCRIPTS=63/29072`
-*(Note: `lib/main.dart` & `lib/app.dart` are listed under `@SEC1 ENTRY_HOST`, giving 250 `lib/` files = 70,790 LOC, 56 `test/` files = 27,320 LOC, 19 host/config/script files = 3,634 LOC; sum = 325 files / 101,744 LOC; pure zero-trust QuickJS-NG plugin host with only removable `assets/plugins/msn_news.js`.)*
+`VERSION=3.1.0+102 | LAST_INDEXED_COMMIT=739b0ea | TOTAL_FILES=326 | TOTAL_LOC=102907 | ALL_LIB<=800_TEST<=1000_LOC=TRUE | MODULES_ENCAPSULATED=29/29(100.0%)`
+`SUBTOTALS: @SEC1_ENTRY_HOST=14/2459 | @SEC2_CORE=93/25524 | @SEC3_DATA_SHARED=84/24447 | @SEC4_FEATURES=71/20868 | @SEC5_TESTS_SCRIPTS=64/29609`
+*(Note: `lib/main.dart` & `lib/app.dart` are listed under `@SEC1 ENTRY_HOST`, giving 250 `lib/` files = 71,416 LOC, 57 `test/` files = 27,857 LOC, 19 host/config/script files = 3,634 LOC; sum = 326 files / 102,907 LOC; pure zero-trust QuickJS-NG plugin host with only removable `assets/plugins/msn_news.js`.)*
 
 ---
 
@@ -34,8 +34,8 @@
 - `lib/core/cdn/cdn_api.dart` | 15 | CdnModuleFacade => WhitelistExports[CdnNode,CdnSmartRouter,CdnSpeedTester,cdnSmartRouterProvider,SourceLineCache,collectCandidateStreamLines/Urls,dynamicCdnLineOptionsProvider,formatCdnProbeRoundSummary,describeCdnProbeError]
 - `lib/core/cdn/src/cdn_hls_probe_helper.dart` | 283 | isHlsProbeCandidate,fetchGuardedProbeResponse,extractBestHlsVariantUrl,extractFirstHlsSegmentUrl,resolveFirstHlsSegment => AntiSsrf2HopHlsProbe+FirstRealSegment
 - `lib/core/cdn/src/cdn_node_model.dart` | 72 | CdnNode => ImmutableProbeMetrics+DisplayFormatters
-- `lib/core/cdn/src/cdn_probe_diagnostics.dart` | 127 | inferCdnProbeKind,describeCdnProbeError,sanitizeAndCapCdnNodes,formatCdnProbeRoundSummary => SegmentOrManifestOnlyProbe+CompactRoundSummary+PrecisionErrorType
-- `lib/core/cdn/src/cdn_smart_router.dart` | 593 | CdnNode,CdnSpeedTester[compareNodesByRank],CdnSmartRouter => RealHlsSegmentProbe[256KiB,2s]+Anti1msSpeedDistortion[16KiB,20ms]+HappyEyeballsStartupRace+12NodeCap+RoundSummaryLog>>RouteRank
+- `lib/core/cdn/src/cdn_probe_diagnostics.dart` | 139 | inferCdnProbeKind,describeCdnProbeError,sanitizeAndCapCdnNodes,formatCdnProbeRoundSummary => RealSegmentFirstProbeLabel+CompactRoundSummary+PrecisionErrorType
+- `lib/core/cdn/src/cdn_smart_router.dart` | 608 | CdnNode,CdnSpeedTester[compareNodesByRank],CdnSmartRouter => RealHlsSegmentProbe[256KiB,2s,SegmentErrorKind]+Anti1msSpeedDistortion[16KiB,20ms]+HappyEyeballsStartupRace+12NodeCap+RoundSummaryLog>>RouteRank
 - `lib/core/cdn/src/source_line_cache.dart` | 420 | SourceLineCacheStore,FileSourceLineCacheStore,SourceLineCacheNotifier[clearSource],dynamicCdnLineOptionsProvider => PersistentPerSourceLines[source_lines.json]+ZeroTrustLineCollectors[12Cap]
 - `lib/core/config/config_api.dart` | 25 | ConfigModuleFacade => WhitelistExports[AppPreferencesSnapshot+Stores+Provider,isLegacyRegionCdnName,visualStyleProvider,themeModeProvider,AppSettingsState/Notifier,settingsProvider,effectiveHwDecModesProvider,kPlayerEngineOptions,coverBlurEnabledProvider,externalPluginsUnlockedProvider,FullscreenPlayerModeNotifier/Provider,VersionConstants]
 - `lib/core/config/src/app_preferences_store.dart` | 420 | AppPreferencesSnapshot,InMemoryAppPreferencesStore,FileAppPreferencesStore,appPreferencesStoreProvider,isLegacyRegionCdnName,VisualStyleNotifier,ThemeModeNotifier => AtomicJson[./data/config/preferences.json]+PerSourceNodes+NomediaFlag+UpdatePrefs+LegacyIgnore+StyleProviders
@@ -65,7 +65,7 @@
 - `lib/core/js_engine/src/js_host_hls.dart` | 224 | ParsedHlsVariant,ParsedHlsPlaylist,JsHostHls => PureM3u8Master/MediaParser+BandwidthSort+SizeEstimate
 - `lib/core/js_engine/src/js_network_guard.dart` | 569 | JsNetworkGuard,JsMemoryCookieJar => CanonicalUrl+DomainAllowlist+AtomicDnsPin[DomainFakeIp198.18]+StrictTls+OptionalRedirects[StripAuth&CookieXOrigin]+ParentDomainCookieJar+NetTimeoutErr
 - `lib/core/js_engine/src/js_output_sanitizer.dart` | 569 | JsOutputSanitizer => MediaUrl[CVE-2026-123095]+M3u8SubUrls+JsonProtoDepth+SafeId+HeadersCrlf+DisplayLogBidi+IpRangeCheck[allowFakeIpRange]
-- `lib/core/js_engine/src/js_plugin_manifest.dart` | 545 | JsPluginManifestParser,JsSandboxPolicy[codec200,hls30],isJsPluginQuarantineError,validateSafeRegexPattern => ZeroExecManifest+ReDoSGuard+ControlledPerms+QuarantinePredicate
+- `lib/core/js_engine/src/js_plugin_manifest.dart` | 571 | JsPluginManifestParser,JsSandboxPolicy[codec200,hls30],isJsPluginQuarantineError,validateSafeRegexPattern => ZeroExecManifest[OptionalMinHostVersion]+ReDoSGuard+ControlledPerms+QuarantinePredicate
 - `lib/core/js_engine/src/js_quota_pool.dart` | 220 | JsHostQuotaPool => RefCountedConcurrentQuotaPool[12Http,30Html,30Crypto,200Codec,30Hls,20Log]+TightenOnExit+CancelTokenIsolation
 - `lib/core/js_engine/src/js_sandbox_runtime.dart` | 528 | JsEngineExecutor,JsSandboxRuntime => PreFlightAudit+PooledQuotaSession+RespawnDedup+CircuitReset/Snapshot/PruneDomains+StrictCircuitBreaker[PLUGIN_QUARANTINED]
 - `lib/core/js_engine/src/js_static_auditor.dart` | 349 | auditPluginSource,JsPluginAuditReport => Utf8/Bytecode/512KB/Sha256+DangerousJs+DomainAudit
@@ -90,9 +90,9 @@
 - `lib/core/platform/src/platform_storage_bridge.dart` | 378 | StorageQuickPath,AppStoragePaths[pluginsDir],WindowsPortableStorageBridge,AndroidStorageBridge => PortableDirs+PluginsDir+PublicDisplayDirs+DynamicQuickPaths
 - `lib/core/platform/src/platform_window_bridge.dart` | 417 | WindowBackdropStyle,PlatformWindowBridge,WindowsWindowBridge,AndroidWindowBridge => PureWindowBackdrop[Solid/Mica/Acrylic+TransparentReassert],MinSize[360x540],CjkFontChain,ScreenOrientationMode,AspectOrientationHelper
 - `lib/core/player/player_api.dart` | 46 | CorePlayerModuleFacade => WhitelistExports[LocalStreamProxy,PlaybackQueue,PlaybackSourceCoordinator,PlayerKernel,MediaKitPlayerKernel,PlayerHistoryHelper[alignVideoIdForWatchHistory],PlayerVideoHandle,PlayerVideoSurface,playerKernelFactoryProvider,SessionCoordinator,SessionControlMixin,SessionControlView,Models]
-- `lib/core/player/src/local_hls_proxy_helper.dart` | 385 | HlsProxyAssetKind,HlsProxyAsset,HlsProxySessionState,shouldEnableHlsProxy,stripSpoofedTsPreamble,rewriteHlsPlaylistForProxy,serveHlsProxyAsset => AntiSsrfHlsRewrite+HeaderForward+0x47PreambleStrip+403StatusCallback
-- `lib/core/player/src/local_stream_proxy.dart` | 525 | LocalStreamProxy => FailClosedLoopbackRange&HlsProxy+AntiSsrf5Hop+TokenRegistry+Segment403Listener+TruncatedSocketAbort
-- `lib/core/player/src/media_kit_player_kernel.dart` | 441 | PlayerKernel,MediaKitPlayerKernel => LibmpvAdapter[OscTrue+Osd0+BracketedLavfWhitelist+UaRefSplit]+SanitizeOpen+ThrottledCacheSpeed450ms
+- `lib/core/player/src/local_hls_proxy_helper.dart` | 766 | HttpByteRangeResult,parseHttpByteRange,parseRequestedRangeStart,HlsProxyAssetKind,HlsProxyAsset,HlsProxySessionState,shouldEnableHlsProxy,stripSpoofedTsPreamble,rewriteHlsPlaylistForProxy,serveHlsProxyAsset => ExactStrippedContentLength+Range416Or206+ChunkedOverflow16MiB+IdleTimeout15s+Retry2x+AbortSocket
+- `lib/core/player/src/local_stream_proxy.dart` | 664 | LocalStreamProxy => FailClosedLoopbackRange&HlsProxy+Range416Or206Slice+ChunkedUnknownLen+IdleTimeout30s+AntiSsrf5Hop+TokenRegistry+Segment403Listener+TruncatedSocketAbort
+- `lib/core/player/src/media_kit_player_kernel.dart` | 451 | PlayerKernel,MediaKitPlayerKernel => LibmpvAdapter[OscTrue+Osd0+ReconnectAtEof0+LocalProxyReconnect0+BracketedLavfWhitelist+UaRefSplit]+SanitizeOpen+ThrottledCacheSpeed450ms
 - `lib/core/player/src/playback_queue_provider.dart` | 156 | PlaybackQueueItem,PlaybackQueueNotifier,playbackQueueProvider,playbackNeighborsProvider => CrossListDedupQueue+RelatedFallback
 - `lib/core/player/src/playback_source_coordinator.dart` | 634 | PlaybackSourceCoordinator[probeDio],ResolvedPlaybackSource => CancelToken|ExcludeFailedLines|MasterM3u8Expand|AutoHlsHeaderProxy|LocalFirst|StaggeredEmbedWaves|ZeroTrustProxyUri
 - `lib/core/player/src/player_diagnostic_logger.dart` | 321 | PlayerKernelLogEntry,PlayerKernelDiagnostics,PlayerSessionDiagnosticTracker => OpenHost&ProxyReason+FirstFrame+5sStall+StartupFailureFailover[FailedToOpen,3x403]+MpvWarnErrorBurstLimit
@@ -164,9 +164,9 @@
 - `lib/data/source/src/plugin/file_js_plugin_kv_store.dart` | 191 | FileJsPluginKvStore => PerPluginFile[<pluginsDir>/kv/<safeId>.json]+256KiBQuota+AtomicTmpRename+Cleanup
 - `lib/data/source/src/plugin/js_article_data_source.dart` | 299 | JsArticleDataSource => SandboxedArticleAdapter+PlainTextParagraphSanitizer+ImageUrlGuard
 - `lib/data/source/src/plugin/js_payload_valve.dart` | 462 | JsPayloadValve => ZeroTrustEgressCaps[100Vid,50Rel,100Cmt,12Lines,8Qual,30Tags]+MediaUrl/Header/BiDiSanitize
-- `lib/data/source/src/plugin/js_plugin_manager.dart` | 594 | JsPluginManager => BundledRelease+ZeroExecPreview+AtomicCommitRollback[CircuitReset+Clearance+DerivedCacheInvalidate]+ApplyAndPersistWebChallengeResult
-- `lib/data/source/src/plugin/js_plugin_models.dart` | 416 | JsPluginRecord,JsPluginDiffReport,JsPluginInstallPreview,ArticleDataSource,ArticleItem,JsPluginManagerState[lastInvalidatedPluginId] => ImmutablePluginContracts
-- `lib/data/source/src/plugin/js_plugin_storage_helper.dart` | 372 | SemverCompare+DiffReport+AtomicPluginFiles+BakRollback+ExportValidation+BundledAssetStaging
+- `lib/data/source/src/plugin/js_plugin_manager.dart` | 602 | JsPluginManager => BundledRelease+ZeroExecPreview[MinHostVersionGate]+AtomicCommitRollback[CircuitReset+Clearance+DerivedCacheInvalidate]+ApplyAndPersistWebChallengeResult
+- `lib/data/source/src/plugin/js_plugin_models.dart` | 428 | JsPluginRecord[OptionalMinHostVersion],JsPluginDiffReport,JsPluginInstallPreview,ArticleDataSource,ArticleItem,JsPluginManagerState[lastInvalidatedPluginId] => ImmutablePluginContracts
+- `lib/data/source/src/plugin/js_plugin_storage_helper.dart` | 395 | SemverCompare+AssertHostVersionCompatible[HOST_VERSION_TOO_LOW]+DiffReport+AtomicPluginFiles+BakRollback+ExportValidation+BundledAssetStaging
 - `lib/data/source/src/plugin/js_video_data_source.dart` | 405 | JsVideoDataSource,JsStreamLineResolver => DynamicVideoAdapter+MultiQuality+ExplicitResolveErrorLogs+CfChallengePassThrough
 - `lib/data/source/src/source_filter_catalog.dart` | 273 | SourceFilterCatalog,SourceSortOption,SourceFilterCatalogNotifier,defaultFilterCatalogForSource => PerSourceIsolatedFilters[DynamicPlugins,Offline]+BaseCatalogPreserve
 - `lib/data/source/src/stream_quality_models.dart` | 260 | StreamQualityOption,StreamLineCapabilities,ResolvedStreamResult,estimateDirectHttpStreamBytes => QualityModels+HeadRange0SizeProbe
@@ -339,6 +339,7 @@
 - `test/v301_logging_observability_test.dart` | 550 | GlobalRedactor[Url/Auth/Cookie/SetCookie]+BurstLimiter[50->12+38]+PlayerDiagTracker[Open/FirstFrame/Stall5s15s/MpvFilter]+ExportHeader+ErrorLifecycleObservers+CdnSummaryTests
 - `test/v301_player_cdn_update_redactor_test.dart` | 541 | RealHlsSegmentProbe+Manifest200Seg403Reject+Anti1msSpeed+LibmpvLavfSyntax+AutoHlsHeaderProxy0x47Strip+StartupFailover+LogRedactorIdempotence+Update403WebRedirectFallback&EtagTests
 - `test/v310_host_sdk_primitives_test.dart` | 839 | HostCodec[Base64/Url/Hex,HtmlEntities,RfcCookies,ResolveUrl,2MiB/200Quota]+HostHls[Master/Media,2MiB/30Quota]+HostCrypto[Md5/Sha256/Hmac/Rand/AesGcm]+MasterM3u8Takeover+RealQuickJsDllTests
+- `test/v310_release_fixes_test.dart` | 537 | LibmpvReconnectAtEof0+LocalProxyReconnect0+HlsExactStrippedContentLength+Range416Or206+TruncatedRetry502+CdnProbeSegmentLabel+MinHostVersionGateTests
 - `test/window_resize_and_density_test.dart` | 291 | BoundedDensity+ShortWide+LiveDragResizeZeroOverflowTests
 - `test/winui3_alignment_and_card_wrap_test.dart` | 318 | WinUI3OfficialAccent+SelectorBar+SoftActiveIcon+20x20RadioButton+Adaptive1To2LineCardMetaWrapTests
 - `scripts/build_all.ps1` | 125 | SerialPubGet>>StaggeredParallelJobs[Windows,Android,-NoPub]>>Sha256SumsManifest>>DistSummary

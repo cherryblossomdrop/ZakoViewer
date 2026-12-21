@@ -186,6 +186,7 @@ class JsPluginManifest {
     required this.permissions,
     required this.sha256,
     this.videoIdPattern,
+    this.minHostVersion,
   });
 
   final String id;
@@ -196,6 +197,7 @@ class JsPluginManifest {
   final JsPluginContentType contentType;
   final int apiVersion;
   final String? videoIdPattern;
+  final String? minHostVersion;
   final Set<String> allowedDomains;
   final Set<JsPluginPermission> permissions;
   final String sha256;
@@ -212,6 +214,9 @@ class JsPluginManifestParser {
   static const int kMaxVideoIdPatternLength = 128;
 
   static final RegExp _idPattern = RegExp(r'^[a-z0-9][a-z0-9._-]{1,63}$');
+  static final RegExp _minHostVersionPattern = RegExp(
+    r'^[vV]?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$',
+  );
   static final RegExp _windowsReservedNames = RegExp(
     r'^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$',
     caseSensitive: false,
@@ -311,6 +316,26 @@ class JsPluginManifestParser {
       }
     }
 
+    final rawMinHost = decoded['minHostVersion'];
+    String? minHostVersion;
+    if (rawMinHost != null) {
+      if (rawMinHost is! String) {
+        throw JsManifestException('minHostVersion 必须为字符串', pluginId: id);
+      }
+      final trimmed = rawMinHost.trim();
+      if (trimmed.isNotEmpty) {
+        if (trimmed.length > 32 || !_minHostVersionPattern.hasMatch(trimmed)) {
+          throw JsManifestException(
+            'minHostVersion 必须为合法语义化版本号（如 "3.1.0"）',
+            pluginId: id,
+          );
+        }
+        minHostVersion = (trimmed.startsWith('v') || trimmed.startsWith('V'))
+            ? trimmed.substring(1)
+            : trimmed;
+      }
+    }
+
     final rawDomains = decoded['allowedDomains'];
     if (rawDomains is! List || rawDomains.isEmpty) {
       throw JsManifestException('allowedDomains 必须是非空域名白名单数组', pluginId: id);
@@ -355,6 +380,7 @@ class JsPluginManifestParser {
       contentType: contentType,
       apiVersion: apiVersion,
       videoIdPattern: videoIdPattern,
+      minHostVersion: minHostVersion,
       allowedDomains: Set<String>.unmodifiable(allowedDomains),
       permissions: Set<JsPluginPermission>.unmodifiable(permissions),
       sha256: sha256.toLowerCase(),

@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as path;
 import 'package:zako_viewer/app.dart';
 import 'package:zako_viewer/core/config/config_api.dart';
+import 'package:zako_viewer/core/cover/cover_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
@@ -661,4 +664,232 @@ void main() {
       }
     }
   });
+
+  testWidgets('ZakoPageTopBar enforces 8px threshold and isolates scroll updates from body/action builds', (tester) async {
+    var actionBuildCount = 0;
+    var bodyBuildCount = 0;
+
+    final actionWidget = Builder(
+      builder: (_) {
+        actionBuildCount++;
+        return const SizedBox(width: 24, height: 24);
+      },
+    );
+    final bodyWidget = Builder(
+      builder: (_) {
+        bodyBuildCount++;
+        return ListView.builder(
+          itemCount: 30,
+          itemBuilder: (_, index) => SizedBox(
+            height: 60,
+            child: Text('Row $index'),
+          ),
+        );
+      },
+    );
+
+    await tester.pumpWidget(
+      _wrapTheme(
+        Scaffold(
+          appBar: ZakoPageTopBar(
+            title: '滚动阈值测试',
+            showBackButton: false,
+            actions: [actionWidget],
+          ),
+          body: bodyWidget,
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 220));
+
+    final topBarFinder = find.byType(ZakoPageTopBar);
+    final tokens = AppTokens.of(tester.element(topBarFinder));
+    Color? currentTopBarColor() {
+      final box = tester.widget<AnimatedContainer>(
+        find.descendant(
+          of: topBarFinder,
+          matching: find.byType(AnimatedContainer),
+        ).first,
+      );
+      return (box.decoration! as BoxDecoration).color;
+    }
+
+    expect(actionBuildCount, 1);
+    expect(bodyBuildCount, 1);
+    expect(currentTopBarColor(), tokens.transparent);
+
+    // Small jitter within 8.0px threshold must keep top bar transparent.
+    await tester.drag(find.byType(ListView), const Offset(0, -4));
+    await tester.pump(const Duration(milliseconds: 260));
+    expect(currentTopBarColor(), tokens.transparent);
+    expect(actionBuildCount, 1);
+    expect(bodyBuildCount, 1);
+
+    // Scroll past threshold -> tinted, then back to top -> transparent.
+    await tester.drag(find.byType(ListView), const Offset(0, -180));
+    await tester.pump(const Duration(milliseconds: 260));
+    expect(currentTopBarColor(), tokens.topBarScrolledColor);
+    expect(actionBuildCount, 1);
+    expect(bodyBuildCount, 1);
+
+    await tester.drag(find.byType(ListView), const Offset(0, 220));
+    await tester.pump(const Duration(milliseconds: 260));
+    expect(currentTopBarColor(), tokens.transparent);
+    expect(actionBuildCount, 1);
+    expect(bodyBuildCount, 1);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('ProfilePage and SettingsHubPage share cache size with 0 scroll scans, no waiting flicker, and synced clear', (tester) async {
+    addTearDown(tester.view.reset);
+    tester.view
+      ..devicePixelRatio = 1.0
+      ..physicalSize = const Size(420, 720);
+
+    final dio = Dio();
+    addTearDown(dio.close);
+    final fakeCache = _CountingCoverCacheManager(
+      initialBytes: 2 * 1024 * 1024,
+      coverDio: dio,
+    );
+
+    final container = ProviderContainer(
+      overrides: [
+        windowBridgeProvider.overrideWithValue(NoopWindowBridge()),
+        storageBridgeProvider.overrideWithValue(NoopStorageBridge()),
+        storagePathsProvider.overrideWithValue(
+          const AppStoragePaths(
+            rootDir: './data',
+            dbDir: './data/db',
+            cacheDir: './data/cache',
+            logsDir: './data/logs',
+            configDir: './data/config',
+          ),
+        ),
+        coverCacheManagerProvider.overrideWithValue(fakeCache),
+        activeContentSourceProvider.overrideWithValue(
+          const ActiveContentSource.none(),
+        ),
+        enabledContentSourcesProvider.overrideWithValue(const []),
+        appPreferencesStoreProvider.overrideWithValue(
+          InMemoryAppPreferencesStore(
+            const AppPreferencesSnapshot(
+              settings: AppSettingsState(externalPluginsUnlocked: false),
+            ),
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    Widget wrapPage(Widget page) {
+      final scheme = AppThemeBuilder.resolveColorScheme(
+        brightness: Brightness.light,
+        visualStyle: AppVisualStyle.material3,
+      );
+      return UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: AppThemeBuilder.buildMaterialTheme(
+            colorScheme: scheme,
+            visualStyle: AppVisualStyle.material3,
+            supportsNativeWindowEffects: false,
+          ),
+          home: page,
+        ),
+      );
+    }
+
+    await tester.pumpWidget(wrapPage(const ProfilePage()));
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(fakeCache.computeCallCount, 1);
+    await tester.scrollUntilVisible(find.text('清理缓存'), 180);
+    expect(find.text('已缓存 2.0 MB'), findsOneWidget);
+
+    // Scrolling repeatedly and changing unrelated settings must not rescan or clear badge.
+    await tester.drag(find.byType(ListView), const Offset(0, 200));
+    await tester.pump(const Duration(milliseconds: 120));
+    await tester.drag(find.byType(ListView), const Offset(0, -240));
+    await tester.pump(const Duration(milliseconds: 120));
+    container.read(settingsProvider.notifier).unlockExternalPlugins();
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.scrollUntilVisible(find.text('清理缓存'), 180);
+    expect(fakeCache.computeCallCount, 1);
+    expect(find.text('已缓存 2.0 MB'), findsOneWidget);
+
+    // In-flight refresh must keep displaying last valid value without waiting blanking.
+    final pendingRefresh = Completer<int>();
+    fakeCache.nextComputeCompleter = pendingRefresh;
+    final refreshFuture = container.read(appCacheSizeProvider.notifier).refresh();
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(container.read(appCacheSizeProvider).isRefreshing, isTrue);
+    expect(find.text('已缓存 2.0 MB'), findsOneWidget);
+    expect(fakeCache.computeCallCount, 2);
+
+    pendingRefresh.complete(3 * 1024 * 1024);
+    await refreshFuture;
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(container.read(appCacheSizeProvider).isRefreshing, isFalse);
+    expect(find.text('已缓存 3.0 MB'), findsOneWidget);
+
+    // Mounting SettingsHubPage reuses shared state immediately with 0 extra scans.
+    await tester.pumpWidget(wrapPage(const SettingsHubPage()));
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(fakeCache.computeCallCount, 2);
+    await tester.scrollUntilVisible(find.text('清理缓存'), 200);
+    expect(find.text('3.0 MB'), findsOneWidget);
+
+    await tester.drag(find.byType(ListView), const Offset(0, 220));
+    await tester.pump(const Duration(milliseconds: 120));
+    await tester.drag(find.byType(ListView), const Offset(0, -260));
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(fakeCache.computeCallCount, 2);
+    expect(find.text('3.0 MB'), findsOneWidget);
+
+    // Clearing cache updates disk once and syncs shared state cleanly to 0 B.
+    await tester.tap(find.text('清理缓存'));
+    await tester.pump(const Duration(milliseconds: 120));
+    await tester.tap(find.text('确认清理'));
+    await tester.pump(const Duration(milliseconds: 120));
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(fakeCache.clearCallCount, 1);
+    expect(fakeCache.computeCallCount, 3);
+    expect(find.text('0 B'), findsOneWidget);
+    expect(container.read(appCacheSizeProvider).formattedLabel, '0 B');
+    ZakoToast.dismiss();
+    expect(tester.takeException(), isNull);
+  });
+}
+
+class _CountingCoverCacheManager extends CoverCacheManager {
+  _CountingCoverCacheManager({
+    required int initialBytes,
+    required super.coverDio,
+  })  : _bytes = initialBytes,
+        super(cacheDir: './data/cache');
+
+  int _bytes;
+  int computeCallCount = 0;
+  int clearCallCount = 0;
+  Completer<int>? nextComputeCompleter;
+
+  @override
+  Future<int> computeCacheBytes() async {
+    computeCallCount++;
+    final pending = nextComputeCompleter;
+    if (pending != null) {
+      nextComputeCompleter = null;
+      _bytes = await pending.future;
+      return _bytes;
+    }
+    return _bytes;
+  }
+
+  @override
+  Future<void> clearCacheDirectory() async {
+    clearCallCount++;
+    _bytes = 0;
+  }
 }

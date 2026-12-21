@@ -472,31 +472,35 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
   }
 
   void clearCache() {
+    unawaited(clearCacheAsync());
+  }
+
+  Future<int> clearCacheAsync() {
     _commit(state.copyWith(cacheSizeLabel: '0 B'));
-    final cacheDir = ref.read(storagePathsProvider).cacheDir;
-    if (cacheDir.isNotEmpty) {
-      unawaited(_clearCacheOnDisk());
-    }
     ref.read(logsProvider.notifier).info(
           'CacheManager',
           'Cleared cover and temporary segment cache (preserved per-source line configs)',
         );
+    final cacheDir = ref.read(storagePathsProvider).cacheDir;
+    if (cacheDir.isEmpty) return Future<int>.value(0);
+    return _clearCacheOnDisk();
   }
 
-  Future<void> _clearCacheOnDisk() async {
+  Future<int> _clearCacheOnDisk() async {
     final manager = ref.read(coverCacheManagerProvider);
     await manager.clearCacheDirectory();
-    await refreshCacheSizeLabel();
+    return refreshCacheSizeLabel();
   }
 
-  Future<void> refreshCacheSizeLabel() async {
+  Future<int> refreshCacheSizeLabel() async {
     final cacheDir = ref.read(storagePathsProvider).cacheDir;
-    if (cacheDir.isEmpty) return;
+    if (cacheDir.isEmpty) return 0;
     final bytes = await ref.read(coverCacheManagerProvider).computeCacheBytes();
-    if (!ref.mounted) return;
+    if (!ref.mounted) return bytes;
     _commit(
       state.copyWith(cacheSizeLabel: StorageByteFormatter.formatBytes(bytes)),
     );
+    return bytes;
   }
 }
 

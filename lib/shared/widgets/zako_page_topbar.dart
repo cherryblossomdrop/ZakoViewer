@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -15,7 +16,11 @@ class ZakoPageTopBar extends StatelessWidget implements PreferredSizeWidget {
     this.actions = const [],
     this.bottom,
     this.showBottomBorder = true,
+    this.scrolledUnderListenable,
   });
+
+  /// Scroll offset threshold before tinting the top bar to avoid top jitter.
+  static const double kScrollUnderThreshold = 8.0;
 
   final String title;
   final String? subtitle;
@@ -24,6 +29,7 @@ class ZakoPageTopBar extends StatelessWidget implements PreferredSizeWidget {
   final List<Widget> actions;
   final PreferredSizeWidget? bottom;
   final bool showBottomBorder;
+  final ValueListenable<bool>? scrolledUnderListenable;
 
   @override
   Size get preferredSize => Size.fromHeight(
@@ -112,6 +118,7 @@ class ZakoPageTopBar extends StatelessWidget implements PreferredSizeWidget {
 
     return _IntegratedTopBar(
       showBottomBorder: showBottomBorder,
+      scrolledUnderListenable: scrolledUnderListenable,
       child: barBody,
     );
   }
@@ -120,10 +127,12 @@ class ZakoPageTopBar extends StatelessWidget implements PreferredSizeWidget {
 class _IntegratedTopBar extends StatefulWidget {
   const _IntegratedTopBar({
     required this.showBottomBorder,
+    required this.scrolledUnderListenable,
     required this.child,
   });
 
   final bool showBottomBorder;
+  final ValueListenable<bool>? scrolledUnderListenable;
   final Widget child;
 
   @override
@@ -132,20 +141,37 @@ class _IntegratedTopBar extends StatefulWidget {
 
 class _IntegratedTopBarState extends State<_IntegratedTopBar> {
   ScrollNotificationObserverState? _scrollNotificationObserver;
-  bool _scrolledUnder = false;
+  final ValueNotifier<bool> _scrolledUnderNotifier = ValueNotifier<bool>(false);
+
+  void _syncScrollObserver() {
+    _scrollNotificationObserver?.removeListener(_handleScrollNotification);
+    if (widget.scrolledUnderListenable != null) {
+      _scrollNotificationObserver = null;
+      return;
+    }
+    _scrollNotificationObserver = ScrollNotificationObserver.maybeOf(context);
+    _scrollNotificationObserver?.addListener(_handleScrollNotification);
+  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _scrollNotificationObserver?.removeListener(_handleScrollNotification);
-    _scrollNotificationObserver = ScrollNotificationObserver.maybeOf(context);
-    _scrollNotificationObserver?.addListener(_handleScrollNotification);
+    _syncScrollObserver();
+  }
+
+  @override
+  void didUpdateWidget(covariant _IntegratedTopBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.scrolledUnderListenable != widget.scrolledUnderListenable) {
+      _syncScrollObserver();
+    }
   }
 
   @override
   void dispose() {
     _scrollNotificationObserver?.removeListener(_handleScrollNotification);
     _scrollNotificationObserver = null;
+    _scrolledUnderNotifier.dispose();
     super.dispose();
   }
 
@@ -155,9 +181,10 @@ class _IntegratedTopBarState extends State<_IntegratedTopBar> {
             notification is ScrollMetricsNotification) &&
         notification.depth == 0 &&
         notification.metrics.axis == Axis.vertical) {
-      final nextScrolledUnder = notification.metrics.extentBefore > 0.5;
-      if (nextScrolledUnder != _scrolledUnder && mounted) {
-        setState(() => _scrolledUnder = nextScrolledUnder);
+      final nextScrolledUnder =
+          notification.metrics.extentBefore > ZakoPageTopBar.kScrollUnderThreshold;
+      if (nextScrolledUnder != _scrolledUnderNotifier.value) {
+        _scrolledUnderNotifier.value = nextScrolledUnder;
       }
     }
   }
@@ -165,29 +192,37 @@ class _IntegratedTopBarState extends State<_IntegratedTopBar> {
   @override
   Widget build(BuildContext context) {
     final tokens = AppTokens.of(context);
-    final showDivider = _scrolledUnder && widget.showBottomBorder;
     final borderWidth =
         tokens.chromeBorderWidth > 0 ? tokens.chromeBorderWidth : tokens.borderWidth;
     final borderColor =
         tokens.chromeBorderWidth > 0 ? tokens.borderColor : tokens.dividerColor;
-    return AnimatedContainer(
-      duration: AppMotion.fast,
-      curve: AppMotion.standard,
-      color: _scrolledUnder ? tokens.topBarScrolledColor : tokens.transparent,
-      child: DecoratedBox(
-        position: DecorationPosition.foreground,
-        decoration: BoxDecoration(
-          border: showDivider
-              ? Border(
-                  bottom: BorderSide(
-                    color: borderColor,
-                    width: borderWidth,
-                  ),
-                )
-              : null,
-        ),
-        child: widget.child,
-      ),
+    final listenable = widget.scrolledUnderListenable ?? _scrolledUnderNotifier;
+
+    return ValueListenableBuilder<bool>(
+      valueListenable: listenable,
+      child: widget.child,
+      builder: (context, scrolledUnder, child) {
+        final showDivider = scrolledUnder && widget.showBottomBorder;
+        return AnimatedContainer(
+          duration: AppMotion.fast,
+          curve: AppMotion.standard,
+          color: scrolledUnder ? tokens.topBarScrolledColor : tokens.transparent,
+          child: DecoratedBox(
+            position: DecorationPosition.foreground,
+            decoration: BoxDecoration(
+              border: showDivider
+                  ? Border(
+                      bottom: BorderSide(
+                        color: borderColor,
+                        width: borderWidth,
+                      ),
+                    )
+                  : null,
+            ),
+            child: child,
+          ),
+        );
+      },
     );
   }
 }

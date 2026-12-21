@@ -5,11 +5,11 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:zako_viewer/core/config/config_api.dart';
-import 'package:zako_viewer/core/cover/cover_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
 import '../../../../shared/widgets/zako_profile_widgets.dart';
+import '../application/app_cache_size_notifier.dart';
 import 'settings_tile_widgets.dart';
 
 /// All-settings hub with uniform dual-line rhythm and dynamic status pills.
@@ -20,38 +20,28 @@ class SettingsHubPage extends ConsumerStatefulWidget {
   ConsumerState<SettingsHubPage> createState() => _SettingsHubPageState();
 }
 
-class _SettingsHubPageState extends ConsumerState<SettingsHubPage> {
-  String? _measuredCacheLabel;
-
+class _SettingsHubPageState extends ConsumerState<SettingsHubPage>
+    with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
-    Future.microtask(_refreshCacheSize);
+    WidgetsBinding.instance.addObserver(this);
+    Future.microtask(
+      () => ref.read(appCacheSizeProvider.notifier).ensureLoaded(),
+    );
   }
 
-  Future<void> _refreshCacheSize() async {
-    try {
-      final bytes = await ref
-          .read(coverCacheManagerProvider)
-          .computeCacheBytes();
-      if (!mounted) return;
-      final currentSettingsLabel = ref.read(settingsProvider).cacheSizeLabel;
-      if (bytes > 0 || currentSettingsLabel.isEmpty) {
-        final formatted = StorageByteFormatter.formatBytes(bytes);
-        if (_measuredCacheLabel != formatted) {
-          setState(() => _measuredCacheLabel = formatted);
-        }
-      }
-    } catch (_) {
-      // Ignore transient cache directory read errors.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      unawaited(ref.read(appCacheSizeProvider.notifier).refresh());
     }
   }
 
-  Future<void> _handleClearCache(String currentLabel) async {
-    final cleared = await confirmClearAppCache(context, ref, currentLabel);
-    if (!cleared || !mounted) return;
-    setState(() => _measuredCacheLabel = '0 B');
-    unawaited(_refreshCacheSize());
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
   }
 
   String _formatEnginePill(String engine) {
@@ -64,11 +54,16 @@ class _SettingsHubPageState extends ConsumerState<SettingsHubPage> {
   Widget build(BuildContext context) {
     final tokens = AppTokens.of(context);
     final icons = AppIcons.of(context);
-    final settings = ref.watch(settingsProvider);
+    final (defaultEngine, downloadThreads) = ref.watch(
+      settingsProvider.select((s) => (s.defaultEngine, s.downloadThreads)),
+    );
+    final effectiveCacheLabel = ref.watch(
+      appCacheSizeProvider.select((s) => s.formattedLabel),
+    );
     final externalPluginsUnlocked = ref.watch(externalPluginsUnlockedProvider);
     final engineOptions = ref.watch(effectivePlayerEnginesProvider);
     final effectiveEngine = normalizePlayerEngineForPlatform(
-      settings.defaultEngine,
+      defaultEngine,
       engineOptions,
     );
     final activeSource = ref.watch(activeContentSourceProvider);
@@ -78,10 +73,6 @@ class _SettingsHubPageState extends ConsumerState<SettingsHubPage> {
     final effectiveEnabledPluginCount = enabledSourcesCount > 0
         ? enabledSourcesCount
         : (!activeSource.isNone && activeSource.isJsPlugin ? 1 : 0);
-    final effectiveCacheLabel =
-        (_measuredCacheLabel != null && _measuredCacheLabel!.isNotEmpty)
-        ? _measuredCacheLabel!
-        : settings.cacheSizeLabel;
 
     return SettingsPageScaffold(
       title: '设置',
@@ -124,7 +115,7 @@ class _SettingsHubPageState extends ConsumerState<SettingsHubPage> {
               icon: icons.download,
               title: '下载设置',
               subtitle: '并发线程、保存目录与权限',
-              trailingText: '${settings.downloadThreads} 线程',
+              trailingText: '$downloadThreads 线程',
               onTap: () => context.push('/settings/download'),
             ),
             if (externalPluginsUnlocked)
@@ -147,7 +138,9 @@ class _SettingsHubPageState extends ConsumerState<SettingsHubPage> {
               subtitle: '图片与网络临时缓存',
               trailingText:
                   effectiveCacheLabel.isNotEmpty ? effectiveCacheLabel : null,
-              onTap: () => unawaited(_handleClearCache(effectiveCacheLabel)),
+              onTap: () => unawaited(
+                confirmClearAppCache(context, ref, effectiveCacheLabel),
+              ),
             ),
             ZakoSettingsItem(
               icon: icons.backup,

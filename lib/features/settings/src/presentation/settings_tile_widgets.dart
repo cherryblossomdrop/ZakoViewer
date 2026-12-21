@@ -1,7 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
 import '../../../../shared/widgets/zako_card.dart';
 import '../../../../shared/widgets/zako_confirm_dialog.dart';
@@ -11,6 +12,7 @@ import '../../../../shared/widgets/zako_glass_surface.dart';
 import '../../../../shared/widgets/zako_page_topbar.dart';
 import '../../../../shared/widgets/zako_shell_scaffold.dart';
 import '../../../../shared/widgets/zako_toast.dart';
+import '../application/app_cache_size_notifier.dart';
 
 /// Standard scrollable subpage scaffold for settings screens.
 class SettingsPageScaffold extends StatelessWidget {
@@ -74,7 +76,7 @@ Future<bool> confirmClearAppCache(
     confirmLabel: '确认清理',
   );
   if (!confirmed || !context.mounted) return false;
-  ref.read(settingsProvider.notifier).clearCache();
+  unawaited(ref.read(appCacheSizeProvider.notifier).clearCache());
   ZakoToast.show(context, '已清理应用缓存');
   return true;
 }

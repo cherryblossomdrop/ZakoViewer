@@ -1,3 +1,5 @@
+export 'src/application/app_cache_size_notifier.dart'
+    show appCacheSizeProvider;
 export 'src/application/backup_restore_notifier.dart'
     show BackupRestoreNotifier, backupRestoreProvider;
 export 'src/application/diagnostics_and_unlock_notifier.dart'

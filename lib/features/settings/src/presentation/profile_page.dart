@@ -5,7 +5,6 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:zako_viewer/core/config/config_api.dart';
-import 'package:zako_viewer/core/cover/cover_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
@@ -15,6 +14,7 @@ import '../../../../shared/widgets/zako_page_topbar.dart';
 import '../../../../shared/widgets/zako_profile_widgets.dart';
 import '../../../../shared/widgets/zako_shell_scaffold.dart';
 import '../../../../shared/widgets/zako_style_selector_group.dart';
+import '../application/app_cache_size_notifier.dart';
 import 'settings_tile_widgets.dart';
 
 /// Redesigned Profile tab implementing Scheme A:
@@ -27,38 +27,28 @@ class ProfilePage extends ConsumerStatefulWidget {
   ConsumerState<ProfilePage> createState() => _ProfilePageState();
 }
 
-class _ProfilePageState extends ConsumerState<ProfilePage> {
-  String? _measuredCacheLabel;
-
+class _ProfilePageState extends ConsumerState<ProfilePage>
+    with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
-    Future.microtask(_refreshCacheSize);
+    WidgetsBinding.instance.addObserver(this);
+    Future.microtask(
+      () => ref.read(appCacheSizeProvider.notifier).ensureLoaded(),
+    );
   }
 
-  Future<void> _refreshCacheSize() async {
-    try {
-      final bytes = await ref
-          .read(coverCacheManagerProvider)
-          .computeCacheBytes();
-      if (!mounted) return;
-      final currentSettingsLabel = ref.read(settingsProvider).cacheSizeLabel;
-      if (bytes > 0 || currentSettingsLabel.isEmpty) {
-        final formatted = StorageByteFormatter.formatBytes(bytes);
-        if (_measuredCacheLabel != formatted) {
-          setState(() => _measuredCacheLabel = formatted);
-        }
-      }
-    } catch (_) {
-      // Ignore transient cache directory read errors.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      unawaited(ref.read(appCacheSizeProvider.notifier).refresh());
     }
   }
 
-  Future<void> _handleClearCache(String currentLabel) async {
-    final cleared = await confirmClearAppCache(context, ref, currentLabel);
-    if (!cleared || !mounted) return;
-    setState(() => _measuredCacheLabel = '0 B');
-    unawaited(_refreshCacheSize());
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
   }
 
   @override
@@ -78,14 +68,16 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
         ? activeSource.displayName.trim()
         : '未选择';
 
-    final (cacheSizeLabel, sfwHistoryCount, sfwBookmarkCount) = ref.watch(
+    final (sfwHistoryCount, sfwBookmarkCount) = ref.watch(
       settingsProvider.select(
         (s) => (
-          s.cacheSizeLabel,
           s.sfwReadHistoryIds.length,
           s.sfwBookmarkedArticleIds.length,
         ),
       ),
+    );
+    final effectiveCacheLabel = ref.watch(
+      appCacheSizeProvider.select((s) => s.formattedLabel),
     );
     final historyCount = ref.watch(
       watchHistoryStoreProvider.select((l) => l.length),
@@ -97,10 +89,6 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
       watchLaterStoreProvider.select((l) => l.length),
     );
 
-    final effectiveCacheLabel =
-        (_measuredCacheLabel != null && _measuredCacheLabel!.isNotEmpty)
-        ? _measuredCacheLabel!
-        : cacheSizeLabel;
     final cacheTrailingText = effectiveCacheLabel.isNotEmpty
         ? '已缓存 $effectiveCacheLabel'
         : null;
@@ -210,8 +198,13 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                           icon: icons.clearCache,
                           title: '清理缓存',
                           trailingText: cacheTrailingText,
-                          onTap: () =>
-                              unawaited(_handleClearCache(effectiveCacheLabel)),
+                          onTap: () => unawaited(
+                            confirmClearAppCache(
+                              context,
+                              ref,
+                              effectiveCacheLabel,
+                            ),
+                          ),
                         ),
                         ZakoSettingsItem(
                           icon: icons.log,

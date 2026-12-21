@@ -56,6 +56,7 @@ class _SpyPlayerKernel implements PlayerKernel {
     String uriOrPath, {
     Map<String, String> headers = const {},
     bool autoPlay = true,
+    Duration? initialPosition,
   }) async {
     openCount++;
     isCurrentlyPlaying = autoPlay;

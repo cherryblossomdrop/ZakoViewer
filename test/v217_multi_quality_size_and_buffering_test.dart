@@ -56,7 +56,7 @@ class _SpyQualityKernel implements PlayerKernel {
   void emitBufferingSpeed(int? bps) => _speed.add(bps);
 
   @override
-  Future<void> open(String uriOrPath, {Map<String, String> headers = const {}, bool autoPlay = true}) async {
+  Future<void> open(String uriOrPath, {Map<String, String> headers = const {}, bool autoPlay = true, Duration? initialPosition}) async {
     openCalls.add((uri: uriOrPath, autoPlay: autoPlay));
     _play.add(autoPlay);
   }

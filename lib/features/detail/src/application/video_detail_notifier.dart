@@ -34,22 +34,91 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
   VideoItem? _activeVideo;
   ResolvedPlaybackSource? _activeResolvedSource;
   List<WatchHistoryEntry> _cachedHistoryEntries = const [];
+  Set<String> _cachedAliasIds = const {};
+  bool _hasKernelAtSession = false;
+  bool _startupFailedAtSession = false;
   int _resolveGeneration = 0, _detailRequestSeq = 0;
 
-  DownloadTask? _findValidLocalDownloadTask([String? altId]) {
+  Set<String> _collectAliasIds([VideoItem? video]) => <String>{
+    ..._cachedAliasIds,
+    if (videoId.trim().isNotEmpty) videoId.trim(),
+    if (video != null && video.id.trim().isNotEmpty) video.id.trim(),
+    if (_activeVideo != null && _activeVideo!.id.trim().isNotEmpty)
+      _activeVideo!.id.trim(),
+  };
+
+  void _refreshAliasIds([VideoItem? video]) {
+    if (!ref.mounted) return;
+    _cachedAliasIds = ref
+        .read(videoIdAliasIndexProvider)
+        .expandAll(
+          [videoId, ?video?.id, ?_activeVideo?.id],
+          sourceId: video?.sourceId ?? _activeVideo?.sourceId ?? '',
+        );
+  }
+
+  DownloadTask? _findValidLocalDownloadTask([String? altId, VideoItem? video]) {
+    final aliasIndex = ref.read(videoIdAliasIndexProvider);
+    final tasks = ref.read(downloadsStoreProvider).tasks;
+    final sourceId = video?.sourceId ?? _activeVideo?.sourceId ?? '';
+    final targetVideo = video ?? _activeVideo;
+    final candidates = <String>{
+      videoId,
+      if (altId != null && altId.trim().isNotEmpty) altId,
+      if (targetVideo != null)
+        ...discoverOfflineAliasIdsForVideo(
+          video: targetVideo,
+          downloadTasks: tasks,
+        ),
+    };
     final task = findMatchingDownloadTask(
-      ref.read(downloadsStoreProvider).tasks,
-      [videoId, if (altId != null && altId.trim().isNotEmpty) altId],
+      tasks,
+      candidates,
+      aliasIndex: aliasIndex,
+      sourceId: sourceId,
     );
     return hasValidCompletedDownloadFile(task) ? task : null;
   }
 
-  void _persistWatch(VideoItem video, double posSec, double totalSec, {WatchHistoryStoreNotifier? notifier}) => persistWatchHistoryProgress(
-    incognitoMode: notifier != null ? ref.read(settingsProvider).incognitoMode : _incognitoAtSession,
-    video: alignVideoIdForWatchHistory(video: video, requestedVideoId: videoId, currentEntries: _cachedHistoryEntries),
-    positionSeconds: posSec, totalSeconds: totalSec, watchHistoryNotifier: notifier,
-    currentEntries: _cachedHistoryEntries, historyRepository: _historyRepo, onLog: _kernelLogger(),
-  );
+  void _persistWatch(
+    VideoItem video,
+    double posSec,
+    double totalSec, {
+    WatchHistoryStoreNotifier? notifier,
+    bool isManualSeek = false,
+    bool isStartupAutoRecord = false,
+  }) {
+    final ctrl = kernelController;
+    final hasPendingResume = ctrl?.hasPendingInitialResume ?? false;
+    final hasFirstFrame = !_hasKernelAtSession || (ctrl?.hasFirstFrame ?? false);
+    final startupFailed = _startupFailedAtSession && !hasFirstFrame;
+    final allowZeroOverwrite =
+        isManualSeek ||
+        hasUserManuallySought ||
+        (ctrl?.userManuallySought ?? false);
+    persistWatchHistoryProgress(
+      incognitoMode: notifier != null
+          ? ref.read(settingsProvider).incognitoMode
+          : _incognitoAtSession,
+      video: alignVideoIdForWatchHistory(
+        video: video,
+        requestedVideoId: videoId,
+        currentEntries: _cachedHistoryEntries,
+      ),
+      positionSeconds: posSec,
+      totalSeconds: totalSec,
+      watchHistoryNotifier: notifier,
+      currentEntries: _cachedHistoryEntries,
+      aliasVideoIds: _collectAliasIds(video),
+      historyRepository: _historyRepo,
+      onLog: _kernelLogger(),
+      allowZeroOverwrite: allowZeroOverwrite,
+      hasPendingInitialResume: hasPendingResume,
+      isStartupAutoRecord: isStartupAutoRecord,
+      hasFirstFrame: hasFirstFrame,
+      startupFailed: startupFailed,
+    );
+  }
 
   ResolvedPlaybackSource? get activeResolvedSource => _activeResolvedSource;
   bool _incognitoAtSession = false,
@@ -82,6 +151,7 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
       return;
     }
     _log(ZakoLogLevel.error, 'startupExhausted: ${formatLogFields({'videoId': videoId, 'failedCount': _startupFailover.failedNames.length, 'reason': reason})}');
+    _startupFailedAtSession = true;
     ctrl?.pause();
     state = state.copyWith(isPlaying: false, isBuffering: false, clearBufferingSpeed: true, playbackError: StartupFailoverTracker.formatExhaustedError(reason));
   }
@@ -132,10 +202,11 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
       }
     });
     ref.listen<bool>(settingsProvider.select((s) => s.incognitoMode), (_, n) => _incognitoAtSession = n);
+    ref.listen(videoIdAliasIndexProvider, (_, _) => _refreshAliasIds(_activeVideo));
     ref.onDispose(_cleanup);
 
     final catalogVideo = ref.read(videosByIdProvider)[videoId];
-    final localTask = _findValidLocalDownloadTask(catalogVideo?.id);
+    final localTask = _findValidLocalDownloadTask(catalogVideo?.id, catalogVideo);
     if (catalogVideo != null) {
       _log(ZakoLogLevel.info, 'hit=cache: ${formatLogFields({'videoId': videoId, 'canonicalId': catalogVideo.id})}');
     } else if (localTask != null) {
@@ -144,10 +215,13 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
     final existing = catalogVideo ??
         (localTask != null ? buildVideoItemFromDownloadTask(localTask) : resolveVideoForWatchHistory(ref, videoId));
     _activeVideo = existing;
+    _refreshAliasIds(existing);
     final liveMode = ref.watch(liveNetworkModeProvider);
     final dataSource = ref.read(activeDataSourceProvider);
     final kernelFactory = ref.read(playerKernelFactoryProvider);
     final hasKernel = kernelFactory != null;
+    _hasKernelAtSession = hasKernel;
+    _startupFailedAtSession = false;
     final parsed = parsePlaybackDurationSeconds(existing?.duration ?? '');
     final totalSeconds = parsed > 0 ? parsed.toDouble() : ((!liveMode && !hasKernel) ? 522.0 : 0.0);
     _hasUserInteracted = false; _hasStartedPlayback = false; _isInFullscreenHandoff = false;
@@ -232,6 +306,7 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
     try {
       final video = resolveVideoForWatchHistory(ref, videoId, primary: _activeVideo);
       _activeVideo = video;
+      _refreshAliasIds(video);
       final isLive = ref.read(liveNetworkModeProvider);
       state = state.copyWith(isBuffering: isLive, isVipLocked: false, clearPlaybackError: true);
 
@@ -297,7 +372,10 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
         controller.pause();
       } else {
         _hasStartedPlayback = true;
-        recordSessionProgress(effectiveResume ?? state.currentSeconds);
+        recordSessionProgress(
+          effectiveResume ?? state.currentSeconds,
+          isStartupAutoRecord: true,
+        );
       }
     } finally {
       if (identical(_resolveCancelToken, resolveToken)) {
@@ -312,6 +390,7 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
   Future<void> retryPlayback() async {
     if (_isDisposed || !ref.mounted) return;
     _startupFailover.clear();
+    _startupFailedAtSession = false;
     state = state.copyWith(isVipLocked: false, clearPlaybackError: true);
     kernelController?.resetOpenedFlag();
     final liveMode = ref.read(liveNetworkModeProvider);
@@ -380,7 +459,7 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
     if (_isDisposed || !ref.mounted || token.isCancelled || reqSeq != _detailRequestSeq) return;
     final normalized = res.video;
     if (normalized == null) {
-      final localTask = _findValidLocalDownloadTask(_activeVideo?.id);
+      final localTask = _findValidLocalDownloadTask(_activeVideo?.id, _activeVideo);
       if (localTask != null) {
         final fallback = _activeVideo = buildVideoItemFromDownloadTask(localTask, fallbackSourceId: ref.read(settingsProvider).activeSourceId);
         _log(ZakoLogLevel.warn, 'hit=offline_download_fallback: ${formatLogFields({'videoId': videoId, 'canonicalId': fallback.id, 'reason': res.errorCategory ?? res.errorMessage ?? 'remote_unavailable'})}');
@@ -394,6 +473,7 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
       return;
     }
     _activeVideo = normalized;
+    _refreshAliasIds(normalized);
     final loaded = applyLoadedRemoteDetailState(state: state, normalized: normalized, preferredNodeName: res.preferredNodeName, kernelHasOpened: (kernelController?.hasOpened ?? false) || _isOpeningSource);
     lastTrackedTotalSeconds = loaded.nextTotal;
     state = loaded.nextState;
@@ -401,8 +481,28 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
   }
 
   @override
-  void recordSessionProgress(double seconds) {
-    lastTrackedPositionSeconds = seconds;
+  void recordSessionProgress(
+    double seconds, {
+    bool isManualSeek = false,
+    bool isStartupAutoRecord = false,
+  }) {
+    if (isManualSeek) hasUserManuallySought = true;
+    final ctrl = kernelController;
+    final hasPendingResume = ctrl?.hasPendingInitialResume ?? false;
+    final hasFirstFrame = !_hasKernelAtSession || (ctrl?.hasFirstFrame ?? false);
+    final startupFailed = _startupFailedAtSession && !hasFirstFrame;
+    final allowZeroOverwrite =
+        isManualSeek ||
+        hasUserManuallySought ||
+        (ctrl?.userManuallySought ?? false);
+    final protectTracked =
+        !allowZeroOverwrite &&
+        seconds < 3.0 &&
+        lastTrackedPositionSeconds >= 3.0 &&
+        (isStartupAutoRecord || hasPendingResume || startupFailed || !hasFirstFrame);
+    if (!protectTracked) {
+      lastTrackedPositionSeconds = seconds;
+    }
     lastTrackedTotalSeconds = state.totalSeconds;
     _hasUserInteracted = true;
     final video = resolveVideoForWatchHistory(ref, videoId, primary: _activeVideo);
@@ -411,10 +511,15 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
       return;
     }
     _activeVideo = video;
+    _refreshAliasIds(video);
     _cachedHistoryEntries = ref.read(watchHistoryStoreProvider);
     _persistWatch(
-      video, seconds, state.totalSeconds,
+      video,
+      protectTracked ? lastTrackedPositionSeconds : seconds,
+      state.totalSeconds,
       notifier: ref.read(watchHistoryStoreProvider.notifier),
+      isManualSeek: isManualSeek,
+      isStartupAutoRecord: isStartupAutoRecord,
     );
   }
 

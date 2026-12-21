@@ -13,6 +13,7 @@ import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'package:zako_viewer/core/player/player_api.dart';
 import 'package:zako_viewer/core/router/router_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
+import 'package:zako_viewer/data/local/local_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import 'package:zako_viewer/features/detail/detail_api.dart';
@@ -30,7 +31,9 @@ class _SpyKernel implements PlayerKernel {
   final _size = StreamController<PlayerVideoSize>.broadcast();
 
   final List<String> openedUris = [];
+  final List<Duration?> openedInitialPositions = [];
   final List<Duration> seeks = [];
+  int swallowSeekCount = 0;
   int openCalls = 0;
   int playCalls = 0;
   int pauseCalls = 0;
@@ -67,9 +70,11 @@ class _SpyKernel implements PlayerKernel {
     String uriOrPath, {
     Map<String, String> headers = const {},
     bool autoPlay = true,
+    Duration? initialPosition,
   }) async {
     openCalls++;
     openedUris.add(uriOrPath);
+    openedInitialPositions.add(initialPosition);
     _play.add(autoPlay);
   }
 
@@ -88,6 +93,11 @@ class _SpyKernel implements PlayerKernel {
   @override
   Future<void> seek(Duration position) async {
     seeks.add(position);
+    if (swallowSeekCount > 0) {
+      swallowSeekCount--;
+      _pos.add(Duration.zero);
+      return;
+    }
     _pos.add(position);
   }
 
@@ -643,6 +653,266 @@ void main() {
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(seconds: 5));
+    });
+  });
+
+  group('v3.1.0 resume start property, retry landing & zero-pos overwrite guard', () {
+    test('MediaKitPlayerKernel formats start option for >=3s and resets to none otherwise', () {
+      expect(MediaKitPlayerKernel.formatStartProperty(null), 'none');
+      expect(
+        MediaKitPlayerKernel.formatStartProperty(const Duration(seconds: 2)),
+        'none',
+      );
+      expect(
+        MediaKitPlayerKernel.formatStartProperty(const Duration(seconds: 108)),
+        '+108',
+      );
+      expect(
+        MediaKitPlayerKernel.formatStartProperty(
+          const Duration(milliseconds: 108500),
+        ),
+        '+108.500',
+      );
+      expect(
+        MediaKitPlayerKernel.buildOpenProperties(
+          isLocalFile: true,
+          initialPosition: const Duration(seconds: 5400),
+        )['start'],
+        '+5400',
+      );
+      expect(
+        MediaKitPlayerKernel.buildOpenProperties(isLocalFile: false)['start'],
+        'none',
+      );
+    });
+
+    test('PlayerKernelSessionController retries swallowed initial resume seek until landed', () async {
+      final kernel = _SpyKernel()..swallowSeekCount = 1;
+      final proxy = LocalStreamProxy(dio: Dio(), allowLoopbackForTest: true);
+      final emittedPositions = <double>[];
+      final flushedTargets = <double>[];
+      final ctrl = PlayerKernelSessionController(
+        kernel: kernel,
+        streamProxy: proxy,
+        videoId: 'vid_resume_retry',
+        initialResumeRetryDelay: const Duration(milliseconds: 25),
+        onPosition: emittedPositions.add,
+        onDuration: (_) {},
+        onBuffer: (_) {},
+        onPlaying: (_) {},
+        onCompleted: () {},
+        onLog: (_, _, message) {
+          if (message.contains('resumeSeekRetry:')) {
+            flushedTargets.add(5400);
+          }
+        },
+      );
+      addTearDown(() async {
+        await ctrl.dispose();
+        await proxy.dispose();
+      });
+
+      await ctrl.openResolvedSource(
+        source: const ResolvedPlaybackSource(
+          uriOrPath: 'https://cdn.example.com/retry.mp4',
+          isLocalFile: false,
+          selectedNode: null,
+        ),
+        hwDecMode: 'auto-safe',
+        autoPlay: true,
+        resumeSeconds: 5400,
+      );
+      expect(kernel.openedInitialPositions, [const Duration(seconds: 5400)]);
+      expect(ctrl.hasPendingInitialResume, isTrue);
+
+      // Duration arrives -> initial seek is sent, swallowed by fake libmpv (emits 0).
+      kernel.emitDuration(const Duration(seconds: 7200));
+      kernel.emitSize(1920, 1080);
+      kernel.emitPosition(const Duration(milliseconds: 500));
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      expect(kernel.seeks, [const Duration(seconds: 5400)]);
+      expect(ctrl.hasPendingInitialResume, isTrue);
+      expect(emittedPositions, isEmpty);
+
+      // Retry timer fires -> second seek succeeds and lands near 5400s.
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      expect(kernel.seeks.length, 2);
+      expect(kernel.seeks.last, const Duration(seconds: 5400));
+      expect(flushedTargets, [5400]);
+
+      kernel.emitPosition(const Duration(seconds: 5398));
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      expect(ctrl.hasPendingInitialResume, isFalse);
+      expect(emittedPositions, [5400.0, 5398.0]);
+    });
+
+    test('protects 5400s history on startup/403/quick-exit while allowing explicit manual seek to 0s', () async {
+      const targetId = 'vid_guard_5400';
+      final video = _makeVideo(targetId, duration: '02:00:00');
+
+      // 1. InMemory repository via PlayerSessionNotifier lifecycle.
+      final memRepo = InMemoryHistoryRepository(
+        seedEntries: const [
+          WatchHistoryEntry(
+            videoId: targetId,
+            title: 'Long Movie',
+            duration: '02:00:00',
+            progressLabel: '01:30:00',
+            dayBucket: '今天',
+            watchedAt: '昨天',
+            posterSeed: 1,
+            playbackPositionMs: 5400000,
+            totalDurationMs: 7200000,
+          ),
+        ],
+      );
+      final created = <_SpyKernel>[];
+      final container = ProviderContainer(
+        overrides: [
+          appPreferencesStoreProvider.overrideWithValue(
+            InMemoryAppPreferencesStore(
+              const AppPreferencesSnapshot(
+                settings: AppSettingsState(
+                  activeSourceId: 'mock_video',
+                  autoCdnRoute: false,
+                ),
+              ),
+            ),
+          ),
+          storageBridgeProvider.overrideWithValue(NoopStorageBridge()),
+          storagePathsProvider.overrideWithValue(_kStoragePaths),
+          platformCapabilitiesBridgeProvider.overrideWithValue(
+            NoopCapabilitiesBridge(),
+          ),
+          windowBridgeProvider.overrideWithValue(NoopWindowBridge()),
+          platformMediaControlBridgeProvider.overrideWithValue(
+            NoopMediaControlBridge(),
+          ),
+          liveNetworkModeProvider.overrideWithValue(true),
+          catalogRepositoryProvider.overrideWithValue(
+            InMemoryCatalogRepository(seed: [video]),
+          ),
+          historyRepositoryProvider.overrideWithValue(memRepo),
+          playerKernelFactoryProvider.overrideWithValue(() {
+            final k = _SpyKernel();
+            created.add(k);
+            return k;
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      // Direct helper guards: startup auto-record(0s), 403 fail, quick exit(1.101s).
+      persistWatchHistoryProgress(
+        incognitoMode: false,
+        video: video,
+        positionSeconds: 0,
+        totalSeconds: 7200,
+        watchHistoryNotifier: container.read(watchHistoryStoreProvider.notifier),
+        historyRepository: memRepo,
+        isStartupAutoRecord: true,
+        hasFirstFrame: false,
+      );
+      expect(
+        container.read(watchHistoryStoreProvider).first.playbackPositionMs,
+        5400000,
+      );
+      expect(memRepo.loadEntries().first.playbackPositionMs, 5400000);
+
+      persistWatchHistoryProgress(
+        incognitoMode: false,
+        video: video,
+        positionSeconds: 0,
+        totalSeconds: 7200,
+        historyRepository: memRepo,
+        hasFirstFrame: false,
+        startupFailed: true,
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(memRepo.loadEntries().first.playbackPositionMs, 5400000);
+
+      persistWatchHistoryProgress(
+        incognitoMode: false,
+        video: video,
+        positionSeconds: 1.101,
+        totalSeconds: 7200,
+        watchHistoryNotifier: container.read(watchHistoryStoreProvider.notifier),
+        historyRepository: memRepo,
+        hasPendingInitialResume: true,
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        container.read(watchHistoryStoreProvider).first.playbackPositionMs,
+        5400000,
+      );
+      expect(memRepo.loadEntries().first.playbackPositionMs, 5400000);
+
+      // Explicit manual seek to 0s MUST overwrite saved progress.
+      const args = PlayerSessionArgs(videoId: targetId);
+      final sub = container.listen(playerSessionProvider(args), (_, _) {});
+      addTearDown(sub.close);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      created.single.emitDuration(const Duration(seconds: 7200));
+      await Future<void>.delayed(Duration.zero);
+      container.read(playerSessionProvider(args).notifier).commitScrub(0);
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      expect(
+        container.read(watchHistoryStoreProvider).first.playbackPositionMs,
+        0,
+      );
+      expect(memRepo.loadEntries().first.playbackPositionMs, 0);
+
+      // 2. DriftHistoryRepository verifies same DB-level protection & overwrite.
+      final db = ZakoDatabase.inMemory();
+      addTearDown(db.close);
+      final driftRepo = DriftHistoryRepository(db);
+      await driftRepo.upsertEntry(
+        const WatchHistoryEntry(
+          videoId: targetId,
+          title: 'Long Movie',
+          duration: '02:00:00',
+          progressLabel: '01:30:00',
+          dayBucket: '今天',
+          watchedAt: '刚刚',
+          posterSeed: 1,
+          playbackPositionMs: 5400000,
+          totalDurationMs: 7200000,
+        ),
+      );
+      await driftRepo.upsertEntry(
+        const WatchHistoryEntry(
+          videoId: targetId,
+          title: 'Long Movie Updated',
+          duration: '02:00:00',
+          progressLabel: '00:01',
+          dayBucket: '今天',
+          watchedAt: '刚刚',
+          posterSeed: 1,
+          playbackPositionMs: 1101,
+          totalDurationMs: 7200000,
+        ),
+        preserveExistingProgressOnLowPosition: true,
+      );
+      var row = await db.watchHistoryDao.getByVideoId(targetId);
+      expect(row?.playbackPositionMs, 5400000);
+      expect(row?.title, 'Long Movie Updated');
+
+      await driftRepo.upsertEntry(
+        const WatchHistoryEntry(
+          videoId: targetId,
+          title: 'Long Movie Updated',
+          duration: '02:00:00',
+          progressLabel: '00:00',
+          dayBucket: '今天',
+          watchedAt: '刚刚',
+          posterSeed: 1,
+          playbackPositionMs: 0,
+          totalDurationMs: 7200000,
+        ),
+        preserveExistingProgressOnLowPosition: false,
+      );
+      row = await db.watchHistoryDao.getByVideoId(targetId);
+      expect(row?.playbackPositionMs, 0);
     });
   });
 }

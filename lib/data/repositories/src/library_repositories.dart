@@ -103,7 +103,11 @@ abstract interface class HistoryRepository {
 
   Future<void> saveEntries(List<WatchHistoryEntry> entries);
 
-  Future<void> upsertEntry(WatchHistoryEntry entry);
+  Future<void> upsertEntry(
+    WatchHistoryEntry entry, {
+    Set<String> mergeAliasIds = const {},
+    bool preserveExistingProgressOnLowPosition = false,
+  });
 
   Future<void> deleteEntriesByIds(Set<String> videoIds);
 
@@ -158,11 +162,76 @@ class InMemoryHistoryRepository implements HistoryRepository {
   }
 
   @override
-  Future<void> upsertEntry(WatchHistoryEntry entry) async {
-    _entries = List<WatchHistoryEntry>.unmodifiable([
-      entry,
+  Future<void> upsertEntry(
+    WatchHistoryEntry entry, {
+    Set<String> mergeAliasIds = const {},
+    bool preserveExistingProgressOnLowPosition = false,
+  }) async {
+    final targetId = entry.videoId.trim();
+    final matchIds = <String>{
+      if (targetId.isNotEmpty) targetId,
+      for (final alias in mergeAliasIds)
+        if (alias.trim().isNotEmpty) alias.trim(),
+    };
+    final matches = [
       for (final item in _entries)
-        if (item.videoId != entry.videoId) item,
+        if (matchIds.contains(item.videoId.trim())) item,
+    ];
+    final bestPosPrev = matches
+        .where((e) => e.playbackPositionMs > 0)
+        .firstOrNull;
+    final prev =
+        matches.where((e) => e.videoId.trim() == targetId).firstOrNull ??
+        bestPosPrev ??
+        matches.firstOrNull;
+    final bestPrevPosMs =
+        bestPosPrev?.playbackPositionMs ?? (prev?.playbackPositionMs ?? 0);
+    final bestPrevTotalMs = matches
+        .where((e) => e.totalDurationMs > 0)
+        .firstOrNull
+        ?.totalDurationMs ??
+        (prev?.totalDurationMs ?? 0);
+    final protectLow =
+        preserveExistingProgressOnLowPosition &&
+        entry.playbackPositionMs >= 0 &&
+        entry.playbackPositionMs < 3000 &&
+        bestPrevPosMs > 0;
+    final keepPrevPos = entry.playbackPositionMs < 0 || protectLow;
+    final resolvedPosMs = keepPrevPos
+        ? bestPrevPosMs
+        : entry.playbackPositionMs;
+    final resolvedTotalMs = entry.totalDurationMs > 0
+        ? entry.totalDurationMs
+        : bestPrevTotalMs;
+    final resolvedLabel = keepPrevPos &&
+            bestPosPrev != null &&
+            bestPosPrev.progressLabel.isNotEmpty
+        ? bestPosPrev.progressLabel
+        : (entry.playbackPositionMs < 0 &&
+                  entry.progressLabel == '00:00' &&
+                  prev != null &&
+                  prev.progressLabel.isNotEmpty
+              ? prev.progressLabel
+              : entry.progressLabel);
+    final merged = WatchHistoryEntry(
+      videoId: entry.videoId,
+      title: entry.title.isNotEmpty ? entry.title : (prev?.title ?? entry.videoId),
+      duration: entry.duration.isNotEmpty ? entry.duration : (prev?.duration ?? ''),
+      progressLabel: resolvedLabel,
+      dayBucket: entry.dayBucket,
+      watchedAt: entry.watchedAt,
+      posterSeed: entry.posterSeed,
+      coverUrl: entry.coverUrl.isNotEmpty ? entry.coverUrl : (prev?.coverUrl ?? ''),
+      author: entry.author.isNotEmpty ? entry.author : (prev?.author ?? ''),
+      viewsLabel: entry.viewsLabel.isNotEmpty ? entry.viewsLabel : (prev?.viewsLabel ?? ''),
+      isVip: entry.isVip || (prev?.isVip ?? false),
+      playbackPositionMs: resolvedPosMs,
+      totalDurationMs: resolvedTotalMs,
+    );
+    _entries = List<WatchHistoryEntry>.unmodifiable([
+      merged,
+      for (final item in _entries)
+        if (!matchIds.contains(item.videoId.trim())) item,
     ]);
   }
 

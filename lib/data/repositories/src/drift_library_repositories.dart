@@ -392,8 +392,19 @@ class DriftHistoryRepository implements HistoryRepository {
       _enqueueWrite('saveEntries', () => _syncEntries(entries));
 
   @override
-  Future<void> upsertEntry(WatchHistoryEntry entry) =>
-      _enqueueWrite('upsertEntry', () => _upsertSingleEntry(entry));
+  Future<void> upsertEntry(
+    WatchHistoryEntry entry, {
+    Set<String> mergeAliasIds = const {},
+    bool preserveExistingProgressOnLowPosition = false,
+  }) => _enqueueWrite(
+    'upsertEntry',
+    () => _upsertSingleEntry(
+      entry,
+      mergeAliasIds: mergeAliasIds,
+      preserveExistingProgressOnLowPosition:
+          preserveExistingProgressOnLowPosition,
+    ),
+  );
 
   @override
   Future<void> deleteEntriesByIds(Set<String> videoIds) => _enqueueWrite(
@@ -457,27 +468,74 @@ class DriftHistoryRepository implements HistoryRepository {
     );
   }
 
-  Future<void> _upsertSingleEntry(WatchHistoryEntry e) async {
-    final prev = await _db.watchHistoryDao.getByVideoId(e.videoId);
-    final now = DateTime.now().millisecondsSinceEpoch;
-    await _db.watchHistoryDao.insertOrUpdate(
-      WatchHistoryEntity(
-        videoId: e.videoId,
-        title: e.title.isNotEmpty ? e.title : (prev?.title ?? e.videoId),
-        coverUrl: e.coverUrl.isNotEmpty ? e.coverUrl : (prev?.coverUrl ?? ''),
-        duration: e.duration.isNotEmpty ? e.duration : (prev?.duration ?? ''),
-        author: e.author.isNotEmpty ? e.author : (prev?.author ?? ''),
-        viewsLabel: e.viewsLabel.isNotEmpty ? e.viewsLabel : (prev?.viewsLabel ?? ''),
-        isVip: e.isVip || (prev?.isVip ?? false),
-        watchedAt: now,
-        playbackPositionMs: e.playbackPositionMs < 0
-            ? (prev?.playbackPositionMs ?? 0)
-            : e.playbackPositionMs,
-        totalDurationMs: e.totalDurationMs > 0
-            ? e.totalDurationMs
-            : (prev?.totalDurationMs ?? 0),
-      ),
-    );
+  Future<void> _upsertSingleEntry(
+    WatchHistoryEntry e, {
+    Set<String> mergeAliasIds = const {},
+    bool preserveExistingProgressOnLowPosition = false,
+  }) async {
+    final targetId = e.videoId.trim();
+    final matchIds = <String>{
+      if (targetId.isNotEmpty) targetId,
+      for (final alias in mergeAliasIds)
+        if (alias.trim().isNotEmpty) alias.trim(),
+    };
+    await _db.transaction(() async {
+      final matched = <WatchHistoryEntity>[];
+      for (final id in matchIds) {
+        final row = await _db.watchHistoryDao.getByVideoId(id);
+        if (row != null) matched.add(row);
+      }
+      matched.sort((a, b) => b.watchedAt.compareTo(a.watchedAt));
+      final bestPosRow = matched
+          .where((r) => r.playbackPositionMs > 0)
+          .firstOrNull;
+      final prev =
+          matched.where((r) => r.videoId.trim() == targetId).firstOrNull ??
+          bestPosRow ??
+          matched.firstOrNull;
+      final bestPrevPosMs =
+          bestPosRow?.playbackPositionMs ?? (prev?.playbackPositionMs ?? 0);
+      final bestPrevTotalMs = matched
+              .where((r) => r.totalDurationMs > 0)
+              .firstOrNull
+              ?.totalDurationMs ??
+          (prev?.totalDurationMs ?? 0);
+      final protectLow =
+          preserveExistingProgressOnLowPosition &&
+          e.playbackPositionMs >= 0 &&
+          e.playbackPositionMs < 3000 &&
+          bestPrevPosMs > 0;
+      final nextPosMs = (e.playbackPositionMs < 0 || protectLow)
+          ? bestPrevPosMs
+          : e.playbackPositionMs;
+      final nextTotalMs = e.totalDurationMs > 0
+          ? e.totalDurationMs
+          : bestPrevTotalMs;
+      final now = DateTime.now().millisecondsSinceEpoch;
+      await _db.watchHistoryDao.insertOrUpdate(
+        WatchHistoryEntity(
+          videoId: e.videoId,
+          title: e.title.isNotEmpty ? e.title : (prev?.title ?? e.videoId),
+          coverUrl: e.coverUrl.isNotEmpty ? e.coverUrl : (prev?.coverUrl ?? ''),
+          duration: e.duration.isNotEmpty ? e.duration : (prev?.duration ?? ''),
+          author: e.author.isNotEmpty ? e.author : (prev?.author ?? ''),
+          viewsLabel: e.viewsLabel.isNotEmpty
+              ? e.viewsLabel
+              : (prev?.viewsLabel ?? ''),
+          isVip: e.isVip || (prev?.isVip ?? false),
+          watchedAt: now,
+          playbackPositionMs: nextPosMs,
+          totalDurationMs: nextTotalMs,
+        ),
+      );
+      final orphanIds = [
+        for (final row in matched)
+          if (row.videoId.trim() != targetId) row.videoId,
+      ];
+      if (orphanIds.isNotEmpty) {
+        await _db.watchHistoryDao.deleteByVideoIds(orphanIds);
+      }
+    });
   }
 
   Future<void> _syncEntries(List<WatchHistoryEntry> entries) async {

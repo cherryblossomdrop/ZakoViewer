@@ -265,6 +265,8 @@ Future<void> promptAndEnqueueVideoDownload({
   final existing = findMatchingDownloadTask(
     ref.read(downloadsStoreProvider).tasks,
     [video.id, if (aliasVideoId != null && aliasVideoId.trim().isNotEmpty) aliasVideoId],
+    aliasIndex: ref.read(videoIdAliasIndexProvider),
+    sourceId: video.sourceId,
   );
   if (existing != null) {
     ZakoToast.show(

@@ -11,6 +11,7 @@ import 'package:zako_viewer/data/source/source_api.dart';
 import 'catalog_repository.dart';
 import 'downloads_store_notifier.dart';
 import 'library_repositories.dart';
+import 'video_id_alias_index.dart';
 
 export 'downloads_store_notifier.dart';
 
@@ -225,11 +226,19 @@ class FavoritesStoreNotifier extends Notifier<FavoritesStoreState> {
   }
 
   void addVideoToFolder(String videoId, String folderId, {String? customTitle}) {
-    if (state.items.any((i) => i.folderId == folderId && i.videoId == videoId)) return;
-    final video = ref.read(videosByIdProvider)[videoId];
-    final dl = ref.read(downloadsStoreProvider).tasks.where((t) => t.videoId == videoId).firstOrNull;
-    final hist = ref.read(watchHistoryStoreProvider).where((h) => h.videoId == videoId).firstOrNull;
-    final later = ref.read(watchLaterStoreProvider).where((v) => v.id == videoId).firstOrNull;
+    final equivalentIds = ref.read(videoIdAliasIndexProvider).equivalentIds(videoId);
+    if (state.items.any((i) => i.folderId == folderId && equivalentIds.contains(i.videoId.trim()))) {
+      return;
+    }
+    final byId = ref.read(videosByIdProvider);
+    VideoItem? video;
+    for (final id in equivalentIds) {
+      video = byId[id];
+      if (video != null) break;
+    }
+    final dl = ref.read(downloadsStoreProvider).tasks.where((t) => equivalentIds.contains(t.videoId.trim())).firstOrNull;
+    final hist = ref.read(watchHistoryStoreProvider).where((h) => equivalentIds.contains(h.videoId.trim())).firstOrNull;
+    final later = ref.read(watchLaterStoreProvider).where((v) => equivalentIds.contains(v.id.trim())).firstOrNull;
     String pick(Iterable<String?> candidates) {
       for (final c in candidates) {
         if (c != null && c.trim().isNotEmpty) return c.trim();
@@ -307,6 +316,8 @@ class WatchHistoryStoreNotifier extends Notifier<List<WatchHistoryEntry>> {
     String progressLabel = '00:00',
     int playbackPositionMs = -1,
     int totalDurationMs = -1,
+    bool preserveExistingProgressOnLowPosition = false,
+    Iterable<String> aliasVideoIds = const [],
   }) {
     if (ref.read(settingsProvider).incognitoMode) {
       ref.read(logsProvider.notifier).info(
@@ -315,23 +326,61 @@ class WatchHistoryStoreNotifier extends Notifier<List<WatchHistoryEntry>> {
       );
       return;
     }
-    final prev = state.where((e) => e.videoId == video.id).firstOrNull;
-    final resolvedPosMs = playbackPositionMs >= 0
-        ? playbackPositionMs
-        : (prev?.playbackPositionMs ?? 0);
+    final aliasIndex = ref.read(videoIdAliasIndexProvider);
+    final equivalentIds = aliasIndex.expandAll(
+      [video.id, ...aliasVideoIds],
+      sourceId: video.sourceId,
+    );
+    final matches = [
+      for (final e in state)
+        if (equivalentIds.contains(e.videoId.trim())) e,
+    ];
+    final preferredCanonical = aliasIndex.canonicalIdFor(
+      video.id,
+      sourceId: video.sourceId,
+    );
+    final targetId = (preferredCanonical != null &&
+            matches.any((e) => e.videoId.trim() == preferredCanonical))
+        ? preferredCanonical
+        : video.id.trim();
+    final bestPosPrev = matches
+        .where((e) => e.playbackPositionMs > 0)
+        .firstOrNull;
+    final prev =
+        matches.where((e) => e.videoId.trim() == targetId).firstOrNull ??
+        bestPosPrev ??
+        matches.firstOrNull;
+    final bestPrevPosMs =
+        bestPosPrev?.playbackPositionMs ?? (prev?.playbackPositionMs ?? 0);
+    final bestPrevTotalMs = matches
+            .where((e) => e.totalDurationMs > 0)
+            .firstOrNull
+            ?.totalDurationMs ??
+        (prev?.totalDurationMs ?? 0);
+    final protectLow =
+        preserveExistingProgressOnLowPosition &&
+        playbackPositionMs >= 0 &&
+        playbackPositionMs < 3000;
+    final keepPrevPos =
+        playbackPositionMs < 0 || (protectLow && bestPrevPosMs > 0);
+    final resolvedPosMs = keepPrevPos ? bestPrevPosMs : playbackPositionMs;
     final resolvedTotalMs = totalDurationMs > 0
         ? totalDurationMs
-        : (prev?.totalDurationMs ?? 0);
-    final resolvedLabel = (playbackPositionMs < 0 &&
-            progressLabel == '00:00' &&
-            prev != null &&
-            prev.progressLabel.isNotEmpty)
-        ? prev.progressLabel
-        : progressLabel;
+        : bestPrevTotalMs;
+    final resolvedLabel = keepPrevPos &&
+            bestPosPrev != null &&
+            bestPosPrev.progressLabel.isNotEmpty
+        ? bestPosPrev.progressLabel
+        : (playbackPositionMs < 0 &&
+                  progressLabel == '00:00' &&
+                  prev != null &&
+                  prev.progressLabel.isNotEmpty
+              ? prev.progressLabel
+              : progressLabel);
 
     final optimistic = WatchHistoryEntry(
-      videoId: video.id,
-      title: video.title.isNotEmpty ? video.title : (prev?.title ?? video.id),
+      videoId: targetId,
+      title: video.title.isNotEmpty ? video.title : (prev?.title ?? targetId),
       duration: video.duration.isNotEmpty ? video.duration : (prev?.duration ?? ''),
       progressLabel: resolvedLabel,
       dayBucket: '今天',
@@ -347,7 +396,7 @@ class WatchHistoryStoreNotifier extends Notifier<List<WatchHistoryEntry>> {
     state = List<WatchHistoryEntry>.unmodifiable([
       optimistic,
       for (final e in state)
-        if (e.videoId != video.id) e,
+        if (!equivalentIds.contains(e.videoId.trim())) e,
     ]);
     final repoEntry = WatchHistoryEntry(
       videoId: optimistic.videoId,
@@ -364,10 +413,20 @@ class WatchHistoryStoreNotifier extends Notifier<List<WatchHistoryEntry>> {
       playbackPositionMs: playbackPositionMs,
       totalDurationMs: totalDurationMs,
     );
-    unawaited(_runRepoOp('upsert(${video.id})', () => ref.read(historyRepositoryProvider).upsertEntry(repoEntry)));
+    unawaited(
+      _runRepoOp(
+        'upsert($targetId)',
+        () => ref.read(historyRepositoryProvider).upsertEntry(
+          repoEntry,
+          mergeAliasIds: equivalentIds,
+          preserveExistingProgressOnLowPosition:
+              preserveExistingProgressOnLowPosition,
+        ),
+      ),
+    );
     ref.read(logsProvider.notifier).info(
       'WatchHistory',
-      'Recorded watch: ${formatLogFields({'videoId': video.id, 'sourceId': video.sourceId, 'posMs': resolvedPosMs})}',
+      'Recorded watch: ${formatLogFields({'videoId': targetId, 'sourceId': video.sourceId, 'posMs': resolvedPosMs, if (equivalentIds.length > 1) 'mergedAliases': equivalentIds.length})}',
     );
   }
 }
@@ -387,7 +446,15 @@ VideoItem? resolveVideoForWatchHistory(
   final sourceId =
       ref.read(dataSourceRegistryProvider).resolveSourceForVideoId(videoId)?.id ??
       '';
-  final dl = ref.read(downloadsStoreProvider).tasks.where((t) => t.videoId == videoId).firstOrNull;
+  final equivalentIds = ref
+      .read(videoIdAliasIndexProvider)
+      .equivalentIds(videoId, sourceId: sourceId);
+  final byId = ref.read(videosByIdProvider);
+  for (final eqId in equivalentIds) {
+    final aliasCatalog = byId[eqId];
+    if (aliasCatalog != null) return aliasCatalog;
+  }
+  final dl = ref.read(downloadsStoreProvider).tasks.where((t) => equivalentIds.contains(t.videoId.trim())).firstOrNull;
   if (dl != null) {
     return VideoItem(
       id: dl.videoId,
@@ -411,7 +478,7 @@ VideoItem? resolveVideoForWatchHistory(
       sourceId: dl.sourceId.isNotEmpty ? dl.sourceId : sourceId,
     );
   }
-  final fav = ref.read(favoritesStoreProvider).items.where((f) => f.videoId == videoId).firstOrNull;
+  final fav = ref.read(favoritesStoreProvider).items.where((f) => equivalentIds.contains(f.videoId.trim())).firstOrNull;
   if (fav != null) {
     return VideoItem(
       id: fav.videoId,
@@ -435,9 +502,9 @@ VideoItem? resolveVideoForWatchHistory(
       sourceId: sourceId,
     );
   }
-  final later = ref.read(watchLaterStoreProvider).where((v) => v.id == videoId).firstOrNull;
+  final later = ref.read(watchLaterStoreProvider).where((v) => equivalentIds.contains(v.id.trim())).firstOrNull;
   if (later != null) return later;
-  final hist = ref.read(watchHistoryStoreProvider).where((h) => h.videoId == videoId).firstOrNull;
+  final hist = ref.read(watchHistoryStoreProvider).where((h) => equivalentIds.contains(h.videoId.trim())).firstOrNull;
   if (hist != null) {
     return VideoItem(
       id: hist.videoId,

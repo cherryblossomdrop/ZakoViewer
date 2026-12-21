@@ -30,6 +30,8 @@ mixin PlayerSessionControlMixin<S extends PlayerSessionControlView> on Notifier<
   String? offlineSessionId;
   @protected
   double lastTrackedPositionSeconds = 0.0, lastTrackedTotalSeconds = 0.0;
+  @protected
+  bool hasUserManuallySought = false;
 
   bool _hasUserAdjustedBrightness = false, _hasUserAdjustedVolume = false;
 
@@ -49,7 +51,11 @@ mixin PlayerSessionControlMixin<S extends PlayerSessionControlView> on Notifier<
   void onProbedDuration(double totalSeconds);
 
   @protected
-  void recordSessionProgress(double seconds);
+  void recordSessionProgress(
+    double seconds, {
+    bool isManualSeek = false,
+    bool isStartupAutoRecord = false,
+  });
 
   @protected
   void onStartupPlaybackFailure(String reason) {}
@@ -70,6 +76,7 @@ mixin PlayerSessionControlMixin<S extends PlayerSessionControlView> on Notifier<
     sessionCoordinator = ref.read(playerSessionCoordinatorProvider);
     mediaControlBridge = ref.read(platformMediaControlBridgeProvider);
     offlineSessionId = null;
+    hasUserManuallySought = false;
     _hasUserAdjustedBrightness = false;
     _hasUserAdjustedVolume = false;
   }
@@ -188,10 +195,11 @@ mixin PlayerSessionControlMixin<S extends PlayerSessionControlView> on Notifier<
   }
 
   void _commitSeekTarget(double target) {
+    hasUserManuallySought = true;
     if (state.isPrepared || !state.hasKernel) seekBounceGuard.arm(target);
     updateControlState(isHorizontalSeeking: false, currentSeconds: target, clearScrub: true);
     kernelController?.seekSeconds(target);
-    recordSessionProgress(target);
+    recordSessionProgress(target, isManualSeek: true);
   }
 
   void onPointerHover() {
@@ -204,6 +212,7 @@ mixin PlayerSessionControlMixin<S extends PlayerSessionControlView> on Notifier<
     final nextPlaying = !state.isPlaying;
     var nextCurrent = state.currentSeconds;
     if (nextPlaying && state.totalSeconds > 0 && nextCurrent >= state.totalSeconds) {
+      hasUserManuallySought = true;
       nextCurrent = 0.0;
       kernelController?.seekSeconds(0);
     }

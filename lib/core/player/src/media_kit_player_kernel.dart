@@ -29,6 +29,7 @@ abstract interface class PlayerKernel {
     String uriOrPath, {
     Map<String, String> headers = const {},
     bool autoPlay = true,
+    Duration? initialPosition,
   });
   Future<void> play();
   Future<void> pause();
@@ -82,6 +83,7 @@ class MediaKitPlayerKernel implements PlayerKernel, PlayerKernelDiagnostics {
 
   static const String kRemoteProtocolWhitelist = 'http,https,tcp,tls,crypto';
   static const String kLocalProtocolWhitelist = 'file';
+  static const Duration kMinStartResumePosition = Duration(seconds: 3);
 
   static bool _initialized = false;
 
@@ -166,6 +168,33 @@ class MediaKitPlayerKernel implements PlayerKernel, PlayerKernelDiagnostics {
           'reconnect_at_eof=0,seg_max_retry=5,strict=experimental,allowed_extensions=ALL,protocol_whitelist=[$kRemoteProtocolWhitelist]',
     };
   }
+
+  /// Formats a valid `libmpv` `start` property for initial resume playback,
+  /// returning `'none'` when below [kMinStartResumePosition] so prior opens
+  /// never leak stale offsets into the same session.
+  static String formatStartProperty(Duration? initialPosition) {
+    if (initialPosition == null || initialPosition < kMinStartResumePosition) {
+      return 'none';
+    }
+    final ms = initialPosition.inMilliseconds;
+    return ms % 1000 == 0
+        ? '+${ms ~/ 1000}'
+        : '+${(ms / 1000.0).toStringAsFixed(3)}';
+  }
+
+  /// Combines protocol whitelist options and `start` resume property applied
+  /// before invoking `libmpv`'s `open`.
+  static Map<String, String> buildOpenProperties({
+    required bool isLocalFile,
+    bool isLocalProxy = false,
+    Duration? initialPosition,
+  }) => {
+    ...buildProtocolProperties(
+      isLocalFile: isLocalFile,
+      isLocalProxy: isLocalProxy,
+    ),
+    'start': formatStartProperty(initialPosition),
+  };
 
   /// Splits outgoing HTTP headers so `User-Agent` and `Referer` map to native
   /// `libmpv` properties (`user-agent` / `referrer`) while remaining headers go
@@ -326,6 +355,7 @@ class MediaKitPlayerKernel implements PlayerKernel, PlayerKernelDiagnostics {
     String uriOrPath, {
     Map<String, String> headers = const {},
     bool autoPlay = true,
+    Duration? initialPosition,
   }) async {
     if (_disposed) return;
     final validated = sanitizeOpenRequest(uriOrPath, headers: headers);
@@ -335,11 +365,12 @@ class MediaKitPlayerKernel implements PlayerKernel, PlayerKernelDiagnostics {
     Map<String, String>? mediaHeaders =
         validated.headers.isEmpty ? null : validated.headers;
     if (platform is NativePlayer) {
-      final protocolProps = buildProtocolProperties(
+      final openProps = buildOpenProperties(
         isLocalFile: validated.isLocalFile,
         isLocalProxy: validated.kind == PlaybackTargetKind.localProxy,
+        initialPosition: initialPosition,
       );
-      for (final entry in protocolProps.entries) {
+      for (final entry in openProps.entries) {
         if (_disposed) return;
         await platform.setProperty(entry.key, entry.value);
       }

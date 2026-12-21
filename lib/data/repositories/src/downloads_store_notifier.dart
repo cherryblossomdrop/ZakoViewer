@@ -22,6 +22,7 @@ import 'download_line_backoff.dart';
 import 'download_resolve_diagnostics.dart';
 import 'download_runtime_helpers.dart';
 import 'library_repositories.dart';
+import 'video_id_alias_index.dart';
 
 /// Interactive download queue state.
 @immutable
@@ -583,8 +584,21 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
 final downloadsStoreProvider =
     NotifierProvider<DownloadsStoreNotifier, DownloadsStoreState>(DownloadsStoreNotifier.new);
 
-/// Derived index of completed downloads with structural equality.
+/// Derived index of completed downloads with structural equality and
+/// bidirectional alias lookup.
 final completedDownloadsProvider = Provider<CompletedDownloadsIndex>((ref) {
   final tasks = ref.watch(downloadsStoreProvider.select((s) => s.tasks));
-  return CompletedDownloadsIndex({for (final task in tasks) if (task.isCompleted) task.videoId: task});
+  final aliasIndex = ref.watch(videoIdAliasIndexProvider);
+  final map = <String, DownloadTask>{};
+  for (final task in tasks) {
+    if (!task.isCompleted) continue;
+    map[task.videoId] = task;
+    for (final eqId in aliasIndex.equivalentIds(
+      task.videoId,
+      sourceId: task.sourceId,
+    )) {
+      map.putIfAbsent(eqId, () => task);
+    }
+  }
+  return CompletedDownloadsIndex(map);
 });

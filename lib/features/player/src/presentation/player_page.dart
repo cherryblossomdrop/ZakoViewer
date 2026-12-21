@@ -283,10 +283,15 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
     final windowBridge = ref.watch(windowBridgeProvider);
     final neighbors = ref.watch(playbackNeighborsProvider(_activeVideoId));
     final catalogVideo = ref.watch(videosByIdProvider)[_activeVideoId];
+    final aliasIndex = ref.watch(videoIdAliasIndexProvider);
     final localTask = catalogVideo == null
         ? ref.watch(
             downloadsStoreProvider.select(
-              (s) => findMatchingDownloadTask(s.tasks, [_activeVideoId]),
+              (s) => findMatchingDownloadTask(
+                s.tasks,
+                [_activeVideoId],
+                aliasIndex: aliasIndex,
+              ),
             ),
           )
         : null;

@@ -109,7 +109,7 @@ class _StubPlayerKernel implements PlayerKernel {
   @override Stream<PlayerVideoSize> get videoSizeStream => const Stream.empty();
   @override VideoController? get videoController => null;
   @override
-  Future<void> open(String uriOrPath, {Map<String, String> headers = const {}, bool autoPlay = true}) async =>
+  Future<void> open(String uriOrPath, {Map<String, String> headers = const {}, bool autoPlay = true, Duration? initialPosition}) async =>
       _play.add(autoPlay);
   @override Future<void> play() async => _play.add(true);
   @override Future<void> pause() async => _play.add(false);

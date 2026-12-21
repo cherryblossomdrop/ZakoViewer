@@ -60,7 +60,7 @@ class _FakeDiagKernel implements PlayerKernel, PlayerKernelDiagnostics {
   void emitError(String err) => _error.add(err);
 
   @override
-  Future<void> open(String uriOrPath, {Map<String, String> headers = const {}, bool autoPlay = true}) async {
+  Future<void> open(String uriOrPath, {Map<String, String> headers = const {}, bool autoPlay = true, Duration? initialPosition}) async {
     paused = false;
     openedUris.add(uriOrPath);
   }

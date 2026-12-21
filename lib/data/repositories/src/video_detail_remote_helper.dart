@@ -15,6 +15,7 @@ import 'package:zako_viewer/data/local/local_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
 import 'catalog_repository.dart';
+import 'video_id_alias_index.dart';
 import 'video_metadata_resolver.dart';
 
 /// Notice displayed when remote detail loading fails but a valid local download exists.
@@ -32,29 +33,53 @@ bool hasValidCompletedDownloadFile(DownloadTask? task) {
   }
 }
 
-/// Finds the best matching [DownloadTask] across [candidateIds], preferring
-/// tasks backed by an existing completed file, then completed tasks, then any match.
+/// Finds the best matching [DownloadTask] across [candidateIds] (optionally
+/// expanded via [aliasIndex]), preferring tasks backed by an existing completed
+/// file, then completed tasks, then any match.
 DownloadTask? findMatchingDownloadTask(
   Iterable<DownloadTask> tasks,
-  Iterable<String> candidateIds,
-) {
-  final ids = <String>{
+  Iterable<String> candidateIds, {
+  VideoIdAliasIndex? aliasIndex,
+  String sourceId = '',
+}) {
+  final normalizedSource = sourceId.trim();
+  final rawIds = <String>{
     for (final raw in candidateIds)
       if (raw.trim().isNotEmpty) raw.trim(),
   };
-  if (ids.isEmpty) return null;
+  if (rawIds.isEmpty) return null;
+  final ids = aliasIndex != null
+      ? aliasIndex.expandAll(rawIds, sourceId: normalizedSource)
+      : rawIds;
+  DownloadTask? completedValidOtherSource;
   DownloadTask? completedFallback;
   DownloadTask? anyFallback;
   for (final task in tasks) {
-    if (!ids.contains(task.videoId.trim())) continue;
-    if (hasValidCompletedDownloadFile(task)) return task;
+    final tid = task.videoId.trim();
+    if (!ids.contains(tid)) continue;
+    final taskSource = task.sourceId.trim();
+    final sourceCompatible =
+        normalizedSource.isEmpty ||
+        taskSource.isEmpty ||
+        taskSource == normalizedSource;
+    if (hasValidCompletedDownloadFile(task)) {
+      if (sourceCompatible) return task;
+      completedValidOtherSource ??= task;
+      continue;
+    }
     if (task.isCompleted) {
-      completedFallback ??= task;
+      if (sourceCompatible) {
+        completedFallback ??= task;
+      } else {
+        anyFallback ??= task;
+      }
+    } else if (sourceCompatible) {
+      anyFallback ??= task;
     } else {
       anyFallback ??= task;
     }
   }
-  return completedFallback ?? anyFallback;
+  return completedValidOtherSource ?? completedFallback ?? anyFallback;
 }
 
 /// Builds a fallback [VideoItem] from a local [DownloadTask] for offline detail/playback.

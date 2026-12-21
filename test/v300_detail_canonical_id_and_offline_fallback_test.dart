@@ -13,6 +13,7 @@ import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'package:zako_viewer/core/player/player_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
+import 'package:zako_viewer/data/local/local_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
@@ -54,6 +55,7 @@ class _SpyKernel implements PlayerKernel {
     String uriOrPath, {
     Map<String, String> headers = const {},
     bool autoPlay = true,
+    Duration? initialPosition,
   }) async {
     openedUris.add(uriOrPath);
   }
@@ -590,6 +592,297 @@ void main() {
         expect(find.text(kOfflineDownloadDetailNotice), findsOneWidget);
         expect(find.text('已经下载'), findsOneWidget);
         expect(find.textContaining('未找到对应视频'), findsNothing);
+      },
+    );
+  });
+
+  group('v3.1.0 bidirectional alias matching & history dedup merge', () {
+    test(
+      'opening canonical_123 directly hits legacy_alias_id local file, download task, and favorite',
+      () async {
+        final localFile = _createTempMediaFile(
+          'zako_bidir_alias_',
+          'legacy_alias_id.mp4',
+        );
+        final canonical = _sampleVideo(
+          id: 'canonical_123',
+          title: 'Canonical Video',
+        );
+        final legacyTask = _completedTask(
+          videoId: 'legacy_alias_id',
+          savePath: localFile.path,
+          title: 'Legacy Cached Title',
+        );
+        final source = _StubDetailDataSource(
+          onGetDetail: (id, _) async => canonical,
+        );
+        final registry = DataSourceRegistry([source]);
+        final spyKernel = _SpyKernel();
+
+        final container = ProviderContainer(
+          overrides: [
+            liveNetworkModeProvider.overrideWithValue(true),
+            dataSourceRegistryProvider.overrideWithValue(registry),
+            activeDataSourceProvider.overrideWithValue(source),
+            playerKernelFactoryProvider.overrideWithValue(() => spyKernel),
+            downloadsRepositoryProvider.overrideWithValue(
+              InMemoryDownloadsRepository(seedTasks: [legacyTask]),
+            ),
+            favoritesRepositoryProvider.overrideWithValue(
+              InMemoryFavoritesRepository(
+                seedFolders: const [
+                  FavoriteFolder(
+                    id: 'root',
+                    parentId: null,
+                    name: '全部收藏',
+                    createdAt: '',
+                  ),
+                ],
+                seedItems: const [
+                  FavoriteVideo(
+                    id: 'fav_legacy',
+                    folderId: 'root',
+                    videoId: 'legacy_alias_id',
+                    customTitle: 'Legacy Fav',
+                    addedAt: '2026-12-01',
+                  ),
+                ],
+              ),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        // Remote detail visited via legacy alias registers canonical_123 <-> legacy_alias_id.
+        container
+            .read(remoteVideosCacheProvider.notifier)
+            .put(canonical, aliasId: 'legacy_alias_id');
+
+        final aliasIndex = container.read(videoIdAliasIndexProvider);
+        expect(
+          aliasIndex.equivalentIds('canonical_123', sourceId: 'video.alpha'),
+          containsAll(['canonical_123', 'legacy_alias_id']),
+        );
+        expect(
+          container.read(completedDownloadsProvider)['canonical_123']?.videoId,
+          'legacy_alias_id',
+        );
+        expect(
+          findMatchingDownloadTask(
+            container.read(downloadsStoreProvider).tasks,
+            const ['canonical_123'],
+            aliasIndex: aliasIndex,
+            sourceId: 'video.alpha',
+          )?.videoId,
+          'legacy_alias_id',
+        );
+
+        final resolved = await container
+            .read(playbackSourceCoordinatorProvider)
+            .resolve(videoId: 'canonical_123', video: canonical);
+        expect(resolved?.isLocalFile, isTrue);
+        expect(resolved?.uriOrPath, localFile.path);
+
+        final expandedForFav = aliasIndex.expandAll(
+          const ['canonical_123'],
+          sourceId: 'video.alpha',
+        );
+        expect(
+          container
+              .read(favoritesStoreProvider)
+              .items
+              .any((i) => expandedForFav.contains(i.videoId)),
+          isTrue,
+        );
+
+        // Opening VideoDetailNotifier directly by canonical_123 plays local file.
+        final sub = container.listen(
+          videoDetailSessionProvider('canonical_123'),
+          (_, _) {},
+          fireImmediately: true,
+        );
+        addTearDown(sub.close);
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+
+        expect(
+          container.read(videoDetailSessionProvider('canonical_123')).isLocalPlayback,
+          isTrue,
+        );
+        expect(spyKernel.openedUris, [localFile.path]);
+      },
+    );
+
+    test(
+      'merges split alias/canonical history rows keeping non-zero progress and preserves delete isolation',
+      () async {
+        final localFile = _createTempMediaFile(
+          'zako_bidir_hist_',
+          'legacy_alias_id.mp4',
+        );
+        final canonical = _sampleVideo(
+          id: 'canonical_123',
+          title: 'Merged History Movie',
+        );
+        final legacyTask = _completedTask(
+          videoId: 'legacy_alias_id',
+          savePath: localFile.path,
+          title: 'Merged History Movie',
+        );
+
+        // 1. InMemory + provider state dedup merge.
+        final splitEntries = const [
+          WatchHistoryEntry(
+            videoId: 'legacy_alias_id',
+            title: 'Merged History Movie',
+            duration: '02:00:00',
+            progressLabel: '00:00',
+            dayBucket: '今天',
+            watchedAt: '刚刚',
+            posterSeed: 1,
+            playbackPositionMs: 0,
+            totalDurationMs: 7200000,
+          ),
+          WatchHistoryEntry(
+            videoId: 'canonical_123',
+            title: 'Merged History Movie',
+            duration: '02:00:00',
+            progressLabel: '01:27:36',
+            dayBucket: '今天',
+            watchedAt: '刚刚',
+            posterSeed: 1,
+            playbackPositionMs: 5256000,
+            totalDurationMs: 7200000,
+          ),
+        ];
+        final container = ProviderContainer(
+          overrides: [
+            downloadsRepositoryProvider.overrideWithValue(
+              InMemoryDownloadsRepository(seedTasks: [legacyTask]),
+            ),
+            favoritesRepositoryProvider.overrideWithValue(
+              InMemoryFavoritesRepository(
+                seedFolders: const [
+                  FavoriteFolder(
+                    id: 'root',
+                    parentId: null,
+                    name: '全部收藏',
+                    createdAt: '',
+                  ),
+                ],
+                seedItems: const [
+                  FavoriteVideo(
+                    id: 'fav_legacy',
+                    folderId: 'root',
+                    videoId: 'legacy_alias_id',
+                    customTitle: 'Legacy Fav',
+                    addedAt: '2026-12-01',
+                  ),
+                ],
+              ),
+            ),
+            historyRepositoryProvider.overrideWithValue(
+              InMemoryHistoryRepository(
+                seedEntries: splitEntries,
+                seedWatchLaterIds: const [],
+                seedSearchHistory: const [],
+              ),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        container
+            .read(remoteVideosCacheProvider.notifier)
+            .put(canonical, aliasId: 'legacy_alias_id');
+        final aliasIndex = container.read(videoIdAliasIndexProvider);
+        final expanded = aliasIndex.expandAll(
+          const ['legacy_alias_id'],
+          sourceId: 'video.alpha',
+        );
+
+        // Stale 00:00 legacy row must NOT shadow canonical 01:27:36 progress.
+        final saved = resolveSavedPlaybackSeconds(
+          videoId: 'legacy_alias_id',
+          aliasVideoIds: expanded,
+          storeEntries: splitEntries,
+          repoEntries: const [],
+          maxSeconds: 7200,
+        );
+        expect(saved, closeTo(5256.0, 0.1));
+
+        container.read(watchHistoryStoreProvider.notifier).recordWatch(
+          canonical.copyWith(id: 'legacy_alias_id'),
+          progressLabel: '00:00',
+          playbackPositionMs: 0,
+          totalDurationMs: 7200000,
+          preserveExistingProgressOnLowPosition: true,
+        );
+        final merged = container.read(watchHistoryStoreProvider);
+        expect(merged, hasLength(1));
+        expect(merged.single.videoId, 'canonical_123');
+        expect(merged.single.playbackPositionMs, 5256000);
+
+        // Delete isolation: removing download task keeps favorites & history intact.
+        container
+            .read(downloadsStoreProvider.notifier)
+            .deleteTasks(const {'legacy_alias_id'});
+        expect(
+          container.read(completedDownloadsProvider)['canonical_123'],
+          isNull,
+        );
+        expect(container.read(favoritesStoreProvider).items, hasLength(1));
+        expect(container.read(watchHistoryStoreProvider), hasLength(1));
+
+        // Removing favorite keeps watch history intact.
+        container
+            .read(favoritesStoreProvider.notifier)
+            .removeItems(const {'fav_legacy'});
+        expect(container.read(favoritesStoreProvider).items, isEmpty);
+        expect(container.read(watchHistoryStoreProvider), hasLength(1));
+
+        // 2. DriftHistoryRepository DB-level dedup merge.
+        final db = ZakoDatabase.inMemory();
+        addTearDown(db.close);
+        final driftRepo = DriftHistoryRepository(db);
+        await db.watchHistoryDao.insertOrUpdate(
+          const WatchHistoryEntity(
+            videoId: 'legacy_alias_id',
+            title: 'Merged History Movie',
+            duration: '02:00:00',
+            watchedAt: 2000,
+            playbackPositionMs: 0,
+            totalDurationMs: 7200000,
+          ),
+        );
+        await db.watchHistoryDao.insertOrUpdate(
+          const WatchHistoryEntity(
+            videoId: 'canonical_123',
+            title: 'Merged History Movie',
+            duration: '02:00:00',
+            watchedAt: 1500,
+            playbackPositionMs: 5256000,
+            totalDurationMs: 7200000,
+          ),
+        );
+        await driftRepo.upsertEntry(
+          const WatchHistoryEntry(
+            videoId: 'canonical_123',
+            title: 'Merged History Movie',
+            duration: '02:00:00',
+            progressLabel: '00:00',
+            dayBucket: '今天',
+            watchedAt: '刚刚',
+            posterSeed: 1,
+            playbackPositionMs: 0,
+            totalDurationMs: 7200000,
+          ),
+          mergeAliasIds: const {'legacy_alias_id', 'canonical_123'},
+          preserveExistingProgressOnLowPosition: true,
+        );
+        final dbRows = await db.watchHistoryDao.getAll();
+        expect(dbRows, hasLength(1));
+        expect(dbRows.single.videoId, 'canonical_123');
+        expect(dbRows.single.playbackPositionMs, 5256000);
       },
     );
   });

@@ -29,6 +29,9 @@ class PlayerSessionNotifier extends Notifier<PlayerSessionState>
   VideoItem? _activeVideo;
   ResolvedPlaybackSource? _activeResolvedSource;
   List<WatchHistoryEntry> _cachedHistoryEntries = const [];
+  Set<String> _cachedAliasIds = const {};
+  bool _hasKernelAtSession = false;
+  bool _startupFailedAtSession = false;
 
   ResolvedPlaybackSource? get activeResolvedSource => _activeResolvedSource;
   int _resolveGeneration = 0;
@@ -42,15 +45,63 @@ class PlayerSessionNotifier extends Notifier<PlayerSessionState>
   RequestCancelToken? _detailCancelToken;
   RequestCancelToken? _resolveCancelToken;
 
-  void _persistWatch(VideoItem video, double posSec, double totalSec, {WatchHistoryStoreNotifier? notifier}) {
+  Set<String> _collectAliasIds([VideoItem? video]) => <String>{
+    ..._cachedAliasIds,
+    if (args.videoId.trim().isNotEmpty) args.videoId.trim(),
+    if (video != null && video.id.trim().isNotEmpty) video.id.trim(),
+    if (_activeVideo != null && _activeVideo!.id.trim().isNotEmpty)
+      _activeVideo!.id.trim(),
+  };
+
+  void _refreshAliasIds([VideoItem? video]) {
+    if (!ref.mounted) return;
+    _cachedAliasIds = ref
+        .read(videoIdAliasIndexProvider)
+        .expandAll(
+          [args.videoId, ?video?.id, ?_activeVideo?.id],
+          sourceId: video?.sourceId ?? _activeVideo?.sourceId ?? '',
+        );
+  }
+
+  void _persistWatch(
+    VideoItem video,
+    double posSec,
+    double totalSec, {
+    WatchHistoryStoreNotifier? notifier,
+    bool isManualSeek = false,
+    bool isStartupAutoRecord = false,
+  }) {
+    final aliasIds = _collectAliasIds(video);
     final aligned = alignVideoIdForWatchHistory(
-      video: video, requestedVideoId: args.videoId, currentEntries: _cachedHistoryEntries,
+      video: video,
+      requestedVideoId: args.videoId,
+      currentEntries: _cachedHistoryEntries,
     );
+    final ctrl = kernelController;
+    final hasPendingResume = ctrl?.hasPendingInitialResume ?? false;
+    final hasFirstFrame = !_hasKernelAtSession || (ctrl?.hasFirstFrame ?? false);
+    final startupFailed = _startupFailedAtSession && !hasFirstFrame;
+    final allowZeroOverwrite =
+        isManualSeek ||
+        hasUserManuallySought ||
+        (ctrl?.userManuallySought ?? false);
     persistWatchHistoryProgress(
-      incognitoMode: notifier != null ? ref.read(settingsProvider).incognitoMode : _incognitoAtSession,
-      video: aligned, positionSeconds: posSec, totalSeconds: totalSec,
-      watchHistoryNotifier: notifier, currentEntries: _cachedHistoryEntries,
-      historyRepository: _historyRepo, onLog: _kernelLogger(),
+      incognitoMode: notifier != null
+          ? ref.read(settingsProvider).incognitoMode
+          : _incognitoAtSession,
+      video: aligned,
+      positionSeconds: posSec,
+      totalSeconds: totalSec,
+      watchHistoryNotifier: notifier,
+      currentEntries: _cachedHistoryEntries,
+      aliasVideoIds: aliasIds,
+      historyRepository: _historyRepo,
+      onLog: _kernelLogger(),
+      allowZeroOverwrite: allowZeroOverwrite,
+      hasPendingInitialResume: hasPendingResume,
+      isStartupAutoRecord: isStartupAutoRecord,
+      hasFirstFrame: hasFirstFrame,
+      startupFailed: startupFailed,
     );
   }
 
@@ -74,6 +125,7 @@ class PlayerSessionNotifier extends Notifier<PlayerSessionState>
       return;
     }
     _log(ZakoLogLevel.error, 'startupExhausted: ${formatLogFields({'videoId': args.videoId, 'failedCount': _startupFailover.failedNames.length, 'reason': reason})}');
+    _startupFailedAtSession = true;
     ctrl?.pause();
     state = state.copyWith(isPlaying: false, isBuffering: false, clearBufferingSpeed: true, playbackError: PlayerStartupFailoverTracker.formatExhaustedError(reason));
   }
@@ -119,6 +171,7 @@ class PlayerSessionNotifier extends Notifier<PlayerSessionState>
       }
     });
     ref.listen<bool>(settingsProvider.select((s) => s.incognitoMode), (_, n) => _incognitoAtSession = n);
+    ref.listen(videoIdAliasIndexProvider, (_, _) => _refreshAliasIds(_activeVideo));
     ref.onDispose(_cleanupSession);
 
     final liveMode = ref.watch(liveNetworkModeProvider);
@@ -129,9 +182,12 @@ class PlayerSessionNotifier extends Notifier<PlayerSessionState>
         ) ??
         (liveMode ? null : ref.read(catalogVideosProvider).firstOrNull);
     _activeVideo = video;
+    _refreshAliasIds(video);
 
     final kernelFactory = ref.read(playerKernelFactoryProvider);
     final hasKernel = kernelFactory != null;
+    _hasKernelAtSession = hasKernel;
+    _startupFailedAtSession = false;
     final parsed = parsePlaybackDurationSeconds(video?.duration ?? '');
     final totalSeconds = parsed > 0 ? parsed.toDouble() : ((!liveMode && !hasKernel) ? 522.0 : 0.0);
 
@@ -182,8 +238,11 @@ class PlayerSessionNotifier extends Notifier<PlayerSessionState>
     }
 
     final savedSeconds = resolveSavedPlaybackSeconds(
-      videoId: args.videoId, aliasVideoIds: [?video?.id],
-      storeEntries: _cachedHistoryEntries, repoEntries: _historyRepo.loadEntries(), maxSeconds: totalSeconds,
+      videoId: args.videoId,
+      aliasVideoIds: _collectAliasIds(video),
+      storeEntries: _cachedHistoryEntries,
+      repoEntries: _historyRepo.loadEntries(),
+      maxSeconds: totalSeconds,
     );
     _hasSavedPosition = savedSeconds != null && savedSeconds > 0;
     final currentSeconds = savedSeconds ?? 0.0;
@@ -357,6 +416,7 @@ class PlayerSessionNotifier extends Notifier<PlayerSessionState>
       return;
     }
     _activeVideo = normalized;
+    _refreshAliasIds(normalized);
     final loaded = applyLoadedRemotePlayerState(
       state: state, normalized: normalized, preferredNodeName: res.preferredNodeName,
     );
@@ -364,7 +424,7 @@ class PlayerSessionNotifier extends Notifier<PlayerSessionState>
     state = loaded.nextState;
     final effectiveResume = resumeSeconds ??
         (_hasSavedPosition ? null : resolveSavedPlaybackSeconds(
-          videoId: args.videoId, aliasVideoIds: [normalized.id],
+          videoId: args.videoId, aliasVideoIds: _collectAliasIds(normalized),
           storeEntries: ref.read(watchHistoryStoreProvider), repoEntries: _historyRepo.loadEntries(),
           maxSeconds: loaded.nextTotal,
         ));
@@ -390,6 +450,7 @@ class PlayerSessionNotifier extends Notifier<PlayerSessionState>
         ref, args.videoId, primary: _activeVideo, localPath: args.localPath,
       );
       _activeVideo = resolvedVideo;
+      _refreshAliasIds(resolvedVideo);
 
       final source = await ref.read(playbackSourceCoordinatorProvider).resolve(
         videoId: args.videoId, localPath: args.localPath, forceOnline: args.forceOnline,
@@ -457,7 +518,7 @@ class PlayerSessionNotifier extends Notifier<PlayerSessionState>
       if (!opened) return;
       _hasStartedPlayback = true;
       if (state.playbackSpeed != 1.0) controller.setRate(state.playbackSpeed);
-      recordSessionProgress(lastTrackedPositionSeconds);
+      recordSessionProgress(lastTrackedPositionSeconds, isStartupAutoRecord: true);
     } finally {
       if (identical(_resolveCancelToken, resolveToken)) {
         _resolveCancelToken = null;
@@ -468,6 +529,7 @@ class PlayerSessionNotifier extends Notifier<PlayerSessionState>
   Future<void> retryPlayback() async {
     if (_isDisposed || !ref.mounted) return;
     _startupFailover.clear();
+    _startupFailedAtSession = false;
     state = state.copyWith(isVipLocked: false, clearPlaybackError: true);
     kernelController?.resetOpenedFlag();
     final liveMode = ref.read(liveNetworkModeProvider);
@@ -559,8 +621,28 @@ class PlayerSessionNotifier extends Notifier<PlayerSessionState>
   }
 
   @override
-  void recordSessionProgress(double seconds) {
-    lastTrackedPositionSeconds = seconds;
+  void recordSessionProgress(
+    double seconds, {
+    bool isManualSeek = false,
+    bool isStartupAutoRecord = false,
+  }) {
+    if (isManualSeek) hasUserManuallySought = true;
+    final ctrl = kernelController;
+    final hasPendingResume = ctrl?.hasPendingInitialResume ?? false;
+    final hasFirstFrame = !state.hasKernel || (ctrl?.hasFirstFrame ?? false);
+    final startupFailed = state.playbackError != null && !hasFirstFrame;
+    final allowZeroOverwrite =
+        isManualSeek ||
+        hasUserManuallySought ||
+        (ctrl?.userManuallySought ?? false);
+    final protectTracked =
+        !allowZeroOverwrite &&
+        seconds < 3.0 &&
+        lastTrackedPositionSeconds >= 3.0 &&
+        (isStartupAutoRecord || hasPendingResume || startupFailed || !hasFirstFrame);
+    if (!protectTracked) {
+      lastTrackedPositionSeconds = seconds;
+    }
     lastTrackedTotalSeconds = state.totalSeconds;
     _hasSavedPosition = true;
     final video = resolveVideoForWatchHistory(
@@ -572,10 +654,15 @@ class PlayerSessionNotifier extends Notifier<PlayerSessionState>
       return;
     }
     _activeVideo = video;
+    _refreshAliasIds(video);
     _cachedHistoryEntries = ref.read(watchHistoryStoreProvider);
     _persistWatch(
-      video, seconds, state.totalSeconds,
+      video,
+      protectTracked ? lastTrackedPositionSeconds : seconds,
+      state.totalSeconds,
       notifier: ref.read(watchHistoryStoreProvider.notifier),
+      isManualSeek: isManualSeek,
+      isStartupAutoRecord: isStartupAutoRecord,
     );
   }
 

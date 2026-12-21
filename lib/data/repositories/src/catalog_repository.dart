@@ -6,6 +6,7 @@ import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
 import 'seed_videos_data.dart';
+import 'video_id_alias_index.dart';
 
 /// Contract for loading the video catalog from memory, network, or local cache.
 abstract interface class CatalogRepository {
@@ -90,6 +91,17 @@ class RemoteVideosCacheNotifier extends Notifier<Map<String, VideoItem>> {
       next[normalizedAlias] = video;
     }
     state = Map.unmodifiable(next);
+    if (canonicalId.isNotEmpty &&
+        normalizedAlias.isNotEmpty &&
+        normalizedAlias != canonicalId) {
+      ref
+          .read(videoIdAliasIndexProvider.notifier)
+          .registerAlias(
+            requestedId: normalizedAlias,
+            canonicalId: canonicalId,
+            sourceId: video.sourceId,
+          );
+    }
   }
 
   void putAll(Iterable<VideoItem> videos) {

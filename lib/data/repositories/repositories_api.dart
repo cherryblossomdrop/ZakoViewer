@@ -56,5 +56,9 @@ export 'src/video_detail_remote_helper.dart'
         hasValidCompletedDownloadFile,
         healVideoDurationOnProbe,
         kOfflineDownloadDetailNotice;
+export 'src/video_id_alias_index.dart'
+    show
+        discoverOfflineAliasIdsForVideo,
+        videoIdAliasIndexProvider;
 export 'src/video_metadata_resolver.dart'
     show VideoMetadataResolver, videoCoverFallbackMapProvider;

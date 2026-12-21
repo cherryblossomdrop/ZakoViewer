@@ -113,24 +113,44 @@ class DetailInfoAndActionsSection extends ConsumerWidget {
     final colorScheme = theme.colorScheme;
 
     final sid = _sessionId;
+    final aliasIndex = ref.watch(videoIdAliasIndexProvider);
+    final expandedIds = aliasIndex.expandAll(
+      [sid, video.id],
+      sourceId: video.sourceId,
+    );
+    final downloadTask = ref.watch(
+      downloadsStoreProvider.select((s) {
+        final offlineIds = discoverOfflineAliasIdsForVideo(
+          video: video,
+          downloadTasks: s.tasks,
+        );
+        return findMatchingDownloadTask(
+          s.tasks,
+          {...expandedIds, ...offlineIds},
+          aliasIndex: aliasIndex,
+          sourceId: video.sourceId,
+        );
+      }),
+    );
     final candidateIds = <String>{
-      if (sid.isNotEmpty) sid,
-      if (video.id.isNotEmpty) video.id,
+      ...expandedIds,
+      if (downloadTask != null && downloadTask.videoId.trim().isNotEmpty)
+        downloadTask.videoId.trim(),
     };
     final existingFav = ref.watch(
-      favoritesStoreProvider.select(
-        (s) => s.items.where((i) => candidateIds.contains(i.videoId)).firstOrNull,
-      ),
+      favoritesStoreProvider.select((s) {
+        final favOfflineIds = discoverOfflineAliasIdsForVideo(
+          video: video,
+          favorites: s.items,
+        );
+        final favIds = {...candidateIds, ...favOfflineIds};
+        return s.items.where((i) => favIds.contains(i.videoId.trim())).firstOrNull;
+      }),
     );
     final isFavorited = existingFav != null;
-    final downloadTask = ref.watch(
-      downloadsStoreProvider.select(
-        (s) => findMatchingDownloadTask(s.tasks, candidateIds),
-      ),
-    );
     final isInWatchLater = ref.watch(
       watchLaterStoreProvider.select(
-        (list) => list.any((v) => candidateIds.contains(v.id)),
+        (list) => list.any((v) => candidateIds.contains(v.id.trim())),
       ),
     );
 

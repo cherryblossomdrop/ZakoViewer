@@ -66,6 +66,7 @@ class _FakePlayerKernel implements PlayerKernel {
     String uriOrPath, {
     Map<String, String> headers = const {},
     bool autoPlay = true,
+    Duration? initialPosition,
   }) async {
     openedUris.add(uriOrPath);
     openedHeaders.add(headers);

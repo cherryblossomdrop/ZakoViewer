@@ -64,6 +64,7 @@ class _FakeDiagnosticKernel implements PlayerKernel, PlayerKernelDiagnostics {
     String uriOrPath, {
     Map<String, String> headers = const {},
     bool autoPlay = true,
+    Duration? initialPosition,
   }) async {}
   @override
   Future<void> play() async => _playing.add(true);

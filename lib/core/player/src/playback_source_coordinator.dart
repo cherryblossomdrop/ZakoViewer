@@ -86,6 +86,7 @@ class PlaybackSourceCoordinator {
     this.streamResolver,
     this.readStreamResolver,
     this.readDefaultStreamHeaders,
+    this.resolveEquivalentVideoIds,
     this.onCandidateCountObserved,
     this.onCandidateNamesObserved,
     this.onLog,
@@ -100,6 +101,8 @@ class PlaybackSourceCoordinator {
   final StreamLineResolver? streamResolver;
   final StreamLineResolver? Function(String sourceId)? readStreamResolver;
   final Map<String, String> Function(String sourceId)? readDefaultStreamHeaders;
+  final Set<String> Function(Iterable<String> ids, {String sourceId})?
+      resolveEquivalentVideoIds;
   final void Function(int count)? onCandidateCountObserved;
   final void Function(String sourceId, List<String> names)? onCandidateNamesObserved;
   final void Function(ZakoLogLevel level, String tag, String message)? onLog;
@@ -141,6 +144,20 @@ class PlaybackSourceCoordinator {
     if (!forceOnline) {
       final completedIndex = _readCompletedDownloads();
       final canonicalId = video?.id.trim() ?? '';
+      final resolvedSourceId = video?.sourceId.trim() ?? '';
+      final baseIds = <String>{
+        if (videoId.trim().isNotEmpty) videoId.trim(),
+        if (canonicalId.isNotEmpty) canonicalId,
+      };
+      final equivalentIds = <String>{
+        ...baseIds,
+        ...?resolveEquivalentVideoIds?.call(baseIds, sourceId: resolvedSourceId),
+        if (video != null)
+          ...discoverOfflineAliasIdsForVideo(
+            video: video,
+            downloadTasks: completedIndex.byVideoId.values,
+          ),
+      };
       final candidates = <String>{
         if (localPath.trim().isNotEmpty) localPath.trim(),
         if ((completedIndex[videoId]?.savePath.trim() ?? '').isNotEmpty)
@@ -149,16 +166,27 @@ class PlaybackSourceCoordinator {
             canonicalId != videoId &&
             (completedIndex[canonicalId]?.savePath.trim() ?? '').isNotEmpty)
           completedIndex[canonicalId]!.savePath.trim(),
+        for (final eqId in equivalentIds)
+          if ((completedIndex[eqId]?.savePath.trim() ?? '').isNotEmpty)
+            completedIndex[eqId]!.savePath.trim(),
       };
       for (final candidate in candidates) {
         if (PlayerSecurityGuard.isSafeLocalFilePath(candidate) && File(candidate).existsSync()) {
-          final aliasMapped = canonicalId.isNotEmpty && canonicalId != videoId &&
+          String? matchedId;
+          for (final eqId in equivalentIds) {
+            if (completedIndex[eqId]?.savePath.trim() == candidate) {
+              matchedId = eqId;
+              break;
+            }
+          }
+          final aliasMapped =
               completedIndex[videoId]?.savePath.trim() != candidate &&
-              completedIndex[canonicalId]?.savePath.trim() == candidate;
+              matchedId != null &&
+              matchedId != videoId;
           onLog?.call(
             ZakoLogLevel.info,
             'PlaybackSource',
-            'hit=local_file: ${formatLogFields({'videoId': videoId, if (aliasMapped) 'aliasMapped': '$videoId->$canonicalId'})}',
+            'hit=local_file: ${formatLogFields({'videoId': videoId, if (aliasMapped) 'aliasMapped': '$videoId->$matchedId'})}',
           );
           return ResolvedPlaybackSource(
             uriOrPath: candidate, isLocalFile: true, selectedNode: null, proxyReason: 'local_file',
@@ -624,6 +652,8 @@ final playbackSourceCoordinatorProvider = Provider<PlaybackSourceCoordinator>((
     readDefaultStreamHeaders: (sourceId) =>
         ref.read(dataSourceRegistryProvider).findById(sourceId)?.defaultStreamHeaders ??
         const {},
+    resolveEquivalentVideoIds: (ids, {String sourceId = ''}) =>
+        ref.read(videoIdAliasIndexProvider).expandAll(ids, sourceId: sourceId),
     onCandidateNamesObserved: (sourceId, names) => ref
         .read(sourceLineCacheProvider.notifier)
         .recordLines(sourceId, names),

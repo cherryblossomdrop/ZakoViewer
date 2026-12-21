@@ -1,6 +1,6 @@
 # CODEBASE_INDEX.md (Symbolic Architecture DSL)
 
-`VERSION=3.1.1+103 | LAST_INDEXED_COMMIT=d9c96b6 | TOTAL_FILES=330 | TOTAL_LOC=108059 | ALL_LIB<=800_TEST<=1000_LOC=TRUE | MODULES_ENCAPSULATED=29/29(100.0%)`
+`VERSION=3.1.0+102 | LAST_INDEXED_COMMIT=a1c7e79 | TOTAL_FILES=330 | TOTAL_LOC=108059 | ALL_LIB<=800_TEST<=1000_LOC=TRUE | MODULES_ENCAPSULATED=29/29(100.0%)`
 `SUBTOTALS: @SEC1_ENTRY_HOST=14/2463 | @SEC2_CORE=94/26686 | @SEC3_DATA_SHARED=85/25436 | @SEC4_FEATURES=72/21470 | @SEC5_TESTS_SCRIPTS=65/32004`
 *(Note: `lib/main.dart` & `lib/app.dart` are listed under `@SEC1 ENTRY_HOST`, giving 253 `lib/` files = 74,170 LOC, 58 `test/` files = 30,252 LOC, 19 host/config/script files = 3,637 LOC; sum = 330 files / 108,059 LOC; pure zero-trust QuickJS-NG plugin host with only removable `assets/plugins/msn_news.js`.)*
 
@@ -15,7 +15,7 @@
   - `features` (0): none
 
 ## @SEC1 ENTRY_HOST
-- `pubspec.yaml` | 97 | Deps[flutter_localizations,flutter_riverpod,go_router,fluent_ui,dynamic_color,flutter_acrylic,window_manager,drift,sqlite3,dio,media_kit,video_player,webview_flutter,webview_windows,archive,pointycastle,html,quickjs_engine]+Assets[assets/plugins/,logo.png] => Version[3.1.1+103]
+- `pubspec.yaml` | 97 | Deps[flutter_localizations,flutter_riverpod,go_router,fluent_ui,dynamic_color,flutter_acrylic,window_manager,drift,sqlite3,dio,media_kit,video_player,webview_flutter,webview_windows,archive,pointycastle,html,quickjs_engine]+Assets[assets/plugins/,logo.png] => Version[3.1.0+102]
 - `analysis_options.yaml` | 49 | FlutterLints+DeadCode/NullCheckRules => Excludes[native_build_dirs]
 - `lib/main.dart` | 144 | main => Init[StorageBridge,DownloadKeepAliveBridge,FileLogSink(v3.1.0+102),GlobalErrorHooks(FlutterError,PlatformDispatcher),ProviderObserver]>>ProviderScope[Overrides]>>ZakoViewerApp
 - `lib/app.dart` | 434 | ZakoViewerApp,_RootBackdropHost => SingleRoot[MaterialApp.router+FluentTheme+zh_CNLocalizations]>>Orthogonal[ThemeMode*AppVisualStyle]>>KeepAliveHandlers+OptInStartupUpdateCheck(2.5s)
@@ -40,7 +40,7 @@
 - `lib/core/config/config_api.dart` | 26 | ConfigModuleFacade => WhitelistExports[AppPreferencesSnapshot+Stores+Provider,isLegacyRegionCdnName,visualStyleProvider,themeModeProvider,AppSettingsState/Notifier,settingsProvider,effectiveHwDecModesProvider,effectivePlayerEnginesProvider,kPlayerEngineOptions,coverBlurEnabledProvider,externalPluginsUnlockedProvider,FullscreenPlayerModeNotifier/Provider,VersionConstants]
 - `lib/core/config/src/app_preferences_store.dart` | 420 | AppPreferencesSnapshot,InMemoryAppPreferencesStore,FileAppPreferencesStore,appPreferencesStoreProvider,isLegacyRegionCdnName,VisualStyleNotifier,ThemeModeNotifier => AtomicJson[./data/config/preferences.json]+PerSourceNodes+NomediaFlag+UpdatePrefs+LegacyIgnore+StyleProviders
 - `lib/core/config/src/app_settings_state.dart` | 537 | AppSettingsState,AppSettingsNotifier[clearCacheAsync],effectiveHwDecModesProvider,effectivePlayerEnginesProvider,settingsProvider,coverBlurEnabledProvider,externalPluginsUnlockedProvider,FullscreenPlayerModeNotifier => StateCommit[PlatformHwDec&EngineNorm,PerSourcePreferredNode,ExternalPluginUnlock,AutoCheckUpdateDefaultOff,IgnoredUpdateVersion,NomediaSync,AwaitableCacheClear]+PrivacySelectors+FullscreenMode
-- `lib/core/config/src/app_version.dart` | 3 | kAppVersionName,kAppBuildNumber,kAppDisplayVersion => VersionConstants[3.1.1+103]
+- `lib/core/config/src/app_version.dart` | 3 | kAppVersionName,kAppBuildNumber,kAppDisplayVersion => VersionConstants[3.1.0+102]
 - `lib/core/cover/cover_api.dart` | 2 | CoverModuleFacade => WhitelistExports[CoverCacheManager,StorageByteFormatter,coverCacheManagerProvider]
 - `lib/core/cover/src/cover_cache_manager.dart` | 469 | CoverCacheManager,StorageByteFormatter => DiskCache[covers/,Sha256Hash>100]+AntiSsrf5Hop+8MiBCap+ImageMagicGuard+SafeRafIO>>SafePurge
 - `lib/core/download/download_api.dart` | 13 | DownloadModuleFacade => WhitelistExports[MultiNodeDownloader,multiNodeDownloaderProvider,InvalidDownloadContentException,kDefaultMinValidMediaBytes,DownloadMigrationHelper,MigrationProgress,ensureNomediaFile,resolveDownloadDirectory,resolveDownloadTargetPath,resolveSafeDownloadFile,resolveHlsTempDirectory]
@@ -307,7 +307,7 @@
 - `test/home_vip_skip_and_filter_bar_test.dart` | 576 | SmartVipExpBinaryProbe+BackwardRestore+429Backoff+ContinueProbe+CancelMidProbe+WaterfallBackfill+SimplifiedFilterBarTests
 - `test/pass1_widgets_test.dart` | 322 | DesktopTitleBar+SeedColor+Blur+Pass1WidgetsTests
 - `test/phase1_final_foundation_test.dart` | 440 | 2x3HotSwitch+FluentColorGuard+EscOverlay+LazySliverTests
-- `test/portable_storage_test.dart` | 232 | Portable./data/+PrefsRestart+LegacyPrefsIgnoreTests[3.1.1+103]
+- `test/portable_storage_test.dart` | 232 | Portable./data/+PrefsRestart+LegacyPrefsIgnoreTests[3.1.0+102]
 - `test/ui_decoupling_architecture_test.dart` | 993 | OrthogonalTokens+GlassOuterShadow+AmbientHaloBackdrop+SettingsHubPillsGateDivider+TopBar8pxLocalizedRedraw+SharedCacheSizeNoFlicker&SyncedClear+TabletScrollOverscroll&30sCooldown+HotSwitchFocusTests
 - `test/v206_regressions_test.dart` | 536 | NeutralFluentGrayscale[AllLayers+GlassPills+MicaDarkParity]+WinDisable+AndroidIcon+CoverBlurPersist+CardWidth+PlayerMoreMenuTests
 - `test/v207_platform_player_cdn_log_test.dart` | 409 | PlatformHwDec+PlayerGestures+DynamicCdn+VersionIsolatedLogTests

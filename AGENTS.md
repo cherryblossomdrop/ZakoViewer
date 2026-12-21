@@ -42,16 +42,18 @@
   - 统一浮层收口：窄屏优先底部抽屉，宽屏优先居中弹窗或鼠标锚点菜单；所有弹窗与抽屉必须通过 Token 强制施加 `maxWidth` 上限防宽屏拉通；网格卡片标题由 Token 锁死 `maxLines` 与 `TextOverflow.ellipsis` 保证多列同行等高。
   - 桌面键鼠体验：根部配置适配桌面端的紧凑可拖拽 `ScrollBehavior`；可交互组件统一配备悬停手型光标，全局支持按 `Esc` 逐层关闭浮层/弹窗或退出多选模式。
 - **全层级无感懒加载与视口预取守卫**：懒加载原则贯穿启动层、业务逻辑/状态层、数据仓储层与 UI 视图层——冷启动仅初始化首屏最小配置，重型服务（数据库、流代理、播放器内核、下载引擎）推迟至首次业务调用按需初始化；Riverpod Provider / Notifier 采用惰性求值、派生索引/过滤结果缓存（Memoization）与 `.select(...)` 细粒度局部监听防无关重算；推荐流、收藏夹目录/视频列表、观看历史分段流、离线下载列表、稍后再看、运行日志、详情页关联推荐与目录树选择器统一采用 Sliver / Builder 按需懒加载构建，并通过 `AppTokens.scrollCacheExtent` 提供充足的视口预渲染缓冲区；未访问的导航分支按需挂载、已访问分支状态保活，确保在绝不耽误应用正常使用的前提下最小化设备运行负载。
-- **通透氛围光晕与零掉帧磨砂卡**：Material 3 下的个人页与设置类页面统一复用 `ZakoAmbientHaloBackdrop`（`RepaintBoundary` + `IgnorePointer`）配合半透明玻璃卡（`surface` 半透明填充 + `1px` 高光描边 + 轻柔阴影）实现透光感；**严禁在滚动列表卡片内套用 `BackdropFilter`**（防 Android 掉帧发热）；Windows Fluent Mica/Acrylic 模式下光晕组件必须透明透传，不得遮挡原生窗口材质。
+- **通透氛围光晕与零掉帧磨砂卡**：Material 3 下的「我的」页及全套设置页统一复用 `ZakoAmbientHaloBackdrop`（`RepaintBoundary` + `IgnorePointer`）配合半透明玻璃卡（`surface` 半透明填充 + `1px` 高光描边 + 轻柔阴影）实现透光感；**严禁在滚动列表卡片内套用昂贵的 `BackdropFilter`**（防 Android 掉帧发热）；Windows Fluent Mica/Acrylic 模式下光晕组件必须透明透传，不得遮挡原生窗口透明材质。
+- **平板/桌面侧栏与竖屏底栏视觉统一**：Material 3 模式下，宽屏/平板侧栏（`ZakoAdaptiveSideNav`）必须与竖屏底栏（`ZakoAdaptiveBottomNav`）使用同一套柔和微着色导航表面 Token 与 `1px` 低对比分割线，消除横屏下“纯白侧栏 ↔ 氛围光晕页”硬切色差且保证切 Tab 零跳色；Fluent Mica/Acrylic 模式继续维持透明 Layer 0 侧栏与 Layer 1 圆角内容框架。
 - **视觉一致性与排版节奏**：
   - 个人页与设置页统一采用纯净同粗细线框图标（无彩色图标底块，严禁实心重图标与极细线框混排）；
   - 卡片内分割线统一左缩进对齐标题文字起点（约 `52–56dp`），不横穿左侧图标列；
-  - 单行设置项保证舒展最小高度（`56–58dp`），双行汇总页统一双行节奏并精简副标题长度，严防配合右侧状态胶囊时折成三行；
-  - 品牌头像/图标在磨砂光晕背景下优先采用正圆裁切（`ClipOval`）+ 半透明玻璃外环 + 同色系柔和微光投影，避免生硬灰影与贴纸割裂感；
-  - 「我的」页聚焦个人片库概览、当前源状态与高频工具，「设置」页承载完整配置，严禁两页平铺重复设置项；同组控件紧凑间距、同级按钮/菜单字数对齐与删除操作二次确认保持刚性生效。
-- **状态管理与防闪烁红线**：
-  - **严禁在 `build()` 中现建异步 `Future`**（如在 `FutureBuilder` 里直接调用磁盘缓存扫描）；磁盘/异步指标必须缓存在 State 或共享 Riverpod Notifier 中，仅在初始化或显式变更后受控刷新，且刷新期间保留旧值展示，杜绝滚动时胶囊闪烁与重复扫盘；
-  - **滚动驱动的顶栏样式必须局部隔离重绘**：使用防抖阈值（如 `pixels > 8.0`）配合 `ValueNotifier<bool>` + `ValueListenableBuilder` 仅刷新顶栏背景，**严禁**在滚动监听中对整页触发 `setState()`。
+  - 单行设置项保证舒展最小高度（`56–58dp`），设置总览页保持统一双行节奏并控制副标题长度，严防配合右侧状态胶囊时折成三行；
+  - 品牌头像/图标在磨砂光晕背景下优先采用正圆裁切（`ClipOval`）+ 半透明玻璃外环 + 主题微光投影，避免生硬灰影与贴纸割裂感；
+  - 「我的」页聚焦个人片库概览、当前源状态与高频工具，「设置」页承载完整配置，严禁两页平铺重复设置项；同组控件紧凑间距、同级按钮/菜单字数对齐、所有删除操作必须二次确认、所有颜色/圆角/图标走全局 Design Tokens（零硬编码）保持刚性生效。
+- **状态管理、渲染防闪烁与大屏交互红线**：
+  - **严禁在 `build()` 中现建异步 `Future`**（禁止在 `FutureBuilder` 里直接触发磁盘缓存扫描等 I/O）；缓存体积等异步指标必须收敛至 `keepAlive` / 非 `autoDispose` 的共享 Notifier/Provider 或受控 State，仅在初始化、显式变更后或超过冷却期的后台恢复时刷新，且**刷新期间严禁清空既有有效值**（绝不因 `AsyncLoading` / `waiting` 态将胶囊置空），确保在平板弹性回弹与频繁触控滚动下零重扫、零闪烁；
+  - **滚动驱动的顶栏样式必须局部隔离重绘**：使用防抖阈值（如 `pixels > 8.0`）配合 `ValueNotifier<bool>` + `ValueListenableBuilder` 仅局部刷新顶栏，**严禁**在滚动监听中触发整页 `setState()`；
+  - **全屏播放退出方向治理**：必须区分平板大屏（`shortestSide >= 600dp`）与手机；平板退出全屏播放**绝不**强制切回竖屏，直接解锁为自由旋转（`[]`）；手机若因全屏锁横屏退出时临时恢复竖屏，必须在短暂过渡（`300–500ms`，带 `mounted` 与并发代数保护）后自动解锁回 `[]`，严禁将 Activity 永久锁死在 `portraitUp`；详情页退出与无详情直退（`player_exit_no_detail`）两条路径必须行为一致。
 
 ---
 
@@ -96,7 +98,7 @@
 - **`libmpv` 与 `LocalStreamProxy` 严格 HTTP 语义**：严禁对 VOD HLS 或回环代理启用 `reconnect_at_eof=1`；本地代理响应的 `Content-Length` 必须严格等于实际输出字节（含 TS `0x47` 脏头剥离后），未知长度走 chunked；面对 `Range: bytes=start-` 且 `start >= totalLength` 必须返回标准 `416 Range Not Satisfiable`，严禁忽略 `Range` 从字节 `0` 回吐 `200 OK`。
 - **起播续播与历史防倒洗**：续播位置优先通过底层原生参数透传（`libmpv` `start` 属性且无续播时重置 `'none'`；ExoPlayer `initialize()` 后先 `seekTo` 再 `play`）并配合首帧/就绪后落地校验与有界重试；起播自动打点、起播失败或初始续播尚未落地前的退出（`0` / `< 3s`）**严禁**覆盖数据库中已有的非零 `lastPositionMs`（仅显式手动拖动或重播允许重置）。
 - **双向别名 ID 对齐**：同 `sourceId` 下必须维护 `aliasId <-> canonicalId` 双向等价映射，打通本地下载命中、收藏识别与观看历史去重合并，同时保持各类资源的删除操作严格隔离。
-- **平台能力诚实与可观测性**：严禁保留未接线的占位设置项（Windows 自动隐藏/归一为 `libmpv`；Android 真正接入 Media3 ExoPlayer 并通过仅放行 `127.0.0.1`/`localhost` 的 `network_security_config.xml` 复用 `LocalStreamProxy`，外网维持禁用明文）；关键诊断日志必须准确反映真实运行态（如 `engine=libmpv|system_exoplayer`、`probe=segment|manifest`）。
+- **平台能力诚实与可观测性**：严禁保留未接线的占位设置项（Windows 自动隐藏/归一为 `libmpv`；Android 真正接入 Media3 ExoPlayer（`video_player`）并通过仅放行 `127.0.0.1`/`localhost` 的 `network_security_config.xml` 复用 `LocalStreamProxy`，外网严格维持禁用明文）；关键诊断日志必须准确反映真实运行态（如 `engine=libmpv|system_exoplayer`、`probe=segment|manifest`）。
 
 ---
 
@@ -112,7 +114,7 @@
 - **双端编译与产物目录汇报**：每次完成代码修改与编译后，必须同步编译 **Windows** 与 **Android** 双平台产物并统一收口至 `dist/` 目录，在最终回复中明确告知产物目录及完整文件路径。
 - **每窗门禁全绿自动本地存档**：每轮任务在全部四道门禁（`dart scripts/check_imports.dart --check-loc --progress`、`flutter analyze`、`flutter test`、`powershell -NoProfile -ExecutionPolicy Bypass -File scripts/index_delta.ps1 -Verify`）通过并核对 `git status --short` 无多余临时文件后，必须自动执行一次语义清晰的本地 `git commit` 存档；未经用户明确指令，严禁执行 `git push` 或创建发版 Tag。
 - **架构门禁自动强校验**：`scripts/check_imports.dart`（伴生 `scripts/check_imports_arch.dart`）除检查 29/29 `*_api.dart` 封口、`show` 白名单与禁跨 `src/` 外，已升级硬拦截模块级 Tarjan 0 循环依赖、层级方向与 `core -> data` 棘轮锁、`features`/`shared` 底层库（`dio`/`drift`/`sqlite3`/`media_kit*`/`dart:io`/`Platform.`）渗漏、全仓历史禁词扫描（`forbidden_terms`）、全仓门面 0 死导出，以及分层 LOC 门禁（`lib/` >600 软提醒 / >800 硬阻断，`test/` >1000 硬阻断）。
-- **发版与安全卫生**：大幅重构或架构级变更递增主/次版本号（纯文档改动不递增版本号）；发版前必须校验 `dist/SHA256SUMS.txt` 与全部静态/测试/索引门禁（确认 `forbidden_terms = 0`）；未完成本阶段验收并获得用户明确确认前，严禁自动执行 `git push` 或创建发版 Tag；严禁提交任何敏感凭证（`keystore.properties`、`*.jks`、`*.keystore`、`local.properties`）与 `dist/` 构建产物，且公仓文档、Commit、Tag 与 Release Notes 严禁出现任何私有插件名或第三方视频站名。
+- **发版与安全卫生**：大幅重构或架构级变更递增主/次版本号（纯文档改动不递增版本号）；发版前必须跑通五道硬门禁（`dart scripts/check_imports.dart --check-loc --progress`、`flutter analyze`、`flutter test`、`scripts/index_delta.ps1 -Verify` 与真 QuickJS-NG DLL 集成测试），并校验 `dist/SHA256SUMS.txt` 与当前代码提交完全匹配（且确认 `forbidden_terms = 0`）后方可打标发布；未完成本阶段验收并获得用户明确确认前，严禁自动执行 `git push` 或创建发版 Tag；严禁提交任何敏感凭证（`keystore.properties`、`*.jks`、`*.keystore`、`local.properties`）与 `dist/` 构建产物，且公仓文档、Commit、Tag 与 Release Notes 严禁出现任何私有插件名或第三方视频站名。
 
 ### 测试防卡死铁律
 
@@ -126,7 +128,7 @@
 1. `docs/PLUGIN_SDK.md` 是 ZakoViewer JS 插件契约的唯一权威文档（SSOT）。
 2. 每次修改 `lib/core/js_engine/`、`lib/data/source/src/plugin/`、`home_feed_filter_helper.dart`（筛选参数映射）、人机验证透传或下游出口守卫时，必须主动判断是否影响插件契约（Manifest 字段、权限、`host.*` API 签名与配额、出口阀门上限、熔断边界、导出函数或回传/查询参数）。
 3. 只要任一变更影响插件契约，必须在同一次提交中同步更新 `docs/PLUGIN_SDK.md` 并递增顶部 `契约版本` 与 `最后更新日期`，严禁代码改完而文档滞后。
-4. **原生原语下沉与版本门禁（`v3.1.0-sdk.1`）**：保持 `apiVersion: 1` 向后兼容，通用高频能力下沉至宿主受控原语（`host.codec` / `host.hls` / 扩展 `host.crypto`）与宿主侧 Master M3U8 自动接管，通过可选 `minHostVersion`（`HOST_VERSION_TOO_LOW`）在安装/更新期拦截版本不匹配的插件。
+4. **原生原语下沉与版本门禁（`v3.1.0-sdk.1`）**：保持 `apiVersion: 1` 向后兼容，通用高频能力下沉至宿主受控原语（`host.codec` / `host.hls` / 扩展 `host.crypto`）与宿主侧 Master M3U8 自动解析/体积估算接管，通过可选 `minHostVersion`（`HOST_VERSION_TOO_LOW`）在安装/更新期拦截不兼容插件。
 
 ---
 

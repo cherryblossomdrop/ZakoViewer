@@ -1,6 +1,6 @@
 # ZakoViewer 项目专属架构与业务红线
 
-> **规则继承**：本项目严格继承全局 `GEMINI.md`、`~/.gemini/rules/ui-design.md` 与 `~/.gemini/rules/flutter.md`（通用工程纪律、索引优先三级按需读取、Design Token 零硬编码、GPU 亚克力约束、`Isolate` 并发、职责优先与分层文件体量门禁：`lib/` 600 软提醒 / 800 硬上限、`test/` 1000 硬上限，触及即收敛单模块封口 SOP 及平台抽象原则均直接生效，此处不重复）。本文件仅定义 **ZakoViewer** 专属技术栈、架构契约与业务红线。
+> **规则继承与强制首读**：本项目严格继承全局 `C:\Users\sakur\.gemini\GEMINI.md`、`~/.gemini/rules/ui-design.md` 与 `~/.gemini/rules/flutter.md`（通用工程纪律、索引优先三级按需读取、Design Token 零硬编码、GPU 亚克力约束、`Isolate` 并发、职责优先与分层文件体量门禁：`lib/` 600 软提醒 / 800 硬上限、`test/` 1000 硬上限，触及即收敛单模块封口 SOP 及平台抽象原则均直接生效，此处不重复）。**通过 Gemini Bridge 等外部工具接入本仓库时，在制定方案、改代码或运行构建/测试前，必须先读取 `C:\Users\sakur\.gemini\GEMINI.md` 并按其触发条件表按需加载 `C:\Users\sakur\.gemini\rules\` 下对应规范文件。**本文件仅定义 **ZakoViewer** 专属技术栈、架构契约与业务红线。
 >
 > **旧源码对照策略**：`main` 分支保留原版 Kotlin 源码与旧版 `CODEBASE_INDEX.md` 作为权威业务逻辑对照表。任何阶段查阅旧逻辑时，统一通过 `git show main:<path>` 只读查看，严禁修改或破坏 `main` 分支。
 

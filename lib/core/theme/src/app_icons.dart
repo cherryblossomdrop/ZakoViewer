@@ -38,6 +38,7 @@ class AppIconSet {
     required this.gridView,
     required this.listView,
     required this.copy,
+    required this.paste,
     required this.play,
     required this.pause,
     required this.playOverlay,
@@ -129,6 +130,7 @@ class AppIconSet {
   final IconData gridView;
   final IconData listView;
   final IconData copy;
+  final IconData paste;
   final IconData play;
   final IconData pause;
   final IconData playOverlay;
@@ -237,6 +239,7 @@ abstract final class AppIcons {
     gridView: Icons.grid_view_rounded,
     listView: Icons.view_agenda_outlined,
     copy: Icons.content_copy_rounded,
+    paste: Icons.content_paste_outlined,
     play: Icons.play_arrow_rounded,
     pause: Icons.pause_rounded,
     playOverlay: Icons.play_circle_fill_rounded,
@@ -329,6 +332,7 @@ abstract final class AppIcons {
     gridView: fluent_ui.FluentIcons.grid_view_medium,
     listView: fluent_ui.FluentIcons.bulleted_list,
     copy: fluent_ui.FluentIcons.copy,
+    paste: fluent_ui.FluentIcons.paste,
     play: fluent_ui.FluentIcons.play,
     pause: fluent_ui.FluentIcons.pause,
     playOverlay: fluent_ui.FluentIcons.play_solid,

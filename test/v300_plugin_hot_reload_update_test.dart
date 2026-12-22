@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zako_viewer/core/cdn/cdn_api.dart';
@@ -538,5 +538,269 @@ void main() {
         expect(resolved?.url, 'https://api.example.com/v2.m3u8');
       },
     );
+  });
+
+  group('5. Clipboard Import Pipeline & Temp .js Cleanup', () {
+    List<File> listJsFiles(Directory dir) {
+      if (!dir.existsSync()) return const [];
+      return dir
+          .listSync()
+          .whereType<File>()
+          .where((f) => f.path.endsWith('.js'))
+          .toList();
+    }
+
+    Future<String> createValidPluginSource({
+      String id = 'clip.video',
+      String version = '1.0.0',
+      String? minHostVersion,
+      String body = 'globalThis.plugin = {};',
+    }) async {
+      final manifest = <String, Object?>{
+        'id': id,
+        'name': 'Clipboard Test',
+        'version': version,
+        'author': 'tester',
+        'description': 'Clipboard import test plugin',
+        'contentType': 'video',
+        'apiVersion': 1,
+        'allowedDomains': ['api.example.com'],
+        'permissions': ['network'],
+        'minHostVersion': ?minHostVersion,
+      };
+      return '/* @zako-manifest ${jsonEncode(manifest)} */\n$body\n';
+    }
+
+    test('empty, null, and whitespace clipboard reject without creating temp file', () async {
+      final tempDir = Directory.systemTemp.createTempSync('zako_clip_empty_');
+      addTearDown(() => tempDir.deleteSync(recursive: true));
+      final clipDir = Directory('${tempDir.path}/clip');
+      final container = _createTestContainer(
+        tempDir: tempDir,
+        executorFactory: () => _FakeExecutor(
+          id: 1,
+          onInvoke: (_, _, _) async => '[]',
+        ),
+      );
+      final manager = container.read(jsPluginManagerProvider.notifier);
+      await manager.ensureInitialized();
+
+      for (final sample in <String?>[null, '', '  \n\t  ']) {
+        var callbackCalled = false;
+        await expectLater(
+          manager.runWithClipboardPluginFile<void>(
+            (_) async => callbackCalled = true,
+            readClipboard: () async => sample,
+            tempDirOverride: clipDir.path,
+          ),
+          throwsA(
+            isA<JsSecurityViolationException>()
+                .having((e) => e.code, 'code', 'CLIPBOARD_EMPTY')
+                .having((e) => e.message, 'message', '剪贴板中没有可导入的文本内容'),
+          ),
+        );
+        expect(callbackCalled, isFalse);
+        expect(listJsFiles(clipDir), isEmpty);
+        expect(clipDir.existsSync(), isFalse);
+      }
+    });
+
+    test('PlatformException and generic errors from clipboard degrade cleanly without temp file', () async {
+      final tempDir = Directory.systemTemp.createTempSync('zako_clip_err_');
+      addTearDown(() => tempDir.deleteSync(recursive: true));
+      final clipDir = Directory('${tempDir.path}/clip');
+      final container = _createTestContainer(
+        tempDir: tempDir,
+        executorFactory: () => _FakeExecutor(
+          id: 1,
+          onInvoke: (_, _, _) async => '[]',
+        ),
+      );
+      final manager = container.read(jsPluginManagerProvider.notifier);
+      await manager.ensureInitialized();
+
+      for (final err in <Object>[
+        PlatformException(code: 'CLIP_ERR', message: 'denied'),
+        StateError('unexpected clipboard failure'),
+      ]) {
+        await expectLater(
+          manager.runWithClipboardPluginFile<void>(
+            (_) async => fail('should not create temp file'),
+            readClipboard: () async => throw err,
+            tempDirOverride: clipDir.path,
+          ),
+          throwsA(
+            isA<JsSecurityViolationException>().having(
+              (e) => e.code,
+              'code',
+              'CLIPBOARD_READ_FAILED',
+            ),
+          ),
+        );
+        expect(clipDir.existsSync(), isFalse);
+      }
+    });
+
+    test('oversized ASCII and multi-byte UTF-8 clipboard text reject before disk write', () async {
+      final tempDir = Directory.systemTemp.createTempSync('zako_clip_big_');
+      addTearDown(() => tempDir.deleteSync(recursive: true));
+      final clipDir = Directory('${tempDir.path}/clip');
+      final container = _createTestContainer(
+        tempDir: tempDir,
+        executorFactory: () => _FakeExecutor(
+          id: 1,
+          onInvoke: (_, _, _) async => '[]',
+        ),
+      );
+      final manager = container.read(jsPluginManagerProvider.notifier);
+      await manager.ensureInitialized();
+      final maxBytes = const JsSandboxPolicy().maxSourceBytes;
+
+      // ASCII text strictly larger than maxBytes.
+      final bigAscii = 'a' * (maxBytes + 1);
+      // Multi-byte UTF-8 text where code-unit length < maxBytes, but UTF-8 bytes > maxBytes.
+      final bigUtf8 = '汉' * ((maxBytes ~/ 3) + 10);
+      expect(bigUtf8.length, lessThanOrEqualTo(maxBytes));
+      expect(utf8.encode(bigUtf8).length, greaterThan(maxBytes));
+
+      for (final sample in [bigAscii, bigUtf8]) {
+        await expectLater(
+          manager.runWithClipboardPluginFile<void>(
+            (_) async => fail('should reject oversized payload before write'),
+            readClipboard: () async => sample,
+            tempDirOverride: clipDir.path,
+          ),
+          throwsA(
+            isA<JsSecurityViolationException>().having(
+              (e) => e.code,
+              'code',
+              'PLUGIN_TOO_LARGE',
+            ),
+          ),
+        );
+        expect(clipDir.existsSync(), isFalse);
+      }
+    });
+
+    test('valid plugin JS writes temp .js, passes local import & commit, and deletes temp file', () async {
+      final tempDir = Directory.systemTemp.createTempSync('zako_clip_ok_');
+      addTearDown(() => tempDir.deleteSync(recursive: true));
+      final clipDir = Directory('${tempDir.path}/clip');
+      final container = _createTestContainer(
+        tempDir: tempDir,
+        executorFactory: () => _FakeExecutor(
+          id: 1,
+          onInvoke: (_, method, _) async {
+            if (method == '__zakoInspectExports') {
+              return jsonEncode(const [
+                'getRecommend',
+                'getVideoLists',
+                'getVideoDetail',
+                'searchVideos',
+              ]);
+            }
+            return '[]';
+          },
+        ),
+      );
+      final manager = container.read(jsPluginManagerProvider.notifier);
+      await manager.ensureInitialized();
+      final source = await createValidPluginSource(id: 'clip.install');
+
+      String? capturedPath;
+      String? capturedContent;
+      await manager.runWithClipboardPluginFile<void>(
+        (tempPath) async {
+          capturedPath = tempPath;
+          expect(tempPath.endsWith('.js'), isTrue);
+          expect(tempPath, contains('zako_clipboard_import_'));
+          capturedContent = await File(tempPath).readAsString(encoding: utf8);
+          final preview = await manager.prepareInstallFromFile(tempPath);
+          await manager.commitInstall(preview);
+        },
+        readClipboard: () async => source,
+        tempDirOverride: clipDir.path,
+      );
+
+      expect(capturedContent, source);
+      expect(File(capturedPath!).existsSync(), isFalse);
+      expect(listJsFiles(clipDir), isEmpty);
+      expect(container.read(jsPluginManagerProvider).findById('clip.install'), isNotNull);
+    });
+
+    test('user cancel, static audit block, and minHostVersion block all delete temp .js in finally', () async {
+      final tempDir = Directory.systemTemp.createTempSync('zako_clip_cleanup_');
+      addTearDown(() => tempDir.deleteSync(recursive: true));
+      final clipDir = Directory('${tempDir.path}/clip');
+      final container = _createTestContainer(
+        tempDir: tempDir,
+        executorFactory: () => _FakeExecutor(
+          id: 1,
+          onInvoke: (_, _, _) async => '[]',
+        ),
+      );
+      final manager = container.read(jsPluginManagerProvider.notifier);
+      await manager.ensureInitialized();
+
+      // 1) User cancel after preview.
+      final validSource = await createValidPluginSource(id: 'clip.cancel');
+      String? cancelTempPath;
+      await manager.runWithClipboardPluginFile<void>(
+        (tempPath) async {
+          cancelTempPath = tempPath;
+          final preview = await manager.prepareInstallFromFile(tempPath);
+          expect(preview.manifest.id, 'clip.cancel');
+        },
+        readClipboard: () async => validSource,
+        tempDirOverride: clipDir.path,
+      );
+      expect(File(cancelTempPath!).existsSync(), isFalse);
+      expect(container.read(jsPluginManagerProvider).findById('clip.cancel'), isNull);
+
+      // 2) Static audit block (forbidden eval).
+      final evilSource = await createValidPluginSource(
+        id: 'clip.evil',
+        body: 'globalThis.plugin = { run() { return eval("1"); } };',
+      );
+      String? evilTempPath;
+      await expectLater(
+        manager.runWithClipboardPluginFile<void>(
+          (tempPath) async {
+            evilTempPath = tempPath;
+            await manager.prepareInstallFromFile(tempPath);
+          },
+          readClipboard: () async => evilSource,
+          tempDirOverride: clipDir.path,
+        ),
+        throwsA(isA<JsSecurityViolationException>()),
+      );
+      expect(File(evilTempPath!).existsSync(), isFalse);
+
+      // 3) minHostVersion incompatible.
+      final futureSource = await createValidPluginSource(
+        id: 'clip.future',
+        minHostVersion: '99.0.0',
+      );
+      String? futureTempPath;
+      await expectLater(
+        manager.runWithClipboardPluginFile<void>(
+          (tempPath) async {
+            futureTempPath = tempPath;
+            await manager.prepareInstallFromFile(tempPath);
+          },
+          readClipboard: () async => futureSource,
+          tempDirOverride: clipDir.path,
+        ),
+        throwsA(
+          isA<JsSecurityViolationException>().having(
+            (e) => e.code,
+            'code',
+            'HOST_VERSION_TOO_LOW',
+          ),
+        ),
+      );
+      expect(File(futureTempPath!).existsSync(), isFalse);
+      expect(listJsFiles(clipDir), isEmpty);
+    });
   });
 }

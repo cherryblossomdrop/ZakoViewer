@@ -65,6 +65,19 @@ class _DataSourceSettingsPageState
     }
   }
 
+  Future<void> _prepareAndReviewLocalPluginFile(String filePath) async {
+    final manager = ref.read(jsPluginManagerProvider.notifier);
+    try {
+      final preview = await manager.prepareInstallFromFile(filePath);
+      if (!mounted) return;
+      await _reviewAndCommitPreview(preview);
+    } catch (e) {
+      if (mounted) {
+        ZakoToast.show(context, '插件预检失败：${_formatPluginError(e)}');
+      }
+    }
+  }
+
   Future<void> _importLocalPlugin() async {
     final pluginsDir = ref.read(storagePathsProvider).pluginsDir;
     final pickedPath = await showZakoFileBrowserDialog(
@@ -76,15 +89,19 @@ class _DataSourceSettingsPageState
     );
     if (pickedPath == null || !mounted) return;
 
-    await _runPluginTask(() async {
+    await _runPluginTask(() => _prepareAndReviewLocalPluginFile(pickedPath));
+  }
+
+  Future<void> _importFromClipboard() {
+    return _runPluginTask(() async {
       final manager = ref.read(jsPluginManagerProvider.notifier);
       try {
-        final preview = await manager.prepareInstallFromFile(pickedPath);
-        if (!mounted) return;
-        await _reviewAndCommitPreview(preview);
+        await manager.runWithClipboardPluginFile(
+          _prepareAndReviewLocalPluginFile,
+        );
       } catch (e) {
         if (mounted) {
-          ZakoToast.show(context, '插件预检失败：${_formatPluginError(e)}');
+          ZakoToast.show(context, _formatPluginError(e));
         }
       }
     });
@@ -153,6 +170,8 @@ class _DataSourceSettingsPageState
     switch (method) {
       case PluginInstallMethod.local:
         await _importLocalPlugin();
+      case PluginInstallMethod.clipboard:
+        await _importFromClipboard();
       case PluginInstallMethod.url:
         await _installFromUrl();
     }

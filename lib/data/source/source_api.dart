@@ -16,6 +16,7 @@ export 'src/plugin/js_plugin_manager.dart'
     show
         JsPluginManager,
         jsPluginBundledAssetLoaderProvider,
+        jsPluginClipboardTextReaderProvider,
         jsPluginExecutorFactoryProvider,
         jsPluginKvStoreProvider,
         jsPluginManagerProvider,

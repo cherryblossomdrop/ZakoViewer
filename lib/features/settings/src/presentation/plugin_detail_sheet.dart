@@ -13,7 +13,7 @@ import 'plugin_management_cards.dart';
 enum PluginDetailAction { reload, uninstall }
 
 /// Install method returned from [showPluginInstallMenuSheet].
-enum PluginInstallMethod { local, url }
+enum PluginInstallMethod { local, clipboard, url }
 
 /// Opens an adaptive overlay displaying technical details and maintenance
 /// actions (`重载插件` / `卸载插件`) for an installed [record].
@@ -32,7 +32,8 @@ Future<PluginDetailAction?> showPluginDetailSheet({
 }
 
 /// Opens a compact adaptive overlay offering equal-length install choices:
-/// `本地导入` (normal) and `链接安装` (danger warning for remote code risk).
+/// `本地导入` (normal), `剪贴板导入` (normal), and `链接安装` (danger warning
+/// for remote code risk).
 Future<PluginInstallMethod?> showPluginInstallMenuSheet({
   required BuildContext context,
 }) {
@@ -291,7 +292,7 @@ class _PluginInstallMenuContent extends StatelessWidget {
 
     return SafeArea(
       top: false,
-      child: Padding(
+      child: SingleChildScrollView(
         padding: EdgeInsets.all(tokens.lg),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -331,6 +332,17 @@ class _PluginInstallMenuContent extends StatelessWidget {
               subtitle: '从本地设备选择 .js 插件脚本文件',
               borderColor: tokens.borderColor,
               onTap: () => Navigator.of(context).pop(PluginInstallMethod.local),
+            ),
+            SizedBox(height: tokens.sm),
+            _InstallOptionTile(
+              icon: icons.paste,
+              iconColor: colorScheme.primary,
+              title: '剪贴板导入',
+              titleColor: colorScheme.onSurface,
+              subtitle: '从剪贴板粘贴 .js 插件源码并执行安全体检',
+              borderColor: tokens.borderColor,
+              onTap: () =>
+                  Navigator.of(context).pop(PluginInstallMethod.clipboard),
             ),
             SizedBox(height: tokens.sm),
             _InstallOptionTile(

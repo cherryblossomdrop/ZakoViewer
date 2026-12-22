@@ -189,6 +189,7 @@ void main() {
       expect(find.byTooltip('安装插件'), findsNothing);
       expect(find.text('外部插件安装'), findsNothing);
       expect(find.text('本地导入'), findsNothing);
+      expect(find.text('剪贴板导入'), findsNothing);
       expect(find.text('链接安装'), findsNothing);
 
       // Opening the detail overlay reveals technical metadata & maintenance actions.
@@ -289,6 +290,7 @@ void main() {
       );
       final store2 = FileAppPreferencesStore(configDir: paths.configDir);
       await tester.runAsync(store2.load);
+      var clipboardReads = 0;
       final container2 = ProviderContainer(
         overrides: [
           windowBridgeProvider.overrideWithValue(NoopWindowBridge()),
@@ -298,6 +300,10 @@ void main() {
           jsPluginBundledAssetLoaderProvider.overrideWithValue(
             (_) async => msnBytes,
           ),
+          jsPluginClipboardTextReaderProvider.overrideWithValue(() async {
+            clipboardReads++;
+            return null;
+          }),
         ],
       );
       addTearDown(container2.dispose);
@@ -315,13 +321,18 @@ void main() {
       expect(find.text('外部插件安装'), findsNothing);
       expect(find.text('卸载插件'), findsNothing);
       expect(find.byTooltip('安装插件'), findsOneWidget);
+      expect(clipboardReads, 0);
 
       final pageContext = tester.element(find.byType(DataSourceSettingsPage));
       final dangerColor = AppTokens.of(pageContext).dangerColor;
 
       await tester.tap(find.byTooltip('安装插件'));
       await _pumpFrames(tester);
+      expect(clipboardReads, 0);
       expect(find.text('本地导入'), findsOneWidget);
+      expect(find.text('剪贴板导入'), findsOneWidget);
+      expect(find.text('从剪贴板粘贴 .js 插件源码并执行安全体检'), findsOneWidget);
+      expect(find.byIcon(AppIcons.of(pageContext).paste), findsOneWidget);
       expect(find.text('链接安装'), findsOneWidget);
 
       final urlTitle = tester.widget<Text>(find.text('链接安装'));
@@ -330,8 +341,21 @@ void main() {
       );
       expect(urlTitle.style?.color, dangerColor);
       expect(urlIcon.color, dangerColor);
-      await tester.tap(find.byTooltip('关闭'));
+
+      // Landscape 844x390 renders the 3-option install menu without overflow.
+      tester.view.physicalSize = const Size(844, 390);
       await _pumpFrames(tester);
+      expect(tester.takeException(), isNull);
+      tester.view.physicalSize = const Size(520, 960);
+      await _pumpFrames(tester);
+
+      // Clipboard is read only on explicit tap.
+      await tester.tap(find.text('剪贴板导入'));
+      await _pumpUntil(tester, () => clipboardReads == 1);
+      await _pumpFrames(tester);
+      expect(clipboardReads, 1);
+      expect(find.text('剪贴板中没有可导入的文本内容'), findsOneWidget);
+      ZakoToast.dismiss();
 
       await tester.tap(find.byTooltip('插件详情'));
       await _pumpFrames(tester);

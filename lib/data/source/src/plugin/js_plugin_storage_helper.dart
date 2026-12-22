@@ -25,6 +25,96 @@ Future<Uint8List?> defaultBundledPluginAssetLoader(String assetPath) async {
   }
 }
 
+/// Callback reading plain text from the system clipboard (overridable in tests).
+typedef PluginClipboardTextReader = Future<String?> Function();
+
+/// Default reader invoking `Clipboard.getData` only on explicit user action.
+Future<String?> defaultPluginClipboardTextReader() async {
+  final data = await Clipboard.getData(Clipboard.kTextPlain);
+  return data?.text;
+}
+
+int _clipboardTempSeq = 0;
+
+/// Deletes a temporary plugin script silently, ignoring missing-file errors.
+Future<void> deleteTempPluginFileSilently(String filePath) async {
+  final trimmed = filePath.trim();
+  if (trimmed.isEmpty) return;
+  try {
+    final file = File(trimmed);
+    if (await file.exists()) {
+      await file.delete();
+    }
+  } on FileSystemException {
+    // Already removed or inaccessible; ignore during best-effort cleanup.
+  }
+}
+
+/// Reads plain text from [readClipboard], validates non-empty & UTF-8 byte cap,
+/// writes a unique temporary `.js` file, invokes [onTempFileReady], and always
+/// deletes the temporary file in `finally`.
+Future<T> runWithClipboardPluginTempFile<T>({
+  required PluginClipboardTextReader readClipboard,
+  required int maxBytes,
+  required Future<T> Function(String tempFilePath) onTempFileReady,
+  String? cacheDir,
+  String? tempDirOverride,
+}) async {
+  final String? rawText;
+  try {
+    rawText = await readClipboard();
+  } catch (_) {
+    throw const JsSecurityViolationException(
+      '读取剪贴板失败或内容过大，请改用本地文件导入',
+      code: 'CLIPBOARD_READ_FAILED',
+    );
+  }
+
+  if (rawText == null || rawText.trim().isEmpty) {
+    throw const JsSecurityViolationException(
+      '剪贴板中没有可导入的文本内容',
+      code: 'CLIPBOARD_EMPTY',
+    );
+  }
+
+  if (rawText.length > maxBytes) {
+    throw JsSecurityViolationException(
+      '剪贴板内容过大（上限 $maxBytes 字节），请改用本地文件导入',
+      code: 'PLUGIN_TOO_LARGE',
+    );
+  }
+
+  final encodedBytes = Uint8List.fromList(utf8.encode(rawText));
+  if (encodedBytes.length > maxBytes) {
+    throw JsSecurityViolationException(
+      '剪贴板内容过大（${encodedBytes.length} 字节，上限 $maxBytes 字节），请改用本地文件导入',
+      code: 'PLUGIN_TOO_LARGE',
+    );
+  }
+
+  final override = tempDirOverride?.trim() ?? '';
+  final cache = cacheDir?.trim() ?? '';
+  final resolvedDir = override.isNotEmpty
+      ? override
+      : (cache.isNotEmpty
+            ? path.join(cache, 'clipboard_import')
+            : Directory.systemTemp.path);
+  await Directory(resolvedDir).create(recursive: true);
+
+  final seq = ++_clipboardTempSeq;
+  final tempFilePath = path.join(
+    resolvedDir,
+    'zako_clipboard_import_${DateTime.now().microsecondsSinceEpoch}_$seq.js',
+  );
+  final tempFile = File(tempFilePath);
+  try {
+    await tempFile.writeAsBytes(encodedBytes, flush: true);
+    return await onTempFileReady(tempFile.path);
+  } finally {
+    await deleteTempPluginFileSilently(tempFile.path);
+  }
+}
+
 /// Compares plugin semantic versions (`< 0` if a < b, `0` if equal, `> 0` if a > b).
 int comparePluginVersions(String a, String b) {
   final pa = _ParsedVersion.parse(a);

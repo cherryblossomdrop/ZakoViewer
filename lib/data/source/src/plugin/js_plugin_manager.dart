@@ -35,6 +35,10 @@ final jsPluginBundledAssetLoaderProvider = Provider<JsBundledAssetLoader>(
   (ref) => defaultBundledPluginAssetLoader,
 );
 
+final jsPluginClipboardTextReaderProvider = Provider<PluginClipboardTextReader>(
+  (ref) => defaultPluginClipboardTextReader,
+);
+
 final jsPluginKvStoreProvider = Provider<FileJsPluginKvStore>((ref) {
   final pluginsDir = ref.watch(storagePathsProvider.select((p) => p.pluginsDir));
   return FileJsPluginKvStore(pluginsDir: pluginsDir);
@@ -156,6 +160,25 @@ class JsPluginManager extends Notifier<JsPluginManagerState> {
   }) async {
     final bytes = await readLocalPluginFileBytes(filePath, maxBytes: _runtime.policy.maxSourceBytes);
     return prepareInstall(bytes, allowDowngrade: allowDowngrade);
+  }
+
+  /// Writes clipboard JS source to a temporary `.js` file, invokes
+  /// [onTempFileReady] so callers reuse the local import pipeline, and deletes
+  /// the temp file in `finally`.
+  Future<T> runWithClipboardPluginFile<T>(
+    Future<T> Function(String tempFilePath) onTempFileReady, {
+    PluginClipboardTextReader? readClipboard,
+    String? tempDirOverride,
+  }) {
+    final cacheDir = ref.read(storagePathsProvider).cacheDir;
+    return runWithClipboardPluginTempFile<T>(
+      readClipboard:
+          readClipboard ?? ref.read(jsPluginClipboardTextReaderProvider),
+      maxBytes: _runtime.policy.maxSourceBytes,
+      cacheDir: cacheDir,
+      tempDirOverride: tempDirOverride,
+      onTempFileReady: onTempFileReady,
+    );
   }
 
   /// Zero-execution pre-flight audit and diff preview. Never spawns QuickJS.

@@ -1,6 +1,6 @@
 # ZakoViewer v3.2.0 JS 插件 SDK 契约手册
 
-- **契约版本**：`v3.2.0-sdk.1`
+- **契约版本**：`v3.2.0-sdk.2`
 - **适用宿主版本**：`ZakoViewer v3.2.0+104`（向下兼容 `v3.1.0+` / `v3.0.x+`）
 - **最后更新日期**：`2026-12-22`
 
@@ -87,17 +87,19 @@
 
 `host.html.*`、`host.crypto.*`、`host.codec.*`、`host.hls.*`、`host.log` 无需额外权限。
 
-> **向下兼容策略（`apiVersion: 1`）**：`v3.2.0-sdk.1` 完整保留 `apiVersion: 1` 与全部 `v3.0.x`/`v3.1.x` `host.*` 函数签名、参数及返回值语义，现存插件无需任何修改即可正常运行。新插件如需感知宿主能力，可通过 `host.capabilities` 运行时探测：
+> **向下兼容策略（`apiVersion: 1`）**：`v3.2.0-sdk.2` 完整保留 `apiVersion: 1` 与全部 `v3.0.x`/`v3.1.x` `host.*` 函数签名、参数及返回值语义，现存插件无需任何修改即可正常运行。新插件如需感知宿主能力，可通过 `host.capabilities` 运行时探测：
 > ```js
 > const caps = host.capabilities || {};
 > const hasWebViewTransport = caps.supportsWebViewTransport === true;
 > const hasClientHints = caps.supportsClientHints === true;
 > const hasProxyRouting = caps.supportsProxyRouting === true;
 > const hasFilterGroups = caps.supportsFilterGroups === true;
+> const hasToggleFilterGroup = caps.supportsToggleFilterGroup === true;
 > const hasEntityFilter = caps.supportsEntityFilter === true;
 > const hasDetailGallery = caps.supportsDetailGallery === true;
 > const hasCoverHeaders = caps.supportsCoverHeaders === true;
 > const hasContentRating = caps.supportsContentRating === true;
+> const hasVideoRatingMetrics = caps.supportsVideoRatingMetrics === true;
 > const hasCodec = typeof host.codec === "object" && host.codec !== null;
 > const hasHls = typeof host.hls === "object" && host.hls !== null;
 > const hasHmac = typeof host.crypto.hmacSha256 === "function";
@@ -265,6 +267,7 @@
   "timestampDaysAgo": 14, "duration": "01:58:00", "sizeLabel": "1.2 GB",
   "resolution": "1080P", "category": "分类", "tags": ["标签A", "标签B"],
   "isVip": false, "isNsfw": false, "vipUnlockDays": null, "vipUnlockMessage": null, "posterSeed": 10086,
+  "likesCount": 73, "likeRatio": 0.92,
   "description": "可选视频简介（≤ 4000 字符，HTML 实体解码并清洗控制/BiDi 字符）",
   "galleryUrls": ["https://cdn.example.com/preview_1.jpg"],
   "metadataLinks": [
@@ -290,6 +293,10 @@
 - `metadataLinks`（可选，上限 **60** 项）`kind` 仅接受 `"actor" | "studio" | "series" | "tag"`；点击后通过首页结构化 `entityFilter` 精确聚合而不污染 `keyword`；旧插件省略时自动保留 `author`/`company`/`series`/`tags` 跳 `/home?q=` 兜底。
 - **封面请求头优先级（P2-1）**：`item.coverHeaders` → `getCapabilities().defaultCoverHeaders` → 默认同源 `Referer` / `User-Agent`；宿主通关 `Cookie` 始终独立保留，声明式头仅放行白名单 `Referer`、`Origin`、`Accept`、`User-Agent`（严格剔除 `Cookie`、`Authorization`、`Host` 等敏感/违禁头）。
 - **内容分级出口强约束（`v3.2.0-sdk.1`）**：当插件 Manifest 的 `contentRating` 为 `nsfw`（含未声明/非法值 Fail-Closed）时，宿主 `JsPayloadValve` 与 `JsVideoDataSource` 强制将该插件产出的全部 `VideoItem` 设为 `isNsfw = true`（不允许单条伪装为 `false`）；当 `contentRating` 为 `sfw` 时默认 `isNsfw = false`，并支持单条显式声明 `isNsfw: true`（混合源预留）。
+- **视频点赞与好评率指标（`v3.2.0-sdk.2`）**：
+  - `likesCount`（可选非负整数）：接受整数或纯整数字符串，拒绝负数、`NaN`/非有限数及超过 `1,000,000,000` 的异常值，非法回退 `null`；
+  - `likeRatio`（可选浮点数）：接受数值或数字字符串，严格限定有限值 `0.0 <= value <= 1.0`（例如 `0.92` 表示 `92%`，严禁传百分数 `92` 猜测缩放），非法回退 `null`；
+  - 两者均缺省时均为 `null`，详情页不占位、行为 100% 向后兼容。
 
 **`ResolvedStream`**（`url` 非法时整个结果视为 `null`）
 ```json
@@ -334,18 +341,29 @@
     {
       "id": "genre",
       "label": "题材",
+      "controlType": "chips",
       "multiSelect": true,
       "options": [{ "label": "剧情", "value": "drama" }]
+    },
+    {
+      "id": "hd_only",
+      "label": "仅看高清",
+      "controlType": "toggle",
+      "onValue": "1",
+      "offValue": ""
     }
   ],
   "supportsTimeRangeFilter": true,
   "supportsVipFilter": false
 }
 ```
-`categories` 为空时宿主补一个 `推荐`；`channelId` 非空的分类会出现在远端分类列表中。`filterGroups` 上限 **8** 组、每组上限 **40** 项；`supportsTimeRangeFilter` 缺省 `true`，设为 `false` 时筛选面板隐藏本地时间范围项。宿主首页把选中项映射为 `getVideoLists` 入参：
+`categories` 为空时宿主补一个 `推荐`；`channelId` 非空的分类会出现在远端分类列表中。`filterGroups` 上限 **16** 组、单组 `options` 上限 **120** 项、全目录总选项数上限 **500** 项；每组支持 `controlType`（`"chips"` | `"toggle"`，缺省 `"chips"`）：
+- `"chips"` 组保持单选/多选语义；当单组选项数 `> 16` 时，筛选面板默认折叠展示并在展开后提供纯本地关键词搜索；
+- `"toggle"` 组渲染为布尔开关，即使 `options` 为空也合法通过；`onValue`（≤ 64 字符）为开启态透传至 `filters[group.id]` 的字符串值（缺省回退 `options[0].value`，仍空回退 `"1"`），`offValue`（≤ 64 字符，默认空串）为空时关闭态直接省略 `filters[group.id]`，非空时关闭态传该值；
+`supportsTimeRangeFilter` 缺省 `true`，设为 `false` 时筛选面板隐藏本地时间范围项。宿主首页把选中项映射为 `getVideoLists` 入参：
 - `channel` ← 选中分类的 `channelId`；
 - `tags` ← 选中标签的 `queryValue`（无则标签文本）与分类 `tagQuery` 去重后以逗号合并（如 `"catTag,selectedTag"`），**严禁再将 `tagQuery`/`selectedTag`/`filters` 拼入 `keyword`**；
-- `filters` ← 仅含非空有效组；`multiSelect: false` 为 `string`，`multiSelect: true` 为 `string[]`；
+- `filters` ← 仅含非空有效组；`multiSelect: false` 与 `controlType: "toggle"` 为 `string`，`multiSelect: true` 为 `string[]`（`toggle` 组关闭且 `offValue` 非空时也会传该 `string`）；
 - `entityFilter` ← 详情页点击 `metadataLinks` 芯片进入时传入 `{ kind, value, label? }`；
 - `order` 按以下五级优先级解析：
   1. **旧分类强制锁定排序**：选中分类的 `category.order` 非空时直接透传（向后兼容存量插件）；
@@ -388,7 +406,7 @@
 | `qualities` | 8 |
 | `tags`（视频与筛选目录；不区分大小写去重） | 30 |
 | 筛选分类 / 文章分类 | 24 |
-| `filterGroups` / 单组 `options` | 8 / 40 |
+| `filterGroups` / 单组 `options` / 全目录总选项 | 16 / 120 / 500 |
 | `metadataLinks` / `galleryUrls`（仅 `https://`） | 60 / 24 |
 | `sortOptions` | 12 |
 | 每页文章 / 文章段落 / 文章图片 | 100 / 200 / 30 |

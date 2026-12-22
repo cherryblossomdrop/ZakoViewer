@@ -885,5 +885,71 @@ void main() {
         expect(dbRows.single.playbackPositionMs, 5256000);
       },
     );
+
+    testWidgets(
+      'DetailInfoAndActionsSection renders likesCount and likeRatio variants cleanly',
+      (tester) async {
+        Widget buildDetailCard(VideoItem item) {
+          return ProviderScope(
+            child: _wrapDetailApp(
+              Scaffold(
+                body: SingleChildScrollView(
+                  child: DetailInfoAndActionsSection(video: item),
+                ),
+              ),
+            ),
+          );
+        }
+
+        const base = VideoItem(
+          id: 'rate_1',
+          title: 'Rating Demo',
+          barcode: '',
+          author: 'Author',
+          viewsCount: 100,
+          viewsLabel: '100',
+          publishDate: '2026-12-22',
+          timestampDaysAgo: 1,
+          duration: '10:00',
+          sizeLabel: '',
+          resolution: '1080P',
+          category: '推荐',
+          tags: [],
+          company: '',
+          series: '',
+          isVip: false,
+          posterSeed: 1,
+        );
+
+        // 1. Both ratio + likesCount (compact formatting).
+        await tester.pumpWidget(
+          buildDetailCard(base.copyWith(likesCount: 73, likeRatio: 0.92)),
+        );
+        await tester.pump();
+        expect(find.text('92% (73)'), findsOneWidget);
+        expect(find.byIcon(AppIcons.material.thumbUp), findsOneWidget);
+
+        await tester.pumpWidget(
+          buildDetailCard(base.copyWith(likesCount: 12400, likeRatio: 0.95)),
+        );
+        await tester.pump();
+        expect(find.text('95% (1.2万)'), findsOneWidget);
+
+        // 2. Only likeRatio.
+        await tester.pumpWidget(buildDetailCard(base.copyWith(likeRatio: 0.88)));
+        await tester.pump();
+        expect(find.text('88% 好评'), findsOneWidget);
+
+        // 3. Only likesCount.
+        await tester.pumpWidget(buildDetailCard(base.copyWith(likesCount: 420)));
+        await tester.pump();
+        expect(find.text('420'), findsOneWidget);
+
+        // 4. Both null -> omitted with zero thumbUp icon.
+        await tester.pumpWidget(buildDetailCard(base));
+        await tester.pump();
+        expect(find.byIcon(AppIcons.material.thumbUp), findsNothing);
+      },
+    );
   });
 }

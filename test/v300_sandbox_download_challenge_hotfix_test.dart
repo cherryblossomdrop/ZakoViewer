@@ -756,8 +756,10 @@ void main() {
       await runtime.loadPlugin(allowedScript);
       final okResult = await runtime.invoke('real.wv.ok', 'fetchViaWebView') as Map<String, Object?>;
       final caps = okResult['caps'] as Map<String, Object?>;
-      expect(caps['sdkVersion'], '3.2.0-sdk.1');
+      expect(caps['sdkVersion'], '3.2.0-sdk.2');
       expect(caps['supportsWebViewTransport'], isTrue);
+      expect(caps['supportsToggleFilterGroup'], isTrue);
+      expect(caps['supportsVideoRatingMetrics'], isTrue);
       expect(okResult['status'], 200);
       expect(okResult['body'], 'dll-wv-body');
       expect(okResult['url'], 'https://example.com/api/list');
@@ -777,6 +779,73 @@ void main() {
         runtime.invoke('real.wv.deny', 'fetchDenied'),
         throwsA(isA<JsSecurityViolationException>().having((e) => e.code, 'code', 'PERMISSION_DENIED')),
       );
+    });
+
+    test('real QuickJS-NG DLL end-to-end v3.2.0-sdk.2 filterGroups (>8 groups, >40 options, toggle) and video rating metrics', () async {
+      final dllPath = Platform.environment['LIBQUICKJSC_TEST_PATH'] ?? '';
+      if (dllPath.isEmpty || !File(dllPath).existsSync()) {
+        markTestSkipped('Set LIBQUICKJSC_TEST_PATH to run real QuickJS-NG DLL test.');
+        return;
+      }
+
+      final runtime = JsSandboxRuntime(
+        executorFactory: QuickJsIsolateExecutor.new,
+      );
+      addTearDown(runtime.disposeAll);
+
+      final script = _makePlugin('''
+        globalThis.plugin = {
+          getCapabilitiesSnapshot() {
+            return host.capabilities;
+          },
+          getFilterCatalog() {
+            const groups = [];
+            for (let g = 1; g <= 10; g++) {
+              const opts = [];
+              const count = g === 1 ? 55 : 5;
+              for (let o = 1; o <= count; o++) {
+                opts.push({ label: "Opt_" + g + "_" + o, value: "v_" + g + "_" + o });
+              }
+              groups.push({ id: "dim_" + g, label: "维度" + g, multiSelect: g === 1, options: opts });
+            }
+            groups.push({ id: "hd_only", label: "仅看高清", controlType: "toggle", onValue: "1", offValue: "" });
+            return { categories: ["推荐"], filterGroups: groups };
+          },
+          getVideoDetail(id) {
+            return {
+              id: id,
+              title: "Rated Video",
+              viewsCount: 500,
+              viewsLabel: "500",
+              likesCount: 128,
+              likeRatio: 0.94
+            };
+          }
+        };
+      ''', id: 'real.sdk2.e2e', permissions: ['network']);
+
+      await runtime.loadPlugin(script);
+      final caps = await runtime.invoke('real.sdk2.e2e', 'getCapabilitiesSnapshot') as Map<String, Object?>;
+      expect(caps['sdkVersion'], '3.2.0-sdk.2');
+      expect(caps['supportsToggleFilterGroup'], isTrue);
+      expect(caps['supportsVideoRatingMetrics'], isTrue);
+
+      final valve = JsPayloadValve();
+      final rawCatalog = await runtime.invoke('real.sdk2.e2e', 'getFilterCatalog');
+      final catalog = valve.sanitizeFilterCatalog(rawCatalog, sourceId: 'real.sdk2.e2e');
+      expect(catalog.filterGroups, hasLength(11));
+      expect(catalog.filterGroups.first.options, hasLength(55));
+      expect(catalog.filterGroups.last.controlType, SourceFilterControlType.toggle);
+      expect(catalog.filterGroups.last.effectiveOnValue, '1');
+
+      final rawDetail = await runtime.invoke(
+        'real.sdk2.e2e',
+        'getVideoDetail',
+        args: ['hf_99'],
+      );
+      final item = valve.sanitizeVideoItem(rawDetail, sourceId: 'real.sdk2.e2e')!;
+      expect(item.likesCount, 128);
+      expect(item.likeRatio, closeTo(0.94, 1e-9));
     });
   });
 }

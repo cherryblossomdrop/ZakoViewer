@@ -174,6 +174,8 @@ class RemoteVideosCacheNotifier extends Notifier<Map<String, VideoItem>> {
           coverHeaders: video.coverHeaders.isNotEmpty
               ? video.coverHeaders
               : existing.coverHeaders,
+          likesCount: video.likesCount ?? existing.likesCount,
+          likeRatio: video.likeRatio ?? existing.likeRatio,
         );
       } else {
         next[video.id] = video;

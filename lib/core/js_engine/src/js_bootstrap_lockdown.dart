@@ -167,16 +167,18 @@ String buildJsBootstrapLockdownScript({
 
   const _host = _freeze({
     capabilities: _freeze({
-      sdkVersion: "3.2.0-sdk.1",
+      sdkVersion: "3.2.0-sdk.2",
       apiVersion: 1,
       supportsWebViewTransport: $supportsWebViewTransport,
       supportsClientHints: true,
       supportsProxyRouting: true,
       supportsFilterGroups: true,
+      supportsToggleFilterGroup: true,
       supportsEntityFilter: true,
       supportsDetailGallery: true,
       supportsCoverHeaders: true,
-      supportsContentRating: true
+      supportsContentRating: true,
+      supportsVideoRatingMetrics: true
     }),
     http: _freeze({
       request: function (opts) {

@@ -357,11 +357,8 @@ void main() {
       expect(catalog.supportsTimeRangeFilter, isFalse);
       expect(catalog.categories.first.defaultOrder, 'latest');
       expect(catalog.categories[1].order, 'hot_locked');
-      expect(catalog.filterGroups.length, JsPayloadValve.kMaxFilterGroups);
-      expect(
-        catalog.filterGroups.first.options.length,
-        JsPayloadValve.kMaxFilterOptionsPerGroup,
-      );
+      expect(catalog.filterGroups.length, 10);
+      expect(catalog.filterGroups.first.options.length, 45);
       expect(catalog.filterGroups[1].multiSelect, isTrue);
 
       final page = await source.queryVideoLists(
@@ -420,6 +417,158 @@ void main() {
       expect(legacyItem.metadataLinks, isEmpty);
       expect(legacyItem.coverHeaders, isEmpty);
     });
+
+    test('filterGroups caps (16 groups / 120 per group / 500 total) and toggle controlType sanitization', () {
+      final valve = JsPayloadValve();
+
+      // 1. 20 groups x 150 options each -> capped at 16 groups, 120/group, 500 total.
+      final rawGroups = <Map<String, Object?>>[
+        for (var g = 0; g < 20; g++)
+          {
+            'id': 'grp_$g',
+            'label': 'Group $g',
+            'multiSelect': g.isEven,
+            'options': [
+              for (var o = 0; o < 150; o++)
+                {'label': 'Opt $g-$o', 'value': 'v_${g}_$o'},
+            ],
+          },
+      ];
+      final capped = valve.sanitizeFilterCatalog(
+        {'filterGroups': rawGroups},
+        sourceId: 'cap_src',
+      );
+      // 120 + 120 + 120 + 120 + 20 = 500 total options -> 5 non-empty chips groups.
+      expect(capped.filterGroups, hasLength(5));
+      expect(capped.filterGroups[0].options, hasLength(120));
+      expect(capped.filterGroups[4].options, hasLength(20));
+      final totalOptions = capped.filterGroups.fold<int>(
+        0,
+        (sum, g) => sum + g.options.length,
+      );
+      expect(totalOptions, JsPayloadValve.kMaxTotalFilterGroupOptions);
+
+      // 2. 18 small groups (20 options each) -> capped at 16 groups (320 total <= 500).
+      final sixteenGroups = valve.sanitizeFilterCatalog(
+        {
+          'filterGroups': [
+            for (var g = 0; g < 18; g++)
+              {
+                'id': 's_$g',
+                'label': 'Small $g',
+                'options': [
+                  for (var o = 0; o < 20; o++) {'label': 'O$o', 'value': 'v$o'},
+                ],
+              },
+          ],
+        },
+        sourceId: 'cap16_src',
+      );
+      expect(sixteenGroups.filterGroups, hasLength(16));
+
+      // 3. Toggle groups: empty options allowed, fallback onValue, optional offValue, 64-char truncation.
+      final toggles = valve.sanitizeFilterCatalog(
+        {
+          'filterGroups': [
+            {
+              'id': 'hd_only',
+              'label': '仅看高清',
+              'controlType': 'toggle',
+              'onValue': 'yes',
+              'offValue': 'no',
+            },
+            {
+              'id': 'sub_only',
+              'label': '仅看中字',
+              'controlType': 'toggle',
+              'options': [
+                {'label': '含中文字幕', 'value': 'sub_cn'},
+              ],
+            },
+            {
+              'id': 'default_on',
+              'label': '默认开关',
+              'controlType': 'TOGGLE',
+            },
+            {
+              'id': 'long_on',
+              'label': '长值截断',
+              'controlType': 'toggle',
+              'onValue': 'x' * 90,
+              'offValue': 'y' * 90,
+            },
+          ],
+        },
+        sourceId: 'toggle_src',
+      );
+      expect(toggles.filterGroups, hasLength(4));
+      expect(toggles.filterGroups[0].controlType, SourceFilterControlType.toggle);
+      expect(toggles.filterGroups[0].effectiveOnValue, 'yes');
+      expect(toggles.filterGroups[0].effectiveOffValue, 'no');
+      expect(toggles.filterGroups[0].options, isEmpty);
+
+      expect(toggles.filterGroups[1].effectiveOnValue, 'sub_cn');
+      expect(toggles.filterGroups[1].effectiveOffValue, '');
+
+      expect(toggles.filterGroups[2].effectiveOnValue, '1');
+      expect(toggles.filterGroups[2].effectiveOffValue, '');
+
+      expect(toggles.filterGroups[3].effectiveOnValue.length, 64);
+      expect(toggles.filterGroups[3].effectiveOffValue.length, 64);
+    });
+
+    test('VideoItem likesCount and likeRatio strict valve sanitization', () {
+      final valve = JsPayloadValve();
+      VideoItem? parse(Map<String, Object?> extra) => valve.sanitizeVideoItem(
+        {'id': 'vid_1', 'title': 'Sample', ...extra},
+        sourceId: 'rating_src',
+      );
+
+      // Valid integer / numeric string / boundary values.
+      final valid = parse({'likesCount': 73, 'likeRatio': 0.92})!;
+      expect(valid.likesCount, 73);
+      expect(valid.likeRatio, closeTo(0.92, 1e-9));
+
+      final fromStrings = parse({'likesCount': ' 12500 ', 'likeRatio': '0.85'})!;
+      expect(fromStrings.likesCount, 12500);
+      expect(fromStrings.likeRatio, closeTo(0.85, 1e-9));
+
+      final zeroAndOne = parse({'likesCount': 0, 'likeRatio': 0.0})!;
+      expect(zeroAndOne.likesCount, 0);
+      expect(zeroAndOne.likeRatio, 0.0);
+
+      final maxBounds = parse({
+        'likesCount': JsPayloadValve.kMaxLikesCount,
+        'likeRatio': 1.0,
+      })!;
+      expect(maxBounds.likesCount, JsPayloadValve.kMaxLikesCount);
+      expect(maxBounds.likeRatio, 1.0);
+
+      // Missing -> null (100% backward compatible).
+      final missing = parse({})!;
+      expect(missing.likesCount, isNull);
+      expect(missing.likeRatio, isNull);
+
+      // Invalid values rejected -> null.
+      expect(parse({'likesCount': -1, 'likeRatio': -0.1})!.likesCount, isNull);
+      expect(parse({'likesCount': -1, 'likeRatio': -0.1})!.likeRatio, isNull);
+      expect(
+        parse({'likesCount': JsPayloadValve.kMaxLikesCount + 1})!.likesCount,
+        isNull,
+      );
+      expect(parse({'likesCount': 12.5, 'likeRatio': 1.5})!.likesCount, isNull);
+      expect(parse({'likesCount': 12.5, 'likeRatio': 1.5})!.likeRatio, isNull);
+      expect(
+        parse({'likesCount': double.nan, 'likeRatio': double.nan})!.likesCount,
+        isNull,
+      );
+      expect(
+        parse({'likesCount': double.nan, 'likeRatio': double.nan})!.likeRatio,
+        isNull,
+      );
+      expect(parse({'likesCount': 'abc', 'likeRatio': '92%'})!.likesCount, isNull);
+      expect(parse({'likesCount': 'abc', 'likeRatio': '92%'})!.likeRatio, isNull);
+    });
   });
 
   final realDllPath = Platform.environment['LIBQUICKJSC_TEST_PATH'] ?? '';
@@ -451,7 +600,8 @@ void main() {
           supportsFilterGroups: host.capabilities.supportsFilterGroups,
           supportsEntityFilter: host.capabilities.supportsEntityFilter,
           supportsDetailGallery: host.capabilities.supportsDetailGallery,
-          supportsCoverHeaders: host.capabilities.supportsCoverHeaders
+          supportsCoverHeaders: host.capabilities.supportsCoverHeaders,
+          supportsContentRating: host.capabilities.supportsContentRating
         }
       };
     },

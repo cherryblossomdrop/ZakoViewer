@@ -180,6 +180,8 @@ class VideoItem {
     this.metadataLinks = const [],
     this.coverHeaders = const {},
     this.isNsfw = false,
+    this.likesCount,
+    this.likeRatio,
   });
 
   final String id;
@@ -214,6 +216,8 @@ class VideoItem {
   final List<VideoMetadataLink> metadataLinks;
   final Map<String, String> coverHeaders;
   final bool isNsfw;
+  final int? likesCount;
+  final double? likeRatio;
 
   VideoItem copyWith({
     String? id,
@@ -248,6 +252,8 @@ class VideoItem {
     List<VideoMetadataLink>? metadataLinks,
     Map<String, String>? coverHeaders,
     bool? isNsfw,
+    int? likesCount,
+    double? likeRatio,
   }) {
     return VideoItem(
       id: id ?? this.id,
@@ -282,6 +288,8 @@ class VideoItem {
       metadataLinks: metadataLinks ?? this.metadataLinks,
       coverHeaders: coverHeaders ?? this.coverHeaders,
       isNsfw: isNsfw ?? this.isNsfw,
+      likesCount: likesCount ?? this.likesCount,
+      likeRatio: likeRatio ?? this.likeRatio,
     );
   }
 

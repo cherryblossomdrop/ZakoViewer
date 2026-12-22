@@ -9,6 +9,8 @@ import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
 import 'package:zako_viewer/features/home/home_api.dart';
+import 'package:zako_viewer/shared/widgets/zako_controls.dart';
+import 'package:zako_viewer/shared/widgets/zako_text_field.dart';
 
 class _RecordingDataSource extends VideoDataSource {
   _RecordingDataSource({
@@ -628,5 +630,201 @@ void main() {
         expect(tester.takeException(), isNull);
       }
     });
+
+    test('toggle filter group wire payload respects onValue and optional offValue', () async {
+      final toggleCatalog = SourceFilterCatalog(
+        sourceId: 'toggle_src',
+        categories: const [
+          SourceCategoryOption(label: '推荐'),
+          SourceCategoryOption(label: '最新', channelId: 'new'),
+        ],
+        tags: const [],
+        supportsVipFilter: false,
+        supportsTimeRangeFilter: false,
+        filterGroups: const [
+          SourceFilterGroup(
+            id: 'hd_only',
+            label: '仅看高清',
+            controlType: SourceFilterControlType.toggle,
+            onValue: 'hd',
+          ),
+          SourceFilterGroup(
+            id: 'sub_flag',
+            label: '字幕过滤',
+            controlType: SourceFilterControlType.toggle,
+            onValue: '1',
+            offValue: '0',
+          ),
+        ],
+      );
+      final source = _RecordingDataSource(
+        id: 'toggle_src',
+        displayName: 'Toggle Source',
+        customCatalog: toggleCatalog,
+        items: [_video(id: 'tv_1', sourceId: 'toggle_src')],
+      );
+      final container = ProviderContainer(
+        overrides: [
+          liveNetworkModeProvider.overrideWithValue(true),
+          dataSourceRegistryProvider.overrideWithValue(DataSourceRegistry([source])),
+          activeContentSourceProvider.overrideWithValue(
+            const ActiveContentSource(
+              kind: ActiveContentSourceKind.video,
+              sourceId: 'toggle_src',
+              displayName: 'Toggle Source',
+              isJsPlugin: true,
+            ),
+          ),
+          appPreferencesStoreProvider.overrideWithValue(
+            InMemoryAppPreferencesStore(
+              const AppPreferencesSnapshot(
+                settings: AppSettingsState(activeSourceId: 'toggle_src'),
+              ),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final notifier = container.read(homeFeedProvider.notifier);
+      // Default OFF on a list category: hd_only omitted, sub_flag sends offValue '0'.
+      notifier.applyFilter(
+        category: '最新',
+        includeVip: true,
+        timeRange: HomeTimeRange.all,
+        filters: const {},
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(source.listQueries.last['filters'], {'sub_flag': '0'});
+
+      // Toggle hd_only ON: both send their respective values.
+      notifier.applyFilter(
+        category: '推荐',
+        includeVip: true,
+        timeRange: HomeTimeRange.all,
+        filters: const {'hd_only': ['hd']},
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(source.listQueries.last['filters'], {
+        'hd_only': 'hd',
+        'sub_flag': '0',
+      });
+      expect(container.read(homeFeedProvider).activeFilterCountFor(toggleCatalog), 1);
+    });
+
+    testWidgets(
+      'showHomeFilterDialog renders toggle ZakoSwitch, collapses >16-option groups with local search, and avoids overflow on 360x640 & 844x390',
+      (tester) async {
+        final advancedCatalog = SourceFilterCatalog(
+          sourceId: 'adv_src',
+          categories: const [SourceCategoryOption(label: '推荐')],
+          tags: const [],
+          supportsVipFilter: false,
+          supportsTimeRangeFilter: false,
+          filterGroups: [
+            const SourceFilterGroup(
+              id: 'hd_only',
+              label: '仅看高清',
+              controlType: SourceFilterControlType.toggle,
+              onValue: '1',
+            ),
+            SourceFilterGroup(
+              id: 'many_tags',
+              label: '高维标签',
+              multiSelect: true,
+              options: [
+                for (var i = 1; i <= 24; i++)
+                  SourceFilterOption(
+                    label: i == 19 ? '赛博朋克' : '标签项$i',
+                    value: 'tag_$i',
+                  ),
+              ],
+            ),
+          ],
+        );
+
+        for (final size in const [Size(360, 640), Size(844, 390)]) {
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1.0;
+          addTearDown(() {
+            tester.view.resetPhysicalSize();
+            tester.view.resetDevicePixelRatio();
+          });
+
+          HomeFilterResult? result;
+          await tester.pumpWidget(
+            _wrapApp(
+              Builder(
+                builder: (context) => TextButton(
+                  onPressed: () async {
+                    result = await showHomeFilterDialog(
+                      context: context,
+                      catalog: advancedCatalog,
+                      initialCategory: '推荐',
+                      initialTag: '',
+                      initialIncludeVip: true,
+                      initialTimeRange: HomeTimeRange.all,
+                    );
+                  },
+                  child: const Text('open-adv'),
+                ),
+              ),
+            ),
+          );
+
+          await tester.tap(find.text('open-adv'));
+          await tester.pumpAndSettle();
+
+          // 1. Toggle group renders ZakoSwitch; >16-option group defaults collapsed.
+          expect(find.byType(ZakoSwitch), findsOneWidget);
+          expect(find.text('高维标签'), findsOneWidget);
+          expect(find.text('多选 · 24 项'), findsOneWidget);
+          expect(find.text('赛博朋克'), findsNothing);
+
+          // 2. Toggle switch ON -> updates draft count badge.
+          await tester.tap(find.byType(ZakoSwitch));
+          await tester.pump();
+          expect(find.text('已选 1'), findsOneWidget);
+
+          // 3. Expand collapsed long group -> shows ZakoTextField local search.
+          await tester.ensureVisible(find.text('高维标签'));
+          await tester.tap(find.text('高维标签'));
+          await tester.pumpAndSettle();
+          expect(find.byType(ZakoTextField), findsOneWidget);
+
+          // 4. Local keyword search filters options without network calls.
+          await tester.enterText(find.byType(ZakoTextField), '赛博');
+          await tester.pump();
+          expect(find.text('赛博朋克'), findsOneWidget);
+          expect(find.text('标签项1'), findsNothing);
+
+          await tester.tap(find.text('赛博朋克'));
+          await tester.pump();
+          expect(find.text('已选 2'), findsOneWidget);
+
+          // 5. Empty search query shows gentle hint while keeping selected chip visible.
+          await tester.enterText(find.byType(ZakoTextField), '不存在的词');
+          await tester.pump();
+          expect(find.text('未找到匹配「不存在的词」的选项'), findsOneWidget);
+          expect(find.text('赛博朋克'), findsOneWidget);
+
+          // 6. Reset clears toggle + long group selections.
+          await tester.tap(find.text('重置筛选'));
+          await tester.pump();
+          expect(find.text('已选 2'), findsNothing);
+          expect(find.text('已选 1'), findsNothing);
+
+          // 7. Re-enable toggle and submit.
+          await tester.ensureVisible(find.byType(ZakoSwitch));
+          await tester.pumpAndSettle();
+          await tester.tap(find.byType(ZakoSwitch));
+          await tester.pump();
+          await tester.tap(find.text('完成筛选'));
+          await tester.pumpAndSettle();
+          expect(result?.selectedFilters, {'hd_only': ['1']});
+          expect(tester.takeException(), isNull);
+        }
+      },
+    );
   });
 }

@@ -40,6 +40,7 @@ export 'src/source_filter_catalog.dart'
     show
         SourceCategoryOption,
         SourceFilterCatalog,
+        SourceFilterControlType,
         SourceFilterGroup,
         SourceFilterOption,
         SourceSortOption,

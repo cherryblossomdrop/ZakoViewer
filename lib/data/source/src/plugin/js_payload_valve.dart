@@ -19,10 +19,12 @@ class JsPayloadValve {
   static const int kMaxTags = 30;
   static const int kMaxCategories = 24;
   static const int kMaxSortOptions = 12;
-  static const int kMaxFilterGroups = 8;
-  static const int kMaxFilterOptionsPerGroup = 40;
+  static const int kMaxFilterGroups = 16;
+  static const int kMaxFilterOptionsPerGroup = 120;
+  static const int kMaxTotalFilterGroupOptions = 500;
   static const int kMaxMetadataLinks = 60;
   static const int kMaxGalleryUrls = 24;
+  static const int kMaxLikesCount = 1000000000;
 
   static const Map<String, String> _kAllowedCoverHeaderNames = {
     'referer': 'Referer',
@@ -257,6 +259,8 @@ class JsPayloadValve {
       sourceId: sourceId,
     );
     final itemIsNsfw = sourceIsNsfw ? true : (map['isNsfw'] == true);
+    final likesCount = _sanitizeLikesCount(map['likesCount']);
+    final likeRatio = _sanitizeLikeRatio(map['likeRatio']);
 
     return VideoItem(
       id: id,
@@ -293,6 +297,8 @@ class JsPayloadValve {
       metadataLinks: metadataLinks,
       coverHeaders: coverHeaders,
       isNsfw: itemIsNsfw,
+      likesCount: likesCount,
+      likeRatio: likeRatio,
     );
   }
 
@@ -510,6 +516,7 @@ class JsPayloadValve {
     if (raw is! List) return const [];
     final out = <SourceFilterGroup>[];
     final seenGroupIds = <String>{};
+    var totalOptions = 0;
     for (final entry in raw) {
       if (out.length >= kMaxFilterGroups) break;
       if (entry is! Map) continue;
@@ -517,11 +524,17 @@ class JsPayloadValve {
       final id = _cleanText(gMap['id'], maxLength: 64);
       final label = _cleanText(gMap['label'], maxLength: 64);
       if (id.isEmpty || label.isEmpty || !seenGroupIds.add(id)) continue;
+      final controlType = SourceFilterControlType.fromWire(
+        gMap['controlType']?.toString(),
+      );
       final options = <SourceFilterOption>[];
       final seenValues = <String>{};
       if (gMap['options'] is List) {
         for (final opt in gMap['options']! as List) {
-          if (options.length >= kMaxFilterOptionsPerGroup) break;
+          if (options.length >= kMaxFilterOptionsPerGroup ||
+              totalOptions >= kMaxTotalFilterGroupOptions) {
+            break;
+          }
           if (opt is! Map) continue;
           final oMap = Map<String, Object?>.from(opt);
           final oLabel = _cleanText(oMap['label'], maxLength: 64);
@@ -530,7 +543,30 @@ class JsPayloadValve {
             continue;
           }
           options.add(SourceFilterOption(label: oLabel, value: oValue));
+          totalOptions++;
         }
+      }
+      if (controlType == SourceFilterControlType.toggle) {
+        final rawOn = _cleanText(gMap['onValue'], maxLength: 64);
+        final fallbackOpt = options.isNotEmpty
+            ? _cleanText(options.first.value, maxLength: 64)
+            : '';
+        final effectiveOn = rawOn.isNotEmpty
+            ? rawOn
+            : (fallbackOpt.isNotEmpty ? fallbackOpt : '1');
+        final offValue = _cleanText(gMap['offValue'], maxLength: 64);
+        out.add(
+          SourceFilterGroup(
+            id: id,
+            label: label,
+            multiSelect: false,
+            options: List<SourceFilterOption>.unmodifiable(options),
+            controlType: SourceFilterControlType.toggle,
+            onValue: effectiveOn,
+            offValue: offValue,
+          ),
+        );
+        continue;
       }
       if (options.isEmpty) continue;
       out.add(
@@ -539,10 +575,44 @@ class JsPayloadValve {
           label: label,
           multiSelect: gMap['multiSelect'] == true,
           options: List<SourceFilterOption>.unmodifiable(options),
+          controlType: SourceFilterControlType.chips,
         ),
       );
     }
     return out.isEmpty ? const [] : List<SourceFilterGroup>.unmodifiable(out);
+  }
+
+  int? _sanitizeLikesCount(Object? raw) {
+    if (raw == null || raw is bool) return null;
+    int? value;
+    if (raw is int) {
+      value = raw;
+    } else if (raw is double) {
+      if (!raw.isFinite || raw != raw.truncateToDouble()) return null;
+      value = raw.toInt();
+    } else if (raw is String) {
+      final trimmed = raw.trim();
+      if (trimmed.isEmpty) return null;
+      value = int.tryParse(trimmed);
+    }
+    if (value == null || value < 0 || value > kMaxLikesCount) return null;
+    return value;
+  }
+
+  double? _sanitizeLikeRatio(Object? raw) {
+    if (raw == null || raw is bool) return null;
+    double? value;
+    if (raw is num) {
+      value = raw.toDouble();
+    } else if (raw is String) {
+      final trimmed = raw.trim();
+      if (trimmed.isEmpty) return null;
+      value = double.tryParse(trimmed);
+    }
+    if (value == null || !value.isFinite || value < 0.0 || value > 1.0) {
+      return null;
+    }
+    return value;
   }
 
   List<String> _sanitizeTags(Object? raw) {

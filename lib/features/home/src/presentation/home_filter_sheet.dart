@@ -141,7 +141,14 @@ class _HomeFilterOverlayState extends State<_HomeFilterOverlay> {
     setState(() {
       final next = Map<String, List<String>>.of(_selectedFilters);
       final current = List<String>.of(next[group.id] ?? const []);
-      if (group.multiSelect) {
+      if (group.isToggle) {
+        final onVal = group.effectiveOnValue;
+        if (current.contains(onVal)) {
+          next.remove(group.id);
+        } else {
+          next[group.id] = [onVal];
+        }
+      } else if (group.multiSelect) {
         if (!current.remove(value)) current.add(value);
         if (current.isEmpty) {
           next.remove(group.id);

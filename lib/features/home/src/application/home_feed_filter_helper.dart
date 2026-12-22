@@ -99,16 +99,26 @@ Map<String, List<String>> sanitizeSelectedFilterGroups(
 }
 
 /// Converts validated filter-group selections into wire format for `getVideoLists`.
-/// Single-select groups serialize as `String`; multi-select groups as `List<String>`.
+/// Single-select and toggle groups serialize as `String`; multi-select groups as
+/// `List<String>`. Toggle groups in OFF state omit the key unless `offValue` is
+/// explicitly declared.
 Map<String, Object?> buildRemoteFiltersPayload(
   Map<String, List<String>> selected,
   SourceFilterCatalog catalog,
 ) {
+  if (catalog.filterGroups.isEmpty) return const {};
   final sanitized = sanitizeSelectedFilterGroups(selected, catalog);
-  if (sanitized.isEmpty) return const {};
   final payload = <String, Object?>{};
   for (final group in catalog.filterGroups) {
     final values = sanitized[group.id];
+    if (group.isToggle) {
+      if (values != null && values.isNotEmpty) {
+        payload[group.id] = group.effectiveOnValue;
+      } else if (group.effectiveOffValue.isNotEmpty) {
+        payload[group.id] = group.effectiveOffValue;
+      }
+      continue;
+    }
     if (values == null || values.isEmpty) continue;
     payload[group.id] = group.multiSelect ? values : values.first;
   }

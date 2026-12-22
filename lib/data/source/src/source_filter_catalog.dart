@@ -49,6 +49,22 @@ class SourceFilterOption {
   final String value;
 }
 
+/// Rendering and wire-value control type for a [SourceFilterGroup].
+enum SourceFilterControlType {
+  chips('chips'),
+  toggle('toggle');
+
+  const SourceFilterControlType(this.wireValue);
+  final String wireValue;
+
+  static SourceFilterControlType fromWire(String? raw) {
+    final normalized = raw?.trim().toLowerCase() ?? '';
+    return normalized == 'toggle'
+        ? SourceFilterControlType.toggle
+        : SourceFilterControlType.chips;
+  }
+}
+
 /// Orthogonal single- or multi-select filter dimension declared by a plugin.
 @immutable
 class SourceFilterGroup {
@@ -57,12 +73,35 @@ class SourceFilterGroup {
     required this.label,
     this.multiSelect = false,
     this.options = const [],
+    this.controlType = SourceFilterControlType.chips,
+    this.onValue = '',
+    this.offValue = '',
   });
 
   final String id;
   final String label;
   final bool multiSelect;
   final List<SourceFilterOption> options;
+  final SourceFilterControlType controlType;
+  final String onValue;
+  final String offValue;
+
+  bool get isToggle => controlType == SourceFilterControlType.toggle;
+
+  /// Effective wire value transmitted when a toggle group is switched ON.
+  /// Falls back to `options.first.value`, then `'1'` if omitted.
+  String get effectiveOnValue {
+    final explicit = onValue.trim();
+    if (explicit.isNotEmpty) return explicit;
+    if (options.isNotEmpty && options.first.value.trim().isNotEmpty) {
+      return options.first.value.trim();
+    }
+    return '1';
+  }
+
+  /// Optional wire value transmitted when a toggle group is switched OFF.
+  /// Empty string omits `filters[group.id]` when OFF.
+  String get effectiveOffValue => offValue.trim();
 
   SourceFilterOption? findOption(String value) {
     final trimmed = value.trim();
@@ -73,7 +112,12 @@ class SourceFilterGroup {
     return null;
   }
 
-  bool containsValue(String value) => findOption(value) != null;
+  bool containsValue(String value) {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) return false;
+    if (isToggle) return trimmed == effectiveOnValue;
+    return findOption(trimmed) != null;
+  }
 }
 
 /// Tag option exposed by a specific [VideoDataSource] filter catalog.

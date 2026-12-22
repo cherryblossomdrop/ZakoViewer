@@ -98,6 +98,7 @@ class AppIconSet {
     required this.downloadDone,
     required this.watchLaterSelected,
     required this.autoUpdate,
+    required this.thumbUp,
   });
 
   final IconData home;
@@ -190,6 +191,7 @@ class AppIconSet {
   final IconData downloadDone;
   final IconData watchLaterSelected;
   final IconData autoUpdate;
+  final IconData thumbUp;
 }
 
 /// Centralized semantic icon tokens; feature code must never import raw icon sets.
@@ -299,6 +301,7 @@ abstract final class AppIcons {
     downloadDone: Icons.download_for_offline,
     watchLaterSelected: Icons.watch_later_rounded,
     autoUpdate: Icons.autorenew_rounded,
+    thumbUp: Icons.thumb_up_outlined,
   );
 
   static const AppIconSet fluent = AppIconSet(
@@ -392,6 +395,7 @@ abstract final class AppIcons {
     downloadDone: fluent_ui.FluentIcons.offline_storage_solid,
     watchLaterSelected: fluent_ui.FluentIcons.skype_circle_clock,
     autoUpdate: fluent_ui.FluentIcons.update_restore,
+    thumbUp: fluent_ui.FluentIcons.like,
   );
 
   static AppIconSet forStyle(AppVisualStyle style) {

@@ -176,6 +176,11 @@ class DetailInfoAndActionsSection extends ConsumerWidget {
       if (video.resolution.trim().isEmpty && resolvedSize.isEmpty) '在线流媒体',
     ].join(' · ');
 
+    final ratingMetricText = _formatVideoRatingMetric(
+      likesCount: video.likesCount,
+      likeRatio: video.likeRatio,
+    );
+
     return Padding(
       padding: EdgeInsets.all(tokens.lg),
       child: Column(
@@ -270,6 +275,24 @@ class DetailInfoAndActionsSection extends ConsumerWidget {
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colorScheme.onSurfaceVariant,
                   ),
+                ),
+              if (ratingMetricText != null)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      icons.thumbUp,
+                      size: tokens.iconXs,
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                    SizedBox(width: tokens.xxs),
+                    Text(
+                      ratingMetricText,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
                 ),
               if (video.barcode.trim().isNotEmpty)
                 ZakoChip(
@@ -418,6 +441,36 @@ class DetailInfoAndActionsSection extends ConsumerWidget {
       ),
     );
   }
+}
+
+String? _formatVideoRatingMetric({
+  int? likesCount,
+  double? likeRatio,
+}) {
+  final hasRatio =
+      likeRatio != null && likeRatio.isFinite && likeRatio >= 0.0 && likeRatio <= 1.0;
+  final hasLikes = likesCount != null && likesCount >= 0;
+  if (!hasRatio && !hasLikes) return null;
+  final ratioText = hasRatio ? '${(likeRatio * 100).round()}%' : null;
+  final likesText = hasLikes ? _formatCompactLikesCount(likesCount) : null;
+  if (ratioText != null && likesText != null) {
+    return '$ratioText ($likesText)';
+  }
+  if (ratioText != null) return '$ratioText 好评';
+  return likesText;
+}
+
+String _formatCompactLikesCount(int count) {
+  if (count >= 100000) {
+    return '${(count / 10000).round()}万';
+  }
+  if (count >= 10000) {
+    final value = (count / 10000).toStringAsFixed(1);
+    return value.endsWith('.0')
+        ? '${value.substring(0, value.length - 2)}万'
+        : '$value万';
+  }
+  return '$count';
 }
 
 class _CoreActionButton extends StatelessWidget {

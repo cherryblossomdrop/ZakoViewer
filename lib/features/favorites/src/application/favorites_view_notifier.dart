@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/search/search_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
@@ -223,6 +224,7 @@ final favoritesViewProvider =
 
 /// Memoized direct child counts (`folderId -> childFolderCount + childItemCount`).
 final favoritesDirectChildCountsProvider = Provider<Map<String, int>>((ref) {
+  final sfwOnly = ref.watch(sfwOnlyEnabledProvider);
   final folders = ref.watch(favoritesStoreProvider.select((s) => s.folders));
   final items = ref.watch(favoritesStoreProvider.select((s) => s.items));
   final counts = <String, int>{};
@@ -233,6 +235,7 @@ final favoritesDirectChildCountsProvider = Provider<Map<String, int>>((ref) {
     }
   }
   for (final item in items) {
+    if (sfwOnly && item.isNsfw) continue;
     counts[item.folderId] = (counts[item.folderId] ?? 0) + 1;
   }
   return Map<String, int>.unmodifiable(counts);
@@ -241,6 +244,7 @@ final favoritesDirectChildCountsProvider = Provider<Map<String, int>>((ref) {
 /// Memoized visible folders and items slice for the current folder & search query.
 final favoritesVisibleSliceProvider =
     Provider<({List<FavoriteFolder> folders, List<FavoriteVideo> items})>((ref) {
+  final sfwOnly = ref.watch(sfwOnlyEnabledProvider);
   final store = ref.watch(favoritesStoreProvider);
   final searchQuery = ref.watch(
     favoritesViewProvider.select((s) => s.searchQuery),
@@ -253,7 +257,9 @@ final favoritesVisibleSliceProvider =
       store.folders.where((f) => f.parentId == store.currentFolderId),
     );
     final items = List<FavoriteVideo>.unmodifiable(
-      store.items.where((i) => i.folderId == store.currentFolderId),
+      store.items.where(
+        (i) => i.folderId == store.currentFolderId && (!sfwOnly || !i.isNsfw),
+      ),
     );
     return (folders: folders, items: items);
   }
@@ -273,6 +279,7 @@ final favoritesVisibleSliceProvider =
   );
   final items = List<FavoriteVideo>.unmodifiable(
     store.items.where((item) {
+      if (sfwOnly && item.isNsfw) return false;
       if (!subtreeIds.contains(item.folderId)) return false;
       final video = catalogMap[item.videoId];
       final fields = <String>[

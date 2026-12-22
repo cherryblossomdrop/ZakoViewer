@@ -118,6 +118,7 @@ VideoItem buildVideoItemFromDownloadTask(
     posterSeed: task.posterSeed,
     coverUrl: task.coverUrl,
     sourceId: sourceId,
+    isNsfw: task.isNsfw,
   );
 }
 

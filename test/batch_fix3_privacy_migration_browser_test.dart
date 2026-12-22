@@ -423,5 +423,33 @@ void main() {
       await tester.pumpAndSettle();
       expect(path.normalize(pickedFolder!), path.normalize(typedDir.path));
     });
+
+    testWidgets('PrivacySettingsPage & ProfilePage toggle global SFW Only mode', (tester) async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        _wrapApp(const PrivacySettingsPage(), container: container),
+      );
+      await tester.pump();
+      expect(find.text('仅显示 SFW 内容（安全模式）'), findsOneWidget);
+      expect(container.read(sfwOnlyEnabledProvider), isFalse);
+
+      await tester.tap(find.text('仅显示 SFW 内容（安全模式）'));
+      await tester.pump();
+      expect(container.read(sfwOnlyEnabledProvider), isTrue);
+
+      await tester.pumpWidget(
+        _wrapApp(const ProfilePage(), container: container),
+      );
+      await tester.pump();
+      expect(find.byTooltip('关闭仅 SFW 模式'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('关闭仅 SFW 模式'));
+      await tester.pump();
+      expect(container.read(sfwOnlyEnabledProvider), isFalse);
+      expect(find.byTooltip('开启仅 SFW 模式'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 4));
+    });
   });
 }

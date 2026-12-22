@@ -147,8 +147,8 @@ class FavoriteDao {
   Future<int> insertItem(FavoriteItemEntity item) async {
     final id = await _db.customInsert(
       'INSERT OR REPLACE INTO favorite_items '
-      '(folderId, videoId, title, coverUrl, duration, author, viewsLabel, isVip, addedAt) '
-      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      '(folderId, videoId, title, coverUrl, duration, author, viewsLabel, isVip, is_nsfw, addedAt) '
+      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       variables: [
         Variable.withInt(item.folderId),
         Variable.withString(item.videoId),
@@ -158,6 +158,7 @@ class FavoriteDao {
         Variable.withString(item.author),
         Variable.withString(item.viewsLabel),
         Variable.withInt(item.isVip ? 1 : 0),
+        Variable.withInt(item.isNsfw ? 1 : 0),
         Variable.withInt(item.addedAt),
       ],
     );
@@ -171,8 +172,8 @@ class FavoriteDao {
       for (final item in items) {
         await _db.customInsert(
           'INSERT OR REPLACE INTO favorite_items '
-          '(folderId, videoId, title, coverUrl, duration, author, viewsLabel, isVip, addedAt) '
-          'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          '(folderId, videoId, title, coverUrl, duration, author, viewsLabel, isVip, is_nsfw, addedAt) '
+          'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
           variables: [
             Variable.withInt(item.folderId),
             Variable.withString(item.videoId),
@@ -182,6 +183,7 @@ class FavoriteDao {
             Variable.withString(item.author),
             Variable.withString(item.viewsLabel),
             Variable.withInt(item.isVip ? 1 : 0),
+            Variable.withInt(item.isNsfw ? 1 : 0),
             Variable.withInt(item.addedAt),
           ],
         );

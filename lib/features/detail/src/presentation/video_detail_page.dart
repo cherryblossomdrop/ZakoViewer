@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
@@ -101,30 +102,35 @@ class _VideoDetailPageState extends ConsumerState<VideoDetailPage>
   @override
   Widget build(BuildContext context) {
     final tokens = AppTokens.of(context);
+    final sfwOnly = ref.watch(sfwOnlyEnabledProvider);
     final (isLoadingDetail, detailError, sessionVideo, offlineNotice) = ref.watch(
       videoDetailSessionProvider(widget.videoId).select(
         (s) => (s.isLoadingDetail, s.detailError, s.resolvedVideo, s.offlineNotice),
       ),
     );
-    final video = sessionVideo ?? ref.watch(videosByIdProvider)[widget.videoId];
+    final rawVideo = sessionVideo ?? ref.watch(videosByIdProvider)[widget.videoId];
+    final hiddenBySfw = sfwOnly && (rawVideo?.isNsfw ?? false);
+    final video = hiddenBySfw ? null : rawVideo;
 
     if (video == null) {
       return Scaffold(
         backgroundColor: tokens.surfaceColor,
         appBar: const ZakoPageTopBar(title: '视频详情'),
         body: Center(
-          child: isLoadingDetail
+          child: !hiddenBySfw && isLoadingDetail
               ? const CircularProgressIndicator()
               : Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      detailError ?? '未找到对应视频 (${widget.videoId})',
+                      hiddenBySfw
+                          ? '当前已开启仅 SFW 模式，该内容已隐藏'
+                          : (detailError ?? '未找到对应视频 (${widget.videoId})'),
                       style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                         color: Theme.of(context).colorScheme.onSurfaceVariant,
                       ),
                     ),
-                    if (detailError != null) ...[
+                    if (!hiddenBySfw && detailError != null) ...[
                       SizedBox(height: tokens.md),
                       ZakoButton(
                         label: '重新加载',

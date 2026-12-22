@@ -129,6 +129,7 @@ class _DataSourceSettingsPageState
     final approved = await showPluginInstallReviewDialog(
       context: context,
       preview: preview,
+      sfwOnlyEnabled: ref.read(sfwOnlyEnabledProvider),
     );
     if (!approved || !mounted) return;
 
@@ -289,6 +290,7 @@ class _DataSourceSettingsPageState
     final settings = ref.watch(settingsProvider);
     final notifier = ref.read(settingsProvider.notifier);
     final externalUnlocked = ref.watch(externalPluginsUnlockedProvider);
+    final sfwOnly = ref.watch(sfwOnlyEnabledProvider);
     final pluginState = ref.watch(jsPluginManagerProvider);
     final pluginNotifier = ref.read(jsPluginManagerProvider.notifier);
     final enabledSources = ref.watch(enabledContentSourcesProvider);
@@ -296,9 +298,12 @@ class _DataSourceSettingsPageState
     final registry = ref.watch(dataSourceRegistryProvider);
     final challengeSources = registry.webChallengeSources;
 
+    final visibleRecords = [
+      for (final record in pluginState.records)
+        if (!sfwOnly || !record.isNsfw) record,
+    ];
     final hasBundledNews = pluginState.findById(kBundledMsnPluginId) != null;
-    final pluginCardsCount =
-        pluginState.records.length + (hasBundledNews ? 0 : 1);
+    final pluginCardsCount = visibleRecords.length + (hasBundledNews ? 0 : 1);
     final isNarrow = MediaQuery.sizeOf(context).width < tokens.sheetMaxWidth;
 
     final selectedSourceValue = activeSource.sourceId ?? '';
@@ -361,9 +366,9 @@ class _DataSourceSettingsPageState
           SettingsGroupColumn(
             title: '已安装插件',
             children: [
-              for (var i = 0; i < pluginState.records.length; i++)
+              for (var i = 0; i < visibleRecords.length; i++)
                 InstalledPluginCard(
-                  record: pluginState.records[i],
+                  record: visibleRecords[i],
                   borderRadius: segmentedSettingsRadius(
                     tokens,
                     i,
@@ -371,10 +376,10 @@ class _DataSourceSettingsPageState
                   ),
                   busy: _busy,
                   onToggleEnabled: (enabled) => unawaited(
-                    pluginNotifier.setEnabled(pluginState.records[i].id, enabled),
+                    pluginNotifier.setEnabled(visibleRecords[i].id, enabled),
                   ),
                   onOpenDetails: () => unawaited(
-                    _openPluginDetail(pluginState.records[i]),
+                    _openPluginDetail(visibleRecords[i]),
                   ),
                 ),
               if (!hasBundledNews)

@@ -21,33 +21,103 @@ void _bindStream<T>(Ref ref, Stream<T>? stream, void Function(T data) onData) {
   ref.onDispose(sub.cancel);
 }
 
-/// Search history state supporting single removal, clear all, and add.
+/// Search history state supporting single removal, clear all, add, and SFW-only hiding.
 class SearchHistoryNotifier extends Notifier<List<String>> {
+  List<SearchHistoryEntity> _allEntries = const [];
+
+  List<String> _projectVisible(List<SearchHistoryEntity> entries, bool sfwOnly) {
+    return List<String>.unmodifiable([
+      for (final e in entries)
+        if (!sfwOnly || !e.isNsfw) e.query,
+    ]);
+  }
+
   @override
   List<String> build() {
     final repo = ref.watch(historyRepositoryProvider);
-    _bindStream(ref, repo.watchSearchHistory(), (q) => state = List.unmodifiable(q));
-    return repo.loadSearchHistory();
+    final sfwOnly = ref.watch(sfwOnlyEnabledProvider);
+    final entityStream = repo.watchSearchHistoryEntities();
+    if (entityStream != null) {
+      _bindStream<List<SearchHistoryEntity>>(ref, entityStream, (entries) {
+        _allEntries = List<SearchHistoryEntity>.unmodifiable(entries);
+        state = _projectVisible(_allEntries, ref.read(sfwOnlyEnabledProvider));
+      });
+    } else {
+      _bindStream(ref, repo.watchSearchHistory(), (queries) {
+        final prevRating = {for (final e in _allEntries) e.query: e.isNsfw};
+        _allEntries = List<SearchHistoryEntity>.unmodifiable([
+          for (final q in queries)
+            SearchHistoryEntity(
+              query: q,
+              searchedAt: 0,
+              isNsfw: prevRating[q] ?? false,
+            ),
+        ]);
+        state = _projectVisible(_allEntries, ref.read(sfwOnlyEnabledProvider));
+      });
+    }
+    _allEntries = List<SearchHistoryEntity>.unmodifiable(
+      repo.loadSearchHistoryEntities(),
+    );
+    return _projectVisible(_allEntries, sfwOnly);
   }
 
-  void _commit(List<String> next) {
-    state = List.unmodifiable(next);
-    unawaited(ref.read(historyRepositoryProvider).saveSearchHistory(state));
-  }
-
-  void add(String query) {
+  void add(String query, {bool? isNsfw}) {
     final trimmed = query.trim();
     if (trimmed.isEmpty) return;
-    _commit([trimmed, for (final item in state) if (item != trimmed) item].take(12).toList());
+    final sfwOnly = ref.read(sfwOnlyEnabledProvider);
+    final resolvedNsfw =
+        isNsfw ??
+        (sfwOnly
+            ? false
+            : (ref.read(activeDataSourceProvider)?.isNsfw ?? false));
+    final entry = SearchHistoryEntity(
+      query: trimmed,
+      searchedAt: DateTime.now().millisecondsSinceEpoch,
+      isNsfw: resolvedNsfw,
+    );
+    _allEntries = List<SearchHistoryEntity>.unmodifiable([
+      entry,
+      for (final item in _allEntries)
+        if (item.query != trimmed) item,
+    ].take(50));
+    state = _projectVisible(_allEntries, sfwOnly).take(12).toList(growable: false);
+    unawaited(
+      ref
+          .read(historyRepositoryProvider)
+          .upsertSearchHistory(trimmed, isNsfw: resolvedNsfw),
+    );
   }
 
   void remove(String query) {
-    final next = state.where((item) => item != query).toList();
-    if (next.length != state.length) _commit(next);
+    final nextAll = [
+      for (final item in _allEntries)
+        if (item.query != query) item,
+    ];
+    if (nextAll.length == _allEntries.length) return;
+    _allEntries = List<SearchHistoryEntity>.unmodifiable(nextAll);
+    state = _projectVisible(_allEntries, ref.read(sfwOnlyEnabledProvider));
+    unawaited(ref.read(historyRepositoryProvider).deleteSearchHistory(query));
   }
 
   void clear() {
-    if (state.isNotEmpty) _commit(const []);
+    if (_allEntries.isEmpty && state.isEmpty) return;
+    final sfwOnly = ref.read(sfwOnlyEnabledProvider);
+    if (sfwOnly) {
+      // Hide-only: only clear visible SFW search entries; preserve hidden NSFW ones.
+      final hidden = [for (final e in _allEntries) if (e.isNsfw) e];
+      final removed = [for (final e in _allEntries) if (!e.isNsfw) e.query];
+      _allEntries = List<SearchHistoryEntity>.unmodifiable(hidden);
+      state = const [];
+      final repo = ref.read(historyRepositoryProvider);
+      for (final q in removed) {
+        unawaited(repo.deleteSearchHistory(q));
+      }
+      return;
+    }
+    _allEntries = const [];
+    state = const [];
+    unawaited(ref.read(historyRepositoryProvider).clearSearchHistory());
   }
 }
 
@@ -261,6 +331,12 @@ class FavoritesStoreNotifier extends Notifier<FavoritesStoreState> {
       author: pick([video?.author, dl?.author, hist?.author, later?.author]),
       viewsLabel: pick([video?.viewsLabel, dl?.viewsLabel, hist?.viewsLabel, later?.viewsLabel]),
       isVip: video?.isVip ?? hist?.isVip ?? later?.isVip ?? false,
+      isNsfw:
+          video?.isNsfw ??
+          dl?.isNsfw ??
+          hist?.isNsfw ??
+          later?.isNsfw ??
+          (ref.read(activeDataSourceProvider)?.isNsfw ?? false),
     );
     state = state.copyWith(items: [item, ...state.items]);
     _persist(saveItems: true);
@@ -390,6 +466,7 @@ class WatchHistoryStoreNotifier extends Notifier<List<WatchHistoryEntry>> {
       author: video.author.isNotEmpty ? video.author : (prev?.author ?? ''),
       viewsLabel: video.viewsLabel.isNotEmpty ? video.viewsLabel : (prev?.viewsLabel ?? ''),
       isVip: video.isVip || (prev?.isVip ?? false),
+      isNsfw: video.isNsfw || (prev?.isNsfw ?? false),
       playbackPositionMs: resolvedPosMs,
       totalDurationMs: resolvedTotalMs,
     );
@@ -410,6 +487,7 @@ class WatchHistoryStoreNotifier extends Notifier<List<WatchHistoryEntry>> {
       author: optimistic.author,
       viewsLabel: optimistic.viewsLabel,
       isVip: optimistic.isVip,
+      isNsfw: optimistic.isNsfw,
       playbackPositionMs: playbackPositionMs,
       totalDurationMs: totalDurationMs,
     );
@@ -473,6 +551,7 @@ VideoItem? resolveVideoForWatchHistory(
       company: '',
       series: '',
       isVip: false,
+      isNsfw: dl.isNsfw,
       posterSeed: dl.posterSeed,
       coverUrl: dl.coverUrl,
       sourceId: dl.sourceId.isNotEmpty ? dl.sourceId : sourceId,
@@ -497,6 +576,7 @@ VideoItem? resolveVideoForWatchHistory(
       company: '',
       series: '',
       isVip: fav.isVip,
+      isNsfw: fav.isNsfw,
       posterSeed: fav.videoId.hashCode.abs() % 5,
       coverUrl: fav.coverUrl,
       sourceId: sourceId,
@@ -523,6 +603,7 @@ VideoItem? resolveVideoForWatchHistory(
       company: '',
       series: '',
       isVip: hist.isVip,
+      isNsfw: hist.isNsfw,
       posterSeed: hist.posterSeed,
       coverUrl: hist.coverUrl,
       sourceId: sourceId,
@@ -546,6 +627,7 @@ VideoItem? resolveVideoForWatchHistory(
       company: '',
       series: '',
       isVip: false,
+      isNsfw: true,
       posterSeed: videoId.hashCode.abs() % 5,
       sourceId: sourceId,
     );
@@ -564,7 +646,7 @@ class WatchLaterStoreNotifier extends Notifier<List<VideoItem>> {
   List<VideoItem> build() {
     final repo = ref.watch(historyRepositoryProvider);
     final ids = repo.loadWatchLaterIds();
-    final byId = ref.watch(videosByIdProvider);
+    final byId = ref.read(videosByIdProvider);
     final entityStream = repo.watchWatchLaterEntities();
     if (entityStream != null) {
       _bindStream<List<WatchLaterEntity>>(ref, entityStream, (entities) {
@@ -580,6 +662,7 @@ class WatchLaterStoreNotifier extends Notifier<List<VideoItem>> {
                 duration: catalogVideo.duration.isNotEmpty
                     ? catalogVideo.duration
                     : e.duration,
+                isNsfw: catalogVideo.isNsfw || e.isNsfw,
               )
             else
               e.toVideoItem(),

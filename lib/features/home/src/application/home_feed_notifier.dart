@@ -108,6 +108,21 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> {
       });
     }
 
+    ref.listen<bool>(sfwOnlyEnabledProvider, (prev, next) {
+      if (prev == next) return;
+      if (next) {
+        final sfwRaw = [
+          for (final item in _rawRemoteItems)
+            if (!item.isNsfw) item,
+        ];
+        _rawRemoteItems = sfwRaw;
+        state = state.copyWith(remoteItems: _filterRemoteItems(sfwRaw));
+      } else if (ref.read(liveNetworkModeProvider) &&
+          ref.read(activeDataSourceProvider) != null) {
+        unawaited(refreshLiveFeed());
+      }
+    });
+
     if (liveMode) {
       if (ref.read(activeDataSourceProvider) == null) {
         return const HomeFeedState(status: HomeFeedStatus.dataSourceDisabled);
@@ -149,10 +164,14 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> {
     List<VideoItem> raw, {
     String? sourceIdOverride,
   }) {
+    final sfwOnly = ref.read(sfwOnlyEnabledProvider);
+    final eligible = sfwOnly
+        ? [for (final item in raw) if (!item.isNsfw) item]
+        : raw;
     final catalog = ref.read(activeSourceFilterCatalogProvider);
     return List<VideoItem>.unmodifiable(
       filterAndSortRemoteHomeVideos(
-        remoteItems: raw,
+        remoteItems: eligible,
         searchQuery: state.searchQuery,
         sourceId: sourceIdOverride ?? _rawSourceId,
         includeVip: state.includeVip,
@@ -653,10 +672,14 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> {
     );
 
     final contentKind = ref.read(activeContentSourceKindProvider);
+    final activeSource = ref.read(activeContentSourceProvider);
     final incognito = ref.read(settingsProvider).incognitoMode;
     if (contentKind == ActiveContentSourceKind.article) {
       if (trimmed.isNotEmpty && !incognito) {
-        ref.read(searchHistoryProvider.notifier).add(trimmed);
+        ref.read(searchHistoryProvider.notifier).add(
+          trimmed,
+          isNsfw: activeSource.isNsfw,
+        );
       }
       ref.read(msnNewsProvider.notifier).setSearchQuery(trimmed);
       state = state.copyWith(searchQuery: trimmed, currentPage: 1);
@@ -680,7 +703,10 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> {
     }
 
     if (trimmed.isNotEmpty && !incognito) {
-      ref.read(searchHistoryProvider.notifier).add(trimmed);
+      ref.read(searchHistoryProvider.notifier).add(
+        trimmed,
+        isNsfw: activeSource.isNsfw,
+      );
     }
     state = state.copyWith(
       searchQuery: trimmed,

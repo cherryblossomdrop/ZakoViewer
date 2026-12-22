@@ -100,6 +100,7 @@ VideoDataSource? resolveDownloadVideoSource(
     status: liveDownload ? 'DOWNLOADING' : 'PENDING',
     cdnUrls: cdnUrls,
     sourceId: effectiveSourceId,
+    isNsfw: video.isNsfw,
     phase: initialPhase,
   );
   final overlay = liveDownload

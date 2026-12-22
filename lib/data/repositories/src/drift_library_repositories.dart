@@ -73,6 +73,7 @@ class DriftFavoritesRepository implements FavoritesRepository {
         author: r.author,
         viewsLabel: r.viewsLabel,
         isVip: r.isVip,
+        isNsfw: r.isNsfw,
       ),
   ];
 
@@ -162,9 +163,10 @@ class DriftFavoritesRepository implements FavoritesRepository {
               match.coverUrl != nextCover ||
               match.duration != nextDuration ||
               match.author != nextAuthor ||
-              match.viewsLabel != nextViews) {
+              match.viewsLabel != nextViews ||
+              match.isNsfw != item.isNsfw) {
             await _db.customUpdate(
-              'UPDATE favorite_items SET title = ?, coverUrl = ?, duration = ?, author = ?, viewsLabel = ?, isVip = ? WHERE id = ?',
+              'UPDATE favorite_items SET title = ?, coverUrl = ?, duration = ?, author = ?, viewsLabel = ?, isVip = ?, is_nsfw = ? WHERE id = ?',
               variables: [
                 Variable.withString(item.customTitle),
                 Variable.withString(nextCover),
@@ -172,13 +174,14 @@ class DriftFavoritesRepository implements FavoritesRepository {
                 Variable.withString(nextAuthor),
                 Variable.withString(nextViews),
                 Variable.withInt(item.isVip ? 1 : 0),
+                Variable.withInt(item.isNsfw ? 1 : 0),
                 Variable.withInt(match.id),
               ],
             );
           }
         } else {
           await _db.customInsert(
-            'INSERT OR REPLACE INTO favorite_items (folderId, videoId, title, coverUrl, duration, author, viewsLabel, isVip, addedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            'INSERT OR REPLACE INTO favorite_items (folderId, videoId, title, coverUrl, duration, author, viewsLabel, isVip, is_nsfw, addedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
             variables: [
               Variable.withInt(folderDbId),
               Variable.withString(item.videoId),
@@ -188,6 +191,7 @@ class DriftFavoritesRepository implements FavoritesRepository {
               Variable.withString(item.author),
               Variable.withString(item.viewsLabel),
               Variable.withInt(item.isVip ? 1 : 0),
+              Variable.withInt(item.isNsfw ? 1 : 0),
               Variable.withInt(now),
             ],
           );
@@ -273,6 +277,7 @@ class DriftDownloadsRepository implements DownloadsRepository {
       quality: effectiveQuality,
       speedBytesPerSec: (completed || failed || paused) ? 0 : e.speedBps,
       lastLineName: e.lastLineName,
+      isNsfw: e.isNsfw,
       phase: phase,
     );
   }
@@ -328,6 +333,7 @@ class DriftDownloadsRepository implements DownloadsRepository {
             sourceId: _resolveSourceId(task.videoId, task.sourceId, prev?.sourceId),
             quality: task.quality.trim().isNotEmpty ? task.quality.trim() : (prev?.quality ?? ''),
             lastLineName: (task.lastLineName?.trim().isNotEmpty ?? false) ? task.lastLineName!.trim() : null,
+            isNsfw: task.isNsfw,
           ),
         );
       }
@@ -438,12 +444,33 @@ class DriftHistoryRepository implements HistoryRepository {
   List<String> loadSearchHistory() => const [];
 
   @override
+  List<SearchHistoryEntity> loadSearchHistoryEntities() => const [];
+
+  @override
   Stream<List<String>> watchSearchHistory() =>
       _db.watchSearchHistory(limit: 50).map((rows) => [for (final r in rows) r.query]);
 
   @override
+  Stream<List<SearchHistoryEntity>> watchSearchHistoryEntities() =>
+      _db.watchSearchHistory(limit: 50);
+
+  @override
   Future<void> saveSearchHistory(List<String> queries) =>
       _writeChain = _writeChain.then((_) => _syncSearchHistory(queries));
+
+  @override
+  Future<void> upsertSearchHistory(String query, {bool isNsfw = true}) =>
+      _writeChain = _writeChain.then(
+        (_) => _db.searchHistoryDao.insertOrUpdate(query, isNsfw: isNsfw),
+      );
+
+  @override
+  Future<void> deleteSearchHistory(String query) =>
+      _writeChain = _writeChain.then((_) => _db.searchHistoryDao.delete(query));
+
+  @override
+  Future<void> clearSearchHistory() =>
+      _writeChain = _writeChain.then((_) => _db.searchHistoryDao.clearAll());
 
   WatchHistoryEntry _mapHistoryEntity(WatchHistoryEntity e) {
     final posLabel = DurationFormatter.formatMs(e.playbackPositionMs);
@@ -463,6 +490,7 @@ class DriftHistoryRepository implements HistoryRepository {
       author: e.author,
       viewsLabel: e.viewsLabel,
       isVip: e.isVip,
+      isNsfw: e.isNsfw,
       playbackPositionMs: e.playbackPositionMs,
       totalDurationMs: e.totalDurationMs,
     );
@@ -523,6 +551,7 @@ class DriftHistoryRepository implements HistoryRepository {
               ? e.viewsLabel
               : (prev?.viewsLabel ?? ''),
           isVip: e.isVip || (prev?.isVip ?? false),
+          isNsfw: e.isNsfw || (prev?.isNsfw ?? false),
           watchedAt: now,
           playbackPositionMs: nextPosMs,
           totalDurationMs: nextTotalMs,
@@ -557,6 +586,7 @@ class DriftHistoryRepository implements HistoryRepository {
             author: e.author.isNotEmpty ? e.author : (prev?.author ?? ''),
             viewsLabel: e.viewsLabel.isNotEmpty ? e.viewsLabel : (prev?.viewsLabel ?? ''),
             isVip: e.isVip || (prev?.isVip ?? false),
+            isNsfw: e.isNsfw || (prev?.isNsfw ?? false),
             watchedAt: prev?.watchedAt ?? (baseTime - i * 1000),
             playbackPositionMs: e.playbackPositionMs < 0 ? (prev?.playbackPositionMs ?? 0) : e.playbackPositionMs,
             totalDurationMs: e.totalDurationMs > 0 ? e.totalDurationMs : (prev?.totalDurationMs ?? 0),
@@ -607,6 +637,7 @@ class DriftHistoryRepository implements HistoryRepository {
             author: v.author.isNotEmpty ? v.author : (prev?.author ?? ''),
             viewsLabel: v.viewsLabel.isNotEmpty ? v.viewsLabel : (prev?.viewsLabel ?? ''),
             isVip: v.isVip || (prev?.isVip ?? false),
+            isNsfw: v.isNsfw || (prev?.isNsfw ?? false),
             addedAt: prev?.addedAt ?? (baseTime - i * 1000),
           ),
         );
@@ -619,10 +650,17 @@ class DriftHistoryRepository implements HistoryRepository {
 
   Future<void> _syncSearchHistory(List<String> queries) async {
     await _db.transaction(() async {
+      final existing = await _db.searchHistoryDao.getAll(limit: 50);
+      final ratingByQuery = {for (final e in existing) e.query: e.isNsfw};
       await _db.searchHistoryDao.clearAll();
       final baseTime = DateTime.now().millisecondsSinceEpoch;
       for (var i = 0; i < queries.length && i < 50; i++) {
-        await _db.searchHistoryDao.insertOrUpdate(queries[i], searchedAt: baseTime - i * 1000);
+        final q = queries[i];
+        await _db.searchHistoryDao.insertOrUpdate(
+          q,
+          searchedAt: baseTime - i * 1000,
+          isNsfw: ratingByQuery[q] ?? true,
+        );
       }
     });
   }

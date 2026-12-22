@@ -179,6 +179,7 @@ class VideoItem {
     this.galleryUrls = const [],
     this.metadataLinks = const [],
     this.coverHeaders = const {},
+    this.isNsfw = false,
   });
 
   final String id;
@@ -212,6 +213,7 @@ class VideoItem {
   final List<String> galleryUrls;
   final List<VideoMetadataLink> metadataLinks;
   final Map<String, String> coverHeaders;
+  final bool isNsfw;
 
   VideoItem copyWith({
     String? id,
@@ -245,6 +247,7 @@ class VideoItem {
     List<String>? galleryUrls,
     List<VideoMetadataLink>? metadataLinks,
     Map<String, String>? coverHeaders,
+    bool? isNsfw,
   }) {
     return VideoItem(
       id: id ?? this.id,
@@ -278,6 +281,7 @@ class VideoItem {
       galleryUrls: galleryUrls ?? this.galleryUrls,
       metadataLinks: metadataLinks ?? this.metadataLinks,
       coverHeaders: coverHeaders ?? this.coverHeaders,
+      isNsfw: isNsfw ?? this.isNsfw,
     );
   }
 

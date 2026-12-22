@@ -207,9 +207,15 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
       }
     });
     ref.listen<bool>(settingsProvider.select((s) => s.incognitoMode), (_, n) => _incognitoAtSession = n);
+    ref.listen<bool>(sfwOnlyEnabledProvider, (_, next) {
+      if (next && (_activeVideo?.isNsfw ?? false)) {
+        kernelController?.pause();
+      }
+    });
     ref.listen(videoIdAliasIndexProvider, (_, _) => _refreshAliasIds(_activeVideo));
     ref.onDispose(_cleanup);
 
+    final sfwOnly = ref.read(sfwOnlyEnabledProvider);
     final catalogVideo = ref.read(videosByIdProvider)[videoId];
     final localTask = _findValidLocalDownloadTask(catalogVideo?.id, catalogVideo);
     if (catalogVideo != null) {
@@ -219,6 +225,15 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
     }
     final existing = catalogVideo ??
         (localTask != null ? buildVideoItemFromDownloadTask(localTask) : resolveVideoForWatchHistory(ref, videoId));
+    if (sfwOnly && (existing?.isNsfw ?? false)) {
+      _activeVideo = null;
+      return VideoDetailSessionState(
+        videoId: videoId,
+        currentSeconds: 0.0,
+        totalSeconds: 0.0,
+        detailError: '当前已开启仅 SFW 模式，该内容已隐藏',
+      );
+    }
     _activeVideo = existing;
     _refreshAliasIds(existing);
     final liveMode = ref.watch(liveNetworkModeProvider);

@@ -10,6 +10,7 @@ import '../../../../core/player/player_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
+import '../../../../shared/widgets/zako_button.dart';
 import '../../../../shared/widgets/zako_toast.dart';
 import '../application/player_session_notifier.dart';
 import 'player_dialogs.dart';
@@ -318,6 +319,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
     );
     final session = ref.watch(playerSessionProvider(_sessionArgs));
     final notifier = ref.read(playerSessionProvider(_sessionArgs).notifier);
+    final sfwOnly = ref.watch(sfwOnlyEnabledProvider);
 
     final liveMode = ref.watch(liveNetworkModeProvider);
     final windowBridge = ref.watch(windowBridgeProvider);
@@ -339,7 +341,39 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
         (localTask != null && localTask.isCompleted
             ? buildVideoItemFromDownloadTask(localTask)
             : (liveMode ? null : ref.watch(catalogVideosProvider).firstOrNull));
+    final hiddenBySfw =
+        sfwOnly && ((video?.isNsfw ?? false) || (localTask?.isNsfw ?? false));
     final opaqueBlack = tokens.badgeBgColor.withValues(alpha: 1.0);
+
+    if (hiddenBySfw) {
+      return PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _exitPlayer();
+        },
+        child: Scaffold(
+          backgroundColor: tokens.surfaceColor,
+          body: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '当前已开启仅 SFW 模式，该内容已隐藏',
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                SizedBox(height: tokens.md),
+                ZakoButton(
+                  label: '返回上级',
+                  onPressed: _exitPlayer,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
 
     return PopScope(
       canPop: false,

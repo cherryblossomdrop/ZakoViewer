@@ -19,12 +19,14 @@ class SelectableContentSourceOption {
     required this.displayName,
     required this.kind,
     required this.isJsPlugin,
+    this.isNsfw = true,
   });
 
   final String id;
   final String displayName;
   final ActiveContentSourceKind kind;
   final bool isJsPlugin;
+  final bool isNsfw;
 }
 
 /// Resolved active content source driving Home, Favorites, and History views.
@@ -35,18 +37,21 @@ class ActiveContentSource {
     required this.sourceId,
     required this.displayName,
     required this.isJsPlugin,
+    this.isNsfw = true,
   });
 
   const ActiveContentSource.none()
     : kind = ActiveContentSourceKind.none,
       sourceId = null,
       displayName = '',
-      isJsPlugin = false;
+      isJsPlugin = false,
+      isNsfw = false;
 
   final ActiveContentSourceKind kind;
   final String? sourceId;
   final String displayName;
   final bool isJsPlugin;
+  final bool isNsfw;
 
   bool get isArticle => kind == ActiveContentSourceKind.article;
   bool get isVideo => kind == ActiveContentSourceKind.video;
@@ -59,15 +64,50 @@ class ActiveContentSource {
           other.kind == kind &&
           other.sourceId == sourceId &&
           other.displayName == displayName &&
-          other.isJsPlugin == isJsPlugin);
+          other.isJsPlugin == isJsPlugin &&
+          other.isNsfw == isNsfw);
 
   @override
-  int get hashCode => Object.hash(kind, sourceId, displayName, isJsPlugin);
+  int get hashCode =>
+      Object.hash(kind, sourceId, displayName, isJsPlugin, isNsfw);
+}
+
+/// Computes whether the currently active source is NSFW and selects the best
+/// enabled SFW fallback source (preferring `msn_news`) for global SFW-only toggles.
+({bool currentSourceIsNsfw, String? fallbackSfwSourceId})
+resolveSfwOnlyTogglePlan(
+  List<JsPluginRecord> records,
+  String activeSourceId,
+) {
+  final normalizedActive = activeSourceId.trim();
+  JsPluginRecord? current;
+  JsPluginRecord? preferredFallback;
+  JsPluginRecord? firstSfw;
+  for (final record in records) {
+    if (record.id == normalizedActive) {
+      current = record;
+    }
+    if (record.enabled && !record.quarantined && !record.isNsfw) {
+      firstSfw ??= record;
+      if (record.id == kBundledMsnPluginId) {
+        preferredFallback = record;
+      }
+    }
+  }
+  final currentIsNsfw = current != null
+      ? current.isNsfw
+      : (normalizedActive.isNotEmpty &&
+          normalizedActive != kBundledMsnPluginId);
+  return (
+    currentSourceIsNsfw: currentIsNsfw,
+    fallbackSfwSourceId: (preferredFallback ?? firstSfw)?.id,
+  );
 }
 
 /// All currently enabled, non-quarantined article & video JS plugins.
 final enabledContentSourcesProvider =
     Provider<List<SelectableContentSourceOption>>((ref) {
+      final sfwOnly = ref.watch(sfwOnlyEnabledProvider);
       final pluginRecords = ref.watch(
         jsPluginManagerProvider.select(
           (s) => (records: s.records, revision: s.revision),
@@ -79,6 +119,7 @@ final enabledContentSourcesProvider =
 
       for (final record in pluginRecords.records) {
         if (!record.enabled || record.quarantined) continue;
+        if (sfwOnly && record.isNsfw) continue;
         if (seenIds.add(record.id)) {
           options.add(
             SelectableContentSourceOption(
@@ -88,6 +129,7 @@ final enabledContentSourcesProvider =
                   ? ActiveContentSourceKind.video
                   : ActiveContentSourceKind.article,
               isJsPlugin: true,
+              isNsfw: record.isNsfw,
             ),
           );
         }
@@ -113,6 +155,7 @@ final activeContentSourceProvider = Provider<ActiveContentSource>((ref) {
         sourceId: option.id,
         displayName: option.displayName,
         isJsPlugin: option.isJsPlugin,
+        isNsfw: option.isNsfw,
       );
     }
   }
@@ -127,6 +170,7 @@ final activeContentSourceProvider = Provider<ActiveContentSource>((ref) {
       sourceId: fallback.id,
       displayName: fallback.displayName,
       isJsPlugin: fallback.isJsPlugin,
+      isNsfw: fallback.isNsfw,
     );
   }
 
@@ -136,6 +180,7 @@ final activeContentSourceProvider = Provider<ActiveContentSource>((ref) {
       sourceId: kBundledMsnPluginId,
       displayName: 'MSN 资讯',
       isJsPlugin: true,
+      isNsfw: false,
     );
   }
 
@@ -151,11 +196,15 @@ final activeContentSourceKindProvider = Provider<ActiveContentSourceKind>(
 /// (prefers [AppSettingsState.activeSourceId], then `msn_news`, or `null`).
 final activeArticleDataSourceProvider =
     Provider.autoDispose<ArticleDataSource?>((ref) {
+      final sfwOnly = ref.watch(sfwOnlyEnabledProvider);
       final activeSourceId = ref.watch(
         settingsProvider.select((s) => s.activeSourceId.trim()),
       );
       final pluginState = ref.watch(jsPluginManagerProvider);
-      final enabled = pluginState.enabledArticleRecords;
+      final enabled = [
+        for (final rec in pluginState.enabledArticleRecords)
+          if (!sfwOnly || !rec.isNsfw) rec,
+      ];
       if (enabled.isEmpty) return null;
 
       var chosen = enabled.first;

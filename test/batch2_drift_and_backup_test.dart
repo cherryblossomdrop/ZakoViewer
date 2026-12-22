@@ -349,5 +349,121 @@ void main() {
       expect(await container.read(backupRestoreProvider.notifier).exportBackup(), isTrue);
       expect(container.read(backupRestoreProvider).availableBackups, isNotEmpty);
     });
+
+    test('v8 -> v9 migration adds Fail-Closed is_nsfw=1 and backfills msn_news downloads to 0', () async {
+      final dir = await _makeTempDir('zako_db_v8_to_v9_');
+      final dbDir = path.join(dir.path, 'db');
+      await Directory(dbDir).create(recursive: true);
+      final dbFile = File(path.join(dbDir, 'zakoviewer.db'));
+      final raw = sq.sqlite3.open(dbFile.path);
+      try {
+        raw.execute('PRAGMA user_version = 8;');
+        raw.execute('''
+          CREATE TABLE favorite_folders (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            parentId INTEGER,
+            name TEXT NOT NULL,
+            createdAt INTEGER NOT NULL,
+            updatedAt INTEGER NOT NULL
+          );
+          INSERT INTO favorite_folders (parentId, name, createdAt, updatedAt) VALUES (NULL, '根目录', 1000, 1000);
+          CREATE TABLE favorite_items (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            folderId INTEGER NOT NULL,
+            videoId TEXT NOT NULL,
+            title TEXT NOT NULL,
+            coverUrl TEXT NOT NULL DEFAULT '',
+            duration TEXT NOT NULL DEFAULT '',
+            author TEXT NOT NULL DEFAULT '',
+            viewsLabel TEXT NOT NULL DEFAULT '',
+            isVip INTEGER NOT NULL DEFAULT 0,
+            addedAt INTEGER NOT NULL
+          );
+          CREATE TABLE watch_history (
+            videoId TEXT NOT NULL PRIMARY KEY,
+            title TEXT NOT NULL,
+            coverUrl TEXT NOT NULL DEFAULT '',
+            duration TEXT NOT NULL DEFAULT '',
+            author TEXT NOT NULL DEFAULT '',
+            viewsLabel TEXT NOT NULL DEFAULT '',
+            isVip INTEGER NOT NULL DEFAULT 0,
+            watchedAt INTEGER NOT NULL,
+            playbackPositionMs INTEGER NOT NULL DEFAULT 0,
+            totalDurationMs INTEGER NOT NULL DEFAULT 0
+          );
+          CREATE TABLE watch_later (
+            videoId TEXT NOT NULL PRIMARY KEY,
+            title TEXT NOT NULL,
+            coverUrl TEXT NOT NULL DEFAULT '',
+            duration TEXT NOT NULL DEFAULT '',
+            author TEXT NOT NULL DEFAULT '',
+            viewsLabel TEXT NOT NULL DEFAULT '',
+            isVip INTEGER NOT NULL DEFAULT 0,
+            addedAt INTEGER NOT NULL
+          );
+          CREATE TABLE downloads (
+            videoId TEXT NOT NULL PRIMARY KEY,
+            title TEXT NOT NULL,
+            coverUrl TEXT NOT NULL DEFAULT '',
+            savePath TEXT NOT NULL,
+            totalBytes INTEGER NOT NULL DEFAULT 0,
+            downloadedBytes INTEGER NOT NULL DEFAULT 0,
+            status TEXT NOT NULL DEFAULT 'PENDING',
+            errorMessage TEXT,
+            speedBps INTEGER NOT NULL DEFAULT 0,
+            activeNodesCount INTEGER NOT NULL DEFAULT 0,
+            createdAt INTEGER NOT NULL,
+            completedAt INTEGER,
+            cdnUrlsJson TEXT NOT NULL DEFAULT '',
+            duration TEXT NOT NULL DEFAULT '',
+            author TEXT NOT NULL DEFAULT '',
+            viewsLabel TEXT NOT NULL DEFAULT '',
+            sourceId TEXT NOT NULL DEFAULT '',
+            quality TEXT NOT NULL DEFAULT '',
+            lastLineName TEXT
+          );
+          CREATE TABLE search_history (
+            query TEXT NOT NULL PRIMARY KEY,
+            searchedAt INTEGER NOT NULL
+          );
+        ''');
+        raw.execute("INSERT INTO favorite_items (folderId, videoId, title, addedAt) VALUES (1, 'v1', 'T1', 1000);");
+        raw.execute("INSERT INTO watch_history (videoId, title, watchedAt) VALUES ('v1', 'T1', 1000);");
+        raw.execute("INSERT INTO watch_later (videoId, title, addedAt) VALUES ('v1', 'T1', 1000);");
+        raw.execute("INSERT INTO downloads (videoId, title, savePath, status, createdAt, sourceId) VALUES ('d_msn', 'News', '/tmp/a', 'COMPLETED', 1000, 'msn_news');");
+        raw.execute("INSERT INTO downloads (videoId, title, savePath, status, createdAt, sourceId) VALUES ('d_ext', 'Ext', '/tmp/b', 'COMPLETED', 1000, 'ext_vid');");
+        raw.execute("INSERT INTO search_history VALUES ('legacy_q', 1000);");
+      } finally {
+        raw.close();
+      }
+
+      final db = ZakoDatabase.lazyFile(dbDir);
+      addTearDown(db.close);
+
+      expect((await db.favoriteDao.getAllItems()).single.isNsfw, isTrue);
+      expect((await db.watchHistoryDao.getAll()).single.isNsfw, isTrue);
+      expect((await db.watchLaterDao.getAll()).single.isNsfw, isTrue);
+      expect((await db.searchHistoryDao.getAll()).single.isNsfw, isTrue);
+      expect((await db.downloadDao.getByVideoId('d_msn'))?.isNsfw, isFalse);
+      expect((await db.downloadDao.getByVideoId('d_ext'))?.isNsfw, isTrue);
+
+      // Backup JSON Fail-Closed defaults & explicit SFW preservation.
+      expect(
+        FavoriteItemEntity.fromJson({'id': 'x', 'videoId': 'v', 'folderId': 'r', 'title': 'T'}).isNsfw,
+        isTrue,
+      );
+      expect(
+        FavoriteItemEntity.fromJson({'id': 'x', 'videoId': 'v', 'folderId': 'r', 'title': 'T', 'isNsfw': false}).isNsfw,
+        isFalse,
+      );
+      expect(
+        DownloadEntity.fromJson({'videoId': 'm1', 'title': 'M', 'sourceId': 'msn_news'}).isNsfw,
+        isFalse,
+      );
+      expect(
+        DownloadEntity.fromJson({'videoId': 'e1', 'title': 'E', 'sourceId': 'ext_vid'}).isNsfw,
+        isTrue,
+      );
+    });
   });
 }

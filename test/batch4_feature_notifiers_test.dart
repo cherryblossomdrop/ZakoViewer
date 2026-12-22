@@ -521,5 +521,117 @@ void main() {
 
       expect(notifier.registerTap(now: resetTime.add(const Duration(milliseconds: 1000))), AboutVersionTapOutcome.alreadyUnlocked);
     });
+
+    test('Global SFW Only hides NSFW library items without deleting data and restores on disable', () {
+      const sfwVideo = VideoItem(
+        id: 'v_sfw',
+        title: 'Safe Clip',
+        barcode: 'SFW-1',
+        author: 'A',
+        viewsCount: 10,
+        viewsLabel: '10',
+        publishDate: '2026-12-01',
+        timestampDaysAgo: 1,
+        duration: '01:00',
+        sizeLabel: '10 MB',
+        resolution: '720P',
+        category: '推荐',
+        tags: [],
+        company: '',
+        series: '',
+        isVip: false,
+        posterSeed: 1,
+        sourceId: 'sfw_vid',
+        isNsfw: false,
+      );
+      const nsfwVideo = VideoItem(
+        id: 'v_nsfw',
+        title: 'Restricted Clip',
+        barcode: 'NSFW-1',
+        author: 'B',
+        viewsCount: 20,
+        viewsLabel: '20',
+        publishDate: '2026-12-01',
+        timestampDaysAgo: 1,
+        duration: '02:00',
+        sizeLabel: '20 MB',
+        resolution: '1080P',
+        category: '推荐',
+        tags: [],
+        company: '',
+        series: '',
+        isVip: false,
+        posterSeed: 2,
+        sourceId: 'nsfw_vid',
+        isNsfw: true,
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          catalogRepositoryProvider.overrideWithValue(
+            InMemoryCatalogRepository(
+              seed: const [sfwVideo, nsfwVideo],
+              requiresActivation: false,
+            ),
+          ),
+          favoritesRepositoryProvider.overrideWithValue(
+            InMemoryFavoritesRepository(seedItems: const []),
+          ),
+          historyRepositoryProvider.overrideWithValue(
+            InMemoryHistoryRepository(
+              seedEntries: const [],
+              seedWatchLaterIds: const [],
+              seedSearchHistory: const [],
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final baseRootCount = container.read(favoritesDirectChildCountsProvider)['root'] ?? 0;
+      container.read(settingsProvider.notifier).setActiveSourceId('nsfw_vid');
+      container.read(favoritesStoreProvider.notifier).addVideoToFolder('v_sfw', 'root');
+      container.read(favoritesStoreProvider.notifier).addVideoToFolder('v_nsfw', 'root');
+      container.read(watchHistoryStoreProvider.notifier).recordWatch(sfwVideo);
+      container.read(watchHistoryStoreProvider.notifier).recordWatch(nsfwVideo);
+      container.read(watchLaterStoreProvider.notifier).addAllByIds(const ['v_sfw', 'v_nsfw']);
+      container.read(searchHistoryProvider.notifier).add('safe query', isNsfw: false);
+      container.read(searchHistoryProvider.notifier).add('restricted query', isNsfw: true);
+
+      expect(container.read(favoritesDirectChildCountsProvider)['root'], baseRootCount + 2);
+      expect(container.read(favoritesVisibleSliceProvider).items.length, 2);
+      expect(container.read(filteredWatchHistoryEntriesProvider).length, 2);
+      expect(container.read(filteredWatchLaterVideosProvider).length, 2);
+      expect(container.read(searchHistoryProvider), containsAll(['safe query', 'restricted query']));
+
+      // Enable SFW Only: switches away from NSFW source and hides all NSFW records.
+      container.read(settingsProvider.notifier).setSfwOnly(
+        true,
+        currentSourceIsNsfw: true,
+        fallbackSfwSourceId: kBundledMsnPluginId,
+      );
+      expect(container.read(sfwOnlyEnabledProvider), isTrue);
+      expect(container.read(settingsProvider).activeSourceId, kBundledMsnPluginId);
+      expect(container.read(favoritesDirectChildCountsProvider)['root'], baseRootCount + 1);
+      expect(container.read(favoritesVisibleSliceProvider).items.map((e) => e.videoId), ['v_sfw']);
+      expect(container.read(filteredWatchHistoryEntriesProvider).map((e) => e.videoId), ['v_sfw']);
+      expect(container.read(filteredWatchLaterVideosProvider).map((e) => e.id), ['v_sfw']);
+      expect(container.read(searchHistoryProvider), ['safe query']);
+
+      // Zero deletion guarantee: raw stores still contain both records.
+      expect(container.read(favoritesStoreProvider).items.length, 2);
+      expect(container.read(watchHistoryStoreProvider).length, 2);
+      expect(container.read(watchLaterStoreProvider).length, 2);
+
+      // Disable SFW Only: restores previous active source and all hidden records.
+      container.read(settingsProvider.notifier).setSfwOnly(false);
+      expect(container.read(sfwOnlyEnabledProvider), isFalse);
+      expect(container.read(settingsProvider).activeSourceId, 'nsfw_vid');
+      expect(container.read(favoritesDirectChildCountsProvider)['root'], baseRootCount + 2);
+      expect(container.read(favoritesVisibleSliceProvider).items.length, 2);
+      expect(container.read(filteredWatchHistoryEntriesProvider).length, 2);
+      expect(container.read(filteredWatchLaterVideosProvider).length, 2);
+      expect(container.read(searchHistoryProvider), containsAll(['safe query', 'restricted query']));
+    });
   });
 }

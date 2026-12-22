@@ -31,6 +31,8 @@ class JsPluginRecord {
 
   String get id => manifest.id;
 
+  bool get isNsfw => manifest.contentRating.isNsfw;
+
   JsPluginRecord copyWith({
     JsPluginManifest? manifest,
     String? filePath,
@@ -64,6 +66,7 @@ class JsPluginRecord {
       'author': manifest.author,
       'description': manifest.description,
       'contentType': manifest.contentType.wireValue,
+      'contentRating': manifest.contentRating.wireValue,
       'apiVersion': manifest.apiVersion,
       if (manifest.videoIdPattern != null)
         'videoIdPattern': manifest.videoIdPattern,
@@ -148,6 +151,9 @@ class JsPluginRecord {
         author: author,
         description: description,
         contentType: contentType,
+        contentRating: JsPluginContentRating.parseFailClosed(
+          mMap['contentRating'],
+        ),
         apiVersion: apiVersion,
         videoIdPattern: videoIdPattern,
         minHostVersion: minHostVersion,

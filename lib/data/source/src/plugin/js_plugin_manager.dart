@@ -100,7 +100,8 @@ class JsPluginManager extends Notifier<JsPluginManagerState> {
     if (!ref.mounted) return;
 
     var nextState = loaded;
-    final hasBundled = loaded.findById(kBundledMsnPluginId) != null;
+    final existingBundled = loaded.findById(kBundledMsnPluginId);
+    final hasBundled = existingBundled != null;
     final wasRemoved = loaded.removedBundledIds.contains(kBundledMsnPluginId);
 
     if (!hasBundled && !wasRemoved) {
@@ -123,6 +124,34 @@ class JsPluginManager extends Notifier<JsPluginManagerState> {
             ]),
           );
           await writePluginManagerStateAtomic(_pluginsDir, nextState);
+        }
+      }
+    } else if (hasBundled && !wasRemoved) {
+      final bundledBytes = await ref
+          .read(jsPluginBundledAssetLoaderProvider)(kBundledMsnAssetPath);
+      if (!ref.mounted) return;
+      if (bundledBytes != null && bundledBytes.isNotEmpty) {
+        final upgraded = await upgradeBundledPluginRecordIfNeeded(
+          existing: existingBundled,
+          pluginsDir: _pluginsDir,
+          rawBytes: bundledBytes,
+          policy: _runtime.policy,
+          onInMemory: (id, bytes) => _inMemorySources[id] = bytes,
+        );
+        if (!ref.mounted) return;
+        if (upgraded != null) {
+          final updatedRecords = [
+            for (final rec in nextState.records)
+              if (rec.id == upgraded.id) upgraded else rec,
+          ];
+          nextState = nextState.copyWith(
+            records: List<JsPluginRecord>.unmodifiable(updatedRecords),
+          );
+          await writePluginManagerStateAtomic(_pluginsDir, nextState);
+          _log(
+            ZakoLogLevel.info,
+            'Bundled plugin upgraded in-place: ${formatLogFields({'pluginId': upgraded.id, 'from': existingBundled.manifest.version, 'to': upgraded.manifest.version, 'rating': upgraded.manifest.contentRating.wireValue, 'enabled': upgraded.enabled})}',
+          );
         }
       }
     }

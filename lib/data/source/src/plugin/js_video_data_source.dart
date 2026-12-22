@@ -200,6 +200,9 @@ class JsVideoDataSource extends VideoDataSource {
   String get displayName => manifest.name;
 
   @override
+  bool get isNsfw => manifest.contentRating.isNsfw;
+
+  @override
   Map<String, String> get defaultStreamHeaders => _defaultStreamHeaders;
 
   @override
@@ -340,7 +343,11 @@ class JsVideoDataSource extends VideoDataSource {
       'getRecommend',
       cancelToken: cancelToken,
     );
-    return _valve.sanitizeVideoList(raw, sourceId: id);
+    return _valve.sanitizeVideoList(
+      raw,
+      sourceId: id,
+      sourceIsNsfw: isNsfw,
+    );
   }
 
   @override
@@ -392,6 +399,7 @@ class JsVideoDataSource extends VideoDataSource {
     return _valve.sanitizeVideoPage(
       raw,
       sourceId: id,
+      sourceIsNsfw: isNsfw,
       fallbackPage: page < 1 ? 1 : page,
       fallbackPageSize: limit,
     );
@@ -433,7 +441,11 @@ class JsVideoDataSource extends VideoDataSource {
       args: [id],
       cancelToken: cancelToken,
     );
-    return _valve.sanitizeVideoItem(raw, sourceId: this.id);
+    return _valve.sanitizeVideoItem(
+      raw,
+      sourceId: this.id,
+      sourceIsNsfw: isNsfw,
+    );
   }
 
   @override
@@ -456,6 +468,7 @@ class JsVideoDataSource extends VideoDataSource {
     return _valve.sanitizeVideoPage(
       raw,
       sourceId: id,
+      sourceIsNsfw: isNsfw,
       fallbackPage: page < 1 ? 1 : page,
     );
   }

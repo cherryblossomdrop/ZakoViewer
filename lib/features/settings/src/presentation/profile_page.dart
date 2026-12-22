@@ -13,6 +13,7 @@ import '../../../../shared/widgets/zako_glass_surface.dart';
 import '../../../../shared/widgets/zako_profile_widgets.dart';
 import '../../../../shared/widgets/zako_shell_scaffold.dart';
 import '../../../../shared/widgets/zako_style_selector_group.dart';
+import '../../../../shared/widgets/zako_toast.dart';
 import '../application/app_cache_size_notifier.dart';
 import 'settings_tile_widgets.dart';
 
@@ -57,6 +58,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage>
     final theme = Theme.of(context);
     final activeSource = ref.watch(activeContentSourceProvider);
     final isArticleMode = activeSource.isArticle;
+    final sfwOnly = ref.watch(sfwOnlyEnabledProvider);
     final externalPluginsUnlocked = ref.watch(externalPluginsUnlockedProvider);
     final enabledSourcesCount = ref.watch(
       enabledContentSourcesProvider.select((list) => list.length),
@@ -80,13 +82,21 @@ class _ProfilePageState extends ConsumerState<ProfilePage>
       appCacheSizeProvider.select((s) => s.formattedLabel),
     );
     final historyCount = ref.watch(
-      watchHistoryStoreProvider.select((l) => l.length),
+      watchHistoryStoreProvider.select(
+        (l) => sfwOnly ? l.where((e) => !e.isNsfw).length : l.length,
+      ),
     );
     final downloadCount = ref.watch(
-      downloadsStoreProvider.select((s) => s.tasks.length),
+      downloadsStoreProvider.select(
+        (s) => sfwOnly
+            ? s.tasks.where((t) => !t.isNsfw).length
+            : s.tasks.length,
+      ),
     );
     final watchLaterCount = ref.watch(
-      watchLaterStoreProvider.select((l) => l.length),
+      watchLaterStoreProvider.select(
+        (l) => sfwOnly ? l.where((v) => !v.isNsfw).length : l.length,
+      ),
     );
 
     final cacheTrailingText = effectiveCacheLabel.isNotEmpty
@@ -157,6 +167,30 @@ class _ProfilePageState extends ConsumerState<ProfilePage>
                             fontWeight: tokens.headingWeight,
                           ),
                         ),
+                      ),
+                      ZakoIconButton(
+                        tooltip: sfwOnly ? '关闭仅 SFW 模式' : '开启仅 SFW 模式',
+                        icon: sfwOnly ? icons.verified : icons.security,
+                        active: sfwOnly,
+                        tonal: sfwOnly,
+                        iconSize: tokens.iconMd,
+                        onPressed: () {
+                          final next = !sfwOnly;
+                          final settings = ref.read(settingsProvider);
+                          final plan = resolveSfwOnlyTogglePlan(
+                            ref.read(jsPluginManagerProvider).records,
+                            settings.activeSourceId,
+                          );
+                          ref.read(settingsProvider.notifier).setSfwOnly(
+                            next,
+                            currentSourceIsNsfw: plan.currentSourceIsNsfw,
+                            fallbackSfwSourceId: plan.fallbackSfwSourceId,
+                          );
+                          ZakoToast.show(
+                            context,
+                            next ? '已开启仅 SFW 模式' : '已关闭仅 SFW 模式',
+                          );
+                        },
                       ),
                       const ZakoThemeModeToggleButton(),
                       ZakoIconButton(

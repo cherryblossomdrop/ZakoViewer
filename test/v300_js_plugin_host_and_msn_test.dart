@@ -609,6 +609,105 @@ void main() {
       expect(detail, isNotNull);
       expect(detail!.paragraphs, ['第一段真机解析正文。', '第二段正文']);
       expect(detail.imageUrls, ['https://img-s-msn-com.akamaized.net/body.jpg']);
+      expect(audit.manifest!.version, '1.0.1');
+      expect(audit.manifest!.contentRating, JsPluginContentRating.sfw);
+    });
+
+    test('bundled msn_news upgrades legacy v1.0.0 in-place preserving enabled state and respecting removal', () async {
+      final bundledBytes = await File('assets/plugins/msn_news.js').readAsBytes();
+      final legacyBytes = _buildPluginBytes(
+        id: kBundledMsnPluginId,
+        version: '1.0.0',
+        contentType: 'article',
+        allowedDomains: const ['assets.msn.com'],
+        permissions: const ['network'],
+        videoIdPattern: null,
+        body: 'globalThis.plugin = { getCategories: function(){return [];}, getArticles: function(){return [];}, getArticleDetail: function(){return null;} };',
+      );
+      final legacyManifest = JsPluginManifestParser.parseFromBytes(legacyBytes);
+      expect(legacyManifest.contentRating, JsPluginContentRating.nsfw);
+
+      // Case 1: legacy msn_news@1.0.0 with enabled=false upgrades to 1.0.1 SFW while keeping enabled=false.
+      final dir1 = Directory.systemTemp.createTempSync('zako_msn_upgrade_1_');
+      addTearDown(() => dir1.existsSync() ? dir1.deleteSync(recursive: true) : null);
+      final pluginsDir1 = Directory(path.join(dir1.path, 'plugins'))..createSync(recursive: true);
+      final scriptPath1 = path.join(pluginsDir1.path, '$kBundledMsnPluginId.js');
+      File(scriptPath1).writeAsBytesSync(legacyBytes);
+      final legacyRecord = JsPluginRecord(
+        manifest: legacyManifest,
+        filePath: scriptPath1,
+        sha256: legacyManifest.sha256,
+        enabled: false,
+        isBundledDefault: true,
+        installedAtMs: 1000,
+        updatedAtMs: 1000,
+      );
+      File(path.join(pluginsDir1.path, 'plugins_state.json')).writeAsStringSync(
+        jsonEncode({
+          'records': [legacyRecord.toJson()],
+          'removedBundledIds': <String>[],
+        }),
+      );
+
+      final container1 = ProviderContainer(
+        overrides: [
+          storagePathsProvider.overrideWithValue(
+            AppStoragePaths(
+              rootDir: dir1.path,
+              dbDir: dir1.path,
+              cacheDir: dir1.path,
+              logsDir: dir1.path,
+              configDir: dir1.path,
+              pluginsDir: pluginsDir1.path,
+            ),
+          ),
+          jsPluginBundledAssetLoaderProvider.overrideWithValue(
+            (assetPath) async => bundledBytes,
+          ),
+        ],
+      );
+      addTearDown(container1.dispose);
+
+      await container1.read(jsPluginManagerProvider.notifier).ensureInitialized();
+      final upgraded = container1.read(jsPluginManagerProvider).findById(kBundledMsnPluginId);
+      expect(upgraded, isNotNull);
+      expect(upgraded!.manifest.version, '1.0.1');
+      expect(upgraded.manifest.contentRating, JsPluginContentRating.sfw);
+      expect(upgraded.isNsfw, isFalse);
+      expect(upgraded.enabled, isFalse);
+
+      // Case 2: manually removed msn_news is NOT resurrected.
+      final dir2 = Directory.systemTemp.createTempSync('zako_msn_upgrade_2_');
+      addTearDown(() => dir2.existsSync() ? dir2.deleteSync(recursive: true) : null);
+      final pluginsDir2 = Directory(path.join(dir2.path, 'plugins'))..createSync(recursive: true);
+      File(path.join(pluginsDir2.path, 'plugins_state.json')).writeAsStringSync(
+        jsonEncode({
+          'records': <Object>[],
+          'removedBundledIds': <String>[kBundledMsnPluginId],
+        }),
+      );
+
+      final container2 = ProviderContainer(
+        overrides: [
+          storagePathsProvider.overrideWithValue(
+            AppStoragePaths(
+              rootDir: dir2.path,
+              dbDir: dir2.path,
+              cacheDir: dir2.path,
+              logsDir: dir2.path,
+              configDir: dir2.path,
+              pluginsDir: pluginsDir2.path,
+            ),
+          ),
+          jsPluginBundledAssetLoaderProvider.overrideWithValue(
+            (assetPath) async => bundledBytes,
+          ),
+        ],
+      );
+      addTearDown(container2.dispose);
+
+      await container2.read(jsPluginManagerProvider.notifier).ensureInitialized();
+      expect(container2.read(jsPluginManagerProvider).findById(kBundledMsnPluginId), isNull);
     });
   });
 }

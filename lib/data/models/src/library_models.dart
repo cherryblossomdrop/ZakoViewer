@@ -44,6 +44,7 @@ class FavoriteVideo {
     this.author = '',
     this.viewsLabel = '',
     this.isVip = false,
+    this.isNsfw = false,
   });
 
   final String id;
@@ -56,6 +57,7 @@ class FavoriteVideo {
   final String author;
   final String viewsLabel;
   final bool isVip;
+  final bool isNsfw;
 
   FavoriteVideo copyWith({
     String? id,
@@ -68,6 +70,7 @@ class FavoriteVideo {
     String? author,
     String? viewsLabel,
     bool? isVip,
+    bool? isNsfw,
   }) {
     return FavoriteVideo(
       id: id ?? this.id,
@@ -80,6 +83,7 @@ class FavoriteVideo {
       author: author ?? this.author,
       viewsLabel: viewsLabel ?? this.viewsLabel,
       isVip: isVip ?? this.isVip,
+      isNsfw: isNsfw ?? this.isNsfw,
     );
   }
 }
@@ -122,6 +126,7 @@ class DownloadTask {
     String? quality,
     this.speedBytesPerSec = 0,
     this.lastLineName,
+    this.isNsfw = false,
     DownloadTaskPhase? phase,
   }) : quality = quality ?? resolution,
        phase =
@@ -161,6 +166,7 @@ class DownloadTask {
   final String quality;
   final int speedBytesPerSec;
   final String? lastLineName;
+  final bool isNsfw;
   final DownloadTaskPhase phase;
 
   bool get isError =>
@@ -192,6 +198,7 @@ class DownloadTask {
     int? speedBytesPerSec,
     String? lastLineName,
     bool clearLastLineName = false,
+    bool? isNsfw,
     DownloadTaskPhase? phase,
   }) {
     final nextQuality = quality ?? (resolution ?? this.quality);
@@ -237,6 +244,7 @@ class DownloadTask {
       lastLineName: clearLastLineName
           ? null
           : (lastLineName ?? this.lastLineName),
+      isNsfw: isNsfw ?? this.isNsfw,
       phase: nextPhase,
     );
   }
@@ -273,7 +281,8 @@ class CompletedDownloadsIndex {
           t.resolution != otherTask.resolution ||
           t.duration != otherTask.duration ||
           t.title != otherTask.title ||
-          t.isCompleted != otherTask.isCompleted) {
+          t.isCompleted != otherTask.isCompleted ||
+          t.isNsfw != otherTask.isNsfw) {
         return false;
       }
     }
@@ -297,6 +306,7 @@ class CompletedDownloadsIndex {
           t.duration,
           t.title,
           t.isCompleted,
+          t.isNsfw,
         ),
     ]),
   );
@@ -317,6 +327,7 @@ class WatchHistoryEntry {
     this.author = '',
     this.viewsLabel = '',
     this.isVip = false,
+    this.isNsfw = false,
     this.playbackPositionMs = 0,
     this.totalDurationMs = 0,
   });
@@ -332,6 +343,7 @@ class WatchHistoryEntry {
   final String author;
   final String viewsLabel;
   final bool isVip;
+  final bool isNsfw;
   final int playbackPositionMs;
   final int totalDurationMs;
 
@@ -347,6 +359,7 @@ class WatchHistoryEntry {
     String? author,
     String? viewsLabel,
     bool? isVip,
+    bool? isNsfw,
     int? playbackPositionMs,
     int? totalDurationMs,
   }) {
@@ -362,6 +375,7 @@ class WatchHistoryEntry {
       author: author ?? this.author,
       viewsLabel: viewsLabel ?? this.viewsLabel,
       isVip: isVip ?? this.isVip,
+      isNsfw: isNsfw ?? this.isNsfw,
       playbackPositionMs: playbackPositionMs ?? this.playbackPositionMs,
       totalDurationMs: totalDurationMs ?? this.totalDurationMs,
     );

@@ -215,7 +215,7 @@ void main() {
 
       final db = ZakoDatabase.lazyFile(dbDir);
       addTearDown(db.close);
-      expect(db.schemaVersion, 8);
+      expect(db.schemaVersion, 9);
       final legacyRow = await db.downloadDao.getByVideoId('legacy_v7');
       expect(legacyRow, isNotNull);
       expect(legacyRow!.lastLineName, isNull);

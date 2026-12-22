@@ -91,6 +91,28 @@ enum JsPluginContentType {
   }
 }
 
+/// Content rating declared by a plugin manifest.
+/// Strictly Fail-Closed: missing, empty, or unrecognized values default to [nsfw].
+enum JsPluginContentRating {
+  sfw('sfw'),
+  nsfw('nsfw');
+
+  const JsPluginContentRating(this.wireValue);
+
+  final String wireValue;
+
+  bool get isNsfw => this == JsPluginContentRating.nsfw;
+
+  /// Parses [raw] strictly Fail-Closed: only `"sfw"` (case-insensitive)
+  /// returns [sfw]; everything else returns [nsfw].
+  static JsPluginContentRating parseFailClosed(Object? raw) {
+    if (raw is String && raw.trim().toLowerCase() == 'sfw') {
+      return JsPluginContentRating.sfw;
+    }
+    return JsPluginContentRating.nsfw;
+  }
+}
+
 /// Strictly bounded capability permissions assignable to a JS plugin.
 enum JsPluginPermission {
   network('network'),
@@ -181,6 +203,7 @@ class JsPluginManifest {
     required this.author,
     required this.description,
     required this.contentType,
+    this.contentRating = JsPluginContentRating.nsfw,
     required this.apiVersion,
     required this.allowedDomains,
     required this.permissions,
@@ -195,6 +218,7 @@ class JsPluginManifest {
   final String author;
   final String description;
   final JsPluginContentType contentType;
+  final JsPluginContentRating contentRating;
   final int apiVersion;
   final String? videoIdPattern;
   final String? minHostVersion;
@@ -294,6 +318,9 @@ class JsPluginManifestParser {
     if (contentType == null) {
       throw JsManifestException('无效的 contentType，仅支持 video 或 article', pluginId: id);
     }
+    final contentRating = JsPluginContentRating.parseFailClosed(
+      decoded['contentRating'],
+    );
 
     final apiVersion = decoded['apiVersion'];
     if (apiVersion is! int || apiVersion != kSupportedApiVersion) {
@@ -378,6 +405,7 @@ class JsPluginManifestParser {
       author: author,
       description: description,
       contentType: contentType,
+      contentRating: contentRating,
       apiVersion: apiVersion,
       videoIdPattern: videoIdPattern,
       minHostVersion: minHostVersion,

@@ -57,6 +57,7 @@
 | `author` | ✅ | string | trim 后 1–64 字符 |
 | `description` | ✅ | string | trim 后 1–256 字符 |
 | `contentType` | ✅ | string | `video` 或 `article`（大小写不敏感） |
+| `contentRating` | ⬜ | string | 内容分级：`sfw` 或 `nsfw`（大小写不敏感，归一为小写）；**省略、为空或任意非法值严格 Fail-Closed 归为 `nsfw`**；只读声明，宿主不提供用户手动覆写 |
 | `apiVersion` | ✅ | int | 必须严格等于 `1` |
 | `allowedDomains` | ✅ | string[] | 非空；自动小写并去掉末尾 `.`；见 2.3 |
 | `permissions` | ✅ | string[] | 可为空数组；元素只能是下表权限（大小写敏感） |
@@ -96,6 +97,7 @@
 > const hasEntityFilter = caps.supportsEntityFilter === true;
 > const hasDetailGallery = caps.supportsDetailGallery === true;
 > const hasCoverHeaders = caps.supportsCoverHeaders === true;
+> const hasContentRating = caps.supportsContentRating === true;
 > const hasCodec = typeof host.codec === "object" && host.codec !== null;
 > const hasHls = typeof host.hls === "object" && host.hls !== null;
 > const hasHmac = typeof host.crypto.hmacSha256 === "function";
@@ -262,7 +264,7 @@
   "viewsCount": 12345, "viewsLabel": "1.2万", "publishDate": "2026-12-01",
   "timestampDaysAgo": 14, "duration": "01:58:00", "sizeLabel": "1.2 GB",
   "resolution": "1080P", "category": "分类", "tags": ["标签A", "标签B"],
-  "isVip": false, "vipUnlockDays": null, "vipUnlockMessage": null, "posterSeed": 10086,
+  "isVip": false, "isNsfw": false, "vipUnlockDays": null, "vipUnlockMessage": null, "posterSeed": 10086,
   "description": "可选视频简介（≤ 4000 字符，HTML 实体解码并清洗控制/BiDi 字符）",
   "galleryUrls": ["https://cdn.example.com/preview_1.jpg"],
   "metadataLinks": [
@@ -287,6 +289,7 @@
 - `galleryUrls`（可选，上限 **24** 张）仅允许合法 `https://` URL，拒绝 `http://`、`file://`、`javascript:` 等并自动去重。
 - `metadataLinks`（可选，上限 **60** 项）`kind` 仅接受 `"actor" | "studio" | "series" | "tag"`；点击后通过首页结构化 `entityFilter` 精确聚合而不污染 `keyword`；旧插件省略时自动保留 `author`/`company`/`series`/`tags` 跳 `/home?q=` 兜底。
 - **封面请求头优先级（P2-1）**：`item.coverHeaders` → `getCapabilities().defaultCoverHeaders` → 默认同源 `Referer` / `User-Agent`；宿主通关 `Cookie` 始终独立保留，声明式头仅放行白名单 `Referer`、`Origin`、`Accept`、`User-Agent`（严格剔除 `Cookie`、`Authorization`、`Host` 等敏感/违禁头）。
+- **内容分级出口强约束（`v3.2.0-sdk.1`）**：当插件 Manifest 的 `contentRating` 为 `nsfw`（含未声明/非法值 Fail-Closed）时，宿主 `JsPayloadValve` 与 `JsVideoDataSource` 强制将该插件产出的全部 `VideoItem` 设为 `isNsfw = true`（不允许单条伪装为 `false`）；当 `contentRating` 为 `sfw` 时默认 `isNsfw = false`，并支持单条显式声明 `isNsfw: true`（混合源预留）。
 
 **`ResolvedStream`**（`url` 非法时整个结果视为 `null`）
 ```json

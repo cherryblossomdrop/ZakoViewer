@@ -6,6 +6,7 @@ import 'package:zako_viewer/data/source/source_api.dart';
 import '../../../../shared/widgets/zako_adaptive_overlay.dart';
 import '../../../../shared/widgets/zako_button.dart';
 import '../../../../shared/widgets/zako_text_field.dart';
+import 'plugin_management_cards.dart';
 
 /// Human-readable Chinese label for a [JsPluginPermission].
 String pluginPermissionLabel(JsPluginPermission permission) =>
@@ -28,6 +29,7 @@ String pluginPermissionDescription(JsPluginPermission permission) =>
 Future<bool> showPluginInstallReviewDialog({
   required BuildContext context,
   required JsPluginInstallPreview preview,
+  bool sfwOnlyEnabled = false,
 }) async {
   final tokens = AppTokens.of(context);
   final icons = AppIcons.of(context);
@@ -77,6 +79,8 @@ Future<bool> showPluginInstallReviewDialog({
                             ? '视频插件'
                             : '资讯插件',
                       ),
+                      SizedBox(width: tokens.xxs),
+                      PluginRatingBadge(rating: manifest.contentRating),
                     ],
                   ),
                   SizedBox(height: tokens.xs),
@@ -106,6 +110,19 @@ Future<bool> showPluginInstallReviewDialog({
                   ],
                 ],
               ),
+              if (sfwOnlyEnabled && manifest.contentRating.isNsfw) ...[
+                SizedBox(height: tokens.md),
+                _ReviewInfoBox(
+                  children: [
+                    Text(
+                      '当前处于仅 SFW 模式，安装后将默认隐藏直至关闭该模式',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
               if (diff.isUpdate && diff.hasPrivilegeEscalation) ...[
                 SizedBox(height: tokens.md),
                 _PrivilegeEscalationBanner(

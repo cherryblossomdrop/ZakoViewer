@@ -94,6 +94,8 @@ class _PluginDetailContent extends StatelessWidget {
                       ),
                       SizedBox(width: tokens.xs),
                       PluginTypeBadge(label: typeLabel),
+                      SizedBox(width: tokens.xxs),
+                      PluginRatingBadge(rating: manifest.contentRating),
                     ],
                   ),
                 ),
@@ -146,6 +148,13 @@ class _PluginDetailContent extends StatelessWidget {
                   _DetailRow(label: '插件 ID', value: manifest.id),
                   SizedBox(height: tokens.xs),
                   _DetailRow(label: '版本号', value: 'v${manifest.version}'),
+                  SizedBox(height: tokens.xs),
+                  _DetailRow(
+                    label: '内容分级',
+                    value: manifest.contentRating.isNsfw
+                        ? 'NSFW（只读）'
+                        : 'SFW（只读）',
+                  ),
                   SizedBox(height: tokens.xs),
                   _DetailRow(
                     label: '作者',

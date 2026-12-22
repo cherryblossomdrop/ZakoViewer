@@ -133,14 +133,20 @@ final downloadsViewProvider =
 
 /// Derived list of completed download tasks.
 final completedDownloadTasksProvider = Provider<List<DownloadTask>>((ref) {
+  final sfwOnly = ref.watch(sfwOnlyEnabledProvider);
   final tasks = ref.watch(downloadsStoreProvider.select((s) => s.tasks));
-  return List<DownloadTask>.unmodifiable(tasks.where((t) => t.isCompleted));
+  return List<DownloadTask>.unmodifiable(
+    tasks.where((t) => t.isCompleted && (!sfwOnly || !t.isNsfw)),
+  );
 });
 
 /// Derived list of active (in-progress or paused) download tasks.
 final activeDownloadTasksProvider = Provider<List<DownloadTask>>((ref) {
+  final sfwOnly = ref.watch(sfwOnlyEnabledProvider);
   final tasks = ref.watch(downloadsStoreProvider.select((s) => s.tasks));
-  return List<DownloadTask>.unmodifiable(tasks.where((t) => !t.isCompleted));
+  return List<DownloadTask>.unmodifiable(
+    tasks.where((t) => !t.isCompleted && (!sfwOnly || !t.isNsfw)),
+  );
 });
 
 /// Effective download directory resolved from user preference or portable storage paths.

@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/search/search_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
@@ -149,16 +150,20 @@ final watchHistoryViewProvider =
 final filteredWatchHistoryEntriesProvider = Provider<List<WatchHistoryEntry>>((
   ref,
 ) {
+  final sfwOnly = ref.watch(sfwOnlyEnabledProvider);
   final entries = ref.watch(watchHistoryStoreProvider);
+  final visible = sfwOnly
+      ? List<WatchHistoryEntry>.unmodifiable(entries.where((e) => !e.isNsfw))
+      : entries;
   final query = ref.watch(
     watchHistoryViewProvider.select((s) => s.searchQuery),
   );
   final parsed = SearchQueryParser.parse(query);
   if (parsed.rawQuery.isEmpty) {
-    return entries;
+    return visible;
   }
   return List<WatchHistoryEntry>.unmodifiable(
-    entries.where(
+    visible.where(
       (entry) => parsed.matchesFields([
         entry.title,
         entry.videoId,

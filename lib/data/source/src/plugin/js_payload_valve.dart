@@ -131,6 +131,7 @@ class JsPayloadValve {
   List<VideoItem> sanitizeVideoList(
     Object? raw, {
     required String sourceId,
+    bool sourceIsNsfw = true,
     int maxItems = kMaxVideosPerPage,
     bool allowNested = true,
   }) {
@@ -149,6 +150,7 @@ class JsPayloadValve {
       final item = sanitizeVideoItem(
         entry,
         sourceId: sourceId,
+        sourceIsNsfw: sourceIsNsfw,
         allowNested: allowNested,
       );
       if (item != null) out.add(item);
@@ -159,11 +161,16 @@ class JsPayloadValve {
   VideoPageResult sanitizeVideoPage(
     Object? raw, {
     required String sourceId,
+    bool sourceIsNsfw = true,
     required int fallbackPage,
     int fallbackPageSize = 20,
   }) {
     if (raw is List) {
-      final items = sanitizeVideoList(raw, sourceId: sourceId);
+      final items = sanitizeVideoList(
+        raw,
+        sourceId: sourceId,
+        sourceIsNsfw: sourceIsNsfw,
+      );
       return VideoPageResult(
         items: items,
         totalCount: items.length,
@@ -180,7 +187,11 @@ class JsPayloadValve {
       );
     }
     final map = Map<String, Object?>.from(raw);
-    final items = sanitizeVideoList(map['items'], sourceId: sourceId);
+    final items = sanitizeVideoList(
+      map['items'],
+      sourceId: sourceId,
+      sourceIsNsfw: sourceIsNsfw,
+    );
     final rawTotal = _asInt(map['totalCount'], fallback: items.length);
     final page = _asInt(map['page'], fallback: fallbackPage);
     final pageSize = _asInt(map['pageSize'], fallback: fallbackPageSize);
@@ -195,6 +206,7 @@ class JsPayloadValve {
   VideoItem? sanitizeVideoItem(
     Object? raw, {
     required String sourceId,
+    bool sourceIsNsfw = true,
     bool allowNested = true,
   }) {
     if (raw is! Map) return null;
@@ -215,6 +227,7 @@ class JsPayloadValve {
         ? sanitizeVideoList(
             map['relatedVideos'],
             sourceId: sourceId,
+            sourceIsNsfw: sourceIsNsfw,
             maxItems: kMaxRelatedVideos,
             allowNested: false,
           )
@@ -223,6 +236,7 @@ class JsPayloadValve {
         ? sanitizeVideoList(
             map['trendingVideos'],
             sourceId: sourceId,
+            sourceIsNsfw: sourceIsNsfw,
             maxItems: kMaxRelatedVideos,
             allowNested: false,
           )
@@ -242,6 +256,7 @@ class JsPayloadValve {
       map['coverHeaders'],
       sourceId: sourceId,
     );
+    final itemIsNsfw = sourceIsNsfw ? true : (map['isNsfw'] == true);
 
     return VideoItem(
       id: id,
@@ -277,6 +292,7 @@ class JsPayloadValve {
       galleryUrls: galleryUrls,
       metadataLinks: metadataLinks,
       coverHeaders: coverHeaders,
+      isNsfw: itemIsNsfw,
     );
   }
 

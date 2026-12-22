@@ -76,6 +76,7 @@ class FavoriteItemEntity {
     this.author = '',
     this.viewsLabel = '',
     this.isVip = false,
+    this.isNsfw = true,
     required this.addedAt,
   });
 
@@ -89,6 +90,7 @@ class FavoriteItemEntity {
     author: _readOptionalString(row, 'author'),
     viewsLabel: _readOptionalString(row, 'viewsLabel'),
     isVip: row.read<int>('isVip') != 0,
+    isNsfw: _readOptionalBool(row, 'is_nsfw', fallback: true),
     addedAt: row.read<int>('addedAt'),
   );
 
@@ -103,6 +105,7 @@ class FavoriteItemEntity {
         author: (json['author'] as String?) ?? '',
         viewsLabel: (json['viewsLabel'] as String?) ?? '',
         isVip: _asBool(json['isVip']),
+        isNsfw: _asBool(json['isNsfw'] ?? json['is_nsfw'], fallback: true),
         addedAt: _asInt(
           json['addedAt'],
           fallback: DateTime.now().millisecondsSinceEpoch,
@@ -118,6 +121,7 @@ class FavoriteItemEntity {
   final String author;
   final String viewsLabel;
   final bool isVip;
+  final bool isNsfw;
   final int addedAt;
 
   Map<String, dynamic> toJson() => {
@@ -130,6 +134,7 @@ class FavoriteItemEntity {
     'author': author,
     'viewsLabel': viewsLabel,
     'isVip': isVip,
+    'isNsfw': isNsfw,
     'addedAt': addedAt,
   };
 
@@ -140,6 +145,7 @@ class FavoriteItemEntity {
     String? duration,
     String? author,
     String? viewsLabel,
+    bool? isNsfw,
   }) => FavoriteItemEntity(
     id: id ?? this.id,
     folderId: folderId ?? this.folderId,
@@ -150,6 +156,7 @@ class FavoriteItemEntity {
     author: author ?? this.author,
     viewsLabel: viewsLabel ?? this.viewsLabel,
     isVip: isVip,
+    isNsfw: isNsfw ?? this.isNsfw,
     addedAt: addedAt,
   );
 }
@@ -165,6 +172,7 @@ class WatchHistoryEntity {
     this.author = '',
     this.viewsLabel = '',
     this.isVip = false,
+    this.isNsfw = true,
     required this.watchedAt,
     this.playbackPositionMs = 0,
     this.totalDurationMs = 0,
@@ -178,6 +186,7 @@ class WatchHistoryEntity {
     author: _readOptionalString(row, 'author'),
     viewsLabel: _readOptionalString(row, 'viewsLabel'),
     isVip: (row.readNullable<int>('isVip') ?? 0) != 0,
+    isNsfw: _readOptionalBool(row, 'is_nsfw', fallback: true),
     watchedAt: row.readNullable<int>('watchedAt') ?? 0,
     playbackPositionMs: row.readNullable<int>('playbackPositionMs') ?? 0,
     totalDurationMs: row.readNullable<int>('totalDurationMs') ?? 0,
@@ -192,6 +201,7 @@ class WatchHistoryEntity {
         author: (json['author'] as String?) ?? '',
         viewsLabel: (json['viewsLabel'] as String?) ?? '',
         isVip: _asBool(json['isVip']),
+        isNsfw: _asBool(json['isNsfw'] ?? json['is_nsfw'], fallback: true),
         watchedAt: _asInt(
           json['watchedAt'],
           fallback: DateTime.now().millisecondsSinceEpoch,
@@ -207,6 +217,7 @@ class WatchHistoryEntity {
   final String author;
   final String viewsLabel;
   final bool isVip;
+  final bool isNsfw;
   final int watchedAt;
   final int playbackPositionMs;
   final int totalDurationMs;
@@ -219,6 +230,7 @@ class WatchHistoryEntity {
     'author': author,
     'viewsLabel': viewsLabel,
     'isVip': isVip,
+    'isNsfw': isNsfw,
     'watchedAt': watchedAt,
     'playbackPositionMs': playbackPositionMs,
     'totalDurationMs': totalDurationMs,
@@ -229,6 +241,7 @@ class WatchHistoryEntity {
     String? duration,
     String? author,
     String? viewsLabel,
+    bool? isNsfw,
   }) => WatchHistoryEntity(
     videoId: videoId,
     title: title,
@@ -237,6 +250,7 @@ class WatchHistoryEntity {
     author: author ?? this.author,
     viewsLabel: viewsLabel ?? this.viewsLabel,
     isVip: isVip,
+    isNsfw: isNsfw ?? this.isNsfw,
     watchedAt: watchedAt,
     playbackPositionMs: playbackPositionMs,
     totalDurationMs: totalDurationMs,
@@ -254,6 +268,7 @@ class WatchLaterEntity {
     this.author = '',
     this.viewsLabel = '',
     this.isVip = false,
+    this.isNsfw = true,
     required this.addedAt,
   });
 
@@ -265,6 +280,7 @@ class WatchLaterEntity {
     author: _readOptionalString(row, 'author'),
     viewsLabel: _readOptionalString(row, 'viewsLabel'),
     isVip: row.read<int>('isVip') != 0,
+    isNsfw: _readOptionalBool(row, 'is_nsfw', fallback: true),
     addedAt: row.read<int>('addedAt'),
   );
 
@@ -277,6 +293,7 @@ class WatchLaterEntity {
         author: (json['author'] as String?) ?? '',
         viewsLabel: (json['viewsLabel'] as String?) ?? '',
         isVip: _asBool(json['isVip']),
+        isNsfw: _asBool(json['isNsfw'] ?? json['is_nsfw'], fallback: true),
         addedAt: _asInt(
           json['addedAt'],
           fallback: DateTime.now().millisecondsSinceEpoch,
@@ -290,6 +307,7 @@ class WatchLaterEntity {
   final String author;
   final String viewsLabel;
   final bool isVip;
+  final bool isNsfw;
   final int addedAt;
 
   Map<String, dynamic> toJson() => {
@@ -300,6 +318,7 @@ class WatchLaterEntity {
     'author': author,
     'viewsLabel': viewsLabel,
     'isVip': isVip,
+    'isNsfw': isNsfw,
     'addedAt': addedAt,
   };
 
@@ -320,6 +339,7 @@ class WatchLaterEntity {
     company: '',
     series: '',
     isVip: isVip,
+    isNsfw: isNsfw,
     posterSeed: videoId.hashCode.abs() % 5,
     coverUrl: coverUrl,
   );
@@ -329,6 +349,7 @@ class WatchLaterEntity {
     String? duration,
     String? author,
     String? viewsLabel,
+    bool? isNsfw,
   }) => WatchLaterEntity(
     videoId: videoId,
     title: title,
@@ -337,6 +358,7 @@ class WatchLaterEntity {
     author: author ?? this.author,
     viewsLabel: viewsLabel ?? this.viewsLabel,
     isVip: isVip,
+    isNsfw: isNsfw ?? this.isNsfw,
     addedAt: addedAt,
   );
 }
@@ -364,6 +386,7 @@ class DownloadEntity {
     this.sourceId = '',
     this.quality = '',
     this.lastLineName,
+    this.isNsfw = true,
   });
 
   static const String statusPending = 'PENDING';
@@ -392,33 +415,39 @@ class DownloadEntity {
     sourceId: _readOptionalString(row, 'sourceId'),
     quality: _readOptionalString(row, 'quality'),
     lastLineName: _readOptionalNullableString(row, 'lastLineName'),
+    isNsfw: _readOptionalBool(row, 'is_nsfw', fallback: true),
   );
 
-  factory DownloadEntity.fromJson(Map<String, dynamic> json) => DownloadEntity(
-    videoId: (json['videoId'] as String?) ?? '',
-    title: (json['title'] as String?) ?? '',
-    coverUrl: (json['coverUrl'] as String?) ?? '',
-    savePath: (json['savePath'] as String?) ?? '',
-    totalBytes: _asInt(json['totalBytes']),
-    downloadedBytes: _asInt(json['downloadedBytes']),
-    status: (json['status'] as String?) ?? statusPending,
-    errorMessage: json['errorMessage'] as String?,
-    speedBps: _asInt(json['speedBps']),
-    activeNodesCount: _asInt(json['activeNodesCount']),
-    createdAt: _asInt(
-      json['createdAt'],
-      fallback: DateTime.now().millisecondsSinceEpoch,
-    ),
-    completedAt:
-        json['completedAt'] == null ? null : _asInt(json['completedAt']),
-    cdnUrlsJson: (json['cdnUrlsJson'] as String?) ?? '',
-    duration: (json['duration'] as String?) ?? '',
-    author: (json['author'] as String?) ?? '',
-    viewsLabel: (json['viewsLabel'] as String?) ?? '',
-    sourceId: (json['sourceId'] as String?) ?? '',
-    quality: (json['quality'] as String?) ?? '',
-    lastLineName: _normalizeOptionalString(json['lastLineName']),
-  );
+  factory DownloadEntity.fromJson(Map<String, dynamic> json) {
+    final sourceId = (json['sourceId'] as String?) ?? '';
+    final defaultNsfw = sourceId.trim().toLowerCase() != 'msn_news';
+    return DownloadEntity(
+      videoId: (json['videoId'] as String?) ?? '',
+      title: (json['title'] as String?) ?? '',
+      coverUrl: (json['coverUrl'] as String?) ?? '',
+      savePath: (json['savePath'] as String?) ?? '',
+      totalBytes: _asInt(json['totalBytes']),
+      downloadedBytes: _asInt(json['downloadedBytes']),
+      status: (json['status'] as String?) ?? statusPending,
+      errorMessage: json['errorMessage'] as String?,
+      speedBps: _asInt(json['speedBps']),
+      activeNodesCount: _asInt(json['activeNodesCount']),
+      createdAt: _asInt(
+        json['createdAt'],
+        fallback: DateTime.now().millisecondsSinceEpoch,
+      ),
+      completedAt:
+          json['completedAt'] == null ? null : _asInt(json['completedAt']),
+      cdnUrlsJson: (json['cdnUrlsJson'] as String?) ?? '',
+      duration: (json['duration'] as String?) ?? '',
+      author: (json['author'] as String?) ?? '',
+      viewsLabel: (json['viewsLabel'] as String?) ?? '',
+      sourceId: sourceId,
+      quality: (json['quality'] as String?) ?? '',
+      lastLineName: _normalizeOptionalString(json['lastLineName']),
+      isNsfw: _asBool(json['isNsfw'] ?? json['is_nsfw'], fallback: defaultNsfw),
+    );
+  }
 
   final String videoId;
   final String title;
@@ -439,6 +468,7 @@ class DownloadEntity {
   final String sourceId;
   final String quality;
   final String? lastLineName;
+  final bool isNsfw;
 
   double get progress =>
       totalBytes > 0 ? (downloadedBytes / totalBytes).clamp(0.0, 1.0) : 0.0;
@@ -463,6 +493,7 @@ class DownloadEntity {
     'sourceId': sourceId,
     'quality': quality,
     'lastLineName': lastLineName,
+    'isNsfw': isNsfw,
   };
 
   DownloadEntity copyWith({
@@ -479,6 +510,7 @@ class DownloadEntity {
     String? quality,
     String? lastLineName,
     bool clearLastLineName = false,
+    bool? isNsfw,
   }) => DownloadEntity(
     videoId: videoId,
     title: title,
@@ -501,17 +533,23 @@ class DownloadEntity {
     lastLineName: clearLastLineName
         ? null
         : (lastLineName ?? this.lastLineName),
+    isNsfw: isNsfw ?? this.isNsfw,
   );
 }
 
 /// Room v4 compatible entity for `search_history`.
 @immutable
 class SearchHistoryEntity {
-  const SearchHistoryEntity({required this.query, required this.searchedAt});
+  const SearchHistoryEntity({
+    required this.query,
+    required this.searchedAt,
+    this.isNsfw = true,
+  });
 
   factory SearchHistoryEntity.fromRow(QueryRow row) => SearchHistoryEntity(
     query: row.read<String>('query'),
     searchedAt: row.read<int>('searchedAt'),
+    isNsfw: _readOptionalBool(row, 'is_nsfw', fallback: true),
   );
 
   factory SearchHistoryEntity.fromJson(Map<String, dynamic> json) =>
@@ -521,12 +559,18 @@ class SearchHistoryEntity {
           json['searchedAt'],
           fallback: DateTime.now().millisecondsSinceEpoch,
         ),
+        isNsfw: _asBool(json['isNsfw'] ?? json['is_nsfw'], fallback: true),
       );
 
   final String query;
   final int searchedAt;
+  final bool isNsfw;
 
-  Map<String, dynamic> toJson() => {'query': query, 'searchedAt': searchedAt};
+  Map<String, dynamic> toJson() => {
+    'query': query,
+    'searchedAt': searchedAt,
+    'isNsfw': isNsfw,
+  };
 }
 
 String _readOptionalString(QueryRow row, String key) {
@@ -552,12 +596,20 @@ int _asInt(Object? raw, {int fallback = 0}) {
   return fallback;
 }
 
-bool _asBool(Object? raw) {
+bool _readOptionalBool(QueryRow row, String key, {bool fallback = false}) {
+  if (!row.data.containsKey(key)) return fallback;
+  final value = row.readNullable<int>(key);
+  return value == null ? fallback : value != 0;
+}
+
+bool _asBool(Object? raw, {bool fallback = false}) {
+  if (raw == null) return fallback;
   if (raw is bool) return raw;
   if (raw is num) return raw != 0;
   if (raw is String) {
     final normalized = raw.trim().toLowerCase();
-    return normalized == 'true' || normalized == '1';
+    if (normalized == 'true' || normalized == '1') return true;
+    if (normalized == 'false' || normalized == '0') return false;
   }
-  return false;
+  return fallback;
 }

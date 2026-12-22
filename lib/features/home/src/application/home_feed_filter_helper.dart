@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/duration/duration_api.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/network/network_api.dart';
@@ -616,10 +617,14 @@ String formatHomeFeedLoadSummary({
 /// Lazily filters, sorts, and caches home feed videos per [HomeFeedQuery].
 final homeFilteredVideosProvider =
     Provider.family<List<VideoItem>, HomeFeedQuery>((ref, query) {
+      final sfwOnly = ref.watch(sfwOnlyEnabledProvider);
       final catalog = ref.watch(catalogVideosProvider);
+      final eligible = sfwOnly
+          ? [for (final item in catalog) if (!item.isNsfw) item]
+          : catalog;
       return List.unmodifiable(
         filterAndSortHomeVideos(
-          catalog: catalog,
+          catalog: eligible,
           searchQuery: query.searchQuery,
           selectedCategory: query.selectedCategory,
           selectedTag: query.selectedTag,

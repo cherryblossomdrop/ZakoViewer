@@ -34,6 +34,7 @@ class AppSettingsState {
     this.coverBlurEnabled = false,
     this.autoCreateNomedia = false,
     this.incognitoMode = false,
+    this.sfwOnly = false,
     this.longPressShareEnabled = false,
     this.defaultEngine = 'libmpv (推荐)',
     this.hwDecMode = 'auto-safe',
@@ -67,6 +68,7 @@ class AppSettingsState {
   final bool coverBlurEnabled;
   final bool autoCreateNomedia;
   final bool incognitoMode;
+  final bool sfwOnly;
   final bool longPressShareEnabled;
   final String defaultEngine;
   final String hwDecMode;
@@ -114,6 +116,7 @@ class AppSettingsState {
     bool? coverBlurEnabled,
     bool? autoCreateNomedia,
     bool? incognitoMode,
+    bool? sfwOnly,
     bool? longPressShareEnabled,
     String? defaultEngine,
     String? hwDecMode,
@@ -150,6 +153,7 @@ class AppSettingsState {
       coverBlurEnabled: coverBlurEnabled ?? this.coverBlurEnabled,
       autoCreateNomedia: autoCreateNomedia ?? this.autoCreateNomedia,
       incognitoMode: incognitoMode ?? this.incognitoMode,
+      sfwOnly: sfwOnly ?? this.sfwOnly,
       longPressShareEnabled:
           longPressShareEnabled ?? this.longPressShareEnabled,
       defaultEngine: defaultEngine ?? this.defaultEngine,
@@ -188,6 +192,8 @@ class AppSettingsState {
 }
 
 class AppSettingsNotifier extends Notifier<AppSettingsState> {
+  String? _preSfwActiveSourceId;
+
   @override
   AppSettingsState build() {
     final prefs = ref.watch(appPreferencesStoreProvider).current.settings;
@@ -281,6 +287,50 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
 
   void setIncognitoMode(bool value) =>
       _commit(state.copyWith(incognitoMode: value));
+
+  /// Toggles global hide-only SFW mode without deleting any user data or plugins.
+  ///
+  /// When turning ON while an NSFW source is active, remembers the prior
+  /// `activeSourceId` in session memory and optionally switches to [fallbackSfwSourceId].
+  /// When turning OFF in the same session, restores the remembered source ID.
+  void setSfwOnly(
+    bool value, {
+    bool currentSourceIsNsfw = false,
+    String? fallbackSfwSourceId,
+  }) {
+    if (state.sfwOnly == value) return;
+    if (value) {
+      String? nextActiveId;
+      if (currentSourceIsNsfw) {
+        _preSfwActiveSourceId = state.activeSourceId;
+        final fallback = fallbackSfwSourceId?.trim() ?? '';
+        if (fallback.isNotEmpty) {
+          nextActiveId = fallback;
+        }
+      }
+      _commit(
+        state.copyWith(
+          sfwOnly: true,
+          activeSourceId: nextActiveId ?? state.activeSourceId,
+        ),
+      );
+    } else {
+      final restored = _preSfwActiveSourceId;
+      _preSfwActiveSourceId = null;
+      _commit(
+        state.copyWith(
+          sfwOnly: false,
+          activeSourceId: (restored != null && restored.trim().isNotEmpty)
+              ? restored
+              : state.activeSourceId,
+        ),
+      );
+    }
+    ref.read(logsProvider.notifier).info(
+      'Privacy',
+      'Global SFW Only mode ${value ? "enabled" : "disabled"}',
+    );
+  }
 
   void setLongPressShareEnabled(bool value) =>
       _commit(state.copyWith(longPressShareEnabled: value));
@@ -557,6 +607,11 @@ final settingsProvider = NotifierProvider<AppSettingsNotifier, AppSettingsState>
 /// Convenience selector watched by privacy-aware video cards.
 final coverBlurEnabledProvider = Provider<bool>(
   (ref) => ref.watch(settingsProvider.select((s) => s.coverBlurEnabled)),
+);
+
+/// Global hide-only SFW mode selector.
+final sfwOnlyEnabledProvider = Provider<bool>(
+  (ref) => ref.watch(settingsProvider.select((s) => s.sfwOnly)),
 );
 
 /// Read-only selector gating external JS plugin installation UI.

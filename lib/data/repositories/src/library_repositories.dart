@@ -125,9 +125,36 @@ abstract interface class HistoryRepository {
 
   List<String> loadSearchHistory();
 
+  List<SearchHistoryEntity> loadSearchHistoryEntities() => [
+    for (final q in loadSearchHistory())
+      SearchHistoryEntity(query: q, searchedAt: 0, isNsfw: false),
+  ];
+
   Stream<List<String>>? watchSearchHistory() => null;
 
+  Stream<List<SearchHistoryEntity>>? watchSearchHistoryEntities() => null;
+
   Future<void> saveSearchHistory(List<String> queries);
+
+  Future<void> upsertSearchHistory(String query, {bool isNsfw = true}) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) return;
+    final current = loadSearchHistory();
+    await saveSearchHistory([
+      trimmed,
+      for (final item in current)
+        if (item != trimmed) item,
+    ]);
+  }
+
+  Future<void> deleteSearchHistory(String query) async {
+    await saveSearchHistory([
+      for (final item in loadSearchHistory())
+        if (item != query) item,
+    ]);
+  }
+
+  Future<void> clearSearchHistory() => saveSearchHistory(const []);
 }
 
 /// Ephemeral in-memory history repository backed by seed collections.
@@ -136,19 +163,25 @@ class InMemoryHistoryRepository implements HistoryRepository {
     List<WatchHistoryEntry>? seedEntries,
     List<String>? seedWatchLaterIds,
     List<String>? seedSearchHistory,
+    List<SearchHistoryEntity>? seedSearchHistoryEntities,
   }) : _entries = List<WatchHistoryEntry>.unmodifiable(
          seedEntries ?? kSeedHistoryEntries,
        ),
        _watchLaterIds = List<String>.unmodifiable(
          seedWatchLaterIds ?? const ['v02', 'v06', 'v10'],
        ),
-       _searchHistory = List<String>.unmodifiable(
-         seedSearchHistory ?? const ['WinUI 3', 'Zygote', '莫奈取色', 'libmpv'],
+       _searchHistoryEntities = List<SearchHistoryEntity>.unmodifiable(
+         seedSearchHistoryEntities ??
+             [
+               for (final q in (seedSearchHistory ??
+                   const ['WinUI 3', 'Zygote', '莫奈取色', 'libmpv']))
+                 SearchHistoryEntity(query: q, searchedAt: 0, isNsfw: false),
+             ],
        );
 
   List<WatchHistoryEntry> _entries;
   List<String> _watchLaterIds;
-  List<String> _searchHistory;
+  List<SearchHistoryEntity> _searchHistoryEntities;
 
   @override
   List<WatchHistoryEntry> loadEntries() => _entries;
@@ -225,6 +258,7 @@ class InMemoryHistoryRepository implements HistoryRepository {
       author: entry.author.isNotEmpty ? entry.author : (prev?.author ?? ''),
       viewsLabel: entry.viewsLabel.isNotEmpty ? entry.viewsLabel : (prev?.viewsLabel ?? ''),
       isVip: entry.isVip || (prev?.isVip ?? false),
+      isNsfw: entry.isNsfw || (prev?.isNsfw ?? false),
       playbackPositionMs: resolvedPosMs,
       totalDurationMs: resolvedTotalMs,
     );
@@ -269,14 +303,57 @@ class InMemoryHistoryRepository implements HistoryRepository {
   }
 
   @override
-  List<String> loadSearchHistory() => _searchHistory;
+  List<String> loadSearchHistory() =>
+      List<String>.unmodifiable([for (final e in _searchHistoryEntities) e.query]);
+
+  @override
+  List<SearchHistoryEntity> loadSearchHistoryEntities() => _searchHistoryEntities;
 
   @override
   Stream<List<String>>? watchSearchHistory() => null;
 
   @override
+  Stream<List<SearchHistoryEntity>>? watchSearchHistoryEntities() => null;
+
+  @override
   Future<void> saveSearchHistory(List<String> queries) async {
-    _searchHistory = List<String>.unmodifiable(queries);
+    final prevRating = {for (final e in _searchHistoryEntities) e.query: e.isNsfw};
+    _searchHistoryEntities = List<SearchHistoryEntity>.unmodifiable([
+      for (final q in queries)
+        SearchHistoryEntity(
+          query: q,
+          searchedAt: DateTime.now().millisecondsSinceEpoch,
+          isNsfw: prevRating[q] ?? false,
+        ),
+    ]);
+  }
+
+  @override
+  Future<void> upsertSearchHistory(String query, {bool isNsfw = true}) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) return;
+    _searchHistoryEntities = List<SearchHistoryEntity>.unmodifiable([
+      SearchHistoryEntity(
+        query: trimmed,
+        searchedAt: DateTime.now().millisecondsSinceEpoch,
+        isNsfw: isNsfw,
+      ),
+      for (final e in _searchHistoryEntities)
+        if (e.query != trimmed) e,
+    ]);
+  }
+
+  @override
+  Future<void> deleteSearchHistory(String query) async {
+    _searchHistoryEntities = List<SearchHistoryEntity>.unmodifiable([
+      for (final e in _searchHistoryEntities)
+        if (e.query != query) e,
+    ]);
+  }
+
+  @override
+  Future<void> clearSearchHistory() async {
+    _searchHistoryEntities = const [];
   }
 }
 

@@ -5,7 +5,8 @@ export 'src/active_content_source.dart'
         activeArticleDataSourceProvider,
         activeContentSourceKindProvider,
         activeContentSourceProvider,
-        enabledContentSourcesProvider;
+        enabledContentSourcesProvider,
+        resolveSfwOnlyTogglePlan;
 export 'src/hls_master_m3u8_helper.dart' show expandMasterM3u8IfNeeded;
 export 'src/msn/msn_news_models.dart'
     show MsnNewsArticle, kMsnCategories, kSeedMsnNewsArticles;

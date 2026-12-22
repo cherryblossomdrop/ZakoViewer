@@ -46,6 +46,49 @@ class PluginTypeBadge extends StatelessWidget {
   }
 }
 
+/// Read-only content rating badge (`SFW` / `NSFW`) derived strictly from the
+/// plugin manifest declaration (never user-editable).
+class PluginRatingBadge extends StatelessWidget {
+  const PluginRatingBadge({
+    super.key,
+    required this.rating,
+  });
+
+  final JsPluginContentRating rating;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
+    final theme = Theme.of(context);
+    final isNsfw = rating.isNsfw;
+    final color = isNsfw ? tokens.dangerColor : theme.colorScheme.secondary;
+    final label = isNsfw ? 'NSFW' : 'SFW';
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: tokens.compact,
+        vertical: tokens.xxs / 2,
+      ),
+      decoration: BoxDecoration(
+        color: isNsfw
+            ? tokens.dangerColor.withValues(alpha: 0.10)
+            : tokens.controlFillColor,
+        borderRadius: BorderRadius.circular(tokens.cardInnerRadius),
+        border: Border.all(
+          color: color.withValues(alpha: 0.45),
+          width: tokens.borderWidth,
+        ),
+      ),
+      child: Text(
+        label,
+        style: theme.textTheme.labelSmall?.copyWith(
+          color: color,
+          fontWeight: tokens.emphasisWeight,
+        ),
+      ),
+    );
+  }
+}
+
 /// Slimmed-down installed JS plugin card displaying only:
 /// 1) plugin name + single content-type badge,
 /// 2) one-line summary (`v<version> · <N> 个域名`),
@@ -105,6 +148,8 @@ class InstalledPluginCard extends StatelessWidget {
                     ),
                     SizedBox(width: tokens.xs),
                     PluginTypeBadge(label: typeLabel),
+                    SizedBox(width: tokens.xxs),
+                    PluginRatingBadge(rating: manifest.contentRating),
                   ],
                 ),
                 SizedBox(height: tokens.xxs),

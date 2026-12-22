@@ -175,7 +175,8 @@ String buildJsBootstrapLockdownScript({
       supportsFilterGroups: true,
       supportsEntityFilter: true,
       supportsDetailGallery: true,
-      supportsCoverHeaders: true
+      supportsCoverHeaders: true,
+      supportsContentRating: true
     }),
     http: _freeze({
       request: function (opts) {

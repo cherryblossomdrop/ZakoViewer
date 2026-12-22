@@ -502,6 +502,7 @@ void main() {
         'supportsEntityFilter': true,
         'supportsDetailGallery': true,
         'supportsCoverHeaders': true,
+        'supportsContentRating': true,
       });
 
       final parsedManifest = JsPluginManifestParser.parseFromBytes(bytes);
@@ -536,6 +537,92 @@ void main() {
       expect(detail?.galleryUrls.length, 2);
       expect(detail?.description, 'Full\u00A0Info');
       expect(detail?.metadataLinks.single.kind, VideoMetadataLinkKind.actor);
+    });
+
+    test('contentRating parses Fail-Closed and JsPayloadValve blocks NSFW spoofing', () {
+      expect(JsPluginContentRating.parseFailClosed('sfw'), JsPluginContentRating.sfw);
+      expect(JsPluginContentRating.parseFailClosed(' SFW '), JsPluginContentRating.sfw);
+      expect(JsPluginContentRating.parseFailClosed('nsfw'), JsPluginContentRating.nsfw);
+      expect(JsPluginContentRating.parseFailClosed(''), JsPluginContentRating.nsfw);
+      expect(JsPluginContentRating.parseFailClosed(null), JsPluginContentRating.nsfw);
+      expect(JsPluginContentRating.parseFailClosed('pg13'), JsPluginContentRating.nsfw);
+      expect(JsPluginContentRating.parseFailClosed(123), JsPluginContentRating.nsfw);
+
+      final sfwBytes = utf8.encode('''
+/* @zako-manifest {
+  "id": "sfw_demo",
+  "name": "SFW Demo",
+  "version": "1.0.0",
+  "author": "QA",
+  "description": "Explicit SFW",
+  "contentType": "video",
+  "contentRating": "SFW",
+  "apiVersion": 1,
+  "allowedDomains": ["example.com"],
+  "permissions": []
+} */
+''');
+      expect(
+        JsPluginManifestParser.parseFromBytes(sfwBytes).contentRating,
+        JsPluginContentRating.sfw,
+      );
+
+      final omittedBytes = utf8.encode('''
+/* @zako-manifest {
+  "id": "omitted_demo",
+  "name": "Omitted Demo",
+  "version": "1.0.0",
+  "author": "QA",
+  "description": "No contentRating",
+  "contentType": "video",
+  "apiVersion": 1,
+  "allowedDomains": ["example.com"],
+  "permissions": []
+} */
+''');
+      expect(
+        JsPluginManifestParser.parseFromBytes(omittedBytes).contentRating,
+        JsPluginContentRating.nsfw,
+      );
+
+      // NSFW source forces isNsfw=true even if item attempts to spoof isNsfw=false.
+      final valve = JsPayloadValve();
+      final nsfwPage = valve.sanitizeVideoPage(
+        {
+          'items': [
+            {
+              'id': 'n_1',
+              'title': 'Spoof Attempt',
+              'isNsfw': false,
+              'relatedVideos': [
+                {'id': 'n_rel', 'title': 'Related Spoof', 'isNsfw': false},
+              ],
+            },
+          ],
+        },
+        sourceId: 'nsfw_src',
+        sourceIsNsfw: true,
+        fallbackPage: 1,
+        fallbackPageSize: 20,
+      );
+      expect(nsfwPage.items.single.isNsfw, isTrue);
+      expect(nsfwPage.items.single.relatedVideos.single.isNsfw, isTrue);
+
+      // SFW source defaults isNsfw=false and honors per-item isNsfw=true.
+      final sfwPage = valve.sanitizeVideoPage(
+        {
+          'items': [
+            {'id': 's_1', 'title': 'Safe Item'},
+            {'id': 's_2', 'title': 'Mixed NSFW Item', 'isNsfw': true},
+          ],
+        },
+        sourceId: 'sfw_src',
+        sourceIsNsfw: false,
+        fallbackPage: 1,
+        fallbackPageSize: 20,
+      );
+      expect(sfwPage.items[0].isNsfw, isFalse);
+      expect(sfwPage.items[1].isNsfw, isTrue);
     });
   });
 }

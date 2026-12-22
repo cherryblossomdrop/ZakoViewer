@@ -55,7 +55,29 @@ class RemoteVideosCacheNotifier extends Notifier<Map<String, VideoItem>> {
         }
       },
     );
+    ref.listen<bool>(sfwOnlyEnabledProvider, (prev, next) {
+      if (next) {
+        removeNsfwItems();
+      }
+    });
     return const {};
+  }
+
+  /// Evicts all NSFW-rated remote items from the in-memory cache.
+  void removeNsfwItems() {
+    if (state.isEmpty) return;
+    final next = <String, VideoItem>{};
+    var removed = false;
+    for (final entry in state.entries) {
+      if (entry.value.isNsfw) {
+        removed = true;
+      } else {
+        next[entry.key] = entry.value;
+      }
+    }
+    if (removed) {
+      state = Map.unmodifiable(next);
+    }
   }
 
   /// Drops all cached remote items originating from [sourceId].
@@ -172,28 +194,37 @@ final remoteVideosCacheProvider =
 /// Lazily built unmodifiable lookup map (`videoId -> VideoItem`) for O(1) access,
 /// merging local seed catalog and cached remote items.
 final videosByIdProvider = Provider<Map<String, VideoItem>>((ref) {
+  final sfwOnly = ref.watch(sfwOnlyEnabledProvider);
   final catalog = ref.watch(catalogVideosProvider);
   final remote = ref.watch(remoteVideosCacheProvider);
   return Map.unmodifiable({
-    for (final video in catalog) video.id: video,
-    ...remote,
+    for (final video in catalog)
+      if (!sfwOnly || !video.isNsfw) video.id: video,
+    for (final entry in remote.entries)
+      if (!sfwOnly || !entry.value.isNsfw) entry.key: entry.value,
   });
 });
 
 /// Lazily computed and cached related videos for a given `videoId`.
 final relatedVideosProvider =
     Provider.family<List<VideoItem>, String>((ref, videoId) {
+  final sfwOnly = ref.watch(sfwOnlyEnabledProvider);
   final liveMode = ref.watch(liveNetworkModeProvider);
   final catalog = ref.watch(catalogVideosProvider);
   final current = ref.watch(videosByIdProvider)[videoId];
   if (current == null) return const [];
   if (current.relatedVideos.isNotEmpty) {
-    return List.unmodifiable(current.relatedVideos.take(12));
+    return List.unmodifiable([
+      for (final v in current.relatedVideos)
+        if (!sfwOnly || !v.isNsfw) v,
+    ].take(12));
   }
   if (liveMode || !catalog.any((v) => v.id == current.id)) {
     return const <VideoItem>[];
   }
-  final others = catalog.where((v) => v.id != current.id).toList();
+  final others = catalog
+      .where((v) => v.id != current.id && (!sfwOnly || !v.isNsfw))
+      .toList();
   others.sort((a, b) {
     final aMatch = a.category == current.category ? 0 : 1;
     final bMatch = b.category == current.category ? 0 : 1;
@@ -206,9 +237,13 @@ final relatedVideosProvider =
 /// Lazily exposed trending videos attached to a cached [VideoItem].
 final trendingVideosProvider =
     Provider.family<List<VideoItem>, String>((ref, videoId) {
+  final sfwOnly = ref.watch(sfwOnlyEnabledProvider);
   final current = ref.watch(videosByIdProvider)[videoId];
   if (current == null || current.trendingVideos.isEmpty) return const [];
-  return List.unmodifiable(current.trendingVideos);
+  return List.unmodifiable([
+    for (final v in current.trendingVideos)
+      if (!sfwOnly || !v.isNsfw) v,
+  ]);
 });
 
 /// Active [SourceFilterCatalog] resolved dynamically for the current data source.

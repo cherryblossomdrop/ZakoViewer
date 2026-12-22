@@ -160,6 +160,14 @@ Future<void> _reconcileRestoredVideoFiles(
       ]),
     );
 
+    final resolvedIsNsfw =
+        matched?.isNsfw ??
+        bundleDl?.isNsfw ??
+        fav?.isNsfw ??
+        hist?.isNsfw ??
+        later?.isNsfw ??
+        true;
+
     if (matched != null) {
       await db.downloadDao.insertOrUpdate(
         matched.copyWith(
@@ -172,6 +180,7 @@ Future<void> _reconcileRestoredVideoFiles(
           duration: resolvedDuration,
           author: resolvedAuthor,
           viewsLabel: resolvedViews,
+          isNsfw: resolvedIsNsfw,
         ),
       );
       continue;
@@ -199,6 +208,7 @@ Future<void> _reconcileRestoredVideoFiles(
         duration: resolvedDuration,
         author: resolvedAuthor,
         viewsLabel: resolvedViews,
+        isNsfw: resolvedIsNsfw,
       ),
     );
   }

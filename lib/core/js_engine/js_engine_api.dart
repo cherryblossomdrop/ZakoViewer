@@ -34,6 +34,7 @@ export 'src/js_plugin_manifest.dart'
         JsExecutionTimeoutException,
         JsManifestException,
         JsPluginCircuitOpenException,
+        JsPluginContentRating,
         JsPluginContentType,
         JsPluginManifest,
         JsPluginManifestParser,

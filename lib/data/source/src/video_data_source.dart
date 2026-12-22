@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/cover/cover_api.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/network/network_api.dart';
@@ -73,6 +74,9 @@ abstract class VideoDataSource {
   String get id;
 
   String get displayName;
+
+  /// Whether this data source is rated NSFW (strictly Fail-Closed default `true`).
+  bool get isNsfw => true;
 
   /// Baseline filter catalog when runtime catalog enrichment has not run yet.
   SourceFilterCatalog get defaultFilterCatalog =>
@@ -246,6 +250,7 @@ createSourceLogForwarder(Ref ref) {
 
 /// Registry of dynamically enabled JS video plugin data sources.
 final dataSourceRegistryProvider = Provider<DataSourceRegistry>((ref) {
+  final sfwOnly = ref.watch(sfwOnlyEnabledProvider);
   final pluginState = ref.watch(
     jsPluginManagerProvider.select(
       (s) => (records: s.enabledVideoRecords, revision: s.revision),
@@ -258,7 +263,8 @@ final dataSourceRegistryProvider = Provider<DataSourceRegistry>((ref) {
 
   return DataSourceRegistry([
     for (final record in pluginState.records)
-      JsVideoDataSource(
+      if (!sfwOnly || !record.isNsfw)
+        JsVideoDataSource(
         manifest: record.manifest,
         runtime: runtime,
         ensureLoaded: () => manager.ensurePluginLoaded(record.id),

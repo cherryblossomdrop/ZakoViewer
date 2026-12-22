@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/search/search_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
@@ -115,15 +116,19 @@ final watchLaterViewProvider =
 
 /// Derived Watch Later queue filtered by the current boolean search query.
 final filteredWatchLaterVideosProvider = Provider<List<VideoItem>>((ref) {
+  final sfwOnly = ref.watch(sfwOnlyEnabledProvider);
   final videos = ref.watch(watchLaterStoreProvider);
+  final visible = sfwOnly
+      ? List<VideoItem>.unmodifiable(videos.where((v) => !v.isNsfw))
+      : videos;
   final query = ref.watch(
     watchLaterViewProvider.select((s) => s.searchQuery),
   );
   final parsed = SearchQueryParser.parse(query);
   if (parsed.rawQuery.isEmpty) {
-    return videos;
+    return visible;
   }
   return List<VideoItem>.unmodifiable(
-    videos.where((video) => parsed.matchesFields(video.searchableFields)),
+    visible.where((video) => parsed.matchesFields(video.searchableFields)),
   );
 });

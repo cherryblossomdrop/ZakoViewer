@@ -40,9 +40,9 @@ class WatchHistoryDao {
   Future<void> insertOrUpdate(WatchHistoryEntity entry) async {
     await _db.customInsert(
       'INSERT OR REPLACE INTO watch_history '
-      '(videoId, title, coverUrl, duration, author, viewsLabel, isVip, watchedAt, '
+      '(videoId, title, coverUrl, duration, author, viewsLabel, isVip, is_nsfw, watchedAt, '
       'playbackPositionMs, totalDurationMs) '
-      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       variables: [
         Variable.withString(entry.videoId),
         Variable.withString(entry.title),
@@ -51,6 +51,7 @@ class WatchHistoryDao {
         Variable.withString(entry.author),
         Variable.withString(entry.viewsLabel),
         Variable.withInt(entry.isVip ? 1 : 0),
+        Variable.withInt(entry.isNsfw ? 1 : 0),
         Variable.withInt(entry.watchedAt),
         Variable.withInt(entry.playbackPositionMs),
         Variable.withInt(entry.totalDurationMs),
@@ -117,8 +118,8 @@ class WatchLaterDao {
   Future<void> insert(WatchLaterEntity entry) async {
     await _db.customInsert(
       'INSERT OR REPLACE INTO watch_later '
-      '(videoId, title, coverUrl, duration, author, viewsLabel, isVip, addedAt) '
-      'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      '(videoId, title, coverUrl, duration, author, viewsLabel, isVip, is_nsfw, addedAt) '
+      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
       variables: [
         Variable.withString(entry.videoId),
         Variable.withString(entry.title),
@@ -127,6 +128,7 @@ class WatchLaterDao {
         Variable.withString(entry.author),
         Variable.withString(entry.viewsLabel),
         Variable.withInt(entry.isVip ? 1 : 0),
+        Variable.withInt(entry.isNsfw ? 1 : 0),
         Variable.withInt(entry.addedAt),
       ],
     );
@@ -204,8 +206,8 @@ class DownloadDao {
       'INSERT OR REPLACE INTO downloads '
       '(videoId, title, coverUrl, savePath, totalBytes, downloadedBytes, '
       'status, errorMessage, speedBps, activeNodesCount, createdAt, '
-      'completedAt, cdnUrlsJson, duration, author, viewsLabel, sourceId, quality, lastLineName) '
-      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      'completedAt, cdnUrlsJson, duration, author, viewsLabel, sourceId, quality, lastLineName, is_nsfw) '
+      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       variables: [
         Variable.withString(task.videoId),
         Variable.withString(task.title),
@@ -232,6 +234,7 @@ class DownloadDao {
         (task.lastLineName == null || task.lastLineName!.trim().isEmpty)
             ? const Variable<String>(null)
             : Variable.withString(task.lastLineName!.trim()),
+        Variable.withInt(task.isNsfw ? 1 : 0),
       ],
     );
     _db.markTablesUpdated({_db.downloadsTable});
@@ -325,14 +328,19 @@ class SearchHistoryDao {
     return rows.map(SearchHistoryEntity.fromRow).toList();
   }
 
-  Future<void> insertOrUpdate(String query, {int? searchedAt}) async {
+  Future<void> insertOrUpdate(
+    String query, {
+    int? searchedAt,
+    bool isNsfw = true,
+  }) async {
     final trimmed = query.trim();
     if (trimmed.isEmpty) return;
     await _db.customInsert(
-      'INSERT OR REPLACE INTO search_history (query, searchedAt) VALUES (?, ?)',
+      'INSERT OR REPLACE INTO search_history (query, searchedAt, is_nsfw) VALUES (?, ?, ?)',
       variables: [
         Variable.withString(trimmed),
         Variable.withInt(searchedAt ?? DateTime.now().millisecondsSinceEpoch),
+        Variable.withInt(isNsfw ? 1 : 0),
       ],
     );
     await trimToMax50();

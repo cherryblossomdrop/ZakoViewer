@@ -131,7 +131,7 @@ class ZakoDatabase extends GeneratedDatabase {
   late final SearchHistoryDao searchHistoryDao = SearchHistoryDao(this);
 
   @override
-  int get schemaVersion => 8;
+  int get schemaVersion => 9;
 
   @override
   Iterable<TableInfo<Table, dynamic>> get allTables => [
@@ -200,6 +200,22 @@ class ZakoDatabase extends GeneratedDatabase {
             'ALTER TABLE downloads ADD COLUMN lastLineName TEXT',
           );
         }
+        if (from < 9) {
+          for (final table in const [
+            'favorite_items',
+            'watch_history',
+            'watch_later',
+            'downloads',
+            'search_history',
+          ]) {
+            await customStatement(
+              'ALTER TABLE $table ADD COLUMN is_nsfw INTEGER NOT NULL DEFAULT 1',
+            );
+          }
+          await customStatement(
+            "UPDATE downloads SET is_nsfw = 0 WHERE LOWER(TRIM(sourceId)) = 'msn_news'",
+          );
+        }
         _log(ZakoLogLevel.info, 'Schema migration v$from -> v$to completed');
       } catch (e, st) {
         _log(
@@ -255,6 +271,7 @@ class ZakoDatabase extends GeneratedDatabase {
       "author TEXT NOT NULL DEFAULT '', "
       "viewsLabel TEXT NOT NULL DEFAULT '', "
       'isVip INTEGER NOT NULL DEFAULT 0, '
+      'is_nsfw INTEGER NOT NULL DEFAULT 1, '
       'addedAt INTEGER NOT NULL)',
     );
     await customStatement(
@@ -279,6 +296,7 @@ class ZakoDatabase extends GeneratedDatabase {
       "author TEXT NOT NULL DEFAULT '', "
       "viewsLabel TEXT NOT NULL DEFAULT '', "
       'isVip INTEGER NOT NULL DEFAULT 0, '
+      'is_nsfw INTEGER NOT NULL DEFAULT 1, '
       'watchedAt INTEGER NOT NULL, '
       'playbackPositionMs INTEGER NOT NULL DEFAULT 0, '
       'totalDurationMs INTEGER NOT NULL DEFAULT 0)',
@@ -293,6 +311,7 @@ class ZakoDatabase extends GeneratedDatabase {
       "author TEXT NOT NULL DEFAULT '', "
       "viewsLabel TEXT NOT NULL DEFAULT '', "
       'isVip INTEGER NOT NULL DEFAULT 0, '
+      'is_nsfw INTEGER NOT NULL DEFAULT 1, '
       'addedAt INTEGER NOT NULL)',
     );
 
@@ -316,13 +335,15 @@ class ZakoDatabase extends GeneratedDatabase {
       "viewsLabel TEXT NOT NULL DEFAULT '', "
       "sourceId TEXT NOT NULL DEFAULT '', "
       "quality TEXT NOT NULL DEFAULT '', "
-      'lastLineName TEXT)',
+      'lastLineName TEXT, '
+      'is_nsfw INTEGER NOT NULL DEFAULT 1)',
     );
 
     await customStatement(
       'CREATE TABLE IF NOT EXISTS search_history ('
       'query TEXT PRIMARY KEY NOT NULL, '
-      'searchedAt INTEGER NOT NULL)',
+      'searchedAt INTEGER NOT NULL, '
+      'is_nsfw INTEGER NOT NULL DEFAULT 1)',
     );
   }
 

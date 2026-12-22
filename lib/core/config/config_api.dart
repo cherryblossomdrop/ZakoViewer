@@ -18,7 +18,8 @@ export 'src/app_settings_state.dart'
         externalPluginsUnlockedProvider,
         fullscreenPlayerModeProvider,
         kPlayerEngineOptions,
-        settingsProvider;
+        settingsProvider,
+        sfwOnlyEnabledProvider;
 export 'src/app_version.dart'
     show
         kAppBuildNumber,

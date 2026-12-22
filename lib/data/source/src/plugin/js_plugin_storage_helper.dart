@@ -478,6 +478,49 @@ Future<JsPluginRecord?> stageBundledPluginRecord({
   );
 }
 
+/// Checks whether an already-installed bundled plugin [existing] should be
+/// refreshed in-place from [rawBytes] (newer version, hash mismatch, or rating
+/// change) while strictly preserving the user's [existing.enabled] state.
+/// Returns the upgraded [JsPluginRecord], or `null` if no refresh is needed.
+Future<JsPluginRecord?> upgradeBundledPluginRecordIfNeeded({
+  required JsPluginRecord existing,
+  required String pluginsDir,
+  required Uint8List rawBytes,
+  required JsSandboxPolicy policy,
+  required void Function(String pluginId, Uint8List bytes) onInMemory,
+}) async {
+  final report = auditPluginSource(rawBytes, policy: policy);
+  final manifest = report.manifest;
+  if (!report.passed || manifest == null || manifest.id != existing.id) {
+    return null;
+  }
+  final isNewerVersion =
+      compareSemVer(manifest.version, existing.manifest.version) > 0;
+  final hashChanged = manifest.sha256 != existing.sha256;
+  final ratingChanged =
+      manifest.contentRating != existing.manifest.contentRating;
+  if (!isNewerVersion && !hashChanged && !ratingChanged) {
+    return null;
+  }
+  final targetPath = existing.filePath.trim().isNotEmpty
+      ? existing.filePath
+      : resolvePluginScriptPath(pluginsDir, manifest.id);
+  if (targetPath.isNotEmpty) {
+    await writeBytesAtomic(targetPath, rawBytes);
+  } else {
+    onInMemory(manifest.id, Uint8List.fromList(rawBytes));
+  }
+  return existing.copyWith(
+    manifest: manifest,
+    filePath: targetPath,
+    sha256: manifest.sha256,
+    isBundledDefault: true,
+    updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+    clearLastError: true,
+    quarantined: false,
+  );
+}
+
 /// Returns the first 8 characters of a SHA-256 hex string for concise logs.
 String shortPluginSha(String sha256) {
   final trimmed = sha256.trim();

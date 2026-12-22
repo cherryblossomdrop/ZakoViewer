@@ -253,8 +253,10 @@ class AndroidCapabilitiesBridge implements PlatformCapabilitiesBridge {
 
   @override
   Future<({String cookie, String userAgent})> readWebViewClearance(
-    String url,
-  ) async {
+    String url, {
+    String? userDataPath,
+    String? additionalArguments,
+  }) async {
     final trimmed = url.trim();
     if (trimmed.isEmpty) return (cookie: '', userAgent: '');
     try {
@@ -270,6 +272,38 @@ class AndroidCapabilitiesBridge implements PlatformCapabilitiesBridge {
       return (cookie: '', userAgent: '');
     } on MissingPluginException {
       return (cookie: '', userAgent: '');
+    }
+  }
+
+  @override
+  Future<String> resolveSystemHttpProxy() async {
+    try {
+      final raw = await _channel.invokeMethod<String>('getSystemHttpProxy');
+      return raw?.trim() ?? '';
+    } on PlatformException catch (e) {
+      _log(PlatformDiagnosticLevel.warn, 'getSystemHttpProxy failed: ${e.message}');
+      return '';
+    } on MissingPluginException {
+      return '';
+    }
+  }
+
+  @override
+  Future<bool> syncWebViewProxy({
+    required String mode,
+    String proxyUrl = '',
+  }) async {
+    try {
+      final raw = await _channel.invokeMapMethod<dynamic, dynamic>(
+        'syncWebViewProxy',
+        {'mode': mode, 'proxyUrl': proxyUrl},
+      );
+      return raw?['applied'] == true;
+    } on PlatformException catch (e) {
+      _log(PlatformDiagnosticLevel.warn, 'syncWebViewProxy failed: ${e.message}');
+      return false;
+    } on MissingPluginException {
+      return false;
     }
   }
 

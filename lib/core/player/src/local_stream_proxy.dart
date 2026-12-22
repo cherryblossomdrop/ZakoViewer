@@ -51,6 +51,7 @@ class LocalStreamProxy {
   Dio? _dio;
   Dio? _guardedDio;
   bool _ownsGuardedDio = false;
+  int _guardedDioProxyRevision = -1;
   final ProxyDiagnosticLogger? _onDiagnostic;
   final bool allowLoopbackForTest;
   final JsDnsLookup? dnsLookup;
@@ -87,8 +88,14 @@ class LocalStreamProxy {
   }
 
   Dio get _client {
+    final currentRevision = NetworkProxyRuntime.revision;
     final existing = _guardedDio;
-    if (existing != null) return existing;
+    if (existing != null && _guardedDioProxyRevision == currentRevision) {
+      return existing;
+    }
+    if (existing != null && _ownsGuardedDio) {
+      existing.close(force: true);
+    }
     final wrapped = PlayerSecurityGuard.createGuardedDio(
       _dio ??= NetworkClientBundle().downloadDio,
       allowLoopbackForTest: allowLoopbackForTest,
@@ -96,6 +103,7 @@ class LocalStreamProxy {
       socketConnector: socketConnector,
     );
     _ownsGuardedDio = wrapped.ownsDio;
+    _guardedDioProxyRevision = currentRevision;
     return _guardedDio = wrapped.dio;
   }
 

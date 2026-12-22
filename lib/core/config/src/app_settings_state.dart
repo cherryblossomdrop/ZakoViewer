@@ -7,6 +7,7 @@ import 'package:path/path.dart' as path;
 import 'package:zako_viewer/core/cover/cover_api.dart';
 import 'package:zako_viewer/core/download/download_api.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
+import 'package:zako_viewer/core/network/network_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'app_preferences_store.dart';
 
@@ -50,6 +51,8 @@ class AppSettingsState {
     this.activeSourceId = 'msn_news',
     this.sourceCookies = const {},
     this.sourceUserAgents = const {},
+    this.sourceClientHints = const {},
+    this.networkProxyConfig = const NetworkProxyConfig.direct(),
     this.optimalDownloadThreadsBySource = const {},
     this.sfwBookmarkedArticleIds = const [],
     this.sfwReadHistoryIds = const [],
@@ -81,6 +84,8 @@ class AppSettingsState {
   final String activeSourceId;
   final Map<String, String> sourceCookies;
   final Map<String, String> sourceUserAgents;
+  final Map<String, Map<String, String>> sourceClientHints;
+  final NetworkProxyConfig networkProxyConfig;
   final Map<String, int> optimalDownloadThreadsBySource;
   final List<String> sfwBookmarkedArticleIds;
   final List<String> sfwReadHistoryIds;
@@ -126,6 +131,8 @@ class AppSettingsState {
     String? activeSourceId,
     Map<String, String>? sourceCookies,
     Map<String, String>? sourceUserAgents,
+    Map<String, Map<String, String>>? sourceClientHints,
+    NetworkProxyConfig? networkProxyConfig,
     Map<String, int>? optimalDownloadThreadsBySource,
     List<String>? sfwBookmarkedArticleIds,
     List<String>? sfwReadHistoryIds,
@@ -164,6 +171,8 @@ class AppSettingsState {
       activeSourceId: activeSourceId ?? this.activeSourceId,
       sourceCookies: sourceCookies ?? this.sourceCookies,
       sourceUserAgents: sourceUserAgents ?? this.sourceUserAgents,
+      sourceClientHints: sourceClientHints ?? this.sourceClientHints,
+      networkProxyConfig: networkProxyConfig ?? this.networkProxyConfig,
       optimalDownloadThreadsBySource:
           optimalDownloadThreadsBySource ?? this.optimalDownloadThreadsBySource,
       sfwBookmarkedArticleIds:
@@ -190,6 +199,7 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
       prefs.defaultEngine,
       supportedEngines,
     );
+    NetworkProxyRuntime.setCurrent(prefs.networkProxyConfig);
     if ((supportedHwDec.isNotEmpty && nextHwDec != prefs.hwDecMode) ||
         (supportedEngines.isNotEmpty && nextEngine != prefs.defaultEngine)) {
       return prefs.copyWith(hwDecMode: nextHwDec, defaultEngine: nextEngine);
@@ -355,6 +365,7 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
     required String sourceId,
     required String cookie,
     String userAgent = '',
+    Map<String, String> clientHints = const {},
   }) {
     if (sourceId.trim().isEmpty) return;
     final nextCookies = Map<String, String>.from(state.sourceCookies)
@@ -363,11 +374,18 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
         ? (Map<String, String>.from(state.sourceUserAgents)
             ..[sourceId] = userAgent)
         : null;
+    final nextClientHints = clientHints.isNotEmpty
+        ? (Map<String, Map<String, String>>.from(state.sourceClientHints)
+            ..[sourceId] = Map<String, String>.unmodifiable(clientHints))
+        : null;
     _commit(
       state.copyWith(
         sourceCookies: Map.unmodifiable(nextCookies),
         sourceUserAgents: nextUserAgents != null
             ? Map.unmodifiable(nextUserAgents)
+            : null,
+        sourceClientHints: nextClientHints != null
+            ? Map.unmodifiable(nextClientHints)
             : null,
       ),
     );
@@ -378,11 +396,39 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
       ..remove(sourceId);
     final nextUserAgents = Map<String, String>.from(state.sourceUserAgents)
       ..remove(sourceId);
+    final nextClientHints =
+        Map<String, Map<String, String>>.from(state.sourceClientHints)
+          ..remove(sourceId);
     _commit(
       state.copyWith(
         sourceCookies: Map.unmodifiable(nextCookies),
         sourceUserAgents: Map.unmodifiable(nextUserAgents),
+        sourceClientHints: Map.unmodifiable(nextClientHints),
       ),
+    );
+  }
+
+  /// Persists and immediately activates [config] across Dart HTTP clients,
+  /// `libmpv`, `LocalStreamProxy`, and platform WebView proxy controllers.
+  Future<void> setNetworkProxyConfig(NetworkProxyConfig config) async {
+    final normalized = config.isValid ? config : const NetworkProxyConfig.direct();
+    NetworkProxyRuntime.setCurrent(normalized);
+    _commit(state.copyWith(networkProxyConfig: normalized));
+    final caps = ref.read(platformCapabilitiesBridgeProvider);
+    if (normalized.mode == NetworkProxyMode.system) {
+      final detected = await caps.resolveSystemHttpProxy();
+      NetworkProxyRuntime.setPlatformSystemProxy(detected);
+    } else {
+      NetworkProxyRuntime.setPlatformSystemProxy(null);
+    }
+    await caps.syncWebViewProxy(
+      mode: normalized.mode.name,
+      proxyUrl: normalized.httpProxyUrl,
+    );
+    if (!ref.mounted) return;
+    ref.read(logsProvider.notifier).info(
+      'NetworkProxy',
+      'Updated proxy policy: ${normalized.redactedSummary}',
     );
   }
 

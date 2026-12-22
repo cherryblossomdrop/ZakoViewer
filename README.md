@@ -1,19 +1,19 @@
 ﻿# ZakoViewer
 
-**ZakoViewer（v3.1.2+103）** 是一款基于 Flutter 与 Dart 构建的跨平台通用媒体播放器与资讯阅读器，以「**通用空壳宿主 + 零信任 QuickJS-NG 插件生态**」为核心架构，完整覆盖 **Android (`arm64-v8a`)** 与 **Windows 11 (`x86_64` 绿色便携版)**，不内置任何第三方视频源站，开箱仅自带可手动删除的 `assets/plugins/msn_news.js` 资讯插件。
+**ZakoViewer（v3.2.0+104）** 是一款基于 Flutter 与 Dart 构建的跨平台通用媒体播放器与资讯阅读器，以「**通用空壳宿主 + 零信任 QuickJS-NG 插件生态**」为核心架构，完整覆盖 **Android (`arm64-v8a`)** 与 **Windows 11 (`x86_64` 绿色便携版)**，不内置任何第三方视频源站，开箱仅自带可手动删除的 `assets/plugins/msn_news.js` 资讯插件。
 
 ---
 
 ## 📊 工程源码规模统计
 
-截至 **v3.1.2+103**，全仓库实测核心源码与配置共计 **330** 个文件、**108,805** 行（分层 LOC 门禁：`lib/` 源码 ≤ 800 行硬上限、600 行软提醒；`test/` 测试 ≤ 1,000 行硬上限）：
+截至 **v3.2.0+104**，全仓库实测核心源码与配置共计 **336** 个文件、**111,655** 行（分层 LOC 门禁：`lib/` 源码 ≤ 800 行硬上限、600 行软提醒；`test/` 测试 ≤ 1,000 行硬上限）：
 
 | 语言 / 模块类型 | 文件数 | 源码行数 | 核心职责 |
 | :--- | :---: | :---: | :--- |
-| **Dart 业务与基座 (`lib/`)** | 253 | 74,361 | `2 × 3` 正交设计系统与 WinUI 3 中性灰阶、Material 3 `ZakoAmbientHaloBackdrop` 动态氛围光晕（延伸至顶栏后方）与零掉帧磨砂卡、横屏侧栏/竖屏底栏导航表面统一、`ProfilePage` 头部随列表滚动与设置页正文裁切、`keepAlive` 缓存胶囊防闪烁、QuickJS-NG 零信任插件沙箱（含 `v3.1.0` `host.codec` / `host.hls` / 扩展 `host.crypto` 厚本体原语、可选 `minHostVersion` 兼容拦截、「剪贴板导入」复用本地 `.js` 安检确认管线）与双向净荷消毒阀门、全链路结构化日志与幂等全局脱敏/限流/异常生命周期可观测体系、动态 `FilterCatalog` 排序透传与四级优先级解析、双内核通用播放器（`media_kit`/`libmpv` + Android 原生 Media3 ExoPlayer `video_player`「系统内核 (省电)」及 `network_security_config.xml` 仅回环明文策略、Windows 自动归一为 `libmpv`、内嵌/全屏无缝移交、平板退出全屏自由旋转解锁、防盗链头 HLS 本地代理与 `0x47` 脏头剥离、精确 `Content-Length`/RFC 7233 `Range` 416/206、禁用 `reconnect_at_eof=1` 防分片错位、起播 `start` 原生续播+首帧落地校验重试与低进度防倒洗、起播 `Failed to open`/连续 403 自动切线、双向规范化 `videoId` 别名索引与历史去重合并及离线下载兜底、手势 HUD、多画质与速率胶囊）、宿主 Master M3U8 自动接管清晰度展开与 `BANDWIDTH × 时长` 体积估算、HLS 真分片测速与防 1ms 失真路由、HLS/HTTP 多节点并发分片下载器与 Android 通知栏下载保活、GitHub API 403/429 限流网页重定向降级检查更新、Drift v8 响应式持久化与流式 ZIP 备份、全链 SSRF/路径穿越防线（已完成 **29/29 模块 100% 白名单接口封口**） |
-| **自动化测试套件 (`test/`)** | 58 | 30,807 | 剪贴板插件导入（空/异常/超限拦截、临时 `.js` 写入复用本地安检与 `finally` 清理、打开弹窗零静默读取与矮横屏零溢出）回归测试、v3.1.0 双内核分发/平台归一/`SystemPlayerKernel` 适配器与 `system_engine_proxy` 路由回归测试、MD3 侧栏/底栏表面一致与平板退出全屏方向解锁及缓存胶囊防闪烁回归测试、起播 `start` 属性/续播落地重试/低进度防倒洗与双向别名 ID 匹配及历史去重合并回归测试、发版前代理 Range/EOF/断流重试与 `CdnProbe` 标签及 `minHostVersion` 回归测试、厚本体 SDK 原语与 Master M3U8 接管测试（含真 DLL 集成）、插件沙箱安全与真 QuickJS-NG DLL 集成、全链路日志幂等脱敏/限流/播放器诊断与导出头测试、libmpv 选项/HLS 代理/起播切线/真分片测速与更新 403 降级测试、动态排序与别名 ID 删除隔离、Android 下载保活与检查更新、SSRF/路径/魔数安全回归、播放器生命周期与别名/离线兜底、`2 × 3` 主题与 WinUI 3 控件对齐、HLS 下载与 Work-Stealing 降并发、Drift 持久化与 Windows 便携隔离测试 |
-| **原生宿主、构建与脚本** | 19 | 3,637 | `pubspec.yaml`、`analysis_options.yaml`、Android Kotlin/Gradle/Manifest/FileProvider/下载前台服务/回环明文安全配置、Windows Win32/CMake/RC、桌面快捷方式脚本、架构/禁词/分层行数门禁与增量索引脚本、双端并行打包脚本 |
-| **总计** | **330** | **108,805** | **纯插件化零信任架构、厚本体 SDK 原语、双端单架构精简构建、绿色便携零残留** |
+| **Dart 业务与基座 (`lib/`)** | 259 | 76,615 | `2 × 3` 正交设计系统与 WinUI 3 中性灰阶、Material 3 `ZakoAmbientHaloBackdrop` 动态氛围光晕（延伸至顶栏后方）与零掉帧磨砂卡、横屏侧栏/竖屏底栏导航表面统一、`ProfilePage` 头部随列表滚动与设置页正文裁切、`keepAlive` 缓存胶囊防闪烁、QuickJS-NG 零信任插件沙箱（含 `v3.2.0-sdk.1` `host.capabilities`、受控同会话 `transport: "webview"` 抓取通道、Client Hints 自动采集与透传、`host.codec` / `host.hls` / 扩展 `host.crypto` 厚本体原语、可选 `minHostVersion` 兼容拦截、「剪贴板导入」复用本地 `.js` 安检确认管线）与双向净荷消毒阀门、**全链路统一可控网络代理路由**（`direct` / `system` / `custom`，覆盖 Dio 池、插件、封面、下载、流媒体代理、`libmpv` 与双端内置 WebView，回环永远直连且保持目标 SSRF 防线）、全链路结构化日志与幂等全局脱敏/限流/异常生命周期可观测体系、动态 `FilterCatalog` 排序透传与四级优先级解析、双内核通用播放器（`media_kit`/`libmpv` + Android 原生 Media3 ExoPlayer `video_player`「系统内核 (省电)」及 `network_security_config.xml` 仅回环明文策略、Windows 自动归一为 `libmpv`、内嵌/全屏无缝移交、平板退出全屏自由旋转解锁、防盗链头 HLS 本地代理与 `0x47` 脏头剥离、精确 `Content-Length`/RFC 7233 `Range` 416/206、禁用 `reconnect_at_eof=1` 防分片错位、起播 `start` 原生续播+首帧落地校验重试与低进度防倒洗、起播 `Failed to open`/连续 403 自动切线、双向规范化 `videoId` 别名索引与历史去重合并及离线下载兜底、手势 HUD、多画质与速率胶囊）、宿主 Master M3U8 自动接管清晰度展开与 `BANDWIDTH × 时长` 体积估算、HLS 真分片测速与防 1ms 失真路由、HLS/HTTP 多节点并发分片下载器与 Android 通知栏下载保活、GitHub API 403/429 限流网页重定向降级检查更新、Drift v8 响应式持久化与流式 ZIP 备份、全链 SSRF/路径穿越防线（已完成 **29/29 模块 100% 白名单接口封口**） |
+| **自动化测试套件 (`test/`)** | 58 | 31,321 | 统一代理路由解析/认证/回环防死锁/Keep-Alive SSRF 防线、`NetworkProxySettingsPage` 交互、Client Hints 白名单消毒与注入、`transport: "webview"` 沙箱安全边界与真 QuickJS-NG DLL 端到端闭环、剪贴板插件导入回归测试、v3.1.0 双内核分发/平台归一/`SystemPlayerKernel` 适配器与 `system_engine_proxy` 路由回归测试、MD3 侧栏/底栏表面一致与平板退出全屏方向解锁及缓存胶囊防闪烁回归测试、起播 `start` 属性/续播落地重试/低进度防倒洗与双向别名 ID 匹配及历史去重合并回归测试、发版前代理 Range/EOF/断流重试与 `CdnProbe` 标签及 `minHostVersion` 回归测试、厚本体 SDK 原语与 Master M3U8 接管测试（含真 DLL 集成）、插件沙箱安全与真 QuickJS-NG DLL 集成、全链路日志幂等脱敏/限流/播放器诊断与导出头测试、libmpv 选项/HLS 代理/起播切线/真分片测速与更新 403 降级测试、动态排序与别名 ID 删除隔离、Android 下载保活与检查更新、SSRF/路径/魔数安全回归、播放器生命周期与别名/离线兜底、`2 × 3` 主题与 WinUI 3 控件对齐、HLS 下载与 Work-Stealing 降并发、Drift 持久化与 Windows 便携隔离测试 |
+| **原生宿主、构建与脚本** | 19 | 3,719 | `pubspec.yaml`、`analysis_options.yaml`、Android Kotlin/Gradle/Manifest/FileProvider/下载前台服务/回环明文安全配置/`androidx.webkit` `ProxyController`、Windows Win32/CMake/RC/`WebView2` 原生 `HttpOnly` Cookie 与 WinHTTP 系统代理桥接、桌面快捷方式脚本、架构/禁词/分层行数门禁与增量索引脚本、双端并行打包脚本 |
+| **总计** | **336** | **111,655** | **纯插件化零信任架构、全链路统一代理路由、WebView 同会话传输、双端单架构精简构建、绿色便携零残留** |
 
 ---
 
@@ -26,7 +26,7 @@
   - 安装前执行零执行静态审计、权限声明与权限变更 Diff 人工复核、`sha256` 校验与 `.bak` 原子回滚；
   - 运行期基于独立 `Isolate` + `QuickJS-NG` C 桥接库隔离执行，强制单插件内存/超时与 256KiB KV 配额、并发配额相互隔离、DNS 防重绑定与 SSRF 内网拦截（兼容 TUN Fake-IP）、跨主机重定向自动剥离 `Authorization` 与显式 `Cookie`、导出结构由 `JsPayloadValve` 强制校验、熔断器自动隔离异常插件，支持覆盖更新热重载（自动清除隔离状态并失效缓存）；
   - 下游播放器、HLS 解析器、CDN 智能路由与封面缓存均配备独立的 URL 安全、Redirect 跟踪与文件名防穿越守卫。
-- **插件开发契约（SSOT）**：编写或校验外部 JS 插件时，统一以主仓权威文档 [`docs/PLUGIN_SDK.md`](docs/PLUGIN_SDK.md)（`v3.1.0-sdk.2`，保持 `apiVersion: 1` 100% 向后兼容）为准；**v3.1.0** 新增 `host.codec`（Base64/Base64URL/Hex/HTML 实体/RFC Set-Cookie 解析合并/安全 URL 解析）、`host.hls.parseM3u8`、扩展 `host.crypto`（`hmacSha256`、`randomHex`、AES `ecb`/`cbc`/`gcm` + 多编码选项）、宿主 Master M3U8 自动清晰度展开与体积估算接管以及可选 Manifest `minHostVersion` 宿主版本兼容门禁。
+- **插件开发契约（SSOT）**：编写或校验外部 JS 插件时，统一以主仓权威文档 [`docs/PLUGIN_SDK.md`](docs/PLUGIN_SDK.md)（`v3.2.0-sdk.1`，保持 `apiVersion: 1` 100% 向后兼容）为准；**v3.2.0** 新增 `host.capabilities`、受控同会话 `host.http.request({ ..., transport: "webview" })`（需 `webviewChallenge` 权限、共享 12 次 HTTP 配额、禁插件脚本）、Windows 原生 `ICoreWebView2CookieManager` `HttpOnly` Cookie 采集、Client Hints（`Sec-CH-UA*`）白名单透传，以及全链路统一可控代理路由（`direct` / `system` / `custom`，回环永远直连且目标强制校验 SSRF）；**v3.1.0** 新增 `host.codec`、`host.hls.parseM3u8`、扩展 `host.crypto`、宿主 Master M3U8 自动接管与可选 `minHostVersion` 门禁。
 
 ### 2. 🎨 `2 × 3` 正交双设计系统与双端桌面/移动适配
 - **单一根底座无损热切换**：`MaterialApp.router` 内嵌 `FluentTheme`，支持 `ThemeMode`（跟随系统 / 浅色 / 深色）× `AppVisualStyle`（`Material 3` / `Fluent Mica` / `Fluent Acrylic`）六态实时热切换，保留路由栈、焦点与滚动位置。

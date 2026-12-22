@@ -47,11 +47,13 @@ class _InvocationEntry {
   _InvocationEntry({
     required this.cancelToken,
     required this.clearanceUserAgent,
+    required this.clearanceClientHints,
     required this.clearanceDomains,
   });
 
   final RequestCancelToken? cancelToken;
   final String clearanceUserAgent;
+  final Map<String, String> clearanceClientHints;
   final Set<String> clearanceDomains;
 }
 
@@ -69,6 +71,7 @@ class JsHostQuotaPool {
     required bool pooled,
     this.singleCancelToken,
     String singleClearanceUserAgent = '',
+    this._singleClearanceClientHints = const {},
     this.singleClearanceDomains = const {},
   }) : _pooled = pooled,
        _singleClearanceUa = singleClearanceUserAgent {
@@ -83,6 +86,7 @@ class JsHostQuotaPool {
   final bool _pooled;
   final RequestCancelToken? singleCancelToken;
   final String _singleClearanceUa;
+  final Map<String, String> _singleClearanceClientHints;
   final Set<String> singleClearanceDomains;
 
   int _inFlight = 0;
@@ -94,12 +98,16 @@ class JsHostQuotaPool {
   final _RefCountedQuota _hlsQuota = _RefCountedQuota();
   final _RefCountedQuota _logQuota = _RefCountedQuota();
   String _pooledClearanceUa = '';
+  Map<String, String> _pooledClearanceClientHints = const {};
   Set<String> _pooledClearanceDomains = const {};
 
   int get inFlightCount => _inFlight;
 
   String get effectiveClearanceUa =>
       _pooled ? _pooledClearanceUa : _singleClearanceUa;
+
+  Map<String, String> get effectiveClearanceClientHints =>
+      _pooled ? _pooledClearanceClientHints : _singleClearanceClientHints;
 
   Set<String> get effectiveClearanceDomains =>
       _pooled ? _pooledClearanceDomains : singleClearanceDomains;
@@ -117,17 +125,20 @@ class JsHostQuotaPool {
   Object beginInvocation({
     RequestCancelToken? cancelToken,
     String clearanceUserAgent = '',
+    Map<String, String> clearanceClientHints = const {},
     Set<String> clearanceDomains = const {},
   }) {
     final handle = Object();
     _activeInvocations[handle] = _InvocationEntry(
       cancelToken: cancelToken,
       clearanceUserAgent: clearanceUserAgent,
+      clearanceClientHints: clearanceClientHints,
       clearanceDomains: clearanceDomains,
     );
     _inFlight++;
     _enterAllQuotas();
     _pooledClearanceUa = clearanceUserAgent;
+    _pooledClearanceClientHints = clearanceClientHints;
     _pooledClearanceDomains = clearanceDomains;
     return handle;
   }
@@ -144,10 +155,12 @@ class JsHostQuotaPool {
     _logQuota.exit(_inFlight, policy.maxLogCallsPerInvoke);
     if (_inFlight == 0) {
       _pooledClearanceUa = '';
+      _pooledClearanceClientHints = const {};
       _pooledClearanceDomains = const {};
     } else {
       final last = _activeInvocations.values.last;
       _pooledClearanceUa = last.clearanceUserAgent;
+      _pooledClearanceClientHints = last.clearanceClientHints;
       _pooledClearanceDomains = last.clearanceDomains;
     }
   }
@@ -163,6 +176,7 @@ class JsHostQuotaPool {
     _hlsQuota.reset();
     _logQuota.reset();
     _pooledClearanceUa = '';
+    _pooledClearanceClientHints = const {};
     _pooledClearanceDomains = const {};
   }
 

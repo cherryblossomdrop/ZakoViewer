@@ -57,6 +57,14 @@ add_subdirectory("runner")
 # them to the application.
 include(flutter/generated_plugins.cmake)
 
+# Reuse the WebView2 SDK fetched by webview_windows for native HttpOnly cookie access.
+if(TARGET webview_windows_DEPENDENCIES_DOWNLOAD)
+  add_dependencies(${BINARY_NAME} webview_windows_DEPENDENCIES_DOWNLOAD)
+endif()
+target_link_libraries(${BINARY_NAME} PRIVATE
+  "${CMAKE_BINARY_DIR}/packages/Microsoft.Web.WebView2/build/native/Microsoft.Web.WebView2.targets"
+)
+
 
 # === Installation ===
 # Support files are copied into place next to the executable, so that it can

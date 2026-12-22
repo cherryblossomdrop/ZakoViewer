@@ -54,8 +54,14 @@ class _SettingsHubPageState extends ConsumerState<SettingsHubPage>
   Widget build(BuildContext context) {
     final tokens = AppTokens.of(context);
     final icons = AppIcons.of(context);
-    final (defaultEngine, downloadThreads) = ref.watch(
-      settingsProvider.select((s) => (s.defaultEngine, s.downloadThreads)),
+    final (defaultEngine, downloadThreads, proxyPillLabel) = ref.watch(
+      settingsProvider.select(
+        (s) => (
+          s.defaultEngine,
+          s.downloadThreads,
+          s.networkProxyConfig.statusPillLabel,
+        ),
+      ),
     );
     final effectiveCacheLabel = ref.watch(
       appCacheSizeProvider.select((s) => s.formattedLabel),
@@ -117,6 +123,14 @@ class _SettingsHubPageState extends ConsumerState<SettingsHubPage>
               subtitle: '并发线程、保存目录与权限',
               trailingText: '$downloadThreads 线程',
               onTap: () => context.push('/settings/download'),
+            ),
+            ZakoSettingsItem(
+              icon: icons.globe,
+              title: '网络代理',
+              subtitle: '直连、系统代理与自定义路由',
+              subtitleMaxLines: 1,
+              trailingText: proxyPillLabel,
+              onTap: () => context.push('/settings/network'),
             ),
             if (externalPluginsUnlocked)
               ZakoSettingsItem(

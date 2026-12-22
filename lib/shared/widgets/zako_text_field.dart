@@ -9,6 +9,7 @@ class ZakoTextField extends StatefulWidget {
     this.controller,
     this.focusNode,
     this.autofocus = false,
+    this.obscureText = false,
     this.keyboardType,
     this.textInputAction,
     this.labelText,
@@ -22,6 +23,7 @@ class ZakoTextField extends StatefulWidget {
   final TextEditingController? controller;
   final FocusNode? focusNode;
   final bool autofocus;
+  final bool obscureText;
   final TextInputType? keyboardType;
   final TextInputAction? textInputAction;
   final String? labelText;
@@ -93,6 +95,7 @@ class _ZakoTextFieldState extends State<ZakoTextField> {
         controller: widget.controller,
         focusNode: _effectiveFocusNode,
         autofocus: widget.autofocus,
+        obscureText: widget.obscureText,
         keyboardType: widget.keyboardType,
         textInputAction: widget.textInputAction,
         onChanged: widget.onChanged,
@@ -157,6 +160,7 @@ class _ZakoTextFieldState extends State<ZakoTextField> {
                   controller: widget.controller,
                   focusNode: _effectiveFocusNode,
                   autofocus: widget.autofocus,
+                  obscureText: widget.obscureText,
                   keyboardType: widget.keyboardType,
                   textInputAction: widget.textInputAction,
                   onChanged: widget.onChanged,

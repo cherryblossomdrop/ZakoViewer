@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as path;
 
 import 'package:zako_viewer/core/logger/logger_api.dart';
+import 'package:zako_viewer/core/network/network_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'app_settings_state.dart';
 
@@ -74,6 +75,8 @@ class AppPreferencesSnapshot {
       'activeSourceId': settings.activeSourceId,
       'sourceCookies': settings.sourceCookies,
       'sourceUserAgents': settings.sourceUserAgents,
+      'sourceClientHints': settings.sourceClientHints,
+      'networkProxyConfig': settings.networkProxyConfig.toJson(),
       'optimalDownloadThreadsBySource': settings.optimalDownloadThreadsBySource,
       'sfwBookmarkedArticleIds': settings.sfwBookmarkedArticleIds,
       'sfwReadHistoryIds': settings.sfwReadHistoryIds,
@@ -123,6 +126,25 @@ class AppPreferencesSnapshot {
           if (entry.key is String && entry.value is String)
             entry.key as String: entry.value as String,
       });
+    }
+
+    Map<String, Map<String, String>> nestedStringMapOr(String key) {
+      final raw = settingsMap[key];
+      if (raw is! Map) return const {};
+      final out = <String, Map<String, String>>{};
+      for (final entry in raw.entries) {
+        if (entry.key is! String || entry.value is! Map) continue;
+        final inner = <String, String>{};
+        for (final sub in (entry.value as Map).entries) {
+          if (sub.key is String && sub.value is String) {
+            inner[sub.key as String] = sub.value as String;
+          }
+        }
+        if (inner.isNotEmpty) {
+          out[entry.key as String] = Map<String, String>.unmodifiable(inner);
+        }
+      }
+      return Map<String, Map<String, String>>.unmodifiable(out);
     }
 
     Map<String, int> intMapOr(String key) {
@@ -202,6 +224,10 @@ class AppPreferencesSnapshot {
         activeSourceId: activeSourceId,
         sourceCookies: stringMapOr('sourceCookies'),
         sourceUserAgents: stringMapOr('sourceUserAgents'),
+        sourceClientHints: nestedStringMapOr('sourceClientHints'),
+        networkProxyConfig: NetworkProxyConfig.fromJson(
+          settingsMap['networkProxyConfig'],
+        ),
         optimalDownloadThreadsBySource: intMapOr(
           'optimalDownloadThreadsBySource',
         ),

@@ -14,6 +14,7 @@ String buildJsBootstrapLockdownScript({
   required String pluginId,
   required Set<JsPluginPermission> permissions,
   required JsSandboxPolicy policy,
+  bool supportsWebViewTransport = true,
 }) {
   final hasNetwork = permissions.contains(JsPluginPermission.network);
   final hasKv = permissions.contains(JsPluginPermission.kvStorage);
@@ -165,6 +166,13 @@ String buildJsBootstrapLockdownScript({
   }
 
   const _host = _freeze({
+    capabilities: _freeze({
+      sdkVersion: "3.2.0-sdk.1",
+      apiVersion: 1,
+      supportsWebViewTransport: $supportsWebViewTransport,
+      supportsClientHints: true,
+      supportsProxyRouting: true
+    }),
     http: _freeze({
       request: function (opts) {
         return $hasNetwork

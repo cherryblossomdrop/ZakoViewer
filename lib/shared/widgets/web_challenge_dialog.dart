@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -40,8 +39,13 @@ Future<WebChallengeResult?> showWebChallengeDialog({
       return null;
     }
     final result = _sanitizeChallengeResult(navGuard, rawResult);
-    ref.read(settingsProvider.notifier).saveSourceClearance(sourceId: sourceId, cookie: result.cookie, userAgent: result.userAgent);
-    logs.info('WebChallenge', 'Completed (override): ${formatLogFields({'sourceId': sourceId, 'cookieLen': result.cookie.length, 'hasUa': result.userAgent.isNotEmpty})}');
+    ref.read(settingsProvider.notifier).saveSourceClearance(
+      sourceId: sourceId,
+      cookie: result.cookie,
+      userAgent: result.userAgent,
+      clientHints: result.clientHints,
+    );
+    logs.info('WebChallenge', 'Completed (override): ${formatLogFields({'sourceId': sourceId, 'cookieLen': result.cookie.length, 'hasUa': result.userAgent.isNotEmpty, 'hints': result.clientHints.length})}');
     return result;
   }
 
@@ -63,6 +67,7 @@ Future<WebChallengeResult?> showWebChallengeDialog({
 WebChallengeResult _sanitizeChallengeResult(WebChallengeNavGuard navGuard, WebChallengeResult raw) {
   var safeCookie = navGuard.filterAndSanitizeCookieString(raw.cookie);
   var safeUa = navGuard.sanitizeUserAgent(raw.userAgent);
+  final safeHints = WebChallengeNavGuard.sanitizeClientHints(raw.clientHints);
   try {
     if (safeCookie.isNotEmpty) safeCookie = sanitizeHttpHeaders({'Cookie': safeCookie})['Cookie'] ?? '';
     if (safeUa.isNotEmpty) safeUa = sanitizeHttpHeaders({'User-Agent': safeUa})['User-Agent'] ?? '';
@@ -70,7 +75,11 @@ WebChallengeResult _sanitizeChallengeResult(WebChallengeNavGuard navGuard, WebCh
     safeCookie = '';
     safeUa = '';
   }
-  return WebChallengeResult(cookie: safeCookie, userAgent: safeUa);
+  return WebChallengeResult(
+    cookie: safeCookie,
+    userAgent: safeUa,
+    clientHints: safeHints,
+  );
 }
 
 class _WebChallengeDialog extends ConsumerStatefulWidget {
@@ -90,8 +99,6 @@ class _WebChallengeDialog extends ConsumerStatefulWidget {
 }
 
 class _WebChallengeDialogState extends ConsumerState<_WebChallengeDialog> {
-  static Future<void>? _windowsEnvInitFuture;
-
   final TextEditingController _cookieController = TextEditingController();
   late final WebChallengeNavGuard _navGuard = WebChallengeNavGuard(
     initialUrl: widget.initialUrl,
@@ -142,6 +149,13 @@ class _WebChallengeDialogState extends ConsumerState<_WebChallengeDialog> {
 
   void _initAndroidWebView() {
     _loading = true;
+    final proxyConfig = ref.read(settingsProvider).networkProxyConfig;
+    unawaited(
+      ref.read(platformCapabilitiesBridgeProvider).syncWebViewProxy(
+        mode: proxyConfig.mode.name,
+        proxyUrl: proxyConfig.httpProxyUrl,
+      ),
+    );
     _androidController = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setNavigationDelegate(
@@ -168,6 +182,11 @@ class _WebChallengeDialogState extends ConsumerState<_WebChallengeDialog> {
           },
           onPageFinished: (url) {
             if (!mounted) return;
+            unawaited(
+              _androidController
+                  ?.runJavaScript(kWebChallengePrefetchClientHintsScript)
+                  .catchError((_) {}),
+            );
             setState(() {
               if (url.isNotEmpty && _navGuard.isNavigationAllowed(url)) {
                 _currentUrl = url; _lastAllowedUrl = url;
@@ -206,28 +225,15 @@ class _WebChallengeDialogState extends ConsumerState<_WebChallengeDialog> {
     }
   }
 
-  Future<void> _ensureWindowsEnvironment() {
-    return _windowsEnvInitFuture ??= _initWindowsEnvironmentImpl();
-  }
-
-  Future<void> _initWindowsEnvironmentImpl() async {
+  Future<void> _ensureWindowsEnvironment() async {
     final portableWebViewDir = await ensureAppCacheSubDir(
       ref.read(storagePathsProvider),
       'webview',
     );
-    try {
-      await win_webview.WebviewController.initializeEnvironment(
-        userDataPath: portableWebViewDir,
-      );
-    } on PlatformException catch (e) {
-      if (!(e.message ?? '').toLowerCase().contains('already initialized')) {
-        _windowsEnvInitFuture = null;
-        rethrow;
-      }
-    } catch (_) {
-      _windowsEnvInitFuture = null;
-      rethrow;
-    }
+    await WindowsWebViewEnvironmentManager.ensureInitialized(
+      userDataPath: portableWebViewDir,
+      proxyConfig: ref.read(settingsProvider).networkProxyConfig,
+    );
   }
 
   Future<void> _initWindowsWebView() async {
@@ -268,9 +274,15 @@ class _WebChallengeDialogState extends ConsumerState<_WebChallengeDialog> {
         });
       });
       _windowsLoadingSub = controller.loadingState.listen((state) {
-        if (mounted) {
-          setState(() => _loading = state == win_webview.LoadingState.loading);
+        if (!mounted) return;
+        if (state == win_webview.LoadingState.navigationCompleted) {
+          unawaited(
+            controller
+                .executeScript(kWebChallengePrefetchClientHintsScript)
+                .catchError((_) => null),
+          );
         }
+        setState(() => _loading = state == win_webview.LoadingState.loading);
       });
 
       await controller.loadUrl(widget.initialUrl);
@@ -323,6 +335,7 @@ class _WebChallengeDialogState extends ConsumerState<_WebChallengeDialog> {
         sourceId: widget.sourceId,
         cookie: result.cookie,
         userAgent: result.userAgent,
+        clientHints: result.clientHints,
       );
       Navigator.of(context).pop(result);
     } finally {
@@ -334,6 +347,7 @@ class _WebChallengeDialogState extends ConsumerState<_WebChallengeDialog> {
     final manualCookie = _cookieController.text.trim();
     final cookies = <String>[];
     var resolvedUa = '';
+    final clientHints = <String, String>{};
     final targetUrl =
         _currentUrl.trim().isNotEmpty ? _currentUrl.trim() : widget.initialUrl;
     final allowWebCookie = _navGuard.isCookieOriginAllowed(targetUrl);
@@ -345,28 +359,39 @@ class _WebChallengeDialogState extends ConsumerState<_WebChallengeDialog> {
       if (native.userAgent.isNotEmpty) resolvedUa = native.userAgent;
 
       try {
-        final jsCookie = decodeChallengeJsString(
-          await _androidController!.runJavaScriptReturningResult('document.cookie'),
+        await _androidController!.runJavaScript(kWebChallengePrefetchClientHintsScript);
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+        final payload = decodeChallengeClearancePayload(
+          await _androidController!.runJavaScriptReturningResult(
+            kWebChallengeReadClearanceScript,
+          ),
         );
-        if (jsCookie.isNotEmpty) cookies.add(jsCookie);
-        final jsUa = decodeChallengeJsString(
-          await _androidController!.runJavaScriptReturningResult('navigator.userAgent'),
-        );
-        if (jsUa.isNotEmpty) resolvedUa = jsUa;
+        if (payload.cookie.isNotEmpty) cookies.add(payload.cookie);
+        if (payload.userAgent.isNotEmpty) resolvedUa = payload.userAgent;
+        clientHints.addAll(payload.clientHints);
       } catch (_) {}
     } else if (_useWindowsWebView &&
         _windowsController != null &&
         _windowsReady &&
         allowWebCookie) {
+      final bridge = ref.read(platformCapabilitiesBridgeProvider);
+      final native = await bridge.readWebViewClearance(
+        targetUrl,
+        userDataPath: WindowsWebViewEnvironmentManager.activeUserDataPath,
+        additionalArguments:
+            WindowsWebViewEnvironmentManager.activeAdditionalArguments,
+      );
+      if (native.cookie.isNotEmpty) cookies.add(native.cookie);
+      if (native.userAgent.isNotEmpty) resolvedUa = native.userAgent;
       try {
-        final raw = await _windowsController!.executeScript(
-          "JSON.stringify({cookie: document.cookie || '', userAgent: navigator.userAgent || ''})",
+        await _windowsController!.executeScript(kWebChallengePrefetchClientHintsScript);
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+        final payload = decodeChallengeClearancePayload(
+          await _windowsController!.executeScript(kWebChallengeReadClearanceScript),
         );
-        final parsed = decodeChallengeScriptMap(raw);
-        final jsCookie = (parsed['cookie'] ?? '').trim();
-        final jsUa = (parsed['userAgent'] ?? '').trim();
-        if (jsCookie.isNotEmpty) cookies.add(jsCookie);
-        if (jsUa.isNotEmpty) resolvedUa = jsUa;
+        if (payload.cookie.isNotEmpty) cookies.add(payload.cookie);
+        if (payload.userAgent.isNotEmpty) resolvedUa = payload.userAgent;
+        clientHints.addAll(payload.clientHints);
       } catch (_) {}
     }
 
@@ -379,6 +404,7 @@ class _WebChallengeDialogState extends ConsumerState<_WebChallengeDialog> {
       WebChallengeResult(
         cookie: mergeChallengeCookies(cookies),
         userAgent: resolvedUa,
+        clientHints: clientHints,
       ),
     );
   }

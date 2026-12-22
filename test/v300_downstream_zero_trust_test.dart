@@ -11,6 +11,7 @@ import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/cover/cover_api.dart';
 import 'package:zako_viewer/core/download/download_api.dart';
 import 'package:zako_viewer/core/js_engine/js_engine_api.dart';
+import 'package:zako_viewer/core/network/network_api.dart';
 import 'package:zako_viewer/core/webview/webview_api.dart';
 import 'package:zako_viewer/core/player/player_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
@@ -665,6 +666,172 @@ void main() {
         expect((await tester.testSingleNode(0, 'http://bad-cdn-$i.example.com/probe.mp4')).testSuccess, isFalse);
       }
       expect(dialed, isEmpty);
+    });
+  });
+
+  group('Unified Network Proxy Routing & SSRF Defenses (v3.2.0)', () {
+    tearDown(NetworkProxyRuntime.resetForTest);
+
+    test('parses valid proxies, rejects bad schemes/ports/CRLF, and redacts passwords', () {
+      const defaults = NetworkProxyConfig();
+      expect(defaults.mode, NetworkProxyMode.direct);
+      expect(defaults.statusPillLabel, '直连');
+
+      final hostPort = NetworkProxyConfig.parseCustomProxyAddress('127.0.0.1:7890');
+      expect(hostPort.error, isNull);
+      expect(hostPort.config?.hostPort, '127.0.0.1:7890');
+      expect(hostPort.config?.httpProxyUrl, 'http://127.0.0.1:7890');
+
+      final withAuth = NetworkProxyConfig.parseCustomProxyAddress(
+        'http://alice:s3cr3t@10.0.0.2:8080',
+      );
+      expect(withAuth.error, isNull);
+      expect(withAuth.config?.hasAuth, isTrue);
+      expect(withAuth.config?.httpProxyUrl, 'http://10.0.0.2:8080');
+      expect(withAuth.config?.httpProxyUrlWithAuth, 'http://alice:s3cr3t@10.0.0.2:8080');
+      expect(withAuth.config?.redactedSummary, isNot(contains('s3cr3t')));
+
+      final ipv6 = NetworkProxyConfig.parseCustomProxyAddress('[::1]:7890');
+      expect(ipv6.error, isNull);
+      expect(ipv6.config?.hostPort, '[::1]:7890');
+
+      for (final bad in [
+        '',
+        'socks5://127.0.0.1:1080',
+        '127.0.0.1:0',
+        '127.0.0.1:65536',
+        'http://127.0.0.1:7890/path',
+        '127.0.0.1:7890\r\nX:1',
+        'http://127.0.0.1',
+      ]) {
+        final res = NetworkProxyConfig.parseCustomProxyAddress(bad);
+        expect(res.config, isNull, reason: 'Should reject "$bad"');
+        expect(res.error, isNotNull);
+      }
+
+      final roundTrip = NetworkProxyConfig.fromJson(withAuth.config!.toJson());
+      expect(roundTrip, withAuth.config);
+      expect(NetworkProxyConfig.fromJson(const {'mode': 'custom', 'host': '', 'port': 80}).mode, NetworkProxyMode.direct);
+    });
+
+    test('permits loopback proxy gateway with auth while blocking private target SSRF', () async {
+      final proxyServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => proxyServer.close(force: true));
+
+      String? capturedAuth;
+      String? capturedRequestUri;
+      proxyServer.listen((req) async {
+        capturedAuth = req.headers.value(HttpHeaders.proxyAuthorizationHeader);
+        capturedRequestUri = req.uri.toString();
+        req.response.statusCode = HttpStatus.ok;
+        req.response.write('proxied-ok');
+        await req.response.close();
+      });
+
+      final cfg = NetworkProxyConfig.custom(
+        host: '127.0.0.1',
+        port: proxyServer.port,
+        username: 'u1',
+        password: 'p1',
+      );
+      final client = JsNetworkGuard.createPinnedHttpClient(proxyConfig: cfg);
+      addTearDown(() => client.close(force: true));
+
+      // Public target routes through 127.0.0.1 proxy gateway and sends Proxy-Authorization.
+      final req = await client.getUrl(Uri.parse('http://example.com/hello'));
+      final resp = await req.close();
+      final body = await utf8.decodeStream(resp);
+      expect(resp.statusCode, HttpStatus.ok);
+      expect(body, 'proxied-ok');
+      expect(capturedRequestUri, contains('example.com/hello'));
+      expect(capturedAuth, startsWith('Basic '));
+
+      // Private/cloud-metadata target URLs routed to the proxy MUST be blocked with SSRF_BLOCKED.
+      for (final target in [
+        'http://10.0.0.1/secret',
+        'http://192.168.1.1/router',
+        'http://169.254.169.254/latest/meta-data/',
+      ]) {
+        await expectLater(
+          client.getUrl(Uri.parse(target)),
+          throwsA(isA<JsSecurityViolationException>().having((e) => e.code, 'code', 'SSRF_BLOCKED')),
+          reason: 'Should block SSRF target $target even via proxy',
+        );
+      }
+      // Loopback target bypasses proxy and is blocked by direct SSRF/DNS-rebinding guard.
+      await expectLater(
+        client.getUrl(Uri.parse('http://[::1]:8080/internal')),
+        throwsA(isA<JsSecurityViolationException>().having((e) => e.code, 'code', 'DNS_REBINDING_BLOCKED')),
+      );
+
+      // Loopback targets bypass external proxy completely (preventing LocalStreamProxy deadlock).
+      expect(
+        NetworkProxyRuntime.resolveDartFindProxy(Uri.parse('http://127.0.0.1:12345/hls/v/master.m3u8'), cfg),
+        'DIRECT',
+      );
+      expect(
+        NetworkProxyRuntime.resolveDartFindProxy(Uri.parse('http://localhost:12345/stream/v'), cfg),
+        'DIRECT',
+      );
+      expect(
+        NetworkProxyRuntime.resolveDartFindProxy(Uri.parse('http://[::1]:12345/stream/v'), cfg),
+        'DIRECT',
+      );
+      expect(
+        NetworkProxyRuntime.resolveDartFindProxy(
+          Uri.parse('https://example.com/api'),
+          const NetworkProxyConfig.system(),
+          environmentOverride: {'https_proxy': 'http://127.0.0.1:7890'},
+        ),
+        'PROXY 127.0.0.1:7890',
+      );
+      NetworkProxyRuntime.setPlatformSystemProxy('127.0.0.1:7897');
+      expect(
+        NetworkProxyRuntime.resolveDartFindProxy(
+          Uri.parse('https://example.com/api'),
+          const NetworkProxyConfig.system(),
+          environmentOverride: const {},
+        ),
+        'PROXY 127.0.0.1:7897',
+      );
+    });
+
+    test('libmpv proxy props bypass LocalStreamProxy/offline files and Windows WebView2 args match mode', () {
+      const custom = NetworkProxyConfig.custom(host: '127.0.0.1', port: 7890, username: 'a', password: 'b');
+      expect(
+        MediaKitPlayerKernel.buildProxyProperties(
+          isLocalFile: false,
+          isLocalProxy: true,
+          targetUrl: 'http://127.0.0.1:50000/stream/v1?token=abc',
+          proxyConfig: custom,
+        )['http-proxy'],
+        isEmpty,
+      );
+      expect(
+        MediaKitPlayerKernel.buildProxyProperties(
+          isLocalFile: true,
+          targetUrl: r'C:\videos\offline.mp4',
+          proxyConfig: custom,
+        )['http-proxy'],
+        isEmpty,
+      );
+      expect(
+        MediaKitPlayerKernel.buildProxyProperties(
+          isLocalFile: false,
+          isLocalProxy: false,
+          targetUrl: 'https://cdn.example.com/live.m3u8',
+          proxyConfig: custom,
+        )['http-proxy'],
+        'http://a:b@127.0.0.1:7890',
+      );
+      expect(buildWindowsWebViewProxyArgs(const NetworkProxyConfig.direct()), '--no-proxy-server');
+      expect(buildWindowsWebViewProxyArgs(const NetworkProxyConfig.system()), isNull);
+      expect(
+        buildWindowsWebViewProxyArgs(custom),
+        '--proxy-server=http://127.0.0.1:7890 --proxy-bypass-list=localhost;127.0.0.1;[::1]',
+      );
+      expect(isLoopbackProxyBypassHost('127.0.0.2'), isTrue);
+      expect(isLoopbackProxyBypassHost('example.com'), isFalse);
     });
   });
 }

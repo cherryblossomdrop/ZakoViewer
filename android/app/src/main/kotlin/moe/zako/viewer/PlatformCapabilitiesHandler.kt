@@ -7,6 +7,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -19,6 +20,9 @@ import android.webkit.CookieManager
 import android.webkit.WebSettings
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.webkit.ProxyConfig
+import androidx.webkit.ProxyController
+import androidx.webkit.WebViewFeature
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
@@ -46,6 +50,8 @@ class PlatformCapabilitiesHandler(
             METHOD_OPEN_MANAGE_STORAGE -> result.success(openManageStorageSettings())
             METHOD_GET_WEBVIEW_CLEARANCE -> handleGetWebViewClearance(call, result)
             METHOD_OPEN_EXTERNAL_URL -> handleOpenExternalUrl(call, result)
+            METHOD_GET_SYSTEM_HTTP_PROXY -> result.success(querySystemHttpProxy())
+            METHOD_SYNC_WEBVIEW_PROXY -> handleSyncWebViewProxy(call, result)
             else -> result.notImplemented()
         }
     }
@@ -431,6 +437,75 @@ class PlatformCapabilitiesHandler(
         }
     }
 
+    private fun querySystemHttpProxy(): String {
+        try {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            val proxyInfo = cm?.defaultProxy
+            val host = proxyInfo?.host?.trim().orEmpty()
+            val port = proxyInfo?.port ?: 0
+            if (host.isNotEmpty() && port in 1..65535) {
+                val formatted = if (host.contains(":") && !host.startsWith("[")) "[$host]" else host
+                return "$formatted:$port"
+            }
+        } catch (_: Throwable) {
+            // Fall through to JVM system properties below.
+        }
+        val sysHost = System.getProperty("http.proxyHost")?.trim().orEmpty()
+        val sysPort = System.getProperty("http.proxyPort")?.trim()?.toIntOrNull() ?: 0
+        if (sysHost.isNotEmpty() && sysPort in 1..65535) {
+            val formatted = if (sysHost.contains(":") && !sysHost.startsWith("[")) "[$sysHost]" else sysHost
+            return "$formatted:$sysPort"
+        }
+        return ""
+    }
+
+    private fun handleSyncWebViewProxy(call: MethodCall, result: MethodChannel.Result) {
+        val mode = call.argument<String>("mode")?.trim()?.lowercase() ?: "direct"
+        val proxyUrl = call.argument<String>("proxyUrl")?.trim().orEmpty()
+        mainHandler.post {
+            try {
+                if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+                    result.success(mapOf("supported" to false, "applied" to false))
+                    return@post
+                }
+                val controller = ProxyController.getInstance()
+                val executor = java.util.concurrent.Executor { runnable -> mainHandler.post(runnable) }
+                when (mode) {
+                    "system" -> {
+                        controller.clearProxyOverride(executor) {
+                            result.success(mapOf("supported" to true, "applied" to true))
+                        }
+                    }
+                    "custom" -> {
+                        if (proxyUrl.isEmpty()) {
+                            result.success(mapOf("supported" to true, "applied" to false))
+                            return@post
+                        }
+                        val config = ProxyConfig.Builder()
+                            .addProxyRule(proxyUrl)
+                            .addBypassRule("127.0.0.1")
+                            .addBypassRule("localhost")
+                            .addBypassRule("<local>")
+                            .build()
+                        controller.setProxyOverride(config, executor) {
+                            result.success(mapOf("supported" to true, "applied" to true))
+                        }
+                    }
+                    else -> {
+                        val config = ProxyConfig.Builder()
+                            .addDirect()
+                            .build()
+                        controller.setProxyOverride(config, executor) {
+                            result.success(mapOf("supported" to true, "applied" to true))
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+                result.success(mapOf("supported" to false, "applied" to false))
+            }
+        }
+    }
+
     companion object {
         const val CHANNEL_NAME = "moe.zako.viewer/platform_capabilities"
         private const val METHOD_GET_VIDEO_PLAYERS = "getVideoPlayers"
@@ -443,6 +518,8 @@ class PlatformCapabilitiesHandler(
         private const val METHOD_OPEN_MANAGE_STORAGE = "openManageStorageSettings"
         private const val METHOD_GET_WEBVIEW_CLEARANCE = "getWebViewClearance"
         private const val METHOD_OPEN_EXTERNAL_URL = "openExternalUrl"
+        private const val METHOD_GET_SYSTEM_HTTP_PROXY = "getSystemHttpProxy"
+        private const val METHOD_SYNC_WEBVIEW_PROXY = "syncWebViewProxy"
 
         private const val DEFAULT_ALIAS = ".MainActivityAliasDefault"
 

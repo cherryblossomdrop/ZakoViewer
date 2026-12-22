@@ -182,16 +182,50 @@ class MediaKitPlayerKernel implements PlayerKernel, PlayerKernelDiagnostics {
         : '+${(ms / 1000.0).toStringAsFixed(3)}';
   }
 
-  /// Combines protocol whitelist options and `start` resume property applied
-  /// before invoking `libmpv`'s `open`.
+  /// Resolves `libmpv`'s `http-proxy` property for remote streams while ALWAYS
+  /// clearing it for offline files and loopback [LocalStreamProxy] sessions.
+  static Map<String, String> buildProxyProperties({
+    required bool isLocalFile,
+    bool isLocalProxy = false,
+    String? targetUrl,
+    NetworkProxyConfig? proxyConfig,
+    Map<String, String>? proxyEnvironmentForTest,
+  }) {
+    if (isLocalFile || isLocalProxy) {
+      return const {'http-proxy': ''};
+    }
+    final uri = targetUrl == null ? null : Uri.tryParse(targetUrl.trim());
+    if (uri == null || uri.host.isEmpty) {
+      return const {'http-proxy': ''};
+    }
+    final proxyUrl = NetworkProxyRuntime.resolveExternalHttpProxyUrl(
+      uri,
+      proxyConfig ?? NetworkProxyRuntime.current,
+      environmentOverride: proxyEnvironmentForTest,
+    );
+    return {'http-proxy': proxyUrl};
+  }
+
+  /// Combines protocol whitelist options, `http-proxy` routing, and `start`
+  /// resume property applied before invoking `libmpv`'s `open`.
   static Map<String, String> buildOpenProperties({
     required bool isLocalFile,
     bool isLocalProxy = false,
     Duration? initialPosition,
+    String? targetUrl,
+    NetworkProxyConfig? proxyConfig,
+    Map<String, String>? proxyEnvironmentForTest,
   }) => {
     ...buildProtocolProperties(
       isLocalFile: isLocalFile,
       isLocalProxy: isLocalProxy,
+    ),
+    ...buildProxyProperties(
+      isLocalFile: isLocalFile,
+      isLocalProxy: isLocalProxy,
+      targetUrl: targetUrl,
+      proxyConfig: proxyConfig,
+      proxyEnvironmentForTest: proxyEnvironmentForTest,
     ),
     'start': formatStartProperty(initialPosition),
   };
@@ -369,6 +403,7 @@ class MediaKitPlayerKernel implements PlayerKernel, PlayerKernelDiagnostics {
         isLocalFile: validated.isLocalFile,
         isLocalProxy: validated.kind == PlaybackTargetKind.localProxy,
         initialPosition: initialPosition,
+        targetUrl: validated.target,
       );
       for (final entry in openProps.entries) {
         if (_disposed) return;

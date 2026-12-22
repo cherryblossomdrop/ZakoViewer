@@ -195,6 +195,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const DownloadSettingsPage(),
       ),
       GoRoute(
+        path: '/settings/network',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => const NetworkProxySettingsPage(),
+      ),
+      GoRoute(
         path: '/settings/datasource',
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const DataSourceSettingsPage(),

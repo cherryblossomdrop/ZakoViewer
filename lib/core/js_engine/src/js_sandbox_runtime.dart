@@ -13,6 +13,7 @@ import 'js_network_guard.dart';
 import 'js_output_sanitizer.dart';
 import 'js_plugin_manifest.dart';
 import 'js_static_auditor.dart';
+import 'js_webview_transport.dart';
 
 /// Host callback invoked by [JsEngineExecutor] when sandboxed JS calls `host.*`.
 typedef JsHostRequestDispatcher =
@@ -48,18 +49,22 @@ class JsSandboxRuntime {
     required this._executorFactory,
     JsNetworkGuard? networkGuard,
     JsPluginKvStore? kvStore,
+    JsWebViewTransport? webViewTransport,
     JsPluginLogCallback? onLog,
     this.policy = const JsSandboxPolicy(),
   }) : _onAlertLog = onLog,
+       _webViewTransport = webViewTransport,
        _bridge = JsHostBridge(
          networkGuard: networkGuard ?? JsNetworkGuard(policy: policy),
          kvStore: kvStore ?? InMemoryJsPluginKvStore(policy: policy),
          onLog: onLog,
+         webViewTransport: webViewTransport,
          policy: policy,
        );
 
   final JsEngineExecutorFactory _executorFactory;
   final JsPluginLogCallback? _onAlertLog;
+  final JsWebViewTransport? _webViewTransport;
   final JsHostBridge _bridge;
   final JsSandboxPolicy policy;
 
@@ -112,6 +117,7 @@ class JsSandboxRuntime {
       pluginId: manifest.id,
       permissions: manifest.permissions,
       policy: policy,
+      supportsWebViewTransport: _webViewTransport != null,
     );
 
     final cookieJar = JsMemoryCookieJar();
@@ -204,6 +210,7 @@ class JsSandboxRuntime {
     final invHandle = slot.quotaSession.beginInvocation(
       cancelToken: cancelToken,
       clearanceUserAgent: clearance?.userAgent ?? '',
+      clearanceClientHints: clearance?.clientHints ?? const {},
       clearanceDomains: clearance?.domains ?? const <String>{},
     );
 
@@ -262,18 +269,20 @@ class JsSandboxRuntime {
     return future;
   }
 
-  /// Stores per-plugin WebView challenge Cookie / User-Agent clearance into
-  /// this plugin's isolated [JsMemoryCookieJar] without leaking to other plugins.
+  /// Stores per-plugin WebView challenge Cookie, User-Agent, and Client Hints
+  /// into this plugin's isolated [JsMemoryCookieJar] without leaking across plugins.
   void applyPluginClearance(
     String pluginId, {
     required String cookie,
     String userAgent = '',
+    Map<String, String> clientHints = const {},
     Iterable<String> domains = const [],
   }) {
     final trimmedId = pluginId.trim();
     if (trimmedId.isEmpty) return;
     var safeCookie = cookie.trim();
     var safeUa = userAgent.trim();
+    final safeHints = sanitizeClientHintHeaders(clientHints);
     try {
       if (safeCookie.isNotEmpty) {
         safeCookie =
@@ -298,6 +307,7 @@ class JsSandboxRuntime {
     _clearances[trimmedId] = _PluginClearance(
       cookie: safeCookie,
       userAgent: safeUa,
+      clientHints: safeHints,
       domains: Set<String>.unmodifiable(effectiveDomains),
     );
     if (slot != null && safeCookie.isNotEmpty) {
@@ -366,6 +376,7 @@ class JsSandboxRuntime {
     _clearances[pluginId] = _PluginClearance(
       cookie: clearance.cookie,
       userAgent: clearance.userAgent,
+      clientHints: clearance.clientHints,
       domains: Set<String>.unmodifiable(kept),
     );
   }
@@ -407,6 +418,7 @@ class JsSandboxRuntime {
     for (final id in ids) {
       await disposePlugin(id);
     }
+    await _webViewTransport?.dispose();
   }
 
   void _resetCircuit(String pluginId) {
@@ -514,11 +526,13 @@ class _PluginClearance {
   const _PluginClearance({
     required this.cookie,
     required this.userAgent,
+    this.clientHints = const {},
     required this.domains,
   });
 
   final String cookie;
   final String userAgent;
+  final Map<String, String> clientHints;
   final Set<String> domains;
 }
 

@@ -1,11 +1,11 @@
-# ZakoViewer v3.1.0 JS 插件 SDK 契约手册
+# ZakoViewer v3.2.0 JS 插件 SDK 契约手册
 
-- **契约版本**：`v3.1.0-sdk.2`
-- **适用宿主版本**：`ZakoViewer v3.1.2+103`（向下兼容 `v3.1.0+`）
+- **契约版本**：`v3.2.0-sdk.1`
+- **适用宿主版本**：`ZakoViewer v3.2.0+104`（向下兼容 `v3.1.0+` / `v3.0.x+`）
 - **最后更新日期**：`2026-12-22`
 
 > 本手册是 ZakoViewer 插件契约的唯一权威文档（SSOT），全部数字与字段名取自宿主源码：
-> `lib/core/js_engine/src/{js_plugin_manifest, js_static_auditor, js_bootstrap_lockdown, js_host_bridge, js_host_codec, js_host_crypto, js_host_hls, js_network_guard, js_output_sanitizer, js_quota_pool, js_sandbox_runtime, quickjs_isolate_executor}.dart`
+> `lib/core/js_engine/src/{js_plugin_manifest, js_static_auditor, js_bootstrap_lockdown, js_host_bridge, js_plugin_kv_store, js_host_codec, js_host_crypto, js_host_hls, js_network_guard, js_webview_transport, platform_js_webview_transport, js_output_sanitizer, js_quota_pool, js_sandbox_runtime, quickjs_isolate_executor}.dart`
 > 与 `lib/data/source/src/{hls_master_m3u8_helper, plugin/js_video_data_source, plugin/js_article_data_source, plugin/js_payload_valve, plugin/js_plugin_manager, plugin/js_plugin_storage_helper}.dart`。
 > 宿主架构与契约同步规范见 [`../AGENTS.md`](../AGENTS.md)。
 
@@ -81,13 +81,17 @@
 | 权限 | 解锁能力 | 未声明时 |
 | :--- | :--- | :--- |
 | `network` | `host.http.request` | `Permission denied: plugin '<id>' lacks 'network'` |
-| `webviewChallenge` | `host.throwChallenge` | 同上（`webviewChallenge`）；声明后审计给出 info 级提示 |
+| `webviewChallenge` | `host.throwChallenge` 与 `host.http.request({ ..., transport: "webview" })` | 同上（`webviewChallenge`）；声明后审计给出 info 级提示 |
 | `kvStorage` | `host.kv.get/set/remove` | 同上（`kvStorage`） |
 
 `host.html.*`、`host.crypto.*`、`host.codec.*`、`host.hls.*`、`host.log` 无需额外权限。
 
-> **向下兼容策略（`apiVersion: 1`）**：`v3.1.0-sdk.2` 完整保留 `apiVersion: 1` 与全部 `v3.0.x` `host.*` 函数签名、参数及返回值语义，现存 `v3.0.x` 插件无需任何修改即可正常运行。新插件如需兼顾老宿主，可通过运行时特性探测回退：
+> **向下兼容策略（`apiVersion: 1`）**：`v3.2.0-sdk.1` 完整保留 `apiVersion: 1` 与全部 `v3.0.x`/`v3.1.x` `host.*` 函数签名、参数及返回值语义，现存插件无需任何修改即可正常运行。新插件如需感知宿主能力，可通过 `host.capabilities` 运行时探测：
 > ```js
+> const caps = host.capabilities || {};
+> const hasWebViewTransport = caps.supportsWebViewTransport === true;
+> const hasClientHints = caps.supportsClientHints === true;
+> const hasProxyRouting = caps.supportsProxyRouting === true;
 > const hasCodec = typeof host.codec === "object" && host.codec !== null;
 > const hasHls = typeof host.hls === "object" && host.hls !== null;
 > const hasHmac = typeof host.crypto.hmacSha256 === "function";
@@ -145,13 +149,14 @@
 | `method` | string | `"GET"` | `GET` `POST` `HEAD` `PUT` `DELETE` `PATCH` |
 | `headers` | object | `{}` | `host` `content-length` `transfer-encoding` `proxy-authorization` `proxy-connection` `connection` `keep-alive` `upgrade` `te` `trailer` 会被静默丢弃 |
 | `body` | string | — | 非字符串会被 `toString()`；UTF-8 编码后 ≤ 512 KiB |
-| `timeoutMs` | int | 8000 | 夹取到 100–8000；连接、响应头、响应体读取各自适用 |
+| `timeoutMs` | int | 8000 / 10000 | `"http"` 夹取到 100–8000；`"webview"` 夹取到 100–15000；连接、响应头、响应体读取各自适用 |
 | `followRedirects` | bool | `true` | `false` 时 3xx 原样返回，由插件读取 `headers.location` |
+| `transport` | string | `"http"` | `v3.2.0` 新增：可选 `"http"` 或 `"webview"`。使用 `"webview"` 必须额外声明 `webviewChallenge` 权限（否则 Fail-Closed 抛 `PERMISSION_DENIED`），与常规 `"http"` **共享单次调用 12 次 HTTP 配额池**，强制 `https://`、仅允许 `GET`/`POST`/`HEAD`、严格校验初始 URL 与最终 URL 均命中 `allowedDomains`、严禁传输音视频/二进制流（`WEBVIEW_TRANSPORT_MEDIA_BLOCKED`）、严禁注入插件自定义脚本；响应体同样受 4 MiB 上限约束（`RESPONSE_TOO_LARGE`）。若命中 WAF/人机质询特征（403/503/429），干净返回状态码与正文而不挂死 |
 
 返回：`{ status: int, url: string, headers: { [小写键]: string }, body: string }`
 - `url` 为最后一跳的地址；同名多值响应头以 `", "` 合并；`body` 以 UTF-8（容错）解码。
 - **非 2xx 不抛异常**，插件必须自行检查 `status`。
-- 自动行为：未设置 `User-Agent` 时使用宿主默认 UA；插件专属内存 Cookie 罐自动收集 `Set-Cookie` 并在后续请求中合并到 `Cookie` 头（插件显式传入的同名 Cookie 会被罐内值覆盖）；人机验证过关后，对验证域名（缺省为全部 `allowedDomains`）强制替换为过关时的 `User-Agent`；跨主机重定向同时剥离 `Authorization` 与显式 `Cookie`（保留 `Referer` / `Origin` / `User-Agent`，目标域 Cookie 仍由插件 Cookie 罐按域隔离补齐）；303 或 POST 遇到 301/302 改为 GET 并清空请求体；直连不走系统代理，TLS 严格校验证书与 SNI；Fake-IP 段 `198.18.0.0/15` 仅当由域名 DNS 解析得到时放行。
+- 自动行为：未设置 `User-Agent` 时使用宿主默认 UA；插件专属内存 Cookie 罐自动收集 `Set-Cookie` 并在后续请求中合并到 `Cookie` 头（插件显式传入的同名 Cookie 会被罐内值覆盖）；人机验证过关后，宿主同时采集全量 Cookie（含 Windows 原生 `ICoreWebView2CookieManager` `HttpOnly` 与 Android `CookieManager`）、`User-Agent` 与白名单消毒后的 Client Hints（`Sec-CH-UA`、`Sec-CH-UA-Mobile`、`Sec-CH-UA-Platform`、`Sec-CH-UA-Platform-Version`、`Sec-CH-UA-Full-Version-List`、`Sec-CH-UA-Arch`、`Sec-CH-UA-Bitness`、`Sec-CH-UA-Model`），并在命中验证域名（缺省为全部 `allowedDomains`）时自动注入；跨主机重定向同时剥离 `Authorization` 与显式 `Cookie`（保留 `Referer` / `Origin` / `User-Agent`，目标域 Cookie 仍由插件 Cookie 罐按域隔离补齐）；303 或 POST 遇到 301/302 改为 GET 并清空请求体；网络路由遵循用户配置的全局代理策略（`direct` 默认直连并兼容 TUN / `system` 跟随系统代理 / `custom` 自定义 HTTP/HTTPS 代理），在任何代理模式下仍强制校验目标 URL 白名单与防 SSRF 边界（禁止目标为内网/回环/保留 IP），且 TLS 严格校验证书与 SNI；Fake-IP 段 `198.18.0.0/15` 仅当直连模式下由域名 DNS 解析得到时放行。
 
 ### 4.3 `host.html`
 | 签名 | 返回 |
@@ -216,7 +221,7 @@
 - `url` 必须在白名单内且为 **HTTPS**（`CHALLENGE_REQUIRES_HTTPS`）。
 - **总是 reject**：宿主抛出 `CloudflareChallengeException`，并携带排序后的 `allowedDomains` 作为 WebView 可访问范围。
 - 插件必须把 reject 的原始错误对象**原样 rethrow** 到导出函数之外，宿主才能识别为挑战并弹出验证；挑战异常会重置熔断计数。
-- 用户过关后宿主按插件 ID 持久化 Cookie / UA，并注入到本插件 Cookie 罐（目标主机 + 全部 `allowedDomains`），冷启动时自动恢复。
+- 用户过关后宿主按插件 ID 持久化全量 Cookie（含 `HttpOnly`）、`User-Agent` 与白名单消毒后的 `clientHints`（`Sec-CH-UA*`），并注入到本插件 Cookie 罐（目标主机 + 全部 `allowedDomains`），冷启动时自动恢复。
 
 ## 5. 导出函数契约
 

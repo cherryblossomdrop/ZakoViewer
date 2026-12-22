@@ -44,11 +44,22 @@ final jsPluginKvStoreProvider = Provider<FileJsPluginKvStore>((ref) {
   return FileJsPluginKvStore(pluginsDir: pluginsDir);
 });
 
+final jsPluginWebViewTransportProvider = Provider<JsWebViewTransport?>((ref) {
+  if (!ref.watch(liveNetworkModeProvider)) return null;
+  final transport = PlatformJsWebViewTransport(
+    storagePaths: ref.watch(storagePathsProvider),
+    capabilitiesBridge: ref.watch(platformCapabilitiesBridgeProvider),
+  );
+  ref.onDispose(() => unawaited(transport.dispose()));
+  return transport;
+});
+
 final jsPluginRuntimeProvider = Provider<JsSandboxRuntime>((ref) {
   final runtime = JsSandboxRuntime(
     executorFactory: ref.watch(jsPluginExecutorFactoryProvider),
     networkGuard: ref.watch(jsPluginNetworkGuardProvider),
     kvStore: ref.watch(jsPluginKvStoreProvider),
+    webViewTransport: ref.watch(jsPluginWebViewTransportProvider),
     onLog: createSourceLogForwarder(ref),
   );
   ref.onDispose(() => unawaited(runtime.disposeAll()));
@@ -438,6 +449,7 @@ class JsPluginManager extends Notifier<JsPluginManagerState> {
       sourceId: trimmedId,
       cookie: result.cookie,
       userAgent: result.userAgent,
+      clientHints: result.clientHints,
     );
     final record = state.findById(trimmedId);
     final targetHost = targetUrl == null
@@ -451,6 +463,7 @@ class JsPluginManager extends Notifier<JsPluginManagerState> {
       trimmedId,
       cookie: result.cookie,
       userAgent: result.userAgent,
+      clientHints: result.clientHints,
       domains: domains,
     );
   }
@@ -467,11 +480,13 @@ class JsPluginManager extends Notifier<JsPluginManagerState> {
     final settings = ref.read(settingsProvider);
     final cookie = settings.sourceCookies[pluginId] ?? '';
     final ua = settings.sourceUserAgents[pluginId] ?? '';
-    if (cookie.trim().isEmpty && ua.trim().isEmpty) return;
+    final clientHints = settings.sourceClientHints[pluginId] ?? const {};
+    if (cookie.trim().isEmpty && ua.trim().isEmpty && clientHints.isEmpty) return;
     _runtime.applyPluginClearance(
       pluginId,
       cookie: cookie,
       userAgent: ua,
+      clientHints: clientHints,
       domains: manifest.allowedDomains,
     );
   }

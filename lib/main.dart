@@ -8,6 +8,7 @@ import 'app.dart';
 import 'package:zako_viewer/core/cdn/cdn_api.dart';
 import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
+import 'package:zako_viewer/core/network/network_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'core/player/player_api.dart';
 import 'package:zako_viewer/data/local/local_api.dart';
@@ -59,6 +60,7 @@ Future<void> main() async {
     onDiagnostic: recordBootstrapDiagnostic,
   );
   final initialPrefs = await preferencesStore.load();
+  NetworkProxyRuntime.setCurrent(initialPrefs.settings.networkProxyConfig);
 
   final sourceLineCacheStore = FileSourceLineCacheStore(
     configDir: storagePaths.configDir,
@@ -96,6 +98,17 @@ Future<void> main() async {
     portableRootDir: storagePaths.rootDir,
     onDiagnostic: recordPlatformDiagnostic,
   );
+  unawaited(() async {
+    final proxy = initialPrefs.settings.networkProxyConfig;
+    if (proxy.mode == NetworkProxyMode.system) {
+      final sysProxy = await capabilitiesBridge.resolveSystemHttpProxy();
+      NetworkProxyRuntime.setPlatformSystemProxy(sysProxy);
+    }
+    await capabilitiesBridge.syncWebViewProxy(
+      mode: proxy.mode.name,
+      proxyUrl: proxy.httpProxyUrl,
+    );
+  }());
   final mediaControlBridge = createPlatformMediaControlBridge();
   final downloadKeepAliveBridge = createDownloadKeepAliveBridge(
     onDiagnostic: recordPlatformDiagnostic,

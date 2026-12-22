@@ -74,7 +74,16 @@ abstract interface class PlatformCapabilitiesBridge {
   Future<void> setKeepScreenOn(bool enabled);
   Future<bool> checkStoragePermission();
   Future<bool> requestStoragePermission();
-  Future<({String cookie, String userAgent})> readWebViewClearance(String url);
+  Future<({String cookie, String userAgent})> readWebViewClearance(
+    String url, {
+    String? userDataPath,
+    String? additionalArguments,
+  });
+  Future<String> resolveSystemHttpProxy();
+  Future<bool> syncWebViewProxy({
+    required String mode,
+    String proxyUrl = '',
+  });
   Future<bool> openExternalUrl(String url);
 }
 
@@ -178,8 +187,20 @@ class NoopCapabilitiesBridge implements PlatformCapabilitiesBridge {
   @override
   Future<bool> requestStoragePermission() async => true;
   @override
-  Future<({String cookie, String userAgent})> readWebViewClearance(String url) async =>
-      (cookie: '', userAgent: '');
+  Future<({String cookie, String userAgent})> readWebViewClearance(
+    String url, {
+    String? userDataPath,
+    String? additionalArguments,
+  }) async => (cookie: '', userAgent: '');
+
+  @override
+  Future<String> resolveSystemHttpProxy() async => '';
+
+  @override
+  Future<bool> syncWebViewProxy({
+    required String mode,
+    String proxyUrl = '',
+  }) async => true;
 
   @override
   Future<bool> openExternalUrl(String url) async {
@@ -204,6 +225,9 @@ class WindowsCapabilitiesBridge implements PlatformCapabilitiesBridge {
   });
 
   static const String _tag = 'WindowsCapabilities';
+  static const MethodChannel _windowsChannel = MethodChannel(
+    'moe.zako.viewer/windows_capabilities',
+  );
   final String portableRootDir;
   final PlatformDiagnosticLogger? onDiagnostic;
 
@@ -382,7 +406,55 @@ class WindowsCapabilitiesBridge implements PlatformCapabilitiesBridge {
   @override
   Future<bool> requestStoragePermission() async => true;
   @override
-  Future<({String cookie, String userAgent})> readWebViewClearance(String url) async => (cookie: '', userAgent: '');
+  Future<({String cookie, String userAgent})> readWebViewClearance(
+    String url, {
+    String? userDataPath,
+    String? additionalArguments,
+  }) async {
+    final trimmed = url.trim();
+    final dataPath = userDataPath?.trim() ?? '';
+    if (trimmed.isEmpty || dataPath.isEmpty) {
+      return (cookie: '', userAgent: '');
+    }
+    try {
+      final raw = await _windowsChannel.invokeMapMethod<dynamic, dynamic>(
+        'getWebViewCookies',
+        {
+          'url': trimmed,
+          'userDataPath': dataPath,
+          if (additionalArguments != null && additionalArguments.trim().isNotEmpty)
+            'additionalArguments': additionalArguments.trim(),
+        },
+      );
+      final cookie = (raw?['cookie'] ?? '').toString().trim();
+      final userAgent = (raw?['userAgent'] ?? '').toString().trim();
+      return (cookie: cookie, userAgent: userAgent);
+    } on PlatformException catch (e) {
+      _log(PlatformDiagnosticLevel.warn, 'getWebViewCookies failed: ${e.message}');
+      return (cookie: '', userAgent: '');
+    } on MissingPluginException {
+      return (cookie: '', userAgent: '');
+    }
+  }
+
+  @override
+  Future<String> resolveSystemHttpProxy() async {
+    try {
+      final raw = await _windowsChannel.invokeMethod<String>('getSystemHttpProxy');
+      return raw?.trim() ?? '';
+    } on PlatformException catch (e) {
+      _log(PlatformDiagnosticLevel.warn, 'getSystemHttpProxy failed: ${e.message}');
+      return '';
+    } on MissingPluginException {
+      return '';
+    }
+  }
+
+  @override
+  Future<bool> syncWebViewProxy({
+    required String mode,
+    String proxyUrl = '',
+  }) async => true;
 
   @override
   Future<bool> openExternalUrl(String url) async {

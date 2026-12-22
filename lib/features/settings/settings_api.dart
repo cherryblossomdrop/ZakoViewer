@@ -21,6 +21,8 @@ export 'src/presentation/datasource_settings_page.dart'
 export 'src/presentation/download_settings_page.dart'
     show DownloadSettingsPage;
 export 'src/presentation/log_viewer_page.dart' show LogViewerPage;
+export 'src/presentation/network_proxy_settings_page.dart'
+    show NetworkProxySettingsPage;
 export 'src/presentation/playback_settings_page.dart'
     show PlaybackSettingsPage;
 export 'src/presentation/plugin_install_review_dialog.dart'

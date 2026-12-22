@@ -526,4 +526,269 @@ void main() {
       expect(logs.any((l) => l.contains('PLUGIN_QUARANTINED')), isTrue);
     });
   });
+
+  group('Client Hints & Sandboxed WebView HTTP Transport (v3.2.0-sdk.1)', () {
+    test('sanitizes Client Hints allowlist, decodes double-encoded payload, and injects into host.http.request', () async {
+      final rawHints = {
+        'sec-ch-ua': '"Chromium";v="130"',
+        'Sec-CH-UA-Platform': '"Windows"',
+        'Sec-CH-UA-Mobile': '?0',
+        'Sec-CH-UA-Model': 'bad\r\nInjected: 1',
+        'Authorization': 'Bearer leaked',
+        'X-Custom-Bad': 'nope',
+      };
+      final cleaned = WebChallengeNavGuard.sanitizeClientHints(rawHints);
+      expect(cleaned, {
+        'Sec-CH-UA': '"Chromium";v="130"',
+        'Sec-CH-UA-Platform': '"Windows"',
+        'Sec-CH-UA-Mobile': '?0',
+      });
+
+      final decoded = decodeChallengeClearancePayload(
+        jsonEncode(jsonEncode({
+          'cookie': 'cf_clearance=ok',
+          'userAgent': 'Mozilla/5.0 Test',
+          'clientHints': {'Sec-CH-UA-Platform': '"Android"'},
+        })),
+      );
+      expect(decoded.cookie, 'cf_clearance=ok');
+      expect(decoded.userAgent, 'Mozilla/5.0 Test');
+      expect(decoded.clientHints['Sec-CH-UA-Platform'], '"Android"');
+      expect(
+        const WebChallengeResult(
+          cookie: '',
+          userAgent: '',
+          clientHints: {'Sec-CH-UA-Mobile': '?0'},
+        ).hasClearance,
+        isTrue,
+      );
+
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      Map<String, String> receivedHeaders = {};
+      server.listen((req) async {
+        receivedHeaders = {};
+        req.headers.forEach((name, values) {
+          receivedHeaders[name.toLowerCase()] = values.join(', ');
+        });
+        req.response.statusCode = HttpStatus.ok;
+        req.response.write('hint-ok');
+        await req.response.close();
+      });
+
+      final guard = JsNetworkGuard(
+        dnsLookup: (_) async => [InternetAddress('93.184.216.34')],
+        socketConnector: (_, _, _, _) => Socket.startConnect(InternetAddress.loopbackIPv4, server.port),
+      );
+      final bridge = JsHostBridge(networkGuard: guard, kvStore: InMemoryJsPluginKvStore());
+      final manifest = JsPluginManifestParser.parseFromBytes(
+        _makePlugin('globalThis.plugin = {};', id: 'demo.ch', allowedDomains: ['example.com']),
+      );
+      final cookieJar = JsMemoryCookieJar()..storeCookieHeader('example.com', 'cf_clearance=ch123');
+      final session = bridge.startCallSession(
+        manifest: manifest,
+        cookieJar: cookieJar,
+        clearanceUserAgent: 'CustomUA/130',
+        clearanceClientHints: rawHints,
+        clearanceDomains: const {'example.com'},
+      );
+      final respJson = await session.dispatch(
+        'http.request',
+        jsonEncode({'url': 'http://example.com/check'}),
+      );
+      expect(jsonDecode(respJson)['body'], 'hint-ok');
+      expect(receivedHeaders['cookie'], contains('cf_clearance=ch123'));
+      expect(receivedHeaders['user-agent'], 'CustomUA/130');
+      expect(receivedHeaders['sec-ch-ua'], '"Chromium";v="130"');
+      expect(receivedHeaders['sec-ch-ua-platform'], '"Windows"');
+      expect(receivedHeaders['sec-ch-ua-mobile'], '?0');
+      expect(receivedHeaders['authorization'], isNull);
+      expect(receivedHeaders['x-custom-bad'], isNull);
+    });
+
+    test('enforces webviewChallenge permission, HTTPS, domain allowlist, shared 12-request quota, body cap, and FIFO serialization', () async {
+      final recorded = <String>[];
+      var activeConcurrent = 0;
+      var maxConcurrent = 0;
+      final fakeTransport = SerializedJsWebViewTransport(
+        _FakeWebViewTransport((req) async {
+          activeConcurrent++;
+          if (activeConcurrent > maxConcurrent) maxConcurrent = activeConcurrent;
+          recorded.add(req.url.toString());
+          await Future<void>.delayed(const Duration(milliseconds: 15));
+          activeConcurrent--;
+          if (req.url.path == '/redirect-evil') {
+            return JsWebViewTransportResponse(
+              statusCode: 200,
+              finalUrl: Uri.parse('https://evil.invalid/steal'),
+              headers: const {'content-type': 'text/html'},
+              bodyBytes: Uint8List.fromList(utf8.encode('bad')),
+            );
+          }
+          if (req.url.path == '/huge') {
+            return JsWebViewTransportResponse(
+              statusCode: 200,
+              finalUrl: req.url,
+              headers: const {'content-type': 'text/html'},
+              bodyBytes: Uint8List(5 * 1024 * 1024),
+            );
+          }
+          if (req.url.path == '/waf') {
+            return JsWebViewTransportResponse(
+              statusCode: 403,
+              finalUrl: req.url,
+              headers: const {'content-type': 'text/html'},
+              bodyBytes: Uint8List.fromList(utf8.encode('<html>Just a moment... cf-turnstile</html>')),
+              isChallenge: true,
+            );
+          }
+          return JsWebViewTransportResponse(
+            statusCode: 200,
+            finalUrl: req.url,
+            headers: const {'content-type': 'text/html'},
+            bodyBytes: Uint8List.fromList(utf8.encode('wv-ok:${req.url.path}')),
+          );
+        }),
+      );
+      addTearDown(fakeTransport.dispose);
+
+      final bridge = JsHostBridge(
+        networkGuard: JsNetworkGuard(),
+        kvStore: InMemoryJsPluginKvStore(),
+        webViewTransport: fakeTransport,
+      );
+
+      // 1. Missing webviewChallenge permission -> PERMISSION_DENIED.
+      final noChallengeManifest = JsPluginManifestParser.parseFromBytes(
+        _makePlugin('globalThis.plugin = {};', id: 'no.wv', permissions: ['network']),
+      );
+      final noChallengeSession = bridge.startCallSession(
+        manifest: noChallengeManifest,
+        cookieJar: JsMemoryCookieJar(),
+      );
+      await expectLater(
+        noChallengeSession.dispatch(
+          'http.request',
+          jsonEncode({'url': 'https://example.com/a', 'transport': 'webview'}),
+        ),
+        throwsA(isA<JsSecurityViolationException>().having((e) => e.code, 'code', 'PERMISSION_DENIED')),
+      );
+
+      // 2. HTTPS, domain allowlist, redirect escape, oversized body, and WAF 403 pass-through.
+      final okManifest = JsPluginManifestParser.parseFromBytes(
+        _makePlugin('globalThis.plugin = {};', id: 'ok.wv', permissions: ['network', 'webviewChallenge']),
+      );
+      final s1 = bridge.startCallSession(manifest: okManifest, cookieJar: JsMemoryCookieJar());
+      await expectLater(
+        s1.dispatch('http.request', jsonEncode({'url': 'http://example.com/a', 'transport': 'webview'})),
+        throwsA(isA<JsSecurityViolationException>().having((e) => e.code, 'code', 'WEBVIEW_TRANSPORT_REQUIRES_HTTPS')),
+      );
+      await expectLater(
+        s1.dispatch('http.request', jsonEncode({'url': 'https://other.invalid/a', 'transport': 'webview'})),
+        throwsA(isA<JsSecurityViolationException>().having((e) => e.code, 'code', 'DOMAIN_NOT_ALLOWED')),
+      );
+      await expectLater(
+        s1.dispatch('http.request', jsonEncode({'url': 'https://example.com/redirect-evil', 'transport': 'webview'})),
+        throwsA(isA<JsSecurityViolationException>().having((e) => e.code, 'code', 'DOMAIN_NOT_ALLOWED')),
+      );
+      await expectLater(
+        s1.dispatch('http.request', jsonEncode({'url': 'https://example.com/huge', 'transport': 'webview'})),
+        throwsA(isA<JsSecurityViolationException>().having((e) => e.code, 'code', 'RESPONSE_TOO_LARGE')),
+      );
+      final wafJson = jsonDecode(
+        await s1.dispatch('http.request', jsonEncode({'url': 'https://example.com/waf', 'transport': 'webview'})),
+      ) as Map<String, Object?>;
+      expect(wafJson['status'], 403);
+      expect(isLikelyWebChallengeResponse(403, wafJson['body'] as String), isTrue);
+
+      // 3. Concurrent requests serialize FIFO (maxConcurrent == 1).
+      final concurrent = await Future.wait([
+        s1.dispatch('http.request', jsonEncode({'url': 'https://example.com/c1', 'transport': 'webview'})),
+        s1.dispatch('http.request', jsonEncode({'url': 'https://example.com/c2', 'transport': 'webview'})),
+      ]);
+      expect(concurrent.map((raw) => (jsonDecode(raw) as Map)['body']).toList(), ['wv-ok:/c1', 'wv-ok:/c2']);
+      expect(maxConcurrent, 1);
+
+      // 4. Shared 12-request HTTP quota pool across http + webview (7 used above -> 5 left).
+      for (var i = 0; i < 5; i++) {
+        await s1.dispatch('http.request', jsonEncode({'url': 'https://example.com/q$i', 'transport': 'webview'}));
+      }
+      await expectLater(
+        s1.dispatch('http.request', jsonEncode({'url': 'https://example.com/over', 'transport': 'webview'})),
+        throwsA(isA<JsSecurityViolationException>().having((e) => e.code, 'code', 'HTTP_QUOTA_EXCEEDED')),
+      );
+      expect(recorded, isNotEmpty);
+    });
+
+    test('real QuickJS-NG DLL end-to-end transport: "webview" and host.capabilities', () async {
+      final dllPath = Platform.environment['LIBQUICKJSC_TEST_PATH'] ?? '';
+      if (dllPath.isEmpty || !File(dllPath).existsSync()) {
+        markTestSkipped('Set LIBQUICKJSC_TEST_PATH to run real QuickJS-NG DLL test.');
+        return;
+      }
+
+      final fakeTransport = SerializedJsWebViewTransport(
+        _FakeWebViewTransport((req) async => JsWebViewTransportResponse(
+          statusCode: 200,
+          finalUrl: req.url,
+          headers: const {'content-type': 'text/plain'},
+          bodyBytes: Uint8List.fromList(utf8.encode('dll-wv-body')),
+        )),
+      );
+      final runtime = JsSandboxRuntime(
+        webViewTransport: fakeTransport,
+        executorFactory: QuickJsIsolateExecutor.new,
+      );
+      addTearDown(runtime.disposeAll);
+
+      final allowedScript = _makePlugin('''
+        globalThis.plugin = {
+          async fetchViaWebView() {
+            const caps = host.capabilities;
+            const res = await host.http.request({
+              url: "https://example.com/api/list",
+              transport: "webview"
+            });
+            return { caps: caps, status: res.status, body: res.body, url: res.url };
+          }
+        };
+      ''', id: 'real.wv.ok', permissions: ['network', 'webviewChallenge']);
+      await runtime.loadPlugin(allowedScript);
+      final okResult = await runtime.invoke('real.wv.ok', 'fetchViaWebView') as Map<String, Object?>;
+      final caps = okResult['caps'] as Map<String, Object?>;
+      expect(caps['sdkVersion'], '3.2.0-sdk.1');
+      expect(caps['supportsWebViewTransport'], isTrue);
+      expect(okResult['status'], 200);
+      expect(okResult['body'], 'dll-wv-body');
+      expect(okResult['url'], 'https://example.com/api/list');
+
+      final deniedScript = _makePlugin('''
+        globalThis.plugin = {
+          async fetchDenied() {
+            return await host.http.request({
+              url: "https://example.com/api/list",
+              transport: "webview"
+            });
+          }
+        };
+      ''', id: 'real.wv.deny', permissions: ['network']);
+      await runtime.loadPlugin(deniedScript);
+      await expectLater(
+        runtime.invoke('real.wv.deny', 'fetchDenied'),
+        throwsA(isA<JsSecurityViolationException>().having((e) => e.code, 'code', 'PERMISSION_DENIED')),
+      );
+    });
+  });
+}
+
+class _FakeWebViewTransport implements JsWebViewTransport {
+  _FakeWebViewTransport(this._handler);
+
+  final Future<JsWebViewTransportResponse> Function(JsWebViewTransportRequest req) _handler;
+
+  @override
+  Future<JsWebViewTransportResponse> execute(JsWebViewTransportRequest request) => _handler(request);
+
+  @override
+  Future<void> dispose() async {}
 }

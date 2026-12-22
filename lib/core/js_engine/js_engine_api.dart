@@ -55,4 +55,13 @@ export 'src/js_static_auditor.dart'
         JsAuditSeverity,
         JsPluginAuditReport,
         auditPluginSource;
+export 'src/js_webview_transport.dart'
+    show
+        JsWebViewTransport,
+        JsWebViewTransportRequest,
+        JsWebViewTransportResponse,
+        SerializedJsWebViewTransport,
+        isLikelyWebChallengeResponse;
+export 'src/platform_js_webview_transport.dart'
+    show PlatformJsWebViewTransport;
 export 'src/quickjs_isolate_executor.dart' show QuickJsIsolateExecutor;

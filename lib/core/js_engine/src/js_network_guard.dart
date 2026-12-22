@@ -143,6 +143,9 @@ class JsNetworkGuard {
     JsDnsLookup? dnsLookup,
     JsSocketConnector? socketConnector,
     this.policy = const JsSandboxPolicy(),
+    this.proxyConfig,
+    this.proxyConfigResolver,
+    this.proxyEnvironmentForTest,
   }) : _dnsLookup = dnsLookup ?? InternetAddress.lookup,
        _socketConnector = socketConnector ?? _defaultSocketConnector;
 
@@ -159,6 +162,12 @@ class JsNetworkGuard {
   final JsDnsLookup _dnsLookup;
   final JsSocketConnector _socketConnector;
   final JsSandboxPolicy policy;
+  final NetworkProxyConfig? proxyConfig;
+  final NetworkProxyConfig Function()? proxyConfigResolver;
+  final Map<String, String>? proxyEnvironmentForTest;
+
+  NetworkProxyConfig _resolveEffectiveProxy() =>
+      proxyConfigResolver?.call() ?? proxyConfig ?? NetworkProxyRuntime.current;
 
   /// Canonicalizes [rawUrl], rejects parser-confusion & non-public hosts, and
   /// optionally enforces [allowedDomains] exact/subdomain matching.
@@ -212,7 +221,8 @@ class JsNetworkGuard {
     );
   }
 
-  /// Builds a fail-closed [HttpClient] with atomic DNS-to-socket pinning and
+  /// Builds a fail-closed [HttpClient] supporting unified `direct` / `system` /
+  /// `custom` proxy routing while ALWAYS enforcing target-URL SSRF checks and
   /// strict system CA + SNI TLS validation (never sets `badCertificateCallback`).
   static HttpClient createPinnedHttpClient({
     Duration? connectionTimeout,
@@ -220,18 +230,72 @@ class JsNetworkGuard {
     JsDnsLookup? dnsLookup,
     JsSocketConnector? socketConnector,
     bool allowLoopbackForTest = false,
+    NetworkProxyConfig? proxyConfig,
+    Map<String, String>? proxyEnvironmentForTest,
   }) {
     final lookup = dnsLookup ?? InternetAddress.lookup;
     final connector = socketConnector ?? _defaultSocketConnector;
+    final effectiveProxy = proxyConfig ?? NetworkProxyRuntime.current;
     final client = allowLoopbackForTest
         ? HttpOverrides.runWithHttpOverrides(
             HttpClient.new,
             _DirectIoHttpOverrides(),
           )
         : HttpClient();
-    client
-      ..idleTimeout = idleTimeout
-      ..findProxy = (_) => 'DIRECT';
+    client.idleTimeout = idleTimeout;
+    client.findProxy = (Uri url) {
+      final host = normalizeHost(url.host);
+      final literalIp = InternetAddress.tryParse(host);
+      final isLoopbackHost =
+          host == 'localhost' || (literalIp != null && literalIp.isLoopback);
+      final scheme = url.scheme.toLowerCase();
+      if (scheme != 'http' && scheme != 'https') {
+        throw JsSecurityViolationException(
+          '禁止访问非 HTTP(S) 协议: "$scheme"',
+          code: 'SSRF_BLOCKED',
+        );
+      }
+      if (host.isEmpty ||
+          isNonConventionalIpHost(host) ||
+          (isLocalOrInternalHostname(host) &&
+              !(allowLoopbackForTest && isLoopbackHost))) {
+        throw JsSecurityViolationException(
+          '禁止连接非公网主机: "$host"',
+          code: 'SSRF_BLOCKED',
+        );
+      }
+      final directive = NetworkProxyRuntime.resolveDartFindProxy(
+        url,
+        effectiveProxy,
+        environmentOverride: proxyEnvironmentForTest,
+      );
+      if (directive.trim().toUpperCase() != 'DIRECT' &&
+          literalIp != null &&
+          isBlockedIpAddress(literalIp, allowFakeIpRange: false) &&
+          !(allowLoopbackForTest && literalIp.isLoopback)) {
+        // Enforce SSRF blocking on every request routed through a proxy, even
+        // when Dart's HttpClient reuses a keep-alive proxy socket and skips
+        // connectionFactory.
+        throw JsSecurityViolationException(
+          '禁止通过代理访问内网/保留地址 (${literalIp.address})，防 SSRF',
+          code: 'SSRF_BLOCKED',
+        );
+      }
+      return directive;
+    };
+    if (effectiveProxy.mode == NetworkProxyMode.custom &&
+        effectiveProxy.isValid &&
+        effectiveProxy.hasAuth) {
+      client.addProxyCredentials(
+        effectiveProxy.host,
+        effectiveProxy.port,
+        '',
+        HttpClientBasicCredentials(
+          effectiveProxy.username,
+          effectiveProxy.password,
+        ),
+      );
+    }
     if (connectionTimeout != null) {
       client.connectionTimeout = connectionTimeout;
     }
@@ -250,6 +314,34 @@ class JsNetworkGuard {
           '禁止连接非公网主机: "$host"',
           code: 'SSRF_BLOCKED',
         );
+      }
+
+      // When routing through a configured/system HTTP proxy, validate the
+      // literal target IP against SSRF before dialing the proxy gateway.
+      final useProxyTunnel =
+          proxyHost != null && proxyHost.trim().isNotEmpty && proxyPort != null;
+      if (useProxyTunnel) {
+        final targetScheme = url.scheme.toLowerCase();
+        if (targetScheme != 'http' && targetScheme != 'https') {
+          throw JsSecurityViolationException(
+            '禁止通过代理访问非 HTTP(S) 协议: "$targetScheme"',
+            code: 'SSRF_BLOCKED',
+          );
+        }
+        if (literalIp != null) {
+          final blockedTarget =
+              isBlockedIpAddress(literalIp, allowFakeIpRange: false) &&
+              !(allowLoopbackForTest && literalIp.isLoopback);
+          if (blockedTarget) {
+            throw JsSecurityViolationException(
+              '禁止通过代理访问内网/保留地址 (${literalIp.address})，防 SSRF',
+              code: 'SSRF_BLOCKED',
+            );
+          }
+        }
+        // Explicitly permitted proxy gateway (may be 127.0.0.1 / localhost / LAN).
+        // Dart HttpClient performs HTTP forwarding or HTTPS CONNECT + strict TLS.
+        return Socket.startConnect(proxyHost.trim(), proxyPort);
       }
 
       final List<InternetAddress> resolved = literalIp != null
@@ -385,6 +477,8 @@ class JsNetworkGuard {
     connectionTimeout: timeout,
     dnsLookup: _dnsLookup,
     socketConnector: _socketConnector,
+    proxyConfig: _resolveEffectiveProxy(),
+    proxyEnvironmentForTest: proxyEnvironmentForTest,
   );
 
   Future<JsGuardHttpResponse> _executeSingleHop({

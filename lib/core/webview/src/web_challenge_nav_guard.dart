@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'web_challenge_models.dart';
+
 /// Decision returned by [WebChallengeNavGuard] when evaluating a navigation URL.
 class WebChallengeNavDecision {
   const WebChallengeNavDecision._({required this.allowed, this.reason = ''});
@@ -121,6 +123,28 @@ class WebChallengeNavGuard {
       return '';
     }
     return trimmed;
+  }
+
+  /// Filters and sanitizes captured Client Hints (`Sec-CH-UA*`) against a
+  /// strict allowlist and CRLF / control-byte injection.
+  static Map<String, String> sanitizeClientHints(Map<String, String> rawHints) {
+    if (rawHints.isEmpty) return const {};
+    final out = <String, String>{};
+    for (final entry in rawHints.entries) {
+      final canonical = kAllowedClientHintHeaders[entry.key.trim().toLowerCase()];
+      if (canonical == null) continue;
+      final value = entry.value.trim();
+      if (value.isEmpty ||
+          value.length > 1024 ||
+          value.contains('\r') ||
+          value.contains('\n') ||
+          value.contains('\u0000') ||
+          RegExp(r'[\x00-\x1f\x7f]').hasMatch(value)) {
+        continue;
+      }
+      out[canonical] = value;
+    }
+    return out.isEmpty ? const {} : Map<String, String>.unmodifiable(out);
   }
 
   /// Sanitizes a `Cookie` header string, stripping attribute tokens and blocking

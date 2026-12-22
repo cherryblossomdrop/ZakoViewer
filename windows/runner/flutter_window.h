@@ -7,6 +7,7 @@
 #include <memory>
 
 #include "win32_window.h"
+#include "webview2_bridge.h"
 
 // A window that does nothing but host a Flutter view.
 class FlutterWindow : public Win32Window {
@@ -28,6 +29,9 @@ class FlutterWindow : public Win32Window {
 
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
+
+  // Windows WebView2 cookie manager & read-only system proxy bridge.
+  std::unique_ptr<WindowsWebView2Bridge> webview2_bridge_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

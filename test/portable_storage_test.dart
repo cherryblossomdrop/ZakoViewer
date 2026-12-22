@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as path;
 import 'package:zako_viewer/core/config/config_api.dart';
+import 'package:zako_viewer/core/network/network_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
@@ -123,9 +124,9 @@ void main() {
   test(
     'AppPreferencesSnapshot.fromJson gracefully ignores deprecated legacy keys and exposes version metadata',
     () {
-      expect(kAppVersionName, '3.1.2');
-      expect(kAppBuildNumber, 103);
-      expect(kAppDisplayVersion, '版本 3.1.2 (103)');
+      expect(kAppVersionName, '3.2.0');
+      expect(kAppBuildNumber, 104);
+      expect(kAppDisplayVersion, '版本 3.2.0 (104)');
 
       final legacy = AppPreferencesSnapshot.fromJson({
         'visualStyle': 'fluentMica',
@@ -141,6 +142,29 @@ void main() {
       expect(legacy.settings.externalPluginsUnlocked, isFalse);
       expect(legacy.settings.coverBlurEnabled, isTrue);
       expect(legacy.settings.activeSourceId, 'msn_news');
+      expect(legacy.settings.networkProxyConfig.mode, NetworkProxyMode.direct);
+      expect(legacy.settings.sourceClientHints, isEmpty);
+
+      const proxy = NetworkProxyConfig.custom(
+        host: '127.0.0.1',
+        port: 7890,
+        username: 'u',
+        password: 'p',
+      );
+      final encoded = const AppPreferencesSnapshot(
+        settings: AppSettingsState(
+          networkProxyConfig: proxy,
+          sourceClientHints: {
+            'demo.plugin': {'Sec-CH-UA-Platform': '"Windows"'},
+          },
+        ),
+      ).toJson();
+      final decoded = AppPreferencesSnapshot.fromJson(encoded);
+      expect(decoded.settings.networkProxyConfig, proxy);
+      expect(
+        decoded.settings.sourceClientHints['demo.plugin']?['Sec-CH-UA-Platform'],
+        '"Windows"',
+      );
     },
   );
 

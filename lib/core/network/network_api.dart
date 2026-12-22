@@ -19,3 +19,9 @@ export 'src/network_client_provider.dart'
         isRequestCancelledError,
         kDefaultNetworkUserAgent,
         networkClientsProvider;
+export 'src/network_proxy_config.dart'
+    show
+        NetworkProxyConfig,
+        NetworkProxyMode,
+        NetworkProxyRuntime,
+        isLoopbackProxyBypassHost;

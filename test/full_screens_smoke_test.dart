@@ -3,7 +3,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:zako_viewer/app.dart';
 import 'package:zako_viewer/core/config/config_api.dart';
+import 'package:zako_viewer/core/network/network_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
+import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
 import 'package:zako_viewer/features/detail/detail_api.dart';
 import 'package:zako_viewer/features/downloads/downloads_api.dart';
@@ -250,6 +252,62 @@ void main() {
       await tester.tap(find.text('插件管理'));
       await tester.pumpAndSettle();
       expect(find.byType(DataSourceSettingsPage), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'NetworkProxySettingsPage switches modes, rejects bad address, saves valid custom proxy, and keeps 0 BackdropFilter',
+    (tester) async {
+      addTearDown(NetworkProxyRuntime.resetForTest);
+      final container = _createTestContainer();
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: AppThemeBuilder.buildMaterialTheme(
+              colorScheme: AppThemeBuilder.resolveColorScheme(
+                brightness: Brightness.light,
+                visualStyle: AppVisualStyle.material3,
+              ),
+              visualStyle: AppVisualStyle.material3,
+              supportsNativeWindowEffects: false,
+            ),
+            home: const NetworkProxySettingsPage(),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(find.text('网络代理'), findsOneWidget);
+      expect(find.text('直连'), findsWidgets);
+      expect(find.byType(BackdropFilter), findsNothing);
+
+      // Select custom mode via dropdown
+      await tester.tap(find.text('直连').last);
+      await tester.pump(const Duration(milliseconds: 120));
+      await tester.tap(find.text('自定义 HTTP 代理'));
+      await tester.pump(const Duration(milliseconds: 120));
+
+      // Invalid proxy shows inline validation error
+      await tester.enterText(find.byType(TextField).first, 'socks5://127.0.0.1:1080');
+      await tester.tap(find.text('保存配置'));
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(find.textContaining('仅支持 HTTP/HTTPS 代理'), findsOneWidget);
+      expect(NetworkProxyRuntime.current.mode, NetworkProxyMode.direct);
+
+      // Valid custom proxy persists and activates NetworkProxyRuntime immediately
+      await tester.enterText(find.byType(TextField).first, '127.0.0.1:7890');
+      await tester.tap(find.text('保存配置'));
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(NetworkProxyRuntime.current.mode, NetworkProxyMode.custom);
+      expect(NetworkProxyRuntime.current.hostPort, '127.0.0.1:7890');
+      expect(
+        container.read(settingsProvider).networkProxyConfig.hostPort,
+        '127.0.0.1:7890',
+      );
+      ZakoToast.dismiss();
     },
   );
 }

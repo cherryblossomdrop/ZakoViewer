@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -23,29 +24,101 @@ class CloudflareChallengeException implements Exception {
       'CloudflareChallengeException(sourceId: $sourceId, targetUrl: $targetUrl, message: $message)';
 }
 
-/// Session cookie & User-Agent credentials captured from a manual challenge UI.
+/// Canonical allowlist of Client Hints headers safe to capture and replay.
+const Map<String, String> kAllowedClientHintHeaders = {
+  'sec-ch-ua': 'Sec-CH-UA',
+  'sec-ch-ua-mobile': 'Sec-CH-UA-Mobile',
+  'sec-ch-ua-platform': 'Sec-CH-UA-Platform',
+  'sec-ch-ua-platform-version': 'Sec-CH-UA-Platform-Version',
+  'sec-ch-ua-full-version-list': 'Sec-CH-UA-Full-Version-List',
+  'sec-ch-ua-arch': 'Sec-CH-UA-Arch',
+  'sec-ch-ua-bitness': 'Sec-CH-UA-Bitness',
+  'sec-ch-ua-model': 'Sec-CH-UA-Model',
+};
+
+/// Prefetches high-entropy Client Hints into `window.__zakoClientHints` so
+/// synchronous `evaluateJavascript` / `ExecuteScript` calls can read them
+/// without awaiting Promises.
+const String kWebChallengePrefetchClientHintsScript = r'''
+(() => {
+  try {
+    const out = {};
+    const uad = navigator.userAgentData;
+    if (!uad) { window.__zakoClientHints = out; return; }
+    const fmtBrands = (list) => Array.isArray(list)
+      ? list.filter((b) => b && b.brand).map((b) => '"' + String(b.brand).replace(/["\\\r\n]/g, '') + '";v="' + String(b.version || '').replace(/["\\\r\n]/g, '') + '"').join(', ')
+      : '';
+    if (Array.isArray(uad.brands) && uad.brands.length) {
+      out['Sec-CH-UA'] = fmtBrands(uad.brands);
+    }
+    if (typeof uad.mobile === 'boolean') {
+      out['Sec-CH-UA-Mobile'] = uad.mobile ? '?1' : '?0';
+    }
+    if (typeof uad.platform === 'string' && uad.platform) {
+      out['Sec-CH-UA-Platform'] = '"' + uad.platform.replace(/["\\\r\n]/g, '') + '"';
+    }
+    window.__zakoClientHints = out;
+    if (typeof uad.getHighEntropyValues === 'function') {
+      uad.getHighEntropyValues([
+        'architecture', 'bitness', 'fullVersionList', 'model', 'platform', 'platformVersion'
+      ]).then((v) => {
+        const merged = Object.assign({}, window.__zakoClientHints || {});
+        if (v.fullVersionList) merged['Sec-CH-UA-Full-Version-List'] = fmtBrands(v.fullVersionList);
+        if (v.architecture) merged['Sec-CH-UA-Arch'] = '"' + String(v.architecture).replace(/["\\\r\n]/g, '') + '"';
+        if (v.bitness) merged['Sec-CH-UA-Bitness'] = '"' + String(v.bitness).replace(/["\\\r\n]/g, '') + '"';
+        if (v.model) merged['Sec-CH-UA-Model'] = '"' + String(v.model).replace(/["\\\r\n]/g, '') + '"';
+        if (v.platform) merged['Sec-CH-UA-Platform'] = '"' + String(v.platform).replace(/["\\\r\n]/g, '') + '"';
+        if (v.platformVersion) merged['Sec-CH-UA-Platform-Version'] = '"' + String(v.platformVersion).replace(/["\\\r\n]/g, '') + '"';
+        window.__zakoClientHints = merged;
+      }).catch(() => {});
+    }
+  } catch (_) {}
+})();
+''';
+
+/// Synchronously reads `document.cookie`, `navigator.userAgent`, and any
+/// cached Client Hints collected by [kWebChallengePrefetchClientHintsScript].
+const String kWebChallengeReadClearanceScript = r'''
+JSON.stringify({
+  cookie: (typeof document !== 'undefined' && document.cookie) ? String(document.cookie) : '',
+  userAgent: (typeof navigator !== 'undefined' && navigator.userAgent) ? String(navigator.userAgent) : '',
+  clientHints: (typeof window !== 'undefined' && window.__zakoClientHints && typeof window.__zakoClientHints === 'object') ? window.__zakoClientHints : {}
+})
+''';
+
+/// Session cookie, User-Agent, and optional Client Hints credentials captured
+/// from a manual challenge UI.
 @immutable
 class WebChallengeResult {
   const WebChallengeResult({
     required this.cookie,
     required this.userAgent,
+    this.clientHints = const {},
   });
 
   final String cookie;
   final String userAgent;
+  final Map<String, String> clientHints;
 
   bool get hasClearance =>
-      cookie.trim().isNotEmpty || userAgent.trim().isNotEmpty;
+      cookie.trim().isNotEmpty ||
+      userAgent.trim().isNotEmpty ||
+      clientHints.isNotEmpty;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is WebChallengeResult &&
           cookie == other.cookie &&
-          userAgent == other.userAgent;
+          userAgent == other.userAgent &&
+          mapEquals(clientHints, other.clientHints);
 
   @override
-  int get hashCode => Object.hash(cookie, userAgent);
+  int get hashCode => Object.hash(
+    cookie,
+    userAgent,
+    Object.hashAll(clientHints.entries.map((e) => Object.hash(e.key, e.value))),
+  );
 }
 
 /// Optional test override allowing hermetic widget tests to mock manual WebView
@@ -74,23 +147,43 @@ String decodeChallengeJsString(Object? raw) {
 
 /// Decodes a JSON object or Map returned by Windows WebView2 `executeScript`.
 Map<String, String> decodeChallengeScriptMap(dynamic raw) {
+  final payload = decodeChallengeClearancePayload(raw);
+  return {
+    'cookie': payload.cookie,
+    'userAgent': payload.userAgent,
+  };
+}
+
+/// Decodes `{cookie, userAgent, clientHints}` returned from WebView JS eval.
+({String cookie, String userAgent, Map<String, String> clientHints})
+decodeChallengeClearancePayload(dynamic raw) {
   dynamic value = raw;
-  if (value is String) {
+  for (var i = 0; i < 2 && value is String; i++) {
     final trimmed = value.trim();
-    if (trimmed.isEmpty) return const {};
+    if (trimmed.isEmpty || trimmed == 'null' || trimmed == 'undefined') {
+      return (cookie: '', userAgent: '', clientHints: const {});
+    }
     try {
       value = jsonDecode(trimmed);
     } catch (_) {
-      return const {};
+      return (cookie: '', userAgent: '', clientHints: const {});
     }
   }
-  if (value is Map) {
-    return {
-      for (final entry in value.entries)
-        entry.key.toString(): (entry.value ?? '').toString(),
-    };
+  if (value is! Map) {
+    return (cookie: '', userAgent: '', clientHints: const {});
   }
-  return const {};
+  final cookie = (value['cookie'] ?? '').toString().trim();
+  final userAgent = (value['userAgent'] ?? '').toString().trim();
+  final rawHints = value['clientHints'];
+  final hints = <String, String>{};
+  if (rawHints is Map) {
+    for (final entry in rawHints.entries) {
+      final k = entry.key.toString().trim();
+      final v = (entry.value ?? '').toString().trim();
+      if (k.isNotEmpty && v.isNotEmpty) hints[k] = v;
+    }
+  }
+  return (cookie: cookie, userAgent: userAgent, clientHints: hints);
 }
 
 /// Merges multiple `Cookie` header strings while preserving insertion order

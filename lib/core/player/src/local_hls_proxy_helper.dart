@@ -409,7 +409,15 @@ Future<void> serveHlsProxyAsset({
   required CancelToken cancelToken,
   required String Function(HlsProxyAsset child) registerAsset,
   required void Function(int bytes) onBytesRelayed,
-  required void Function(int statusCode, String url) onNon2xx,
+  required void Function(
+    int statusCode,
+    String url, {
+    Headers? responseHeaders,
+    Map<String, String> requestHeaders,
+    String? bodyPreview,
+  })
+  onNon2xx,
+  bool Function(int statusCode)? shouldReadErrorBody,
   required void Function() on2xxSegment,
   required void Function(int strippedBytes) onTsPreambleStripped,
   required void Function(ZakoLogLevel level, String message) onLog,
@@ -471,8 +479,26 @@ Future<void> serveHlsProxyAsset({
         return;
       }
       if (status < 200 || status >= 300) {
-        onNon2xx(status, asset.url);
-        await upstream.data?.stream.drain<void>().catchError((_) {});
+        final readBody = shouldReadErrorBody?.call(status) ?? true;
+        final bodyPreview = readBody
+            ? await HttpDiagnosticFormatter.readBodyPreviewFromStream(
+                upstream.data?.stream,
+                contentType: upstream.headers.value(HttpHeaders.contentTypeHeader),
+                declaredByteLength: int.tryParse(
+                  upstream.headers.value(HttpHeaders.contentLengthHeader) ?? '',
+                ),
+              )
+            : '';
+        if (!readBody) {
+          await upstream.data?.stream.drain<void>().catchError((_) {});
+        }
+        onNon2xx(
+          status,
+          asset.url,
+          responseHeaders: upstream.headers,
+          requestHeaders: outHeaders,
+          bodyPreview: bodyPreview,
+        );
         response.statusCode = status;
         completed = true;
         await safeClose(response);

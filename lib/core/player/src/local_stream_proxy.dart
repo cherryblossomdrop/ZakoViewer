@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
@@ -30,7 +31,11 @@ class _ProxyStreamSession {
   final Map<String, String> headers;
   final bool isHls;
   final HlsProxySessionState hls = HlsProxySessionState();
-  int requests = 0, non2xxCount = 0, bytesRelayed = 0, tsPreambleStrippedCount = 0;
+  int requests = 0,
+      non2xxCount = 0,
+      consecutive403Count = 0,
+      bytesRelayed = 0,
+      tsPreambleStrippedCount = 0;
 }
 
 /// Pure `dart:io` local HTTP Range & HLS proxy with multi-CDN failover, header
@@ -313,14 +318,25 @@ class LocalStreamProxy {
           asset: child,
         ),
         onBytesRelayed: (n) => session.bytesRelayed += n,
-        onNon2xx: (status, url) {
+        shouldReadErrorBody: (status) {
+          if (status != HttpStatus.forbidden) return true;
+          final next403 = session.hls.consecutiveSegment403Count + 1;
+          return next403 == 1 || next403 % 5 == 0;
+        },
+        onNon2xx: (
+          status,
+          url, {
+          responseHeaders,
+          requestHeaders = const {},
+          bodyPreview,
+        }) {
           session.non2xxCount++;
           if (status == HttpStatus.forbidden) {
             session.hls.status403Count++;
             session.hls.consecutiveSegment403Count++;
           }
           _logRateLimitedWarn(
-            'Upstream HLS non-2xx: ${formatLogFields({'status': status, 'kind': asset.kind.name, 'host': extractLogHost(url), 'videoId': session.videoId, 'consecutive403': session.hls.consecutiveSegment403Count})}',
+            'Upstream HLS non-2xx: ${HttpDiagnosticFormatter.formatUpstreamNon2xx(statusCode: status, responseHeaders: responseHeaders, requestHeaders: requestHeaders, bodyPreview: bodyPreview, extraFields: {'status': status, 'kind': asset.kind.name, 'host': extractLogHost(url), 'videoId': session.videoId, 'consecutive403': session.hls.consecutiveSegment403Count})}',
           );
           _notifySegmentStatus(session.videoId, status, session.hls.consecutiveSegment403Count);
         },
@@ -391,13 +407,33 @@ class LocalStreamProxy {
           allowLoopbackForTest: allowLoopbackForTest,
         );
         final statusCode = upstream.statusCode ?? HttpStatus.badGateway;
-        if (statusCode < 200 || statusCode >= 300) {
+        final isNon2xx = statusCode < 200 || statusCode >= 300;
+        var shouldLogNon2xxBody = false;
+        if (isNon2xx) {
           session.non2xxCount++;
-          _logRateLimitedWarn(
-            'Upstream non-2xx: ${formatLogFields({'node': i, 'status': statusCode, 'host': safeHost, 'path': safePath, 'videoId': session.videoId})}',
-          );
+          if (statusCode == HttpStatus.forbidden) {
+            session.consecutive403Count++;
+          }
+          shouldLogNon2xxBody =
+              statusCode != HttpStatus.forbidden ||
+              session.consecutive403Count == 1 ||
+              session.consecutive403Count % 5 == 0;
+        } else {
+          session.consecutive403Count = 0;
         }
         if (statusCode >= 500 || statusCode < 200) {
+          final bodyPreview = shouldLogNon2xxBody
+              ? await HttpDiagnosticFormatter.readBodyPreviewFromStream(
+                  upstream.data?.stream,
+                  contentType: upstream.headers.value(HttpHeaders.contentTypeHeader),
+                  declaredByteLength: int.tryParse(
+                    upstream.headers.value(HttpHeaders.contentLengthHeader) ?? '',
+                  ),
+                )
+              : '';
+          _logRateLimitedWarn(
+            'Upstream non-2xx: ${HttpDiagnosticFormatter.formatUpstreamNon2xx(statusCode: statusCode, responseHeaders: upstream.headers, requestHeaders: baseHeaders, bodyPreview: bodyPreview, extraFields: {'node': i, 'status': statusCode, 'host': safeHost, 'path': safePath, 'videoId': session.videoId})}',
+          );
           if (!cancelToken.isCancelled) cancelToken.cancel('Failover on HTTP $statusCode');
           continue;
         }
@@ -499,6 +535,11 @@ class LocalStreamProxy {
         }
         headersSent = true;
         if (method == 'HEAD' || statusCode == HttpStatus.requestedRangeNotSatisfiable) {
+          if (isNon2xx) {
+            _logRateLimitedWarn(
+              'Upstream non-2xx: ${HttpDiagnosticFormatter.formatUpstreamNon2xx(statusCode: statusCode, responseHeaders: upstream.headers, requestHeaders: baseHeaders, extraFields: {'node': i, 'status': statusCode, 'host': safeHost, 'path': safePath, 'videoId': session.videoId, if (statusCode == HttpStatus.forbidden) 'consecutive403': session.consecutive403Count})}',
+            );
+          }
           if (!cancelToken.isCancelled) cancelToken.cancel('No-body response satisfied');
           completed = true;
           await _safeClose(response);
@@ -508,6 +549,9 @@ class LocalStreamProxy {
         var skippedForSlice = 0;
         final skipTarget = sliceRange?.start ?? 0;
         final maxSend = sliceRange == null ? null : (sliceRange.end - sliceRange.start + 1);
+        final errorBodyBuf = (isNon2xx && shouldLogNon2xxBody)
+            ? BytesBuilder(copy: false)
+            : null;
         if (body != null) {
           final iter = StreamIterator<Uint8List>(body.stream);
           try {
@@ -517,6 +561,12 @@ class LocalStreamProxy {
                 return;
               }
               var chunk = iter.current;
+              if (errorBodyBuf != null &&
+                  errorBodyBuf.length < HttpDiagnosticFormatter.defaultMaxBodyBytes) {
+                final cap =
+                    HttpDiagnosticFormatter.defaultMaxBodyBytes - errorBodyBuf.length;
+                errorBodyBuf.add(chunk.length <= cap ? chunk : Uint8List.sublistView(chunk, 0, cap));
+              }
               if (skippedForSlice < skipTarget) {
                 final needSkip = skipTarget - skippedForSlice;
                 if (chunk.length <= needSkip) {
@@ -550,6 +600,18 @@ class LocalStreamProxy {
           } finally {
             await iter.cancel();
           }
+        }
+        if (isNon2xx) {
+          final bodyPreview = errorBodyBuf != null
+              ? HttpDiagnosticFormatter.formatBodyPreview(
+                  errorBodyBuf.takeBytes(),
+                  contentType: upstream.headers.value(HttpHeaders.contentTypeHeader),
+                  declaredByteLength: totalLen,
+                )
+              : '';
+          _logRateLimitedWarn(
+            'Upstream non-2xx: ${HttpDiagnosticFormatter.formatUpstreamNon2xx(statusCode: statusCode, responseHeaders: upstream.headers, requestHeaders: baseHeaders, bodyPreview: bodyPreview, extraFields: {'node': i, 'status': statusCode, 'host': safeHost, 'path': safePath, 'videoId': session.videoId, if (statusCode == HttpStatus.forbidden) 'consecutive403': session.consecutive403Count})}',
+          );
         }
         if (clientDisconnected || _disposed) return;
         if (expectedBytes != null && bytesSent < expectedBytes) {

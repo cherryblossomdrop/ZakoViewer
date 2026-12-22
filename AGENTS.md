@@ -98,7 +98,7 @@
 - **`libmpv` 与 `LocalStreamProxy` 严格 HTTP 语义**：严禁对 VOD HLS 或回环代理启用 `reconnect_at_eof=1`；本地代理响应的 `Content-Length` 必须严格等于实际输出字节（含 TS `0x47` 脏头剥离后），未知长度走 chunked；面对 `Range: bytes=start-` 且 `start >= totalLength` 必须返回标准 `416 Range Not Satisfiable`，严禁忽略 `Range` 从字节 `0` 回吐 `200 OK`。
 - **起播续播与历史防倒洗**：续播位置优先通过底层原生参数透传（`libmpv` `start` 属性且无续播时重置 `'none'`；ExoPlayer `initialize()` 后先 `seekTo` 再 `play`）并配合首帧/就绪后落地校验与有界重试；起播自动打点、起播失败或初始续播尚未落地前的退出（`0` / `< 3s`）**严禁**覆盖数据库中已有的非零 `lastPositionMs`（仅显式手动拖动或重播允许重置）。
 - **双向别名 ID 对齐**：同 `sourceId` 下必须维护 `aliasId <-> canonicalId` 双向等价映射，打通本地下载命中、收藏识别与观看历史去重合并，同时保持各类资源的删除操作严格隔离。
-- **平台能力诚实与可观测性**：严禁保留未接线的占位设置项（Windows 自动隐藏/归一为 `libmpv`；Android 真正接入 Media3 ExoPlayer（`video_player`）并通过仅放行 `127.0.0.1`/`localhost` 的 `network_security_config.xml` 复用 `LocalStreamProxy`，外网严格维持禁用明文）；关键诊断日志必须准确反映真实运行态（如 `engine=libmpv|system_exoplayer`、`probe=segment|manifest`）。
+- **平台能力诚实与可观测性**：严禁保留未接线的占位设置项（Windows 自动隐藏/归一为 `libmpv`；Android 真正接入 Media3 ExoPlayer（`video_player`）并通过仅放行 `127.0.0.1`/`localhost` 的 `network_security_config.xml` 复用 `LocalStreamProxy`，外网严格维持禁用明文）；关键诊断日志必须准确反映真实运行态（如 `engine=libmpv|system_exoplayer`、`probe=segment|manifest`）；上游 HTTP 4xx/5xx 诊断日志必须复用共享格式化器（`HttpDiagnosticFormatter`）输出脱敏后的关键响应头、请求来源上下文与文本正文摘要（二进制响应仅记 `<binary N bytes>`），禁止只打印裸 `statusCode`。
 
 ---
 

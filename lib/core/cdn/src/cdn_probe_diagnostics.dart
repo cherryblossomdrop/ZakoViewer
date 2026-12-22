@@ -130,8 +130,12 @@ String formatCdnProbeRoundSummary({
           : (n.statusCode != null && n.statusCode! > 0
                 ? 'HttpStatus(${n.statusCode})'
                 : 'no_data');
+      final detailSuffix =
+          (n.errorDetail != null && n.errorDetail!.isNotEmpty)
+              ? ',${n.errorDetail}'
+              : '';
       parts.add(
-        '${n.name}(status=${n.statusCode ?? 0},bytes=${n.probedBytes},latencyMs=${n.latencyMs},err=$errLabel)',
+        '${n.name}(status=${n.statusCode ?? 0},bytes=${n.probedBytes},latencyMs=${n.latencyMs},err=$errLabel$detailSuffix)',
       );
     }
   }

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
@@ -8,7 +9,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:zako_viewer/core/cdn/cdn_api.dart';
+import 'package:zako_viewer/core/cover/cover_api.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
+import 'package:zako_viewer/core/network/network_api.dart';
 import 'package:zako_viewer/core/player/player_api.dart';
 
 class _FakeDiagnosticKernel implements PlayerKernel, PlayerKernelDiagnostics {
@@ -304,10 +307,12 @@ void main() {
       expect(openMsg, contains('quality=1080P'));
       expect(openMsg, contains('host=edge.example.com'));
       expect(openMsg, contains('headerKeys=Referer|User-Agent'));
+      expect(openMsg, contains('refererHost=ref.example.com'));
+      expect(openMsg, contains('proxyMode=direct'));
       expect(openMsg, contains('proxy=true'));
       expect(openMsg, contains('proxyReason=engine_proxy_enabled'));
       expect(openMsg, isNot(contains('hidden123')));
-      expect(openMsg, isNot(contains('ref.example.com')));
+      expect(openMsg, isNot(contains('https://ref.example.com/')));
 
       now = now.add(const Duration(milliseconds: 620));
       tracker.onFirstFrameCandidate(positionSeconds: 0.1);
@@ -546,6 +551,293 @@ void main() {
         )),
         'Dio(connectionTimeout)',
       );
+    });
+
+    test('HttpDiagnosticFormatter extracts safe headers/context/text body, guards binaries, and never leaks secrets', () {
+      final respHeaders = Headers.fromMap({
+        'server': ['cloudflare'],
+        'cf-mitigated': ['challenge'],
+        'cf-ray': ['8a1b2c3d4e-SIN'],
+        'content-type': ['text/html; charset=utf-8'],
+        'content-length': ['256'],
+        'location': ['https://edge.example.com/verify?token=locSecret123&next=1'],
+        'set-cookie': ['cf_clearance=topSecretCookie; Path=/'],
+      });
+      final reqHeaders = <String, String>{
+        'User-Agent': 'ZakoTest/1.0',
+        'Referer': 'https://ref.example.com/watch/42?sig=refSecret999',
+        'Origin': 'https://origin.example.com/',
+        'Cookie': 'session_id=reqCookieSecret',
+        'Authorization': 'Bearer bearerSecretXYZ',
+      };
+      const proxyCfg = NetworkProxyConfig.custom(
+        host: '127.0.0.1',
+        port: 7890,
+        username: 'proxyUserSecret',
+        password: 'proxyPassSecret',
+      );
+      final longHtml =
+          '<html>\r\n<body>\t<h1>Just a moment</h1> token=bodySecret777 ${'x' * 240}</body></html>';
+      final bodyPreview = HttpDiagnosticFormatter.formatBodyPreview(
+        utf8.encode(longHtml),
+        contentType: 'text/html; charset=utf-8',
+      );
+      expect(bodyPreview.length, lessThanOrEqualTo(HttpDiagnosticFormatter.defaultMaxBodyChars));
+      expect(bodyPreview, contains('Just a moment'));
+      expect(bodyPreview, contains('token=[REDACTED]'));
+      expect(bodyPreview, isNot(contains('\n')));
+      expect(bodyPreview, isNot(contains('bodySecret777')));
+
+      final formatted = HttpDiagnosticFormatter.formatUpstreamNon2xx(
+        statusCode: 403,
+        responseHeaders: respHeaders,
+        requestHeaders: reqHeaders,
+        bodyPreview: bodyPreview,
+        proxyConfig: proxyCfg,
+      );
+      expect(formatted, contains('status=403'));
+      expect(formatted, contains('server=cloudflare'));
+      expect(formatted, contains('cfMitigated=challenge'));
+      expect(formatted, contains('cfRay=8a1b2c3d4e-SIN'));
+      expect(formatted, contains('contentType=text/html; charset=utf-8'));
+      expect(formatted, contains('location=https://edge.example.com/verify'));
+      expect(formatted, contains('referer=https://ref.example.com/watch/42'));
+      expect(formatted, contains('origin=https://origin.example.com/'));
+      expect(formatted, contains('hasUa=true'));
+      expect(formatted, contains('hasCookie=true'));
+      expect(formatted, contains('proxyMode=custom'));
+      for (final secret in [
+        'locSecret123',
+        'topSecretCookie',
+        'refSecret999',
+        'reqCookieSecret',
+        'bearerSecretXYZ',
+        'proxyUserSecret',
+        'proxyPassSecret',
+        'bodySecret777',
+      ]) {
+        expect(formatted, isNot(contains(secret)));
+      }
+
+      // Binary payloads must never produce garbled text.
+      final tsBytes = <int>[0x47, 0x40, 0x11, 0xFF, 0xFE, 0x00, 0x80, 0x99];
+      expect(
+        HttpDiagnosticFormatter.formatBodyPreview(tsBytes, contentType: 'video/mp2t'),
+        '<binary 8 bytes>',
+      );
+      expect(
+        HttpDiagnosticFormatter.formatBodyPreview(
+          tsBytes,
+          contentType: 'application/octet-stream',
+          declaredByteLength: 4096,
+        ),
+        '<binary 4096 bytes>',
+      );
+      expect(
+        HttpDiagnosticFormatter.formatBodyPreview(tsBytes),
+        '<binary 8 bytes>',
+      );
+
+      // Proxy export header summary never exposes credentials.
+      expect(
+        HttpDiagnosticFormatter.formatProxyHeaderSummary(const NetworkProxyConfig.direct()),
+        'direct',
+      );
+      expect(
+        HttpDiagnosticFormatter.formatProxyHeaderSummary(const NetworkProxyConfig.system()),
+        'system',
+      );
+      final customSummary = HttpDiagnosticFormatter.formatProxyHeaderSummary(proxyCfg);
+      expect(customSummary, 'custom(127.0.0.1:7890)');
+      expect(customSummary, isNot(contains('proxyUserSecret')));
+      expect(customSummary, isNot(contains('proxyPassSecret')));
+    });
+
+    test('LocalStreamProxy logs structured sanitized diagnostics on simulated upstream 403 challenge', () async {
+      NetworkProxyRuntime.resetForTest();
+      addTearDown(NetworkProxyRuntime.resetForTest);
+
+      final upstream = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => upstream.close(force: true));
+      upstream.listen((req) async {
+        if (req.uri.path == '/master.m3u8') {
+          req.response
+            ..statusCode = HttpStatus.ok
+            ..headers.set('content-type', 'application/vnd.apple.mpegurl')
+            ..write('#EXTM3U\n#EXT-X-VERSION:3\n#EXTINF:4.0,\nseg0.ts\n');
+          await req.response.close();
+          return;
+        }
+        req.response
+          ..statusCode = HttpStatus.forbidden
+          ..headers.set('server', 'cloudflare')
+          ..headers.set('cf-mitigated', 'challenge')
+          ..headers.set('content-type', 'text/html; charset=utf-8')
+          ..headers.set('set-cookie', 'cf_clearance=neverLeak403')
+          ..write('<html><title>Attention Required</title><body>challenge token=htmlSecret1</body></html>');
+        await req.response.close();
+      });
+
+      final logs = <String>[];
+      final proxy = LocalStreamProxy(
+        allowLoopbackForTest: true,
+        onDiagnostic: (level, tag, message) => logs.add('${level.label}|$tag|$message'),
+      );
+      addTearDown(proxy.dispose);
+
+      final proxyUri = await proxy.registerSession(
+        videoId: 'v403',
+        cdnUrls: ['http://127.0.0.1:${upstream.port}/master.m3u8'],
+        headers: const {
+          'Referer': 'https://ref.example.com/play?token=refSecret403',
+          'Origin': 'https://origin.example.com/',
+          'Cookie': 'sid=cookieSecret403',
+        },
+        isHls: true,
+      );
+
+      final client = HttpClient();
+      addTearDown(() => client.close(force: true));
+      final m3u8Req = await client.getUrl(proxyUri);
+      final m3u8Resp = await m3u8Req.close();
+      final rewritten = await utf8.decodeStream(m3u8Resp);
+      final segLine = rewritten
+          .split('\n')
+          .map((l) => l.trim())
+          .firstWhere((l) => l.startsWith('http://127.0.0.1:'));
+
+      final segReq = await client.getUrl(Uri.parse(segLine));
+      final segResp = await segReq.close();
+      await segResp.drain<void>();
+      expect(segResp.statusCode, HttpStatus.forbidden);
+
+      final warnLog = logs.firstWhere(
+        (l) => l.contains('Upstream HLS non-2xx:'),
+        orElse: () => '',
+      );
+      expect(warnLog, contains('status=403'));
+      expect(warnLog, contains('server=cloudflare'));
+      expect(warnLog, contains('cfMitigated=challenge'));
+      expect(warnLog, contains('contentType=text/html; charset=utf-8'));
+      expect(warnLog, contains('proxyMode=direct'));
+      expect(warnLog, contains('referer=https://ref.example.com/play'));
+      expect(warnLog, contains('origin=https://origin.example.com/'));
+      expect(warnLog, contains('Attention Required'));
+      expect(warnLog, isNot(contains('neverLeak403')));
+      expect(warnLog, isNot(contains('refSecret403')));
+      expect(warnLog, isNot(contains('cookieSecret403')));
+      expect(warnLog, isNot(contains('htmlSecret1')));
+    });
+
+    test('diagnostic export header includes sanitized NetworkProxy and PlayerKernel/Cover/CDN emit enriched clues', () async {
+      NetworkProxyRuntime.resetForTest();
+      addTearDown(NetworkProxyRuntime.resetForTest);
+      NetworkProxyRuntime.setCurrent(
+        const NetworkProxyConfig.custom(
+          host: '127.0.0.1',
+          port: 7897,
+          username: 'exportUser',
+          password: 'exportPassword',
+        ),
+      );
+
+      final exported = buildDiagnosticExportText(
+        const [],
+        appVersion: '3.2.0',
+        buildNumber: 104,
+        networkProxySummary: HttpDiagnosticFormatter.formatProxyHeaderSummary(
+          NetworkProxyRuntime.current,
+        ),
+      );
+      expect(exported, contains('# NetworkProxy: custom(127.0.0.1:7897)'));
+      expect(exported, isNot(contains('exportUser')));
+      expect(exported, isNot(contains('exportPassword')));
+
+      // PlayerKernel: open includes refererHost, origin, and proxyMode.
+      final openLogs = <String>[];
+      final tracker = PlayerSessionDiagnosticTracker(
+        sessionId: 'abc123',
+        videoId: 'v1',
+        onLog: (_, tag, msg) => openLogs.add('$tag|$msg'),
+      );
+      addTearDown(tracker.dispose);
+      tracker.onOpen(
+        sourceId: 'src1',
+        streamType: 'hls',
+        isLocalFile: false,
+        usesProxy: true,
+        proxyReason: 'hls_headers',
+        targetUriOrPath: 'https://cdn.example.com/master.m3u8',
+        headers: const {
+          'Referer': 'https://ref.example.com/video/1?token=openSecret',
+          'Origin': 'https://origin.example.com/',
+          'Cookie': 'sid=openCookieSecret',
+        },
+        hwDecMode: 'auto-safe',
+        autoPlay: true,
+      );
+      expect(openLogs.single, contains('refererHost=ref.example.com'));
+      expect(openLogs.single, contains('origin=https://origin.example.com/'));
+      expect(openLogs.single, contains('proxyMode=custom'));
+      expect(openLogs.single, isNot(contains('openSecret')));
+      expect(openLogs.single, isNot(contains('openCookieSecret')));
+
+      // CoverCacheManager logs structured non-2xx warning on 403 cover fetch.
+      NetworkProxyRuntime.resetForTest();
+      final coverServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => coverServer.close(force: true));
+      coverServer.listen((req) async {
+        req.response
+          ..statusCode = HttpStatus.forbidden
+          ..headers.set('server', 'cloudflare')
+          ..headers.set('cf-mitigated', 'challenge')
+          ..headers.set('content-type', 'text/html')
+          ..write('forbidden cover');
+        await req.response.close();
+      });
+      final tmpDir = Directory.systemTemp.createTempSync('zako_cover_diag_');
+      addTearDown(() => tmpDir.deleteSync(recursive: true));
+      final coverLogs = <String>[];
+      final coverMgr = CoverCacheManager(
+        cacheDir: tmpDir.path,
+        coverDio: Dio(),
+        allowLoopbackForTest: true,
+        onDiagnostic: (level, tag, msg) => coverLogs.add('${level.label}|$tag|$msg'),
+      );
+      final file = await coverMgr.ensureCoverPersisted(
+        'vid403',
+        'http://127.0.0.1:${coverServer.port}/thumb.jpg',
+        headers: const {'Referer': 'https://img-ref.example.com/page?sig=coverSecret'},
+      );
+      expect(file, isNull);
+      expect(coverLogs.single, contains('Cover fetch non-2xx:'));
+      expect(coverLogs.single, contains('status=403'));
+      expect(coverLogs.single, contains('host=127.0.0.1'));
+      expect(coverLogs.single, contains('referer=https://img-ref.example.com/page'));
+      expect(coverLogs.single, contains('server=cloudflare'));
+      expect(coverLogs.single, contains('cfMitigated=challenge'));
+      expect(coverLogs.single, contains('proxyMode=direct'));
+      expect(coverLogs.single, isNot(contains('coverSecret')));
+
+      // CdnSpeedTester includes upstream clues on non-2xx probe failure.
+      final tester = CdnSpeedTester(dio: Dio(), allowLoopbackForTest: true);
+      final probed = await tester.testSingleNode(
+        0,
+        'http://127.0.0.1:${coverServer.port}/stream.mp4',
+      );
+      expect(probed.testSuccess, isFalse);
+      expect(probed.statusCode, HttpStatus.forbidden);
+      expect(probed.errorDetail, contains('server=cloudflare'));
+      expect(probed.errorDetail, contains('cf=challenge'));
+      expect(probed.errorDetail, contains('ct=text/html'));
+      expect(probed.errorDetail, contains('body=forbidden cover'));
+      final roundLog = formatCdnProbeRoundSummary(
+        mode: 'full',
+        nodes: [probed],
+        selected: null,
+        reason: 'all_failed',
+      );
+      expect(roundLog, contains('err=HttpStatus(403),server=cloudflare,cf=challenge,ct=text/html,body=forbidden cover'));
     });
   });
 }

@@ -12,6 +12,7 @@ export 'src/canonical_http_transport.dart'
     show CanonicalHttpControlException, CanonicalRequestCancelledException;
 export 'src/canonical_http_wire.dart'
     show canonicalizeHttpHeaderName, formatHttpHostHeader;
+export 'src/http_diagnostic_formatter.dart' show HttpDiagnosticFormatter;
 export 'src/network_client_provider.dart'
     show
         NetworkClientBundle,

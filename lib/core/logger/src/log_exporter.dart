@@ -34,12 +34,14 @@ String buildDiagnosticExportText(
   Map<String, String> contextSummary = const {},
   List<String>? installedPlugins,
   bool? autoCheckUpdate,
+  String? networkProxySummary,
 }) {
   final osLabel = kIsWeb
       ? 'web'
       : '${Platform.operatingSystem} ${Platform.operatingSystemVersion}'.trim();
   final hasPluginsInContext = contextSummary.containsKey('InstalledPlugins');
   final hasUpdateInContext = contextSummary.containsKey('AutoCheckUpdate');
+  final hasNetworkProxyInContext = contextSummary.containsKey('NetworkProxy');
   final pluginSummary = installedPlugins == null
       ? null
       : (installedPlugins.isEmpty
@@ -60,6 +62,10 @@ String buildDiagnosticExportText(
       '# InstalledPlugins: ${redactLogMessage(pluginSummary.isEmpty ? 'none' : pluginSummary)}',
     if (!hasUpdateInContext && autoCheckUpdate != null)
       '# AutoCheckUpdate: $autoCheckUpdate',
+    if (!hasNetworkProxyInContext &&
+        networkProxySummary != null &&
+        networkProxySummary.trim().isNotEmpty)
+      '# NetworkProxy: ${redactLogMessage(networkProxySummary.trim())}',
     for (final entry in contextSummary.entries)
       if (entry.value.trim().isNotEmpty)
         '# ${entry.key}: ${redactLogMessage(entry.value.trim())}',

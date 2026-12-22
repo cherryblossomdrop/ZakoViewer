@@ -201,11 +201,20 @@ class CdnSpeedTester {
         fetched.finalUri.toString(), contentType: response.headers.value('content-type'),
       );
       if (statusCode < 200 || statusCode >= 300 || response.data == null) {
-        await response.data?.stream.drain<void>().catchError((_) {});
+        final bodyPreview = await HttpDiagnosticFormatter.readBodyPreviewFromStream(
+          response.data?.stream,
+          contentType: response.headers.value('content-type'),
+          declaredByteLength: int.tryParse(response.headers.value('content-length') ?? ''),
+        );
+        final clues = HttpDiagnosticFormatter.formatCompactUpstreamClues(
+          responseHeaders: response.headers,
+          bodyPreview: bodyPreview,
+        );
         return CdnNode(
           index: index, name: nodeName, url: url, headers: safeHeaders,
           latencyMs: latencyMs, statusCode: statusCode, probeKind: probeKind,
           testSuccess: false, errorType: 'HttpStatus($statusCode)',
+          errorDetail: clues.isEmpty ? null : clues,
         );
       }
       if (isHlsProbeCandidate(
@@ -273,6 +282,7 @@ class CdnSpeedTester {
         latencyMs: hlsRes.manifestLatencyMs, statusCode: hlsRes.manifestStatusCode,
         probeKind: 'manifest_only', testSuccess: false,
         errorType: hlsRes.errorType ?? 'manifest_unresolved',
+        errorDetail: hlsRes.errorDetail,
       );
     }
     final segWatch = Stopwatch()..start();
@@ -287,12 +297,23 @@ class CdnSpeedTester {
       final segResp = segFetched.response;
       final segStatus = segResp?.statusCode ?? segFetched.failedStatusCode ?? 0;
       if (segResp == null || segStatus < 200 || segStatus >= 300 || segResp.data == null) {
-        await segResp?.data?.stream.drain<void>().catchError((_) {});
+        final bodyPreview = await HttpDiagnosticFormatter.readBodyPreviewFromStream(
+          segResp?.data?.stream,
+          contentType: segResp?.headers.value('content-type'),
+          declaredByteLength: int.tryParse(segResp?.headers.value('content-length') ?? ''),
+        );
+        final clues = segResp == null
+            ? ''
+            : HttpDiagnosticFormatter.formatCompactUpstreamClues(
+                responseHeaders: segResp.headers,
+                bodyPreview: bodyPreview,
+              );
         return CdnNode(
           index: index, name: nodeName, url: originalUrl, headers: safeHeaders,
           latencyMs: segLatencyMs, statusCode: segStatus > 0 ? segStatus : null,
           probeKind: 'segment', testSuccess: false,
           errorType: segStatus > 0 ? 'segment_http_$segStatus' : (segFetched.errorType ?? 'segment_failed'),
+          errorDetail: clues.isEmpty ? null : clues,
         );
       }
       return await _readProbeBody(

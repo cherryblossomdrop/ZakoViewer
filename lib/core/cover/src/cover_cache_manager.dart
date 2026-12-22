@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as path;
 
 import 'package:zako_viewer/core/js_engine/js_engine_api.dart';
+import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/network/network_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
 
@@ -36,6 +37,7 @@ class CoverCacheManager {
   CoverCacheManager({
     required this.cacheDir,
     required this.coverDio,
+    this.onDiagnostic,
     @visibleForTesting this.allowLoopbackForTest = false,
     @visibleForTesting this.dnsLookup,
     @visibleForTesting this.socketConnector,
@@ -43,10 +45,13 @@ class CoverCacheManager {
 
   final String cacheDir;
   final Dio coverDio;
+  final void Function(ZakoLogLevel level, String tag, String message)?
+  onDiagnostic;
   final bool allowLoopbackForTest;
   final JsDnsLookup? dnsLookup;
   final JsSocketConnector? socketConnector;
   final Map<String, Future<File?>> _inFlight = {};
+  final LogBurstRateLimiter _warnLimiter = LogBurstRateLimiter();
 
   String get coversDir =>
       cacheDir.isEmpty ? '' : path.join(cacheDir, 'covers');
@@ -397,6 +402,14 @@ class CoverCacheManager {
       final statusCode = resp.statusCode ?? 0;
       if (statusCode < 200 || statusCode >= 300 || resp.data == null) {
         await resp.data?.stream.drain<void>().catchError((_) {});
+        if (statusCode < 200 || statusCode >= 300) {
+          _logNon2xxWarning(
+            statusCode: statusCode,
+            uri: initialUri,
+            responseHeaders: resp.headers,
+            requestHeaders: headers ?? const {},
+          );
+        }
         return null;
       }
 
@@ -466,6 +479,31 @@ class CoverCacheManager {
       if (guarded.ownsDio) {
         activeDio.close(force: true);
       }
+    }
+  }
+
+  void _logNon2xxWarning({
+    required int statusCode,
+    required Uri uri,
+    required Headers responseHeaders,
+    required Map<String, String> requestHeaders,
+  }) {
+    final cb = onDiagnostic;
+    if (cb == null) return;
+    final diag = HttpDiagnosticFormatter.formatUpstreamNon2xx(
+      statusCode: statusCode,
+      responseHeaders: responseHeaders,
+      requestHeaders: requestHeaders,
+      extraFields: {'host': extractLogHost(uri.toString())},
+      includeHasFlags: false,
+    );
+    for (final entry in _warnLimiter.accept(
+      sourceKey: 'cover_non_2xx',
+      level: ZakoLogLevel.warn.label,
+      tag: 'CoverCacheManager',
+      message: redactLogMessage('Cover fetch non-2xx: $diag'),
+    )) {
+      cb(ZakoLogLevel.fromLabel(entry.level), entry.tag, entry.message);
     }
   }
 
@@ -546,8 +584,11 @@ final sourceCoverHeadersProvider = NotifierProvider<
 final coverCacheManagerProvider = Provider<CoverCacheManager>((ref) {
   final paths = ref.watch(storagePathsProvider);
   final clients = ref.watch(networkClientsProvider);
+  final logs = ref.read(logsProvider.notifier);
   return CoverCacheManager(
     cacheDir: paths.cacheDir,
     coverDio: clients.coverDio,
+    onDiagnostic: (level, tag, message) =>
+        logs.appendLog(level.label, tag, message),
   );
 });

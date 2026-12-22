@@ -39,6 +39,7 @@ class HlsFirstSegmentResolution {
     this.manifestStatusCode,
     this.manifestLatencyMs = -1,
     this.errorType,
+    this.errorDetail,
   });
 
   final Uri? segmentUri;
@@ -46,6 +47,7 @@ class HlsFirstSegmentResolution {
   final int? manifestStatusCode;
   final int manifestLatencyMs;
   final String? errorType;
+  final String? errorDetail;
 }
 
 /// Fetches [startUri] with manual anti-SSRF redirect validation, stripping
@@ -198,11 +200,20 @@ Future<HlsFirstSegmentResolution> resolveFirstHlsSegment({
     }
     final status = resp.statusCode ?? 0;
     if (status < 200 || status >= 300) {
-      await resp.data!.stream.drain<void>().catchError((_) {});
+      final bodyPreview = await HttpDiagnosticFormatter.readBodyPreviewFromStream(
+        resp.data!.stream,
+        contentType: resp.headers.value('content-type'),
+        declaredByteLength: int.tryParse(resp.headers.value('content-length') ?? ''),
+      );
+      final clues = HttpDiagnosticFormatter.formatCompactUpstreamClues(
+        responseHeaders: resp.headers,
+        bodyPreview: bodyPreview,
+      );
       return HlsFirstSegmentResolution(
         manifestStatusCode: status,
         manifestLatencyMs: latencyMs,
         errorType: 'HttpStatus($status)',
+        errorDetail: clues.isEmpty ? null : clues,
       );
     }
     final text = await _readUtf8Capped(resp.data!.stream, cancelToken: cancelToken);

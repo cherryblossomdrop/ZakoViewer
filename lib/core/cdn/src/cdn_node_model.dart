@@ -16,6 +16,7 @@ class CdnNode {
     this.probedBytes = 0,
     this.probeKind = 'segment',
     this.errorType,
+    this.errorDetail,
   });
 
   final int index;
@@ -30,6 +31,7 @@ class CdnNode {
   final int probedBytes;
   final String probeKind;
   final String? errorType;
+  final String? errorDetail;
 
   String get displayLatency => latencyMs >= 0 ? '${latencyMs}ms' : '--';
 
@@ -55,6 +57,7 @@ class CdnNode {
     int? probedBytes,
     String? probeKind,
     String? errorType,
+    String? errorDetail,
   }) => CdnNode(
     index: index ?? this.index,
     name: name ?? this.name,
@@ -68,5 +71,6 @@ class CdnNode {
     probedBytes: probedBytes ?? this.probedBytes,
     probeKind: probeKind ?? this.probeKind,
     errorType: errorType ?? this.errorType,
+    errorDetail: errorDetail ?? this.errorDetail,
   );
 }

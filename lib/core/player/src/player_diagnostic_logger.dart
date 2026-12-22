@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import 'package:zako_viewer/core/logger/logger_api.dart';
+import 'package:zako_viewer/core/network/network_api.dart';
 import 'player_history_helper.dart';
 
 /// Structured log event emitted by a playback engine such as `libmpv`.
@@ -125,10 +126,15 @@ class PlayerSessionDiagnosticTracker {
     _stallReported = false;
     final host = isLocalFile ? 'local' : extractLogHost(targetUriOrPath);
     final headerKeys = headers.keys.join('|');
+    final reqCtx = HttpDiagnosticFormatter.extractRequestContextFields(
+      requestHeaders: headers,
+      includeHasFlags: false,
+      useRefererHostOnly: true,
+    );
     _emit(
       ZakoLogLevel.info,
       _kKernelTag,
-      'open: ${formatLogFields({'session': sessionId, 'videoId': videoId, 'sourceId': sourceId, 'engine': engineId, 'line': lineName ?? '', 'quality': qualityLabel ?? '', 'host': host, 'streamType': streamType, 'headerKeys': headerKeys, 'hwdec': hwDecMode, 'isLocal': isLocalFile, 'proxy': usesProxy, 'proxyReason': proxyReason, 'autoPlay': autoPlay})}',
+      'open: ${formatLogFields({'session': sessionId, 'videoId': videoId, 'sourceId': sourceId, 'engine': engineId, 'line': lineName ?? '', 'quality': qualityLabel ?? '', 'host': host, 'streamType': streamType, 'headerKeys': headerKeys, ...reqCtx, 'hwdec': hwDecMode, 'isLocal': isLocalFile, 'proxy': usesProxy, 'proxyReason': proxyReason, 'autoPlay': autoPlay})}',
     );
   }
 

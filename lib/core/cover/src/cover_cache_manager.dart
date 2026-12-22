@@ -307,7 +307,8 @@ class CoverCacheManager {
   }
 
   ({Dio dio, bool ownsDio}) _createGuardedCoverDio() {
-    if (coverDio.httpClientAdapter is! IOHttpClientAdapter) {
+    if (coverDio.httpClientAdapter is! IOHttpClientAdapter &&
+        coverDio.httpClientAdapter is! ZakoCanonicalHttpAdapter) {
       return (dio: coverDio, ownsDio: false);
     }
     final opts = coverDio.options;
@@ -321,13 +322,11 @@ class CoverCacheManager {
         maxRedirects: 0,
         validateStatus: (status) => status != null && status < 500,
       ),
-    )..httpClientAdapter = IOHttpClientAdapter(
-        createHttpClient: () => JsNetworkGuard.createPinnedHttpClient(
-          connectionTimeout: opts.connectTimeout,
-          dnsLookup: dnsLookup,
-          socketConnector: socketConnector,
-          allowLoopbackForTest: allowLoopbackForTest,
-        ),
+    )..httpClientAdapter = JsNetworkGuard.createPinnedCanonicalAdapter(
+        connectionTimeout: opts.connectTimeout,
+        dnsLookup: dnsLookup,
+        socketConnector: socketConnector,
+        allowLoopbackForTest: allowLoopbackForTest,
       );
     return (dio: guarded, ownsDio: true);
   }

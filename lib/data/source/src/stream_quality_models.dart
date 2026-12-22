@@ -164,12 +164,12 @@ Future<int?> estimateDirectHttpStreamBytes({
 
   final ownsDio = dio == null;
   final client = dio ??
-      Dio(
+      (Dio(
         BaseOptions(
           connectTimeout: const Duration(seconds: 5),
           receiveTimeout: const Duration(seconds: 6),
         ),
-      );
+      )..httpClientAdapter = ZakoCanonicalHttpAdapter());
   final effectiveHeaders = <String, String>{
     'User-Agent': kDefaultNetworkUserAgent,
     ...headers,

@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -9,6 +11,7 @@ import 'package:pointycastle/export.dart';
 import 'package:zako_viewer/core/download/src/download_security_guard.dart';
 import 'package:zako_viewer/core/download/src/hls_playlist_parser.dart';
 import 'package:zako_viewer/core/js_engine/js_engine_api.dart';
+import 'package:zako_viewer/core/network/network_api.dart';
 
 Map<String, String> _captureHeaders(HttpRequest req) {
   final result = <String, String>{};
@@ -433,6 +436,265 @@ void main() {
         partPath: nonTsOutPath,
       );
       expect(File(nonTsOutPath).readAsBytesSync(), nonTs);
+    });
+  });
+
+  group('3. RFC 9112 Canonical HTTP/1.1 wire order & protocol integrity', () {
+    Future<List<String>> readRawHttpHead(Socket socket) async {
+      final buf = <int>[];
+      await for (final chunk in socket) {
+        for (final b in chunk) {
+          buf.add(b);
+          final n = buf.length;
+          if (n >= 4 &&
+              buf[n - 4] == 13 &&
+              buf[n - 3] == 10 &&
+              buf[n - 2] == 13 &&
+              buf[n - 1] == 10) {
+            return utf8
+                .decode(buf.sublist(0, n - 4))
+                .split('\r\n');
+          }
+        }
+      }
+      return const [];
+    }
+
+    test('places Host strictly on line #1 with Title-Case headers and neutral UA', () async {
+      expect(formatHttpHostHeader(Uri.parse('https://example.com:443/a')), 'example.com');
+      expect(formatHttpHostHeader(Uri.parse('http://example.com:80/a')), 'example.com');
+      expect(formatHttpHostHeader(Uri.parse('https://example.com:8443/a')), 'example.com:8443');
+      expect(formatHttpHostHeader(Uri.parse('http://[::1]:8080/a')), '[::1]:8080');
+      expect(canonicalizeHttpHeaderName('sec-ch-ua'), 'Sec-CH-UA');
+      expect(canonicalizeHttpHeaderName('X-Custom-Token'), 'X-Custom-Token');
+      expect(
+        () => canonicalizeHttpHeaderName('Bad\r\nHeader'),
+        throwsA(isA<FormatException>()),
+      );
+
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(server.close);
+      final capturedLines = <List<String>>[];
+      server.listen((socket) async {
+        try {
+          final lines = await readRawHttpHead(socket);
+          if (lines.isEmpty) return;
+          capturedLines.add(lines);
+          socket.write('HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok');
+          await socket.flush();
+        } finally {
+          await socket.close();
+        }
+      });
+
+      final dio = Dio(BaseOptions(validateStatus: (_) => true))
+        ..httpClientAdapter = ZakoCanonicalHttpAdapter();
+      addTearDown(() => dio.close(force: true));
+
+      final resp1 = await dio.get<String>(
+        'http://127.0.0.1:${server.port}/video.ts?k=1',
+        options: Options(
+          headers: {
+            'user-agent': 'CustomBrowser/1.0',
+            'referer': 'https://origin.example.com/',
+            'origin': 'https://origin.example.com',
+            'range': 'bytes=0-1',
+            'sec-ch-ua': '"Chromium";v="120"',
+            'sec-fetch-mode': 'cors',
+            'X-Custom-Token': 'abc123',
+          },
+        ),
+      );
+      expect(resp1.statusCode, 200);
+      expect(resp1.data, 'ok');
+      final lines1 = capturedLines[0];
+      expect(lines1[0], 'GET /video.ts?k=1 HTTP/1.1');
+      expect(lines1[1], 'Host: 127.0.0.1:${server.port}');
+      expect(lines1, contains('User-Agent: CustomBrowser/1.0'));
+      expect(lines1, contains('Referer: https://origin.example.com/'));
+      expect(lines1, contains('Origin: https://origin.example.com'));
+      expect(lines1, contains('Range: bytes=0-1'));
+      expect(lines1, contains('Sec-CH-UA: "Chromium";v="120"'));
+      expect(lines1, contains('Sec-Fetch-Mode: cors'));
+      expect(lines1, contains('X-Custom-Token: abc123'));
+
+      // Default UA fallback never leaks Dart/3.x.
+      await dio.get<String>('http://127.0.0.1:${server.port}/default-ua');
+      final uaLine = capturedLines[1].firstWhere((l) => l.startsWith('User-Agent: '));
+      expect(uaLine, contains('Mozilla/5.0'));
+      expect(uaLine, isNot(contains('Dart/')));
+
+      // CRLF injection in header value is rejected before reaching wire.
+      await expectLater(
+        dio.get<String>(
+          'http://127.0.0.1:${server.port}/crlf',
+          options: Options(headers: {'X-Evil': 'a\r\nInjected: 1'}),
+        ),
+        throwsA(isA<DioException>().having((e) => e.error, 'error', isA<FormatException>())),
+      );
+      expect(capturedLines.length, 2);
+    });
+
+    test('supports chunked streaming, HEAD, 204/304, 206/416, gzip decode, keep-alive, stale retry, and cancel', () async {
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(server.close);
+      var acceptedConns = 0;
+      var staleHits = 0;
+      final gzipPayload = gzip.encode(utf8.encode('hello-gzip-world'));
+      final activeSockets = <Socket>[];
+      addTearDown(() {
+        for (final s in activeSockets) {
+          s.destroy();
+        }
+      });
+
+      server.listen((socket) {
+        activeSockets.add(socket);
+        acceptedConns++;
+        () async {
+          final buf = <int>[];
+          var closed = false;
+          Completer<void>? waiter;
+          void wake() {
+            final w = waiter;
+            if (w != null && !w.isCompleted) {
+              waiter = null;
+              w.complete();
+            }
+          }
+
+          final sub = socket.listen(
+            (chunk) {
+              buf.addAll(chunk);
+              wake();
+            },
+            onError: (_) {
+              closed = true;
+              wake();
+            },
+            onDone: () {
+              closed = true;
+              wake();
+            },
+          );
+          Future<String?> nextPath() async {
+            while (true) {
+              for (var i = 0; i + 3 < buf.length; i++) {
+                if (buf[i] == 13 && buf[i + 1] == 10 && buf[i + 2] == 13 && buf[i + 3] == 10) {
+                  final head = utf8.decode(buf.sublist(0, i));
+                  buf.removeRange(0, i + 4);
+                  return head.split('\r\n').first.split(' ')[1];
+                }
+              }
+              if (closed) return null;
+              await (waiter ??= Completer<void>()).future;
+            }
+          }
+
+          try {
+            while (true) {
+              final reqPath = await nextPath();
+              if (reqPath == null) break;
+              if (reqPath == '/chunked') {
+                socket.write(
+                  'HTTP/1.1 200 OK\r\n'
+                  'Transfer-Encoding: chunked\r\n\r\n'
+                  '5;ext=1\r\nhello\r\n'
+                  '6\r\n-world\r\n'
+                  '0\r\nX-Trailer: done\r\n\r\n',
+                );
+              } else if (reqPath == '/head') {
+                socket.write('HTTP/1.1 200 OK\r\nContent-Length: 1024\r\n\r\n');
+              } else if (reqPath == '/204') {
+                socket.write('HTTP/1.1 204 No Content\r\n\r\n');
+              } else if (reqPath == '/206') {
+                socket.write('HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-3/10\r\nContent-Length: 4\r\n\r\nabcd');
+              } else if (reqPath == '/416') {
+                socket.write('HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */10\r\nContent-Length: 0\r\n\r\n');
+              } else if (reqPath == '/gzip') {
+                socket.write('HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: ${gzipPayload.length}\r\n\r\n');
+                socket.add(gzipPayload);
+              } else if (reqPath == '/stale') {
+                staleHits++;
+                if (staleHits == 1) {
+                  socket.write('HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nfirst');
+                  await socket.flush();
+                  // Next request on this same socket will see abrupt close.
+                  await nextPath();
+                  await sub.cancel();
+                  socket.destroy();
+                  return;
+                }
+                socket.write('HTTP/1.1 200 OK\r\nContent-Length: 7\r\n\r\nretried');
+              } else if (reqPath == '/slow') {
+                socket.write('HTTP/1.1 200 OK\r\nContent-Length: 10000\r\n\r\n');
+                socket.add(List<int>.filled(10, 65));
+                await socket.flush();
+                await (waiter ??= Completer<void>()).future.timeout(
+                  const Duration(seconds: 1),
+                  onTimeout: () {},
+                );
+                return;
+              } else {
+                socket.write('HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n');
+              }
+              await socket.flush();
+            }
+          } catch (_) {
+          } finally {
+            await sub.cancel();
+            socket.destroy();
+          }
+        }();
+      });
+
+      final dio = Dio(BaseOptions(validateStatus: (_) => true))
+        ..httpClientAdapter = ZakoCanonicalHttpAdapter();
+      addTearDown(() => dio.close(force: true));
+      final base = 'http://127.0.0.1:${server.port}';
+
+      // Keep-Alive reuse: chunked + HEAD + 204 + 206 + 416 + gzip all on 1 TCP socket.
+      expect((await dio.get<String>('$base/chunked')).data, 'hello-world');
+      expect((await dio.head<void>('$base/head')).headers.value('content-length'), '1024');
+      expect((await dio.get<void>('$base/204')).statusCode, 204);
+      final r206 = await dio.get<String>('$base/206');
+      expect(r206.statusCode, 206);
+      expect(r206.data, 'abcd');
+      expect((await dio.get<void>('$base/416')).statusCode, 416);
+      final rGzip = await dio.get<String>('$base/gzip');
+      expect(rGzip.data, 'hello-gzip-world');
+      expect(rGzip.headers.value('content-encoding'), isNull);
+      expect(rGzip.headers.value('content-length'), isNull);
+      expect(acceptedConns, 1);
+
+      // Stale pooled connection EOF triggers transparent 1x retry for GET.
+      expect((await dio.get<String>('$base/stale')).data, 'first');
+      expect((await dio.get<String>('$base/stale')).data, 'retried');
+      expect(staleHits, 2);
+
+      // CancelToken mid-stream abort terminates immediately.
+      final cancelToken = CancelToken();
+      final slowResp = await dio.get<ResponseBody>(
+        '$base/slow',
+        cancelToken: cancelToken,
+        options: Options(responseType: ResponseType.stream),
+      );
+      final firstChunk = Completer<void>();
+      final slowDone = Completer<void>();
+      slowResp.data!.stream.listen(
+        (_) {
+          if (!firstChunk.isCompleted) firstChunk.complete();
+        },
+        onError: (_) {
+          if (!slowDone.isCompleted) slowDone.complete();
+        },
+        onDone: () {
+          if (!slowDone.isCompleted) slowDone.complete();
+        },
+      );
+      await firstChunk.future;
+      cancelToken.cancel('abort slow stream');
+      await slowDone.future.timeout(const Duration(seconds: 2));
     });
   });
 }

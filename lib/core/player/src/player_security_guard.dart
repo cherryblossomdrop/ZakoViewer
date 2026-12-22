@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as path;
 
 import 'package:zako_viewer/core/js_engine/js_engine_api.dart';
+import 'package:zako_viewer/core/network/network_api.dart';
 
 /// Classification of a validated playback target passed to [MediaKitPlayerKernel].
 enum PlaybackTargetKind { localFile, remoteNetwork, localProxy }
@@ -229,17 +230,16 @@ class PlayerSecurityGuard {
       maxRedirects: 0,
       validateStatus: (status) => status != null && status < 500,
     );
-    if (baseDio.httpClientAdapter is! IOHttpClientAdapter) {
+    if (baseDio.httpClientAdapter is! IOHttpClientAdapter &&
+        baseDio.httpClientAdapter is! ZakoCanonicalHttpAdapter) {
       return (dio: baseDio, ownsDio: false);
     }
     final guarded = Dio(opts)
-      ..httpClientAdapter = IOHttpClientAdapter(
-        createHttpClient: () => JsNetworkGuard.createPinnedHttpClient(
-          connectionTimeout: baseOpts.connectTimeout,
-          dnsLookup: dnsLookup,
-          socketConnector: socketConnector,
-          allowLoopbackForTest: allowLoopbackForTest,
-        ),
+      ..httpClientAdapter = JsNetworkGuard.createPinnedCanonicalAdapter(
+        connectionTimeout: baseOpts.connectTimeout,
+        dnsLookup: dnsLookup,
+        socketConnector: socketConnector,
+        allowLoopbackForTest: allowLoopbackForTest,
       );
     return (dio: guarded, ownsDio: true);
   }

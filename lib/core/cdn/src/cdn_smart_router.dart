@@ -58,7 +58,8 @@ class CdnSpeedTester {
   );
 
   ({Dio dio, bool ownsDio}) _createGuardedProbeDio() {
-    if (dio.httpClientAdapter is! IOHttpClientAdapter) {
+    if (dio.httpClientAdapter is! IOHttpClientAdapter &&
+        dio.httpClientAdapter is! ZakoCanonicalHttpAdapter) {
       return (dio: dio, ownsDio: false);
     }
     final opts = dio.options;
@@ -72,13 +73,11 @@ class CdnSpeedTester {
         maxRedirects: 0,
         validateStatus: (status) => status != null && status < 500,
       ),
-    )..httpClientAdapter = IOHttpClientAdapter(
-        createHttpClient: () => JsNetworkGuard.createPinnedHttpClient(
-          connectionTimeout: opts.connectTimeout,
-          dnsLookup: dnsLookup,
-          socketConnector: socketConnector,
-          allowLoopbackForTest: allowLoopbackForTest,
-        ),
+    )..httpClientAdapter = JsNetworkGuard.createPinnedCanonicalAdapter(
+        connectionTimeout: opts.connectTimeout,
+        dnsLookup: dnsLookup,
+        socketConnector: socketConnector,
+        allowLoopbackForTest: allowLoopbackForTest,
       );
     return (dio: guarded, ownsDio: true);
   }

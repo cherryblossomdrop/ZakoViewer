@@ -1,10 +1,7 @@
-import 'dart:io';
-
 import 'package:dio/dio.dart';
-import 'package:dio/io.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'network_proxy_config.dart';
+import 'canonical_http_adapter.dart';
 
 /// Default mobile-compatible User-Agent header shared across network clients.
 const String kDefaultNetworkUserAgent =
@@ -89,13 +86,7 @@ class NetworkClientBundle {
         validateStatus: (status) => status != null && status < 500,
       ),
     );
-    dio.httpClientAdapter = IOHttpClientAdapter(
-      createHttpClient: () {
-        final client = HttpClient()..idleTimeout = const Duration(seconds: 5);
-        NetworkProxyRuntime.configureHttpClientProxy(client);
-        return client;
-      },
-    );
+    dio.httpClientAdapter = ZakoCanonicalHttpAdapter();
     return dio;
   }
 

@@ -244,43 +244,18 @@ class JsNetworkGuard {
         : HttpClient();
     client.idleTimeout = idleTimeout;
     client.findProxy = (Uri url) {
-      final host = normalizeHost(url.host);
-      final literalIp = InternetAddress.tryParse(host);
-      final isLoopbackHost =
-          host == 'localhost' || (literalIp != null && literalIp.isLoopback);
-      final scheme = url.scheme.toLowerCase();
-      if (scheme != 'http' && scheme != 'https') {
-        throw JsSecurityViolationException(
-          '禁止访问非 HTTP(S) 协议: "$scheme"',
-          code: 'SSRF_BLOCKED',
-        );
-      }
-      if (host.isEmpty ||
-          isNonConventionalIpHost(host) ||
-          (isLocalOrInternalHostname(host) &&
-              !(allowLoopbackForTest && isLoopbackHost))) {
-        throw JsSecurityViolationException(
-          '禁止连接非公网主机: "$host"',
-          code: 'SSRF_BLOCKED',
-        );
-      }
       final directive = NetworkProxyRuntime.resolveDartFindProxy(
         url,
         effectiveProxy,
         environmentOverride: proxyEnvironmentForTest,
       );
-      if (directive.trim().toUpperCase() != 'DIRECT' &&
-          literalIp != null &&
-          isBlockedIpAddress(literalIp, allowFakeIpRange: false) &&
-          !(allowLoopbackForTest && literalIp.isLoopback)) {
-        // Enforce SSRF blocking on every request routed through a proxy, even
-        // when Dart's HttpClient reuses a keep-alive proxy socket and skips
-        // connectionFactory.
-        throw JsSecurityViolationException(
-          '禁止通过代理访问内网/保留地址 (${literalIp.address})，防 SSRF',
-          code: 'SSRF_BLOCKED',
-        );
-      }
+      final viaProxy = directive.trim().toUpperCase() != 'DIRECT';
+      _validateTargetUrl(
+        url,
+        viaProxy: viaProxy,
+        allowLoopbackForTest: allowLoopbackForTest,
+        checkLiteralIpForProxy: viaProxy,
+      );
       return directive;
     };
     if (effectiveProxy.mode == NetworkProxyMode.custom &&
@@ -301,77 +276,160 @@ class JsNetworkGuard {
     }
     // Strict system CA + SNI validation; never configure badCertificateCallback.
     client.connectionFactory = (Uri url, String? proxyHost, int? proxyPort) async {
-      final host = normalizeHost(url.host);
-      final literalIp = InternetAddress.tryParse(host);
-      final isDomainHost = literalIp == null;
-      final isLoopbackHost =
-          host == 'localhost' || (literalIp != null && literalIp.isLoopback);
-      if (host.isEmpty ||
-          isNonConventionalIpHost(host) ||
-          (isLocalOrInternalHostname(host) &&
-              !(allowLoopbackForTest && isLoopbackHost))) {
-        throw JsSecurityViolationException(
-          '禁止连接非公网主机: "$host"',
-          code: 'SSRF_BLOCKED',
-        );
-      }
-
-      // When routing through a configured/system HTTP proxy, validate the
-      // literal target IP against SSRF before dialing the proxy gateway.
       final useProxyTunnel =
           proxyHost != null && proxyHost.trim().isNotEmpty && proxyPort != null;
+      _validateTargetUrl(
+        url,
+        viaProxy: useProxyTunnel,
+        allowLoopbackForTest: allowLoopbackForTest,
+        checkLiteralIpForProxy: useProxyTunnel,
+      );
       if (useProxyTunnel) {
-        final targetScheme = url.scheme.toLowerCase();
-        if (targetScheme != 'http' && targetScheme != 'https') {
-          throw JsSecurityViolationException(
-            '禁止通过代理访问非 HTTP(S) 协议: "$targetScheme"',
-            code: 'SSRF_BLOCKED',
-          );
-        }
-        if (literalIp != null) {
-          final blockedTarget =
-              isBlockedIpAddress(literalIp, allowFakeIpRange: false) &&
-              !(allowLoopbackForTest && literalIp.isLoopback);
-          if (blockedTarget) {
-            throw JsSecurityViolationException(
-              '禁止通过代理访问内网/保留地址 (${literalIp.address})，防 SSRF',
-              code: 'SSRF_BLOCKED',
-            );
-          }
-        }
-        // Explicitly permitted proxy gateway (may be 127.0.0.1 / localhost / LAN).
-        // Dart HttpClient performs HTTP forwarding or HTTPS CONNECT + strict TLS.
         return Socket.startConnect(proxyHost.trim(), proxyPort);
       }
-
-      final List<InternetAddress> resolved = literalIp != null
-          ? [literalIp]
-          : await lookup(host);
-      if (resolved.isEmpty) {
-        throw JsSecurityViolationException(
-          '域名 "$host" 未解析到有效地址',
-          code: 'DNS_EMPTY',
-        );
-      }
-      for (final addr in resolved) {
-        // Only permit 198.18.0.0/15 when resolved via DNS for a real domain name
-        // (Clash/Mihomo & sing-box TUN Fake-IP mode); literal IPs remain blocked.
-        final blocked =
-            isBlockedIpAddress(addr, allowFakeIpRange: isDomainHost) &&
-            !(allowLoopbackForTest && addr.isLoopback);
-        if (blocked) {
-          throw JsSecurityViolationException(
-            '拦截 DNS 解析出的内网/保留地址 (${addr.address})，防 DNS Rebinding/SSRF',
-            code: 'DNS_REBINDING_BLOCKED',
-          );
-        }
-      }
-      final pinned = resolved.first;
-      final isHttps = url.scheme.toLowerCase() == 'https';
-      final port = url.hasPort ? url.port : (isHttps ? 443 : 80);
-      return connector(pinned, port, host, isHttps);
+      return _dialPinnedDirectSocket(
+        url,
+        lookup: lookup,
+        connector: connector,
+        allowLoopbackForTest: allowLoopbackForTest,
+      );
     };
     return client;
+  }
+
+  /// Builds a fail-closed RFC 9112 compliant [ZakoCanonicalHttpClient] with
+  /// strict `Host:`-first encoding, unified proxy routing, SSRF defenses, and
+  /// atomic DNS-to-socket pinning.
+  static ZakoCanonicalHttpClient createPinnedCanonicalClient({
+    Duration? connectionTimeout,
+    Duration idleTimeout = const Duration(seconds: 20),
+    JsDnsLookup? dnsLookup,
+    JsSocketConnector? socketConnector,
+    bool allowLoopbackForTest = false,
+    NetworkProxyConfig? proxyConfig,
+    NetworkProxyConfig Function()? proxyConfigResolver,
+    Map<String, String>? proxyEnvironmentForTest,
+  }) {
+    final lookup = dnsLookup ?? InternetAddress.lookup;
+    final connector = socketConnector ?? _defaultSocketConnector;
+    return ZakoCanonicalHttpClient(
+      defaultConnectTimeout: connectionTimeout,
+      idleTimeout: idleTimeout,
+      proxyConfig: proxyConfig,
+      proxyConfigResolver: proxyConfigResolver,
+      proxyEnvironmentForTest: proxyEnvironmentForTest,
+      targetValidator: (Uri url, {required bool viaProxy}) => _validateTargetUrl(
+        url,
+        viaProxy: viaProxy,
+        allowLoopbackForTest: allowLoopbackForTest,
+        checkLiteralIpForProxy: viaProxy,
+      ),
+      directDialer: (Uri url) => _dialPinnedDirectSocket(
+        url,
+        lookup: lookup,
+        connector: connector,
+        allowLoopbackForTest: allowLoopbackForTest,
+      ),
+    );
+  }
+
+  /// Builds a Dio [ZakoCanonicalHttpAdapter] backed by [createPinnedCanonicalClient].
+  static ZakoCanonicalHttpAdapter createPinnedCanonicalAdapter({
+    Duration? connectionTimeout,
+    Duration idleTimeout = const Duration(seconds: 20),
+    JsDnsLookup? dnsLookup,
+    JsSocketConnector? socketConnector,
+    bool allowLoopbackForTest = false,
+    NetworkProxyConfig? proxyConfig,
+    NetworkProxyConfig Function()? proxyConfigResolver,
+    Map<String, String>? proxyEnvironmentForTest,
+  }) => ZakoCanonicalHttpAdapter(
+    client: createPinnedCanonicalClient(
+      connectionTimeout: connectionTimeout,
+      idleTimeout: idleTimeout,
+      dnsLookup: dnsLookup,
+      socketConnector: socketConnector,
+      allowLoopbackForTest: allowLoopbackForTest,
+      proxyConfig: proxyConfig,
+      proxyConfigResolver: proxyConfigResolver,
+      proxyEnvironmentForTest: proxyEnvironmentForTest,
+    ),
+  );
+
+  static void _validateTargetUrl(
+    Uri url, {
+    required bool viaProxy,
+    required bool allowLoopbackForTest,
+    required bool checkLiteralIpForProxy,
+  }) {
+    final host = normalizeHost(url.host);
+    final literalIp = InternetAddress.tryParse(host);
+    final isLoopbackHost =
+        host == 'localhost' || (literalIp != null && literalIp.isLoopback);
+    final scheme = url.scheme.toLowerCase();
+    if (scheme != 'http' && scheme != 'https') {
+      throw JsSecurityViolationException(
+        viaProxy
+            ? '禁止通过代理访问非 HTTP(S) 协议: "$scheme"'
+            : '禁止访问非 HTTP(S) 协议: "$scheme"',
+        code: 'SSRF_BLOCKED',
+      );
+    }
+    if (host.isEmpty ||
+        isNonConventionalIpHost(host) ||
+        (isLocalOrInternalHostname(host) &&
+            !(allowLoopbackForTest && isLoopbackHost))) {
+      throw JsSecurityViolationException(
+        '禁止连接非公网主机: "$host"',
+        code: 'SSRF_BLOCKED',
+      );
+    }
+    if (checkLiteralIpForProxy &&
+        literalIp != null &&
+        isBlockedIpAddress(literalIp, allowFakeIpRange: false) &&
+        !(allowLoopbackForTest && literalIp.isLoopback)) {
+      throw JsSecurityViolationException(
+        '禁止通过代理访问内网/保留地址 (${literalIp.address})，防 SSRF',
+        code: 'SSRF_BLOCKED',
+      );
+    }
+  }
+
+  static Future<ConnectionTask<Socket>> _dialPinnedDirectSocket(
+    Uri url, {
+    required JsDnsLookup lookup,
+    required JsSocketConnector connector,
+    required bool allowLoopbackForTest,
+  }) async {
+    final host = normalizeHost(url.host);
+    final literalIp = InternetAddress.tryParse(host);
+    final isDomainHost = literalIp == null;
+    final List<InternetAddress> resolved = literalIp != null
+        ? [literalIp]
+        : await lookup(host);
+    if (resolved.isEmpty) {
+      throw JsSecurityViolationException(
+        '域名 "$host" 未解析到有效地址',
+        code: 'DNS_EMPTY',
+      );
+    }
+    for (final addr in resolved) {
+      // Only permit 198.18.0.0/15 when resolved via DNS for a real domain name
+      // (Clash/Mihomo & sing-box TUN Fake-IP mode); literal IPs remain blocked.
+      final blocked =
+          isBlockedIpAddress(addr, allowFakeIpRange: isDomainHost) &&
+          !(allowLoopbackForTest && addr.isLoopback);
+      if (blocked) {
+        throw JsSecurityViolationException(
+          '拦截 DNS 解析出的内网/保留地址 (${addr.address})，防 DNS Rebinding/SSRF',
+          code: 'DNS_REBINDING_BLOCKED',
+        );
+      }
+    }
+    final pinned = resolved.first;
+    final isHttps = url.scheme.toLowerCase() == 'https';
+    final port = url.hasPort ? url.port : (isHttps ? 443 : 80);
+    return connector(pinned, port, host, isHttps);
   }
 
   /// Sends a single guarded HTTP request with manual redirect validation and
@@ -415,7 +473,7 @@ class JsNetworkGuard {
     var currentBody = bodyBytes;
     var currentHeaders = Map<String, String>.of(sanitizedHeaders);
 
-    final client = _createPinnedHttpClient(timeout);
+    final client = _createPinnedCanonicalClient(timeout);
     try {
       for (var hop = 0; hop <= effectiveMaxRedirects; hop++) {
         _throwIfCancelled(cancelToken);
@@ -456,6 +514,10 @@ class JsNetworkGuard {
             return lower == 'authorization' || lower == 'cookie';
           });
         }
+        if (currentUri.scheme.toLowerCase() == 'https' &&
+            nextUri.scheme.toLowerCase() == 'http') {
+          currentHeaders.removeWhere((key, _) => key.toLowerCase() == 'referer');
+        }
         if (response.statusCode == 303 ||
             ((response.statusCode == 301 || response.statusCode == 302) &&
                 currentMethod == 'POST')) {
@@ -473,16 +535,17 @@ class JsNetworkGuard {
     }
   }
 
-  HttpClient _createPinnedHttpClient(Duration timeout) => createPinnedHttpClient(
-    connectionTimeout: timeout,
-    dnsLookup: _dnsLookup,
-    socketConnector: _socketConnector,
-    proxyConfig: _resolveEffectiveProxy(),
-    proxyEnvironmentForTest: proxyEnvironmentForTest,
-  );
+  ZakoCanonicalHttpClient _createPinnedCanonicalClient(Duration timeout) =>
+      createPinnedCanonicalClient(
+        connectionTimeout: timeout,
+        dnsLookup: _dnsLookup,
+        socketConnector: _socketConnector,
+        proxyConfigResolver: _resolveEffectiveProxy,
+        proxyEnvironmentForTest: proxyEnvironmentForTest,
+      );
 
   Future<JsGuardHttpResponse> _executeSingleHop({
-    required HttpClient client,
+    required ZakoCanonicalHttpClient client,
     required Uri uri,
     required String method,
     required Map<String, String> headers,
@@ -492,22 +555,12 @@ class JsNetworkGuard {
     required Duration timeout,
     required int maxResponseBytes,
   }) async {
-    final req = await client
-        .openUrl(method, uri)
-        .timeout(
-          timeout,
-          onTimeout: () => throw createNetworkTimeoutError(
-            path: uri.toString(),
-            timeout: timeout,
-            message: 'HTTP 连接超时',
-          ),
-        );
-    req.followRedirects = false;
-    req.maxRedirects = 0;
-
-    headers.forEach(req.headers.set);
+    final outgoingHeaders = <String, List<String>>{};
+    headers.forEach((key, value) {
+      outgoingHeaders[key] = <String>[value];
+    });
     if (!headers.keys.any((k) => k.toLowerCase() == 'user-agent')) {
-      req.headers.set(HttpHeaders.userAgentHeader, kDefaultNetworkUserAgent);
+      outgoingHeaders['User-Agent'] = const [kDefaultNetworkUserAgent];
     }
     if (cookieJar != null) {
       final jarCookie = cookieJar.buildCookieHeader(uri.host);
@@ -521,28 +574,46 @@ class JsNetworkGuard {
         final mergedCookie = existingCookie.trim().isEmpty
             ? jarCookie
             : _mergeCookieStrings(existingCookie, jarCookie);
-        if (existingCookieKey != null) {
-          req.headers.removeAll(existingCookieKey);
-        }
-        req.headers.set(HttpHeaders.cookieHeader, mergedCookie);
+        outgoingHeaders.removeWhere((k, _) => k.toLowerCase() == 'cookie');
+        outgoingHeaders['Cookie'] = <String>[mergedCookie];
       }
-    }
-    if (bodyBytes.isNotEmpty) {
-      req.contentLength = bodyBytes.length;
-      req.add(bodyBytes);
     }
 
     _throwIfCancelled(cancelToken);
-    final res = await req.close().timeout(
-      timeout,
-      onTimeout: () => throw createNetworkTimeoutError(
+    final ZakoCanonicalHttpResponse res;
+    try {
+      res = await client.send(
+        method: method,
+        uri: uri,
+        headers: outgoingHeaders,
+        bodyStream: bodyBytes.isEmpty
+            ? null
+            : Stream<Uint8List>.value(Uint8List.fromList(bodyBytes)),
+        contentLength: bodyBytes.isEmpty ? null : bodyBytes.length,
+        connectTimeout: timeout,
+        sendTimeout: timeout,
+        receiveTimeout: timeout,
+        cancelFuture: cancelToken?.whenCancel,
+        followRedirects: false,
+        maxRedirects: 0,
+      );
+    } on TimeoutException {
+      throw createNetworkTimeoutError(
         path: uri.toString(),
         timeout: timeout,
         message: 'HTTP 响应头超时',
-      ),
-    );
+      );
+    } on CanonicalRequestCancelledException catch (e) {
+      throw createRequestCancelledError(path: uri.toString(), reason: e.message);
+    } on CanonicalHttpControlException catch (e) {
+      throw createNetworkTimeoutError(
+        path: uri.toString(),
+        timeout: e.timeout ?? timeout,
+        message: e.message,
+      );
+    }
 
-    final setCookies = res.headers[HttpHeaders.setCookieHeader];
+    final setCookies = res.headers['set-cookie'];
     if (cookieJar != null && setCookies != null && setCookies.isNotEmpty) {
       cookieJar.storeFromHeaders(uri.host, setCookies);
     }
@@ -556,7 +627,7 @@ class JsNetworkGuard {
 
     final declaredLength = res.contentLength;
     if (declaredLength > maxResponseBytes) {
-      await res.drain<void>().catchError((_) {});
+      res.abort();
       throw JsSecurityViolationException(
         '响应体积 $declaredLength 字节超过上限 $maxResponseBytes 字节',
         code: 'RESPONSE_TOO_LARGE',
@@ -565,8 +636,8 @@ class JsNetworkGuard {
 
     final builder = BytesBuilder(copy: false);
     final completer = Completer<Uint8List>();
-    late final StreamSubscription<List<int>> sub;
-    sub = res.listen(
+    late final StreamSubscription<Uint8List> sub;
+    sub = res.stream.listen(
       (chunk) {
         if (cancelToken?.isCancelled ?? false) {
           unawaited(sub.cancel());
@@ -606,6 +677,7 @@ class JsNetworkGuard {
       timeout,
       onTimeout: () {
         unawaited(sub.cancel());
+        res.abort();
         throw createNetworkTimeoutError(
           path: uri.toString(),
           timeout: timeout,

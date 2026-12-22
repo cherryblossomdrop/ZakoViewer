@@ -5,6 +5,7 @@ import 'package:dio/io.dart';
 import 'package:path/path.dart' as path;
 
 import 'package:zako_viewer/core/js_engine/js_engine_api.dart';
+import 'package:zako_viewer/core/network/network_api.dart';
 
 /// Shared zero-trust network, playlist, header, and filesystem security guard
 /// for `core/download` (`MultiNodeDownloader`, `HlsStreamDownloader`, `DownloadChunkCheckpoint`).
@@ -86,7 +87,8 @@ class DownloadSecurityGuard {
   /// automatic redirects disabled so every hop is re-validated manually.
   ({Dio dio, bool ownsDio}) createGuardedDio(Dio baseDio) {
     final baseOpts = baseDio.options;
-    if (baseDio.httpClientAdapter is! IOHttpClientAdapter) {
+    if (baseDio.httpClientAdapter is! IOHttpClientAdapter &&
+        baseDio.httpClientAdapter is! ZakoCanonicalHttpAdapter) {
       return (dio: baseDio, ownsDio: false);
     }
     final guarded = Dio(
@@ -99,13 +101,11 @@ class DownloadSecurityGuard {
         maxRedirects: 0,
         validateStatus: baseOpts.validateStatus,
       ),
-    )..httpClientAdapter = IOHttpClientAdapter(
-        createHttpClient: () => JsNetworkGuard.createPinnedHttpClient(
-          connectionTimeout: baseOpts.connectTimeout,
-          dnsLookup: dnsLookup,
-          socketConnector: socketConnector,
-          allowLoopbackForTest: allowLoopbackForTest,
-        ),
+    )..httpClientAdapter = JsNetworkGuard.createPinnedCanonicalAdapter(
+        connectionTimeout: baseOpts.connectTimeout,
+        dnsLookup: dnsLookup,
+        socketConnector: socketConnector,
+        allowLoopbackForTest: allowLoopbackForTest,
       );
     return (dio: guarded, ownsDio: true);
   }
@@ -162,6 +162,10 @@ class DownloadSecurityGuard {
           final lower = k.toLowerCase();
           return lower == 'authorization' || lower == 'cookie';
         });
+      }
+      if (currentUri.scheme.toLowerCase() == 'https' &&
+          nextUri.scheme.toLowerCase() == 'http') {
+        currentHeaders.removeWhere((k, _) => k.toLowerCase() == 'referer');
       }
       if (status == 303 ||
           ((status == 301 || status == 302) && currentMethod == 'POST')) {

@@ -11,8 +11,11 @@ import 'package:zako_viewer/core/cdn/cdn_api.dart';
 import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/cover/cover_api.dart';
 import 'package:zako_viewer/core/download/download_api.dart';
+import 'package:zako_viewer/core/download/src/download_security_guard.dart';
+import 'package:zako_viewer/core/js_engine/js_engine_api.dart';
 import 'package:zako_viewer/core/network/network_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
+import 'package:zako_viewer/core/player/player_api.dart';
 import 'package:zako_viewer/data/local/local_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
@@ -638,6 +641,211 @@ void main() {
       expect(seenHeaders['referer'], 'https://item.example.com/');
       expect(seenHeaders['origin'], 'https://source.example.com');
       expect(seenHeaders['accept'], 'image/avif,*/*');
+    });
+  });
+
+  group('Canonical HTTP/1.1 proxy, CONNECT tunnel & strict Host-first WAF e2e', () {
+    tearDown(NetworkProxyRuntime.resetForTest);
+
+    Future<List<String>> readHeadLines(Socket socket, List<int> remainder) async {
+      final buf = <int>[];
+      await for (final chunk in socket) {
+        for (var idx = 0; idx < chunk.length; idx++) {
+          buf.add(chunk[idx]);
+          final n = buf.length;
+          if (n >= 4 && buf[n - 4] == 13 && buf[n - 3] == 10 && buf[n - 2] == 13 && buf[n - 1] == 10) {
+            if (idx + 1 < chunk.length) remainder.addAll(chunk.sublist(idx + 1));
+            return utf8.decode(buf.sublist(0, n - 4)).split('\r\n');
+          }
+        }
+      }
+      return const [];
+    }
+
+    test('proxy sends absolute-form HTTP and CONNECT tunnel with ClientHello 0x16, blocking SSRF & literal Fake-IP', () async {
+      final proxySrv = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(proxySrv.close);
+      final seenRequests = <List<String>>[];
+      var sawTlsClientHello = false;
+      proxySrv.listen((socket) async {
+        final iter = StreamIterator<Uint8List>(socket);
+        try {
+          final buf = <int>[];
+          final extra = <int>[];
+          List<String> lines = const [];
+          while (await iter.moveNext()) {
+            final chunk = iter.current;
+            var found = false;
+            for (var idx = 0; idx < chunk.length; idx++) {
+              buf.add(chunk[idx]);
+              final n = buf.length;
+              if (n >= 4 && buf[n - 4] == 13 && buf[n - 3] == 10 && buf[n - 2] == 13 && buf[n - 1] == 10) {
+                if (idx + 1 < chunk.length) extra.addAll(chunk.sublist(idx + 1));
+                lines = utf8.decode(buf.sublist(0, n - 4)).split('\r\n');
+                found = true;
+                break;
+              }
+            }
+            if (found) break;
+          }
+          if (lines.isEmpty) return;
+          seenRequests.add(lines);
+          if (lines[0].startsWith('CONNECT ')) {
+            socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+            await socket.flush();
+            if (extra.isNotEmpty) {
+              sawTlsClientHello = extra[0] == 0x16;
+            } else {
+              while (await iter.moveNext()) {
+                if (iter.current.isNotEmpty) {
+                  sawTlsClientHello = iter.current[0] == 0x16;
+                  break;
+                }
+              }
+            }
+          } else {
+            socket.write('HTTP/1.1 200 OK\r\nContent-Length: 9\r\nConnection: close\r\n\r\nproxied!');
+            socket.write('!');
+            await socket.flush();
+          }
+        } catch (_) {
+        } finally {
+          await iter.cancel();
+          socket.destroy();
+        }
+      });
+
+      final proxyCfg = NetworkProxyConfig.custom(
+        host: '127.0.0.1',
+        port: proxySrv.port,
+        username: 'u1',
+        password: 'p1',
+      );
+      final client = JsNetworkGuard.createPinnedCanonicalClient(proxyConfig: proxyCfg);
+      addTearDown(() => client.close(force: true));
+
+      final httpRes = await client.send(method: 'GET', uri: Uri.parse('http://example.com/item'));
+      final httpBody = utf8.decode(await httpRes.stream.fold<List<int>>([], (a, b) => a..addAll(b)));
+      expect(httpRes.statusCode, 200);
+      expect(httpBody, 'proxied!!');
+      expect(seenRequests[0][0], 'GET http://example.com/item HTTP/1.1');
+      expect(seenRequests[0][1], 'Host: example.com');
+      expect(seenRequests[0].any((l) => l.startsWith('Proxy-Authorization: Basic ')), isTrue);
+
+      await expectLater(
+        client.send(method: 'GET', uri: Uri.parse('https://example.com/secure'), connectTimeout: const Duration(seconds: 2)),
+        throwsA(anything),
+      );
+      expect(seenRequests[1][0], 'CONNECT example.com:443 HTTP/1.1');
+      expect(seenRequests[1][1], 'Host: example.com:443');
+      expect(seenRequests[1].any((l) => l.startsWith('Proxy-Authorization: Basic ')), isTrue);
+      expect(sawTlsClientHello, isTrue);
+
+      for (final blocked in ['http://10.0.0.1/a', 'http://192.168.1.1/a', 'http://169.254.169.254/latest']) {
+        await expectLater(
+          client.send(method: 'GET', uri: Uri.parse(blocked)),
+          throwsA(isA<JsSecurityViolationException>().having((e) => e.code, 'code', 'SSRF_BLOCKED')),
+        );
+      }
+
+      final directClient = JsNetworkGuard.createPinnedCanonicalClient(proxyConfig: const NetworkProxyConfig.direct());
+      addTearDown(() => directClient.close(force: true));
+      await expectLater(
+        directClient.send(method: 'GET', uri: Uri.parse('http://198.18.1.54/fake')),
+        throwsA(isA<JsSecurityViolationException>().having((e) => e.code, 'code', 'DNS_REBINDING_BLOCKED')),
+      );
+    });
+
+    test('strict Host-first WAF server returns 200 for proxy, CDN router, cover cache, download guard, and JS guard', () async {
+      final jpegBytes = Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE0, ...List<int>.filled(64, 7)]);
+      final payloadBytes = Uint8List.fromList(List<int>.filled(20 * 1024, 0x5A));
+      final wafSrv = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(wafSrv.close);
+
+      wafSrv.listen((socket) async {
+        try {
+          final lines = await readHeadLines(socket, <int>[]);
+          if (lines.isEmpty) return;
+          final reqPath = lines[0].split(' ')[1];
+          final hostFirst = lines.length >= 2 && lines[1].startsWith('Host: ');
+          final validUa = lines.any((l) => l.startsWith('User-Agent: ') && !l.contains('Dart/'));
+          if (!hostFirst || !validUa || reqPath == '/force-403') {
+            socket.write('HTTP/1.1 403 Forbidden\r\nContent-Length: 11\r\nConnection: close\r\n\r\nwaf-blocked');
+            await socket.flush();
+            return;
+          }
+          if (reqPath == '/cover.jpg') {
+            socket.write('HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: ${jpegBytes.length}\r\nConnection: close\r\n\r\n');
+            socket.add(jpegBytes);
+          } else if (reqPath == '/stream.mp4' || reqPath == '/probe.bin') {
+            socket.write('HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Length: ${payloadBytes.length}\r\nConnection: close\r\n\r\n');
+            socket.add(payloadBytes);
+          } else {
+            socket.write('HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 9\r\nConnection: close\r\n\r\n{"ok":1}\n');
+          }
+          await socket.flush();
+        } catch (_) {
+        } finally {
+          socket.destroy();
+        }
+      });
+
+      final base = 'http://127.0.0.1:${wafSrv.port}';
+      final bundle = NetworkClientBundle();
+      addTearDown(bundle.close);
+
+      // 1) LocalStreamProxy: 200 OK on strict WAF + structured log on upstream 403.
+      final logs = <String>[];
+      final proxy = LocalStreamProxy(
+        dio: bundle.downloadDio,
+        allowLoopbackForTest: true,
+        onDiagnostic: (level, tag, msg) => logs.add('$level:$tag:$msg'),
+      );
+      addTearDown(proxy.dispose);
+      final proxyUri = await proxy.registerSession(videoId: 'waf_ok', cdnUrls: ['$base/stream.mp4']);
+      final client = HttpClient();
+      addTearDown(client.close);
+      final pResp = await (await client.getUrl(proxyUri)).close();
+      expect(pResp.statusCode, 200);
+      await pResp.drain<void>();
+
+      final p403Uri = await proxy.registerSession(videoId: 'waf_403', cdnUrls: ['$base/force-403']);
+      final p403Resp = await (await client.getUrl(p403Uri)).close();
+      expect(p403Resp.statusCode, 403);
+      await p403Resp.drain<void>();
+      expect(logs.any((l) => l.contains('status=403') && l.contains('host=127.0.0.1')), isTrue);
+
+      // 2) CdnSpeedTester (CdnSmartRouter)
+      final tester = CdnSpeedTester(dio: bundle.speedTestDio, allowLoopbackForTest: true);
+      final node = await tester.testSingleNode(0, '$base/probe.bin');
+      expect(node.testSuccess, isTrue);
+
+      // 3) CoverCacheManager
+      final tmpDir = await Directory.systemTemp.createTemp('zako_waf_cover_');
+      addTearDown(() async { if (await tmpDir.exists()) await tmpDir.delete(recursive: true); });
+      final coverMgr = CoverCacheManager(cacheDir: tmpDir.path, coverDio: bundle.coverDio, allowLoopbackForTest: true);
+      expect(await coverMgr.ensureCoverPersisted('waf_cover', '$base/cover.jpg'), isNotNull);
+
+      // 4) DownloadSecurityGuard
+      const dlGuard = DownloadSecurityGuard(allowLoopbackForTest: true);
+      final dlWrapped = dlGuard.createGuardedDio(bundle.downloadDio);
+      if (dlWrapped.ownsDio) addTearDown(() => dlWrapped.dio.close(force: true));
+      final dlResp = await dlGuard.sendGuarded<String>(
+        dio: dlWrapped.dio, method: 'GET', url: '$base/api.json', responseType: ResponseType.plain,
+      );
+      expect(dlResp.response.statusCode, 200);
+
+      // 5) JsNetworkGuard.send
+      final jsGuard = JsNetworkGuard(
+        dnsLookup: (_) async => [InternetAddress('93.184.216.34')],
+        socketConnector: (_, _, _, _) => Socket.startConnect(InternetAddress.loopbackIPv4, wafSrv.port),
+      );
+      final jsResp = await jsGuard.send(
+        JsGuardHttpRequest(url: 'http://waf.example.com:${wafSrv.port}/api.json'),
+        allowedDomains: const {'waf.example.com'},
+      );
+      expect(jsResp.statusCode, 200);
+      expect(jsResp.bodyText, contains('"ok":1'));
     });
   });
 }

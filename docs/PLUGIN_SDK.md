@@ -1,8 +1,8 @@
 # ZakoViewer v3.1.0 JS 插件 SDK 契约手册
 
 - **契约版本**：`v3.1.0-sdk.2`
-- **适用宿主版本**：`ZakoViewer v3.1.0+102`
-- **最后更新日期**：`2026-12-21`
+- **适用宿主版本**：`ZakoViewer v3.1.2+103`（向下兼容 `v3.1.0+`）
+- **最后更新日期**：`2026-12-22`
 
 > 本手册是 ZakoViewer 插件契约的唯一权威文档（SSOT），全部数字与字段名取自宿主源码：
 > `lib/core/js_engine/src/{js_plugin_manifest, js_static_auditor, js_bootstrap_lockdown, js_host_bridge, js_host_codec, js_host_crypto, js_host_hls, js_network_guard, js_output_sanitizer, js_quota_pool, js_sandbox_runtime, quickjs_isolate_executor}.dart`

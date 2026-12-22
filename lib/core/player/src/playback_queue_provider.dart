@@ -118,8 +118,29 @@ final playbackQueueProvider =
 final playbackNeighborsProvider = Provider.family<
     ({PlaybackQueueItem? previous, PlaybackQueueItem? next}),
     String>((ref, currentVideoId) {
-  final queue = ref.watch(playbackQueueProvider);
   final completed = ref.watch(completedDownloadsProvider);
+  final currentVideo = ref.watch(videosByIdProvider)[currentVideoId];
+  final playlist = currentVideo?.playlist;
+  if (playlist != null && playlist.hasMultiple) {
+    final prevEntry = playlist.previousEntryFor(currentVideoId);
+    final nextEntry = playlist.nextEntryFor(currentVideoId);
+    return (
+      previous: prevEntry == null
+          ? null
+          : PlaybackQueueItem(
+              videoId: prevEntry.id,
+              localPath: completed[prevEntry.id]?.savePath ?? '',
+            ),
+      next: nextEntry == null
+          ? null
+          : PlaybackQueueItem(
+              videoId: nextEntry.id,
+              localPath: completed[nextEntry.id]?.savePath ?? '',
+            ),
+    );
+  }
+
+  final queue = ref.watch(playbackQueueProvider);
   final items = queue.items;
   final idx = items.indexWhere((item) => item.videoId == currentVideoId);
 

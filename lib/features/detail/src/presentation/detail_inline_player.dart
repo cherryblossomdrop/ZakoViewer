@@ -151,6 +151,7 @@ class DetailInlinePlayerSection extends ConsumerWidget {
           availableQualities: session.availableQualities,
           selectedQualityId: session.selectedQualityId,
           bufferingSpeedBytesPerSec: session.bufferingSpeedBytesPerSec,
+          playbackCompletedSeq: session.playbackCompletedSeq,
         ),
         callbacks: ZakoPlayerStageCallbacks(
           onTap: notifier.toggleOverlay,
@@ -175,6 +176,18 @@ class DetailInlinePlayerSection extends ConsumerWidget {
           onCommitScrub: notifier.commitScrub,
           onSelectSpeed: notifier.setSpeed,
           onSelectQuality: notifier.selectQuality,
+          onSelectPlaylistEntry: (entry) {
+            if (entry.id == sid || entry.id == video.id) return;
+            final completed = ref.read(completedDownloadsProvider);
+            _switchToNeighbor(
+              context,
+              ref,
+              PlaybackQueueItem(
+                videoId: entry.id,
+                localPath: completed[entry.id]?.savePath ?? '',
+              ),
+            );
+          },
           onToggleFullscreen: () => _openFullscreenPlayer(context, ref),
           onMoreAction: (action) =>
               _handleMoreAction(context, ref, session, action),

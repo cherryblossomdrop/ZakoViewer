@@ -424,6 +424,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
             availableQualities: session.availableQualities,
             selectedQualityId: session.selectedQualityId,
             bufferingSpeedBytesPerSec: session.bufferingSpeedBytesPerSec,
+            playbackCompletedSeq: session.playbackCompletedSeq,
           ),
           callbacks: ZakoPlayerStageCallbacks(
             onTap: notifier.toggleControls,
@@ -448,6 +449,17 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
             onCommitScrub: notifier.commitScrub,
             onSelectSpeed: notifier.setPlaybackSpeed,
             onSelectQuality: notifier.selectQuality,
+            onSelectPlaylistEntry: (entry) {
+              if (entry.id == _activeVideoId) return;
+              final completed = ref.read(completedDownloadsProvider);
+              _switchToNeighbor(
+                PlaybackQueueItem(
+                  videoId: entry.id,
+                  localPath: completed[entry.id]?.savePath ?? '',
+                ),
+                session,
+              );
+            },
             onToggleFullscreen: _exitPlayer,
             onMoreAction: (action) =>
                 _handleMoreMenu(notifier, session, action, video),

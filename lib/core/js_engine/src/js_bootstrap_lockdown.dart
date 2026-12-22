@@ -178,7 +178,9 @@ String buildJsBootstrapLockdownScript({
       supportsDetailGallery: true,
       supportsCoverHeaders: true,
       supportsContentRating: true,
-      supportsVideoRatingMetrics: true
+      supportsVideoRatingMetrics: true,
+      supportsPlaylist: true,
+      supportsPaginatedComments: true
     }),
     http: _freeze({
       request: function (opts) {

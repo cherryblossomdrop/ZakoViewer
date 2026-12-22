@@ -127,6 +127,18 @@ class PlaybackSettingsPage extends ConsumerWidget {
       title: '播放设置',
       children: [
         SettingsGroupColumn(
+          title: '连播与续播',
+          children: [
+            SettingsSwitchTile(
+              title: '自动连播下一集',
+              subtitle: '选集或合集自然播放完成后自动切换至下一集',
+              value: settings.autoPlayNextEpisode,
+              borderRadius: segmentedSettingsRadius(tokens, 0, 1),
+              onChanged: notifier.setAutoPlayNextEpisode,
+            ),
+          ],
+        ),
+        SettingsGroupColumn(
             title: '手势与倍速',
             children: [
               SettingsOptionSelectorTile<double>(

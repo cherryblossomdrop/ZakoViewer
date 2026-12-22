@@ -693,6 +693,14 @@ class VideoDetailNotifier extends Notifier<VideoDetailSessionState>
     }
     recordSessionProgress(resolved.clampedSeconds);
   }
+
+  @override
+  void onPlaybackCompleted() {
+    if (_isDisposed || !ref.mounted) return;
+    if (state.playbackError != null || state.isVipLocked) return;
+    if (state.hasKernel && !state.isPrepared) return;
+    state = state.copyWith(playbackCompletedSeq: state.playbackCompletedSeq + 1);
+  }
 }
 
 final videoDetailSessionProvider = NotifierProvider.autoDispose

@@ -5,6 +5,7 @@ import 'package:zako_viewer/data/models/models_api.dart';
 import '../source_filter_catalog.dart';
 import '../stream_quality_models.dart';
 import '../video_data_source.dart';
+import 'js_payload_valve_extra.dart';
 
 /// Zero-trust egress payload sanitizer and hard quota valve sitting between
 /// sandboxed JS return payloads and all Dart models / players / downloaders.
@@ -224,7 +225,24 @@ class JsPayloadValve {
     final videoLines = _sanitizeRawLineUrls(map['videoLines'], sourceId: sourceId);
     final mp4Lines = _sanitizeRawLineUrls(map['mp4Lines'], sourceId: sourceId);
     final namedLines = _sanitizeNamedLines(map['namedLines'], sourceId: sourceId);
-    final comments = _sanitizeComments(map['comments']);
+    final comments = sanitizeRichComments(
+      map['comments'],
+      sourceId: sourceId,
+      sanitizeUrlOrNull: sanitizeUrlOrNull,
+    );
+    final commentsCount = sanitizeBoundedNonNegativeInt(
+      map['commentsCount'],
+      max: kMaxLikesCount,
+    );
+    final playlist = allowNested
+        ? sanitizeVideoPlaylist(
+            map['playlist'],
+            sourceId: sourceId,
+            currentVideoId: id,
+            sanitizeUrlOrNull: sanitizeUrlOrNull,
+            safeIdOrNull: _safeIdOrNull,
+          )
+        : null;
     final related = allowNested
         ? sanitizeVideoList(
             map['relatedVideos'],
@@ -299,6 +317,8 @@ class JsPayloadValve {
       isNsfw: itemIsNsfw,
       likesCount: likesCount,
       likeRatio: likeRatio,
+      playlist: playlist,
+      commentsCount: commentsCount,
     );
   }
 
@@ -670,24 +690,16 @@ class JsPayloadValve {
     return List<VideoStreamLine>.unmodifiable(out);
   }
 
-  List<CommentItem> _sanitizeComments(Object? raw) {
-    if (raw is! List) return const [];
-    final out = <CommentItem>[];
-    for (final entry in raw) {
-      if (out.length >= kMaxComments) break;
-      if (entry is! Map) continue;
-      final map = Map<String, Object?>.from(entry);
-      final content = _cleanText(map['content'], maxLength: kMaxCommentChars);
-      if (content.isEmpty) continue;
-      out.add(
-        CommentItem(
-          author: _cleanText(map['author'], maxLength: 64),
-          date: _cleanText(map['date'], maxLength: 32),
-          content: content,
-        ),
-      );
-    }
-    return List<CommentItem>.unmodifiable(out);
+  /// Sanitizes a paginated comments payload returned by `getVideoComments`.
+  VideoCommentsPage sanitizeCommentsPage(
+    Object? raw, {
+    required String sourceId,
+  }) {
+    return sanitizeVideoCommentsPage(
+      raw,
+      sourceId: sourceId,
+      sanitizeUrlOrNull: sanitizeUrlOrNull,
+    );
   }
 
   int _asInt(Object? raw, {int fallback = 0}) {

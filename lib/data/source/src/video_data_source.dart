@@ -100,6 +100,9 @@ abstract class VideoDataSource {
   /// Whether this data source can expose multi-quality variants on supported lines.
   bool get supportsQualitySelection => false;
 
+  /// Whether this data source exports on-demand paginated `getVideoComments`.
+  bool get supportsPaginatedComments => false;
+
   /// Optional shared [Dio] client used for lightweight stream byte estimation.
   Dio? get probeDio => null;
 
@@ -178,6 +181,14 @@ abstract class VideoDataSource {
   }
 
   Future<VideoItem?> getVideoDetail(String id, {CancelToken? cancelToken});
+
+  /// Fetches on-demand paginated rich comments for [videoId].
+  Future<VideoCommentsPage> getVideoComments(
+    String videoId, {
+    int page = 1,
+    String? cursor,
+    CancelToken? cancelToken,
+  }) async => const VideoCommentsPage();
 
   Future<VideoPageResult> searchVideos(
     String keyword, {
@@ -271,6 +282,7 @@ final dataSourceRegistryProvider = Provider<DataSourceRegistry>((ref) {
         probeDio: probeDio,
         onLog: onLog,
         supportsQualitySelection: true,
+        supportsPaginatedComments: record.supportsPaginatedComments,
         onCoverHeadersUpdated: (sourceId, headers) {
           ref
               .read(sourceCoverHeadersProvider.notifier)

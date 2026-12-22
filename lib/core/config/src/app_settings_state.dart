@@ -41,6 +41,7 @@ class AppSettingsState {
     this.longPressSpeed = 2.0,
     this.doubleTapPause = true,
     this.swipeBrightnessVolume = true,
+    this.autoPlayNextEpisode = true,
     this.externalPlayerName = '系统默认',
     this.externalPluginsUnlocked = false,
     this.autoCdnRoute = true,
@@ -75,6 +76,7 @@ class AppSettingsState {
   final double longPressSpeed;
   final bool doubleTapPause;
   final bool swipeBrightnessVolume;
+  final bool autoPlayNextEpisode;
   final String externalPlayerName;
   final bool externalPluginsUnlocked;
   final bool autoCdnRoute;
@@ -123,6 +125,7 @@ class AppSettingsState {
     double? longPressSpeed,
     bool? doubleTapPause,
     bool? swipeBrightnessVolume,
+    bool? autoPlayNextEpisode,
     String? externalPlayerName,
     bool? externalPluginsUnlocked,
     bool? autoCdnRoute,
@@ -162,6 +165,7 @@ class AppSettingsState {
       doubleTapPause: doubleTapPause ?? this.doubleTapPause,
       swipeBrightnessVolume:
           swipeBrightnessVolume ?? this.swipeBrightnessVolume,
+      autoPlayNextEpisode: autoPlayNextEpisode ?? this.autoPlayNextEpisode,
       externalPlayerName: externalPlayerName ?? this.externalPlayerName,
       externalPluginsUnlocked:
           externalPluginsUnlocked ?? this.externalPluginsUnlocked,
@@ -361,6 +365,9 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
 
   void setSwipeBrightnessVolume(bool value) =>
       _commit(state.copyWith(swipeBrightnessVolume: value));
+
+  void setAutoPlayNextEpisode(bool value) =>
+      _commit(state.copyWith(autoPlayNextEpisode: value));
 
   void setExternalPlayerName(String value) =>
       _commit(state.copyWith(externalPlayerName: value));

@@ -33,18 +33,126 @@ enum HomeSortDirection {
   final String label;
 }
 
-/// Comment attached to a [VideoItem].
+/// Comment attached to a [VideoItem] or returned by paginated `getVideoComments`.
 @immutable
 class CommentItem {
   const CommentItem({
     required this.author,
     required this.date,
     required this.content,
+    this.likesCount,
+    this.replyCount,
+    this.replies = const [],
+    this.isSpoiler = false,
+    this.avatarUrl,
   });
 
   final String author;
   final String date;
   final String content;
+  final int? likesCount;
+  final int? replyCount;
+  final List<CommentItem> replies;
+  final bool isSpoiler;
+  final String? avatarUrl;
+}
+
+/// Paginated comment slice returned by optional plugin export `getVideoComments`.
+@immutable
+class VideoCommentsPage {
+  const VideoCommentsPage({
+    this.items = const [],
+    this.totalCount,
+    this.nextCursor,
+    this.hasMore = false,
+  });
+
+  final List<CommentItem> items;
+  final int? totalCount;
+  final String? nextCursor;
+  final bool hasMore;
+}
+
+/// Single ordered episode or chapter entry inside a [VideoPlaylist].
+@immutable
+class VideoPlaylistEntry {
+  const VideoPlaylistEntry({
+    required this.id,
+    required this.title,
+    this.label = '',
+    this.coverUrl = '',
+    this.duration = '',
+    this.isCurrent = false,
+  });
+
+  final String id;
+  final String title;
+  final String label;
+  final String coverUrl;
+  final String duration;
+  final bool isCurrent;
+
+  /// Preferred short label for episode chips, falling back to [title].
+  String get displayLabel => label.trim().isNotEmpty ? label.trim() : title;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is VideoPlaylistEntry &&
+          other.id == id &&
+          other.title == title &&
+          other.label == label &&
+          other.coverUrl == coverUrl &&
+          other.duration == duration &&
+          other.isCurrent == isCurrent);
+
+  @override
+  int get hashCode =>
+      Object.hash(id, title, label, coverUrl, duration, isCurrent);
+}
+
+/// Ordered playlist / episode collection attached to a [VideoItem].
+@immutable
+class VideoPlaylist {
+  const VideoPlaylist({
+    this.title = '',
+    this.currentIndex,
+    this.items = const [],
+  });
+
+  final String title;
+  final int? currentIndex;
+  final List<VideoPlaylistEntry> items;
+
+  bool get hasMultiple => items.length > 1;
+
+  /// Resolves the active 0-based index for [currentVideoId], or `-1` if absent.
+  int resolveCurrentIndex(String currentVideoId) {
+    final idx = currentIndex;
+    if (idx != null && idx >= 0 && idx < items.length) return idx;
+    final flagged = items.indexWhere((e) => e.isCurrent);
+    if (flagged >= 0) return flagged;
+    final normalized = currentVideoId.trim();
+    if (normalized.isNotEmpty) {
+      final matched = items.indexWhere((e) => e.id == normalized);
+      if (matched >= 0) return matched;
+    }
+    return -1;
+  }
+
+  /// Returns the next entry after [currentVideoId], or `null` at end of list.
+  VideoPlaylistEntry? nextEntryFor(String currentVideoId) {
+    final idx = resolveCurrentIndex(currentVideoId);
+    if (idx < 0 || idx + 1 >= items.length) return null;
+    return items[idx + 1];
+  }
+
+  /// Returns the previous entry before [currentVideoId], or `null` at start.
+  VideoPlaylistEntry? previousEntryFor(String currentVideoId) {
+    final idx = resolveCurrentIndex(currentVideoId);
+    if (idx <= 0 || idx >= items.length) return null;
+    return items[idx - 1];
+  }
 }
 
 /// Named stream endpoint (direct media URL or embed/redirect page) for a [VideoItem].
@@ -182,6 +290,8 @@ class VideoItem {
     this.isNsfw = false,
     this.likesCount,
     this.likeRatio,
+    this.playlist,
+    this.commentsCount,
   });
 
   final String id;
@@ -218,6 +328,8 @@ class VideoItem {
   final bool isNsfw;
   final int? likesCount;
   final double? likeRatio;
+  final VideoPlaylist? playlist;
+  final int? commentsCount;
 
   VideoItem copyWith({
     String? id,
@@ -254,6 +366,8 @@ class VideoItem {
     bool? isNsfw,
     int? likesCount,
     double? likeRatio,
+    VideoPlaylist? playlist,
+    int? commentsCount,
   }) {
     return VideoItem(
       id: id ?? this.id,
@@ -290,6 +404,8 @@ class VideoItem {
       isNsfw: isNsfw ?? this.isNsfw,
       likesCount: likesCount ?? this.likesCount,
       likeRatio: likeRatio ?? this.likeRatio,
+      playlist: playlist ?? this.playlist,
+      commentsCount: commentsCount ?? this.commentsCount,
     );
   }
 

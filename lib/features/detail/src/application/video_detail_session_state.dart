@@ -318,6 +318,7 @@ class VideoDetailSessionState implements PlayerSessionControlView {
     this.selectedQualityId,
     this.bufferingSpeedBytesPerSec,
     this.resolvedEstimatedBytes,
+    this.playbackCompletedSeq = 0,
   });
 
   final String videoId;
@@ -367,6 +368,7 @@ class VideoDetailSessionState implements PlayerSessionControlView {
   final String? selectedQualityId;
   final int? bufferingSpeedBytesPerSec;
   final int? resolvedEstimatedBytes;
+  final int playbackCompletedSeq;
 
   StreamQualityOption? get activeQuality {
     if (availableQualities.isEmpty) return null;
@@ -455,6 +457,7 @@ class VideoDetailSessionState implements PlayerSessionControlView {
     bool clearBufferingSpeed = false,
     int? resolvedEstimatedBytes,
     bool clearResolvedEstimatedBytes = false,
+    int? playbackCompletedSeq,
   }) {
     return VideoDetailSessionState(
       videoId: videoId,
@@ -501,6 +504,7 @@ class VideoDetailSessionState implements PlayerSessionControlView {
       resolvedEstimatedBytes: clearResolvedEstimatedBytes
           ? null
           : (resolvedEstimatedBytes ?? this.resolvedEstimatedBytes),
+      playbackCompletedSeq: playbackCompletedSeq ?? this.playbackCompletedSeq,
     );
   }
 }

@@ -148,6 +148,7 @@ class JsVideoDataSource extends VideoDataSource {
     this.probeDio,
     JsPluginLogCallback? onLog,
     this.supportsQualitySelection = false,
+    this.supportsPaginatedComments = false,
     Map<String, String> defaultStreamHeaders = const {},
     Map<String, String> defaultCoverHeaders = const {},
     this.onCoverHeadersUpdated,
@@ -217,6 +218,9 @@ class JsVideoDataSource extends VideoDataSource {
 
   @override
   final bool supportsQualitySelection;
+
+  @override
+  final bool supportsPaginatedComments;
 
   @override
   StreamLineResolver? get streamResolver => _streamResolver;
@@ -446,6 +450,29 @@ class JsVideoDataSource extends VideoDataSource {
       sourceId: this.id,
       sourceIsNsfw: isNsfw,
     );
+  }
+
+  @override
+  Future<VideoCommentsPage> getVideoComments(
+    String videoId, {
+    int page = 1,
+    String? cursor,
+    CancelToken? cancelToken,
+  }) async {
+    await ensureLoaded();
+    final trimmedCursor = cursor?.trim();
+    final query = <String, Object?>{
+      'videoId': videoId,
+      'page': page < 1 ? 1 : page,
+      if (trimmedCursor != null && trimmedCursor.isNotEmpty)
+        'cursor': trimmedCursor,
+    };
+    final raw = await _invokeOrThrowDataSource(
+      'getVideoComments',
+      args: [query],
+      cancelToken: cancelToken,
+    );
+    return _valve.sanitizeCommentsPage(raw, sourceId: id);
   }
 
   @override

@@ -13,6 +13,7 @@ import 'player_controls_and_hud.dart';
 import 'player_dialogs.dart';
 import 'player_gesture_hud.dart';
 import 'player_more_menu.dart';
+import 'player_playlist_sheet.dart';
 import 'player_viewport.dart';
 
 /// Immutable presentation snapshot consumed by [ZakoPlayerStage].
@@ -47,6 +48,7 @@ class ZakoPlayerStageData {
     this.availableQualities = const [],
     this.selectedQualityId,
     this.bufferingSpeedBytesPerSec,
+    this.playbackCompletedSeq = 0,
   });
 
   final String videoId;
@@ -77,6 +79,7 @@ class ZakoPlayerStageData {
   final List<StreamQualityOption> availableQualities;
   final String? selectedQualityId;
   final int? bufferingSpeedBytesPerSec;
+  final int playbackCompletedSeq;
 }
 
 /// Callback bundle wiring gestures, bars, and overlay controls to [ZakoPlayerStage].
@@ -114,6 +117,7 @@ class ZakoPlayerStageCallbacks {
     this.onEscapePressed,
     this.onMouseDoubleClick,
     this.onSelectQuality,
+    this.onSelectPlaylistEntry,
   });
 
   final VoidCallback onTap;
@@ -147,6 +151,7 @@ class ZakoPlayerStageCallbacks {
   final VoidCallback? onEscapePressed;
   final VoidCallback? onMouseDoubleClick;
   final ValueChanged<String>? onSelectQuality;
+  final ValueChanged<VideoPlaylistEntry>? onSelectPlaylistEntry;
 }
 
 /// Unified video playback stage shared by inline detail & fullscreen players.
@@ -203,6 +208,27 @@ class ZakoPlayerStage extends ConsumerWidget {
     callbacks.onScheduleAutoHide();
   }
 
+  Future<void> _openPlaylistSheet(
+    BuildContext context,
+    VideoPlaylist playlist,
+  ) async {
+    if (!playlist.hasMultiple || callbacks.onSelectPlaylistEntry == null) {
+      return;
+    }
+    callbacks.onCancelAutoHide();
+    final chosen = await showPlayerPlaylistSheet(
+      context: context,
+      playlist: playlist,
+      currentVideoId: data.videoId,
+    );
+    if (!context.mounted) return;
+    if (chosen != null) {
+      callbacks.onSelectPlaylistEntry!(chosen);
+    } else {
+      callbacks.onScheduleAutoHide();
+    }
+  }
+
   double _resolveViewportAspectRatio(BoxConstraints constraints) =>
       switch (data.aspectIndex) {
         0 => data.videoAspectRatio,
@@ -237,6 +263,10 @@ class ZakoPlayerStage extends ConsumerWidget {
     final isCdnTesting = ref.watch(cdnProbeProvider.select((p) => p.isTesting));
 
     final activeNode = data.activeNodeLabel ?? preferredCdnNode;
+    final playlist = data.video?.playlist;
+    final hasPlaylist = playlist != null &&
+        playlist.hasMultiple &&
+        callbacks.onSelectPlaylistEntry != null;
     final hasMultiQuality = !data.isLocalPlayback &&
         data.availableQualities.length > 1 &&
         callbacks.onSelectQuality != null;
@@ -404,6 +434,9 @@ class ZakoPlayerStage extends ConsumerWidget {
                           onOpenQualityDialog: hasMultiQuality
                               ? () => _openQualityDialog(context)
                               : null,
+                          onOpenPlaylist: hasPlaylist
+                              ? () => _openPlaylistSheet(context, playlist)
+                              : null,
                           isFullscreen: isFullscreen,
                           useSafeArea: effectiveUseSafeArea,
                           onTogglePlayPause: callbacks.onTogglePlayPause,
@@ -423,6 +456,14 @@ class ZakoPlayerStage extends ConsumerWidget {
                         ),
                       ),
                     ),
+                  ),
+                if (hasPlaylist && !showStatusOverlay)
+                  PlayerAutoNextBanner(
+                    videoId: data.videoId,
+                    completedSeq: data.playbackCompletedSeq,
+                    isPlaying: data.isPlaying,
+                    nextEntry: playlist.nextEntryFor(data.videoId),
+                    onTriggerNext: callbacks.onSelectPlaylistEntry!,
                   ),
                 ?extraOverlay,
               ],

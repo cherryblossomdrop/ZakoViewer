@@ -86,6 +86,44 @@ class QualityBadge extends StatelessWidget {
   }
 }
 
+/// Translucent borderless pill opening the episode playlist drawer.
+class PlaylistBadge extends StatelessWidget {
+  const PlaylistBadge({
+    super.key,
+    required this.onTap,
+    this.label = '选集',
+  });
+
+  final VoidCallback onTap;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
+    final theme = Theme.of(context);
+
+    return ZakoCard(
+      borderRadius: BorderRadius.circular(tokens.pillRadius),
+      backgroundColor: tokens.badgeBgColor.withValues(alpha: 0.56),
+      borderColor: tokens.transparent,
+      borderWidth: 0,
+      shadows: const [],
+      padding: EdgeInsets.symmetric(
+        horizontal: tokens.sm,
+        vertical: tokens.xs,
+      ),
+      onTap: onTap,
+      child: Text(
+        label,
+        style: theme.textTheme.labelMedium?.copyWith(
+          color: tokens.badgeFgColor,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+}
+
 /// Left-center circular screen lock/unlock button shared by inline & fullscreen players.
 class PlayerLockOverlayButton extends StatelessWidget {
   const PlayerLockOverlayButton({
@@ -331,6 +369,7 @@ class PlayerBottomControls extends StatelessWidget {
     required this.onToggleFullscreen,
     this.qualityLabel,
     this.onOpenQualityDialog,
+    this.onOpenPlaylist,
     this.onSkipPrevious,
     this.onSkipNext,
     this.onRotateOrientation,
@@ -351,6 +390,7 @@ class PlayerBottomControls extends StatelessWidget {
   final VoidCallback onToggleFullscreen;
   final String? qualityLabel;
   final VoidCallback? onOpenQualityDialog;
+  final VoidCallback? onOpenPlaylist;
   final VoidCallback? onSkipPrevious;
   final VoidCallback? onSkipNext;
   final VoidCallback? onRotateOrientation;
@@ -430,6 +470,10 @@ class PlayerBottomControls extends StatelessWidget {
                     ),
                   ),
                   SizedBox(width: gap),
+                  if (onOpenPlaylist != null) ...[
+                    PlaylistBadge(onTap: onOpenPlaylist!),
+                    SizedBox(width: gap),
+                  ],
                   if (qualityLabel != null && onOpenQualityDialog != null) ...[
                     QualityBadge(
                       label: qualityLabel!,

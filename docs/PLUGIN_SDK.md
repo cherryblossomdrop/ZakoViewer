@@ -100,6 +100,8 @@
 > const hasCoverHeaders = caps.supportsCoverHeaders === true;
 > const hasContentRating = caps.supportsContentRating === true;
 > const hasVideoRatingMetrics = caps.supportsVideoRatingMetrics === true;
+> const hasPlaylist = caps.supportsPlaylist === true;
+> const hasPaginatedComments = caps.supportsPaginatedComments === true;
 > const hasCodec = typeof host.codec === "object" && host.codec !== null;
 > const hasHls = typeof host.hls === "object" && host.hls !== null;
 > const hasHmac = typeof host.crypto.hmacSha256 === "function";
@@ -243,6 +245,7 @@
 | `getVideoLists(q)` | ✅ | `{ page, order, keyword, channel, tags, limit, filters?, entityFilter? }`（`page ≥ 1`，`limit` 夹取到 1–100；`filters` 单选值为 `string`、多选值为 `string[]`；`entityFilter` 为 `{ kind, value, label? }`，仅非空时传入） | `VideoPage` |
 | `searchVideos(q)` | ✅ | `{ keyword, page }` | `VideoPage` |
 | `getVideoDetail(id)` | ✅ | `id: string` | `VideoItem` |
+| `getVideoComments(q)` | ⬜ | `{ videoId, page, cursor? }`（`page ≥ 1`；仅在用户展开详情页评论区或点击加载更多时按需懒加载） | `VideoCommentsPage` |
 | `getFilterCatalog()` | ⬜ | 无 | `FilterCatalog`；抛错时宿主回退默认目录 |
 | `getCapabilities()` | ⬜ | 无 | `{ defaultCoverHeaders?: { Referer?, Origin?, Accept?, "User-Agent"? } }`；可选声明插件级封面/图集默认安全请求头 |
 | `resolveStream(line)` | ⬜ | `{ name, url, headers, isEmbed, forceRefresh, durationSeconds? }` | `ResolvedStream` 或 `null` |
@@ -268,6 +271,15 @@
   "resolution": "1080P", "category": "分类", "tags": ["标签A", "标签B"],
   "isVip": false, "isNsfw": false, "vipUnlockDays": null, "vipUnlockMessage": null, "posterSeed": 10086,
   "likesCount": 73, "likeRatio": 0.92,
+  "commentsCount": 42,
+  "playlist": {
+    "title": "合集选集",
+    "currentIndex": 0,
+    "items": [
+      { "id": "demo_10086", "title": "第 1 话", "label": "EP 01", "duration": "24:00", "isCurrent": true },
+      { "id": "demo_10087", "title": "第 2 话", "label": "EP 02", "duration": "23:45", "isCurrent": false }
+    ]
+  },
   "description": "可选视频简介（≤ 4000 字符，HTML 实体解码并清洗控制/BiDi 字符）",
   "galleryUrls": ["https://cdn.example.com/preview_1.jpg"],
   "metadataLinks": [
@@ -283,7 +295,16 @@
   ],
   "videoLines": ["https://cdn.example.com/hls/10086/index.m3u8"],
   "mp4Lines": ["https://cdn.example.com/mp4/10086.mp4"],
-  "comments": [{ "author": "用户", "date": "2026-12-02", "content": "评论内容" }],
+  "comments": [{
+    "author": "用户",
+    "date": "2026-12-02",
+    "content": "评论内容",
+    "likesCount": 12,
+    "replyCount": 1,
+    "isSpoiler": false,
+    "avatarUrl": "https://cdn.example.com/avatar.jpg",
+    "replies": [{ "author": "回复者", "date": "2026-12-03", "content": "回复内容" }]
+  }],
   "relatedVideos": [/* VideoItem，不再展开嵌套 */],
   "trendingVideos": [/* VideoItem，不再展开嵌套 */]
 }
@@ -297,6 +318,14 @@
   - `likesCount`（可选非负整数）：接受整数或纯整数字符串，拒绝负数、`NaN`/非有限数及超过 `1,000,000,000` 的异常值，非法回退 `null`；
   - `likeRatio`（可选浮点数）：接受数值或数字字符串，严格限定有限值 `0.0 <= value <= 1.0`（例如 `0.92` 表示 `92%`，严禁传百分数 `92` 猜测缩放），非法回退 `null`；
   - 两者均缺省时均为 `null`，详情页不占位、行为 100% 向后兼容。
+- **有序播放清单 / 选集（`playlist`，`v3.2.0-sdk.2`）**：
+  - 可选字段 `playlist: { title?, currentIndex?, items: VideoPlaylistEntry[] }`，每项为 `{ id, title, label?, coverUrl?, duration?, isCurrent? }`；
+  - `items` 上限 **100** 条，按消毒后的安全 `id` 去重，丢弃 `id` 或 `title` 为空的项；`title` ≤ 128 字符、`label` ≤ 64 字符、`duration` ≤ 32 字符、`coverUrl` 经 URL 消毒；
+  - `currentIndex` 优先取合法范围内的索引，否则自动推导自 `isCurrent === true` 或等于当前视频 `id` 的项；仅当有效条目数 `> 1` 时在详情页与播放器启用选集入口、最高优先级有序上下集切换与可选自动连播；省略时为 `null`，100% 兼容旧插件。
+- **按需分页评论与富评论结构（`getVideoComments` + `CommentItem`，`v3.2.0-sdk.2`）**：
+  - `VideoItem.commentsCount`（可选非负整数，上限 `1,000,000,000`）用于在折叠态准确显示评论总数角标，缺省回退 `comments.length`；
+  - `CommentItem` 扩展可选字段：`likesCount`（非负整数，上限 `1,000,000,000`）、`replyCount`（非负整数，上限 `1,000,000`）、`replies`（**严格限 1 层嵌套**、上限 **20** 条，子回复内嵌套 `replies` 一律剥离）、`isSpoiler`（剧透折叠布尔标记）、`avatarUrl`（严格仅允许 `https://` URL，宿主通过 `CoverCacheManager` 走源默认头与代理缓存渲染，绝不裸连）；
+  - 可选导出 `getVideoComments({ videoId, page, cursor? })` 返回 `VideoCommentsPage`：`{ items: CommentItem[], totalCount?: int, nextCursor?: string, hasMore: bool }`（单页最多 **100** 条顶级评论，`nextCursor` ≤ 256 字符并清洗控制/BiDi 字符）。宿主在详情页折叠评论区时绝不自动调用，仅在用户主动展开或点击「加载更多」时按需发起请求；旧插件未导出该函数时自动回退展示 `video.comments`。
 
 **`ResolvedStream`**（`url` 非法时整个结果视为 `null`）
 ```json
@@ -401,7 +430,9 @@
 | :--- | :--- |
 | 每页视频 / 推荐列表 | 100 |
 | `relatedVideos` / `trendingVideos`（各自） | 50 |
-| `comments` | 100 |
+| `playlist.items`（按安全 `id` 去重） | 100 |
+| `comments` / `getVideoComments` 单页顶级评论 | 100 |
+| 单条评论 `replies`（严格 1 层嵌套） | 20 |
 | `namedLines` / `videoLines` / `mp4Lines`（各自） | 12 |
 | `qualities` | 8 |
 | `tags`（视频与筛选目录；不区分大小写去重） | 30 |
@@ -418,9 +449,10 @@
 | `title` | 300 |
 | `description`、`vipUnlockMessage`、文章 `summary`、每个 `paragraphs` 项 | 4000 |
 | 评论 `content` | 1000 |
-| `author`、`company`、`series` | 128 |
-| `barcode`、`viewsLabel`、`sizeLabel`、`category`、标签、线路 `name`、画质 `label`、筛选项各字段、评论作者、文章 `providerName` / `category` | 64 |
-| `publishDate`、`duration`、`resolution`、评论 `date` | 32 |
+| `author`、`company`、`series`、`playlist.title`、`playlist.items[].title` | 128 |
+| `getVideoComments` `nextCursor` | 256 |
+| `barcode`、`viewsLabel`、`sizeLabel`、`category`、标签、线路 `name`、画质 `label`、筛选项各字段、评论作者、`playlist.items[].label`、文章 `providerName` / `category` | 64 |
+| `publishDate`、`duration`、`resolution`、评论 `date`、`playlist.items[].duration` | 32 |
 
 所有文本都会去除 ANSI 转义、控制字符与 Unicode BiDi 覆写字符。
 

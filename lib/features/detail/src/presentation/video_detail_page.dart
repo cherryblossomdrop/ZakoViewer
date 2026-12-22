@@ -11,8 +11,10 @@ import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import '../../../../shared/widgets/zako_button.dart';
 import '../../../../shared/widgets/zako_page_topbar.dart';
 import '../application/video_detail_notifier.dart';
+import 'detail_comments_section.dart';
 import 'detail_info_and_related.dart';
 import 'detail_inline_player.dart';
+import 'detail_playlist_section.dart';
 import 'detail_related_and_comments.dart';
 
 /// Responsive video detail screen:
@@ -197,9 +199,15 @@ class _VideoDetailPageState extends ConsumerState<VideoDetailPage>
                     ),
                   ),
                   SliverToBoxAdapter(
+                    child: DetailPlaylistSection(
+                      video: video,
+                      sessionVideoId: widget.videoId,
+                    ),
+                  ),
+                  SliverToBoxAdapter(
                     child: DetailCommentsSection(
                       videoId: widget.videoId,
-                      comments: video.comments,
+                      video: video,
                     ),
                   ),
                   DetailRelatedSliverSection(
@@ -263,10 +271,16 @@ class _VideoDetailPageState extends ConsumerState<VideoDetailPage>
                       SliverPadding(
                         padding: EdgeInsets.only(top: tokens.lg),
                         sliver: SliverToBoxAdapter(
-                          child: DetailCommentsSection(
-                            videoId: widget.videoId,
-                            comments: video.comments,
+                          child: DetailPlaylistSection(
+                            video: video,
+                            sessionVideoId: widget.videoId,
                           ),
+                        ),
+                      ),
+                      SliverToBoxAdapter(
+                        child: DetailCommentsSection(
+                          videoId: widget.videoId,
+                          video: video,
                         ),
                       ),
                       DetailRelatedSliverSection(

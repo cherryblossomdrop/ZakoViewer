@@ -311,8 +311,19 @@ class JsPluginManager extends Notifier<JsPluginManagerState> {
         } else {
           _inMemorySources[manifest.id] = Uint8List.fromList(preview.rawBytes);
         }
-        final nextRecords = [for (final r in previousState.records) if (r.id != manifest.id) r, newRecord];
-        final nextRemoved = Set<String>.of(previousState.removedBundledIds)..remove(manifest.id);
+        await _runtime.disposePlugin(manifest.id);
+        _runtime.resetPluginCircuit(manifest.id);
+        final health = await _verifyColdStartHealth(manifest, preview.rawBytes);
+        final verifiedRecord = newRecord.copyWith(
+          supportsPaginatedComments: health.supportsPaginatedComments,
+        );
+        final nextRecords = [
+          for (final r in previousState.records)
+            if (r.id != manifest.id) r,
+          verifiedRecord,
+        ];
+        final nextRemoved = Set<String>.of(previousState.removedBundledIds)
+          ..remove(manifest.id);
         final committedState = previousState.copyWith(
           records: List<JsPluginRecord>.unmodifiable(nextRecords),
           removedBundledIds: Set<String>.unmodifiable(nextRemoved),
@@ -320,10 +331,7 @@ class JsPluginManager extends Notifier<JsPluginManagerState> {
           lastInvalidatedPluginId: manifest.id,
         );
         await writePluginManagerStateAtomic(_pluginsDir, committedState);
-        await _runtime.disposePlugin(manifest.id);
-        _runtime.resetPluginCircuit(manifest.id);
-        await _verifyColdStartHealth(manifest, preview.rawBytes);
-        if (newRecord.enabled) {
+        if (verifiedRecord.enabled) {
           _applyPersistedClearance(manifest.id, manifest);
         } else {
           await _runtime.disposePlugin(manifest.id);
@@ -334,7 +342,7 @@ class JsPluginManager extends Notifier<JsPluginManagerState> {
         _log(ZakoLogLevel.info, existing == null
             ? 'Installed plugin: ${formatLogFields({'pluginId': manifest.id, 'version': manifest.version, 'sha8': shortPluginSha(manifest.sha256)})}'
             : 'Updated plugin: ${formatLogFields({'pluginId': manifest.id, 'version': '${existing.manifest.version}->${manifest.version}', 'sha8': '${shortPluginSha(existing.sha256)}->${shortPluginSha(manifest.sha256)}'})}');
-        return newRecord;
+        return verifiedRecord;
       } catch (e) {
         _log(ZakoLogLevel.error, 'Plugin commit rolled back: ${formatLogFields({'pluginId': manifest.id, 'errorType': e.runtimeType, 'error': e})}');
         await _runtime.disposePlugin(manifest.id);
@@ -358,13 +366,17 @@ class JsPluginManager extends Notifier<JsPluginManagerState> {
     });
   }
 
-  Future<void> _verifyColdStartHealth(
+  Future<({bool supportsPaginatedComments})> _verifyColdStartHealth(
     JsPluginManifest manifest,
     Uint8List rawBytes,
   ) async {
     await _runtime.loadPlugin(rawBytes, expectedSha256: manifest.sha256);
     final rawExports = await _runtime.invoke(manifest.id, '__zakoInspectExports');
     validatePluginExports(rawExports, manifest);
+    final hasComments =
+        rawExports is List &&
+        rawExports.any((e) => e?.toString() == 'getVideoComments');
+    return (supportsPaginatedComments: hasComments);
   }
 
   /// Lazily loads [pluginId] into [JsSandboxRuntime] verifying SHA-256 first.
@@ -390,10 +402,29 @@ class JsPluginManager extends Notifier<JsPluginManagerState> {
         final bytes = await _readPluginBytes(record);
         await _runtime.loadPlugin(bytes, expectedSha256: record.sha256);
         _applyPersistedClearance(record.id, record.manifest);
-        if (record.lastError != null) {
+        var detectedPaginatedComments = record.supportsPaginatedComments;
+        try {
+          final rawExports = await _runtime.invoke(
+            record.id,
+            '__zakoInspectExports',
+          );
+          if (rawExports is List) {
+            detectedPaginatedComments = rawExports.any(
+              (e) => e?.toString() == 'getVideoComments',
+            );
+          }
+        } catch (_) {
+          // Optional export inspection on cold load; keep persisted capability flag.
+        }
+        if (record.lastError != null ||
+            detectedPaginatedComments != record.supportsPaginatedComments) {
           await _updateRecord(
-            record.copyWith(clearLastError: true),
-            bumpRevision: false,
+            record.copyWith(
+              clearLastError: true,
+              supportsPaginatedComments: detectedPaginatedComments,
+            ),
+            bumpRevision:
+                detectedPaginatedComments != record.supportsPaginatedComments,
           );
         }
       } catch (e) {

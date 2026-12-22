@@ -676,6 +676,14 @@ class PlayerSessionNotifier extends Notifier<PlayerSessionState>
   void cancelControlsAutoHide() => cancelSessionOverlayAutoHide();
   void toggleControls() => toggleSessionOverlay();
   void setPlaybackSpeed(double speed) => applySessionSpeed(speed);
+
+  @override
+  void onPlaybackCompleted() {
+    if (_isDisposed || !ref.mounted) return;
+    if (state.playbackError != null || state.isVipLocked) return;
+    if (state.hasKernel && !state.isPrepared) return;
+    state = state.copyWith(playbackCompletedSeq: state.playbackCompletedSeq + 1);
+  }
 }
 
 final playerSessionProvider = NotifierProvider.autoDispose

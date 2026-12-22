@@ -65,6 +65,7 @@ class AppPreferencesSnapshot {
       'longPressSpeed': settings.longPressSpeed,
       'doubleTapPause': settings.doubleTapPause,
       'swipeBrightnessVolume': settings.swipeBrightnessVolume,
+      'autoPlayNextEpisode': settings.autoPlayNextEpisode,
       'externalPlayerName': settings.externalPlayerName,
       'externalPluginsUnlocked': settings.externalPluginsUnlocked,
       'autoCdnRoute': settings.autoCdnRoute,
@@ -212,6 +213,7 @@ class AppPreferencesSnapshot {
         longPressSpeed: doubleOr('longPressSpeed', defaults.longPressSpeed),
         doubleTapPause: boolOr('doubleTapPause', defaults.doubleTapPause),
         swipeBrightnessVolume: boolOr('swipeBrightnessVolume', defaults.swipeBrightnessVolume),
+        autoPlayNextEpisode: boolOr('autoPlayNextEpisode', defaults.autoPlayNextEpisode),
         externalPlayerName: stringOr('externalPlayerName', defaults.externalPlayerName),
         externalPluginsUnlocked: boolOr(
           'externalPluginsUnlocked',

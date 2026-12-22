@@ -11,8 +11,11 @@ export 'src/presentation/player_controls_and_hud.dart'
         PlayerBottomControls,
         PlayerLockOverlayButton,
         PlayerTopBar,
+        PlaylistBadge,
         QualityBadge,
         SpeedBadge;
+export 'src/presentation/player_playlist_sheet.dart'
+    show PlayerAutoNextBanner, showPlayerPlaylistSheet;
 export 'src/presentation/player_gesture_hud.dart' show GestureHudOverlay;
 export 'src/presentation/player_dialogs.dart'
     show

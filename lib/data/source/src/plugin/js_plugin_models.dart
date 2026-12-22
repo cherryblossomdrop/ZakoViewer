@@ -17,6 +17,7 @@ class JsPluginRecord {
     required this.updatedAtMs,
     this.lastError,
     this.quarantined = false,
+    this.supportsPaginatedComments = false,
   });
 
   final JsPluginManifest manifest;
@@ -28,6 +29,7 @@ class JsPluginRecord {
   final int updatedAtMs;
   final String? lastError;
   final bool quarantined;
+  final bool supportsPaginatedComments;
 
   String get id => manifest.id;
 
@@ -44,6 +46,7 @@ class JsPluginRecord {
     String? lastError,
     bool clearLastError = false,
     bool? quarantined,
+    bool? supportsPaginatedComments,
   }) {
     return JsPluginRecord(
       manifest: manifest ?? this.manifest,
@@ -55,6 +58,8 @@ class JsPluginRecord {
       updatedAtMs: updatedAtMs ?? this.updatedAtMs,
       lastError: clearLastError ? null : (lastError ?? this.lastError),
       quarantined: quarantined ?? this.quarantined,
+      supportsPaginatedComments:
+          supportsPaginatedComments ?? this.supportsPaginatedComments,
     );
   }
 
@@ -85,6 +90,7 @@ class JsPluginRecord {
     'updatedAtMs': updatedAtMs,
     if (lastError != null) 'lastError': lastError,
     'quarantined': quarantined,
+    if (supportsPaginatedComments) 'supportsPaginatedComments': true,
   };
 
   static JsPluginRecord? fromJson(Map<String, Object?> json) {
@@ -169,6 +175,7 @@ class JsPluginRecord {
       updatedAtMs: (json['updatedAtMs'] as num?)?.toInt() ?? 0,
       lastError: json['lastError']?.toString(),
       quarantined: json['quarantined'] == true,
+      supportsPaginatedComments: json['supportsPaginatedComments'] == true,
     );
   }
 }

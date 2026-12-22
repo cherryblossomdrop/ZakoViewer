@@ -367,6 +367,8 @@ class _DetailVideoListSliver extends ConsumerWidget {
                     isVipEarlyAccess: item.isVip,
                     posterSeed: item.posterSeed,
                     coverUrl: item.coverUrl,
+                    sourceId: item.sourceId,
+                    coverHeaders: item.coverHeaders,
                   ),
                   variant: ZakoVideoCardVariant.list,
                   onTap: () => _openVideoFromDetailList(context, ref, item),

@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:zako_viewer/core/cdn/cdn_api.dart';
 import 'package:zako_viewer/core/config/config_api.dart';
+import 'package:zako_viewer/core/cover/cover_api.dart';
 import 'package:zako_viewer/core/js_engine/js_engine_api.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/network/network_api.dart';
@@ -600,6 +601,7 @@ class JsPluginManager extends Notifier<JsPluginManagerState> {
     if (trimmed.isEmpty || !ref.mounted) return;
     unawaited(ref.read(sourceLineCacheProvider.notifier).clearSource(trimmed));
     ref.read(sourceFilterCatalogStoreProvider.notifier).removePluginCatalog(trimmed);
+    ref.read(sourceCoverHeadersProvider.notifier).removeSourceHeaders(trimmed);
     ref.read(cdnSmartRouterProvider).invalidateHostCache();
   }
 

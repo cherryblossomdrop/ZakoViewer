@@ -92,6 +92,10 @@
 > const hasWebViewTransport = caps.supportsWebViewTransport === true;
 > const hasClientHints = caps.supportsClientHints === true;
 > const hasProxyRouting = caps.supportsProxyRouting === true;
+> const hasFilterGroups = caps.supportsFilterGroups === true;
+> const hasEntityFilter = caps.supportsEntityFilter === true;
+> const hasDetailGallery = caps.supportsDetailGallery === true;
+> const hasCoverHeaders = caps.supportsCoverHeaders === true;
 > const hasCodec = typeof host.codec === "object" && host.codec !== null;
 > const hasHls = typeof host.hls === "object" && host.hls !== null;
 > const hasHmac = typeof host.crypto.hmacSha256 === "function";
@@ -232,10 +236,11 @@
 | 导出 | 必需 | 入参 | 返回 |
 | :--- | :---: | :--- | :--- |
 | `getRecommend()` | ✅ | 无 | `VideoItem[]` 或 `{ items: VideoItem[] }` |
-| `getVideoLists(q)` | ✅ | `{ page, order, keyword, channel, tags, limit }`（`page ≥ 1`，`limit` 夹取到 1–100） | `VideoPage` |
+| `getVideoLists(q)` | ✅ | `{ page, order, keyword, channel, tags, limit, filters?, entityFilter? }`（`page ≥ 1`，`limit` 夹取到 1–100；`filters` 单选值为 `string`、多选值为 `string[]`；`entityFilter` 为 `{ kind, value, label? }`，仅非空时传入） | `VideoPage` |
 | `searchVideos(q)` | ✅ | `{ keyword, page }` | `VideoPage` |
 | `getVideoDetail(id)` | ✅ | `id: string` | `VideoItem` |
 | `getFilterCatalog()` | ⬜ | 无 | `FilterCatalog`；抛错时宿主回退默认目录 |
+| `getCapabilities()` | ⬜ | 无 | `{ defaultCoverHeaders?: { Referer?, Origin?, Accept?, "User-Agent"? } }`；可选声明插件级封面/图集默认安全请求头 |
 | `resolveStream(line)` | ⬜ | `{ name, url, headers, isEmbed, forceRefresh, durationSeconds? }` | `ResolvedStream` 或 `null` |
 | `estimateDownloadBytes(req)` | ⬜ | `{ url, headers, durationSeconds?, bandwidth? }` | 正数字节数；非正数 / 抛错时宿主回退 HTTP HEAD / Range 探测 |
 
@@ -258,6 +263,15 @@
   "timestampDaysAgo": 14, "duration": "01:58:00", "sizeLabel": "1.2 GB",
   "resolution": "1080P", "category": "分类", "tags": ["标签A", "标签B"],
   "isVip": false, "vipUnlockDays": null, "vipUnlockMessage": null, "posterSeed": 10086,
+  "description": "可选视频简介（≤ 4000 字符，HTML 实体解码并清洗控制/BiDi 字符）",
+  "galleryUrls": ["https://cdn.example.com/preview_1.jpg"],
+  "metadataLinks": [
+    { "kind": "actor", "label": "人物名", "queryValue": "actor_01" },
+    { "kind": "studio", "label": "机构名", "queryValue": "studio_01" },
+    { "kind": "series", "label": "系列名", "queryValue": "series_01" },
+    { "kind": "tag", "label": "标签A", "queryValue": "tag_a" }
+  ],
+  "coverHeaders": { "Referer": "https://example.com/" },
   "namedLines": [
     { "name": "线路 1", "url": "https://example.com/e/abc", "isEmbed": true,
       "headers": { "Referer": "https://example.com/" } }
@@ -270,6 +284,9 @@
 }
 ```
 数值字段可为数字或数字字符串；`posterSeed` 缺省取 `id` 哈希；非法 URL 被丢弃（封面变为空串）。
+- `galleryUrls`（可选，上限 **24** 张）仅允许合法 `https://` URL，拒绝 `http://`、`file://`、`javascript:` 等并自动去重。
+- `metadataLinks`（可选，上限 **60** 项）`kind` 仅接受 `"actor" | "studio" | "series" | "tag"`；点击后通过首页结构化 `entityFilter` 精确聚合而不污染 `keyword`；旧插件省略时自动保留 `author`/`company`/`series`/`tags` 跳 `/home?q=` 兜底。
+- **封面请求头优先级（P2-1）**：`item.coverHeaders` → `getCapabilities().defaultCoverHeaders` → 默认同源 `Referer` / `User-Agent`；宿主通关 `Cookie` 始终独立保留，声明式头仅放行白名单 `Referer`、`Origin`、`Accept`、`User-Agent`（严格剔除 `Cookie`、`Authorization`、`Host` 等敏感/违禁头）。
 
 **`ResolvedStream`**（`url` 非法时整个结果视为 `null`）
 ```json
@@ -294,20 +311,45 @@
 **`FilterCatalog`**
 ```json
 {
-  "categories": ["推荐", { "label": "最新", "order": "latest", "channelId": "new", "tagQuery": "" }],
+  "categories": [
+    "推荐",
+    { "label": "最新", "defaultOrder": "latest", "channelId": "new", "tagQuery": "" },
+    { "label": "热门", "order": "hot_locked", "channelId": "hot" }
+  ],
   "tags": ["标签A", { "label": "标签B", "queryValue": "tag-b" }],
-  "sortOptions": [{ "label": "最多观看", "orderValue": "views" }],
+  "sortOptions": [
+    { "label": "最新发布", "orderValue": "latest" },
+    { "label": "最多观看", "orderValue": "views" }
+  ],
+  "filterGroups": [
+    {
+      "id": "region",
+      "label": "地区",
+      "multiSelect": false,
+      "options": [{ "label": "华语", "value": "zh" }]
+    },
+    {
+      "id": "genre",
+      "label": "题材",
+      "multiSelect": true,
+      "options": [{ "label": "剧情", "value": "drama" }]
+    }
+  ],
+  "supportsTimeRangeFilter": true,
   "supportsVipFilter": false
 }
 ```
-`categories` 为空时宿主补一个 `推荐`；`channelId` 非空的分类会出现在远端分类列表中。宿主首页把选中项映射为 `getVideoLists` 入参：
+`categories` 为空时宿主补一个 `推荐`；`channelId` 非空的分类会出现在远端分类列表中。`filterGroups` 上限 **8** 组、每组上限 **40** 项；`supportsTimeRangeFilter` 缺省 `true`，设为 `false` 时筛选面板隐藏本地时间范围项。宿主首页把选中项映射为 `getVideoLists` 入参：
 - `channel` ← 选中分类的 `channelId`；
-- `tags` ← 选中标签的 `queryValue`（无则标签文本），未选标签时取分类的 `tagQuery`；两者都存在且不同，则 `tags` 用标签值，分类 `tagQuery` 追加到 `keyword` 末尾；
-- `order` 按以下四级优先级解析：
-  1. **分类自带排序**：选中分类的 `category.order` 非空时直接透传；
-  2. **插件动态排序**：`sortOptions` 非空且用户在排序弹窗中选中有效项时，原样透传该项的 `sortOptions[].orderValue`（宿主不会拼接升降序后缀，**排序方向应直接编码进 `orderValue`**，例如 `"rating_desc"`；切换数据源或刷新 `FilterCatalog` 后，不在新列表内的旧选中项会自动重置为空，且不会对动态排序结果做客户端重排）；
-  3. **旧插件手动排序兼容**：`sortOptions` 为空且用户手动排序时，回退传 `mr`（发布日期）或 `mv`（观看数）；
-  4. **非全时段兜底**：仅限定时间范围（非全时段）时传 `mr`，否则为 `""`（默认 `'推荐'` 分类且无筛选条件发往 `getVideoLists` 时回落 `'mv'`）。
+- `tags` ← 选中标签的 `queryValue`（无则标签文本）与分类 `tagQuery` 去重后以逗号合并（如 `"catTag,selectedTag"`），**严禁再将 `tagQuery`/`selectedTag`/`filters` 拼入 `keyword`**；
+- `filters` ← 仅含非空有效组；`multiSelect: false` 为 `string`，`multiSelect: true` 为 `string[]`；
+- `entityFilter` ← 详情页点击 `metadataLinks` 芯片进入时传入 `{ kind, value, label? }`；
+- `order` 按以下五级优先级解析：
+  1. **旧分类强制锁定排序**：选中分类的 `category.order` 非空时直接透传（向后兼容存量插件）；
+  2. **插件动态排序**：`sortOptions` 非空且用户在排序弹窗中选中有效项时，原样透传该项的 `sortOptions[].orderValue`（可覆盖 `category.defaultOrder`，宿主不会拼接升降序后缀）；
+  3. **分类非锁定默认排序**：选中分类的 `category.defaultOrder` 非空且用户未手动覆盖排序时生效；切回无 `defaultOrder` 分类时自动清除由上一分类带来的默认排序；
+  4. **旧插件手动排序兼容**：`sortOptions` 为空且用户手动排序时，回退传 `mr`（发布日期）或 `mv`（观看数）；
+  5. **非全时段兜底**：`supportsTimeRangeFilter` 为 `true` 且仅限定时间范围（非全时段）时传 `mr`，否则为 `""`（默认 `'推荐'` 分类且无任何筛选/实体聚合/排序条件发往 `getVideoLists` 时回落 `'mv'`）。
 
 ### 5.2 `article` 插件
 
@@ -343,6 +385,8 @@
 | `qualities` | 8 |
 | `tags`（视频与筛选目录；不区分大小写去重） | 30 |
 | 筛选分类 / 文章分类 | 24 |
+| `filterGroups` / 单组 `options` | 8 / 40 |
+| `metadataLinks` / `galleryUrls`（仅 `https://`） | 60 / 24 |
 | `sortOptions` | 12 |
 | 每页文章 / 文章段落 / 文章图片 | 100 / 200 / 30 |
 
@@ -351,7 +395,7 @@
 | 字段 | 上限 |
 | :--- | :--- |
 | `title` | 300 |
-| `vipUnlockMessage`、文章 `summary`、每个 `paragraphs` 项 | 4000 |
+| `description`、`vipUnlockMessage`、文章 `summary`、每个 `paragraphs` 项 | 4000 |
 | 评论 `content` | 1000 |
 | `author`、`company`、`series` | 128 |
 | `barcode`、`viewsLabel`、`sizeLabel`、`category`、标签、线路 `name`、画质 `label`、筛选项各字段、评论作者、文章 `providerName` / `category` | 64 |
@@ -366,4 +410,5 @@
 | `id`（视频 / 画质 / 文章） | 删除 NUL 与全部 `..` → `/ \ : * ? " < > \|` 替换为 `_` → 删除控制字符 → trim → 剥离首尾 `_` → **截断到 64 字符**；空串或 Windows 保留名直接丢弃该条目 |
 | URL（封面、线路、画质、文章链接 / 图片） | 仅 `http` / `https`；拒绝空白 / 控制字符（含 `%00-%1f`、`%7f`）、`\`、`//` 开头、`user:pass@`、`localhost` 与内网后缀、内网 / 保留 IP、非常规 IP 写法；不合格的 URL 被丢弃并记 WARN 日志 |
 | Header（线路 / `resolveStream` / 估算请求） | 最多 24 个；非法名称或含 CR/LF/NUL、超过 2048 字符的值逐个剔除；hop-by-hop 头（`host`、`content-length`、`connection` 等）静默丢弃 |
+| 封面 Header（`defaultCoverHeaders` / `coverHeaders`） | 严格白名单，仅放行 `Referer`、`Origin`、`Accept`、`User-Agent`；`Cookie`、`Authorization`、`Host` 等敏感或非白名单头一律剔除 |
 | 下游 M3U8 | 下载器会对 `#EXT-X-KEY` / `#EXT-X-MAP` / `#EXT-X-MEDIA` / `#EXT-X-I-FRAME-STREAM-INF` 的 `URI` 与每个分片执行同样的 URL 校验 |

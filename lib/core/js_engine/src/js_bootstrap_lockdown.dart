@@ -171,7 +171,11 @@ String buildJsBootstrapLockdownScript({
       apiVersion: 1,
       supportsWebViewTransport: $supportsWebViewTransport,
       supportsClientHints: true,
-      supportsProxyRouting: true
+      supportsProxyRouting: true,
+      supportsFilterGroups: true,
+      supportsEntityFilter: true,
+      supportsDetailGallery: true,
+      supportsCoverHeaders: true
     }),
     http: _freeze({
       request: function (opts) {

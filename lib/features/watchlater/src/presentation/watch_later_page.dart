@@ -269,6 +269,8 @@ class WatchLaterPage extends ConsumerWidget {
                 isVipEarlyAccess: video.isVip || (catalogVideo?.isVip ?? false),
                 posterSeed: video.posterSeed,
                 coverUrl: meta.coverUrl,
+                sourceId: catalogVideo?.sourceId ?? video.sourceId,
+                coverHeaders: catalogVideo?.coverHeaders ?? video.coverHeaders,
                 localCoverPath: meta.localCoverPath,
               ),
               variant: ZakoVideoCardVariant.list,

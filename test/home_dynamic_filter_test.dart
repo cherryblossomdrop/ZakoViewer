@@ -30,7 +30,7 @@ class _RecordingDataSource extends VideoDataSource {
   final String? challengeUrl;
   final StreamLineResolver? resolver;
   final String? idPrefix;
-  final List<Map<String, String>> listQueries = [];
+  final List<Map<String, Object?>> listQueries = [];
 
   @override
   SourceFilterCatalog get defaultFilterCatalog =>
@@ -65,6 +65,30 @@ class _RecordingDataSource extends VideoDataSource {
       'keyword': keyword,
       'channel': channel,
       'tags': tags,
+    });
+    return VideoPageResult(items: items, totalCount: items.length, page: page);
+  }
+
+  @override
+  Future<VideoPageResult> queryVideoLists({
+    int page = 1,
+    String order = '',
+    String keyword = '',
+    String channel = '',
+    String tags = '',
+    int limit = 20,
+    Map<String, Object?> filters = const {},
+    VideoEntityFilter? entityFilter,
+    CancelToken? cancelToken,
+  }) async {
+    listQueries.add({
+      'page': '$page',
+      'order': order,
+      'keyword': keyword,
+      'channel': channel,
+      'tags': tags,
+      if (filters.isNotEmpty) 'filters': filters,
+      if (entityFilter != null) 'entityFilter': entityFilter.toQueryMap(),
     });
     return VideoPageResult(items: items, totalCount: items.length, page: page);
   }
@@ -215,8 +239,8 @@ void main() {
         const HomeFeedState(selectedCategory: '原创', selectedTag: '精选标签'),
         _alphaCatalog,
       );
-      expect(tagCatAndTag.tags, '精选标签');
-      expect(tagCatAndTag.keyword, '原创');
+      expect(tagCatAndTag.tags, '原创,精选标签');
+      expect(tagCatAndTag.keyword, '');
     });
 
     test('switching data source sanitizes incompatible filters & restores per-source snapshots', () async {
@@ -267,7 +291,8 @@ void main() {
         timeRange: HomeTimeRange.today,
       );
       await Future<void>.delayed(const Duration(milliseconds: 20));
-      expect(alphaSource.listQueries.last['tags'], '标签A');
+      expect(alphaSource.listQueries.last['tags'], '纪录片,标签A');
+      expect(alphaSource.listQueries.last['keyword'], '');
       expect(alphaSource.listQueries.last['order'], 'mr');
 
       container.read(settingsProvider.notifier).setActiveSourceId('mock_beta');
@@ -417,6 +442,191 @@ void main() {
       expect(registry.webChallengeSources.map((s) => s.id), ['mock_beta']);
       expect(registry.resolveForVideoId('mb_999', fallback: alpha)?.id, 'mock_beta');
       expect(registry.resolveForVideoId('ma_1', fallback: alpha)?.id, 'mock_alpha');
+    });
+  });
+
+  group('v3.2.0 orthogonal filterGroups, defaultOrder, entityFilter & overflow', () {
+    const richCatalog = SourceFilterCatalog(
+      sourceId: 'mock_rich',
+      supportsVipFilter: false,
+      supportsTimeRangeFilter: false,
+      tags: [],
+      categories: [
+        SourceCategoryOption(label: '推荐'),
+        SourceCategoryOption(label: '最新', defaultOrder: 'latest', channelId: 'new'),
+        SourceCategoryOption(label: '锁定', order: 'locked_hot', channelId: 'hot'),
+      ],
+      sortOptions: [
+        SourceSortOption(label: '最新', orderValue: 'latest'),
+        SourceSortOption(label: '热门', orderValue: 'views'),
+      ],
+      filterGroups: [
+        SourceFilterGroup(
+          id: 'region',
+          label: '地区',
+          multiSelect: false,
+          options: [
+            SourceFilterOption(label: '华语', value: 'zh'),
+            SourceFilterOption(label: '日韩', value: 'jk'),
+          ],
+        ),
+        SourceFilterGroup(
+          id: 'genre',
+          label: '题材',
+          multiSelect: true,
+          options: [
+            SourceFilterOption(label: '剧情', value: 'drama'),
+            SourceFilterOption(label: '科幻', value: 'scifi'),
+          ],
+        ),
+      ],
+    );
+
+    test('defaultOrder can be overridden by user sort, clears when leaving, and filterGroups/entityFilter never pollute keyword', () async {
+      final source = _RecordingDataSource(
+        id: 'mock_rich',
+        displayName: 'Rich',
+        customCatalog: richCatalog,
+        items: [_video(id: 'r1', sourceId: 'mock_rich')],
+      );
+      final container = ProviderContainer(
+        overrides: [
+          liveNetworkModeProvider.overrideWithValue(true),
+          dataSourceRegistryProvider.overrideWithValue(DataSourceRegistry([source])),
+          activeContentSourceProvider.overrideWithValue(
+            const ActiveContentSource(
+              kind: ActiveContentSourceKind.video,
+              sourceId: 'mock_rich',
+              displayName: 'Rich',
+              isJsPlugin: true,
+            ),
+          ),
+          appPreferencesStoreProvider.overrideWithValue(
+            InMemoryAppPreferencesStore(
+              const AppPreferencesSnapshot(
+                settings: AppSettingsState(activeSourceId: 'mock_rich'),
+              ),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final notifier = container.read(homeFeedProvider.notifier);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      notifier.selectCategory('最新');
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(container.read(homeFeedProvider).selectedRemoteOrder, 'latest');
+      expect(source.listQueries.last['order'], 'latest');
+
+      notifier.applyRemoteSort('views');
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(container.read(homeFeedProvider).selectedRemoteOrder, 'views');
+      expect(source.listQueries.last['order'], 'views');
+
+      notifier.selectCategory('推荐');
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(container.read(homeFeedProvider).selectedRemoteOrder, 'views');
+
+      notifier.selectCategory('最新');
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(container.read(homeFeedProvider).isRemoteOrderFromCategoryDefault, isTrue);
+      notifier.selectCategory('推荐');
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(container.read(homeFeedProvider).selectedRemoteOrder, isNull);
+
+      notifier.selectCategory('锁定');
+      notifier.applyRemoteSort('views');
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(source.listQueries.last['order'], 'locked_hot');
+
+      notifier.applyFilter(
+        category: '推荐',
+        includeVip: true,
+        timeRange: HomeTimeRange.today,
+        filters: const {
+          'region': ['zh'],
+          'genre': ['drama', 'scifi'],
+        },
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(container.read(homeFeedProvider).timeRange, HomeTimeRange.all);
+      expect(source.listQueries.last['keyword'], '');
+      expect(source.listQueries.last['filters'], {
+        'region': 'zh',
+        'genre': ['drama', 'scifi'],
+      });
+
+      notifier.applyEntityFilter(const VideoEntityFilter(
+        kind: VideoMetadataLinkKind.actor,
+        value: 'actor_01',
+        label: '人物一',
+      ));
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(source.listQueries.last['keyword'], '');
+      expect(source.listQueries.last['entityFilter'], {
+        'kind': 'actor',
+        'value': 'actor_01',
+        'label': '人物一',
+      });
+
+      notifier.clearEntityFilter();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(container.read(homeFeedProvider).entityFilter, isNull);
+      expect(source.listQueries.last.containsKey('entityFilter'), isFalse);
+    });
+
+    testWidgets('showHomeFilterDialog renders filterGroups, hides time range when unsupported, and avoids overflow on narrow/landscape', (tester) async {
+      HomeFilterResult? result;
+      for (final size in const [Size(360, 640), Size(844, 390)]) {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        await tester.pumpWidget(
+          _wrapApp(
+            Builder(
+              builder: (context) => TextButton(
+                onPressed: () async {
+                  result = await showHomeFilterDialog(
+                    context: context,
+                    catalog: richCatalog,
+                    initialCategory: '推荐',
+                    initialTag: '',
+                    initialIncludeVip: true,
+                    initialTimeRange: HomeTimeRange.all,
+                  );
+                },
+                child: const Text('open-rich'),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('open-rich'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('地区'), findsOneWidget);
+        expect(find.text('题材'), findsOneWidget);
+        expect(find.text('时间范围'), findsNothing);
+
+        await tester.tap(find.text('华语'));
+        await tester.tap(find.text('剧情'));
+        await tester.tap(find.text('科幻'));
+        await tester.pump();
+        expect(find.text('已选 1'), findsOneWidget);
+        expect(find.text('已选 2'), findsOneWidget);
+
+        await tester.tap(find.text('完成筛选'));
+        await tester.pumpAndSettle();
+        expect(result?.selectedFilters, {
+          'region': ['zh'],
+          'genre': ['drama', 'scifi'],
+        });
+        expect(tester.takeException(), isNull);
+      }
     });
   });
 }

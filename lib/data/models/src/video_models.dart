@@ -63,6 +63,87 @@ class VideoStreamLine {
   final bool isEmbed;
 }
 
+/// Semantic category for structured metadata entity chips on detail and home screens.
+enum VideoMetadataLinkKind {
+  actor('actor', '人物'),
+  studio('studio', '机构'),
+  series('series', '系列'),
+  tag('tag', '标签');
+
+  const VideoMetadataLinkKind(this.wireValue, this.displayLabel);
+
+  final String wireValue;
+  final String displayLabel;
+
+  static VideoMetadataLinkKind? fromWire(String? raw) {
+    final normalized = raw?.trim().toLowerCase() ?? '';
+    for (final kind in values) {
+      if (kind.wireValue == normalized) return kind;
+    }
+    return null;
+  }
+}
+
+/// Structured clickable entity chip attached to a [VideoItem].
+@immutable
+class VideoMetadataLink {
+  const VideoMetadataLink({
+    required this.kind,
+    required this.label,
+    required this.queryValue,
+  });
+
+  final VideoMetadataLinkKind kind;
+  final String label;
+  final String queryValue;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is VideoMetadataLink &&
+          other.kind == kind &&
+          other.label == label &&
+          other.queryValue == queryValue);
+
+  @override
+  int get hashCode => Object.hash(kind, label, queryValue);
+}
+
+/// Structured entity aggregation filter sent from detail chips to home feed.
+@immutable
+class VideoEntityFilter {
+  const VideoEntityFilter({
+    required this.kind,
+    required this.value,
+    this.label = '',
+  });
+
+  final VideoMetadataLinkKind kind;
+  final String value;
+  final String label;
+
+  String get effectiveLabel => label.trim().isNotEmpty ? label.trim() : value.trim();
+
+  String get bannerText => '${kind.displayLabel} · $effectiveLabel';
+
+  Map<String, String> toQueryMap() => {
+    'kind': kind.wireValue,
+    'value': value.trim(),
+    if (label.trim().isNotEmpty) 'label': label.trim(),
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is VideoEntityFilter &&
+          other.kind == kind &&
+          other.value == value &&
+          other.label == label);
+
+  @override
+  int get hashCode => Object.hash(kind, value, label);
+}
+
 /// Canonical domain video item used across catalog, detail, player, and lists.
 @immutable
 class VideoItem {
@@ -94,6 +175,10 @@ class VideoItem {
     this.relatedVideos = const [],
     this.trendingVideos = const [],
     this.sourceId = '',
+    this.description = '',
+    this.galleryUrls = const [],
+    this.metadataLinks = const [],
+    this.coverHeaders = const {},
   });
 
   final String id;
@@ -123,6 +208,10 @@ class VideoItem {
   final List<VideoItem> relatedVideos;
   final List<VideoItem> trendingVideos;
   final String sourceId;
+  final String description;
+  final List<String> galleryUrls;
+  final List<VideoMetadataLink> metadataLinks;
+  final Map<String, String> coverHeaders;
 
   VideoItem copyWith({
     String? id,
@@ -152,6 +241,10 @@ class VideoItem {
     List<VideoItem>? relatedVideos,
     List<VideoItem>? trendingVideos,
     String? sourceId,
+    String? description,
+    List<String>? galleryUrls,
+    List<VideoMetadataLink>? metadataLinks,
+    Map<String, String>? coverHeaders,
   }) {
     return VideoItem(
       id: id ?? this.id,
@@ -181,6 +274,10 @@ class VideoItem {
       relatedVideos: relatedVideos ?? this.relatedVideos,
       trendingVideos: trendingVideos ?? this.trendingVideos,
       sourceId: sourceId ?? this.sourceId,
+      description: description ?? this.description,
+      galleryUrls: galleryUrls ?? this.galleryUrls,
+      metadataLinks: metadataLinks ?? this.metadataLinks,
+      coverHeaders: coverHeaders ?? this.coverHeaders,
     );
   }
 

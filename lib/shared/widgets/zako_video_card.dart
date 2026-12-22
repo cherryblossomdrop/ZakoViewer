@@ -44,6 +44,8 @@ class ZakoVideoCardData {
     this.isVipEarlyAccess = false,
     this.posterSeed = 0,
     this.coverUrl = '',
+    this.sourceId = '',
+    this.coverHeaders = const {},
     this.localCoverPath = '',
     this.extraMetaSegments = const [],
   });
@@ -60,6 +62,8 @@ class ZakoVideoCardData {
   final bool isVipEarlyAccess;
   final int posterSeed;
   final String coverUrl;
+  final String sourceId;
+  final Map<String, String> coverHeaders;
   final String localCoverPath;
   final List<String> extraMetaSegments;
 }
@@ -170,7 +174,9 @@ class ZakoVideoCard extends StatelessWidget {
             ),
             child: ZakoVideoCover(
               videoId: data.id,
+              sourceId: data.sourceId,
               coverUrl: data.coverUrl,
+              coverHeaders: data.coverHeaders,
               localCoverPath: data.localCoverPath,
               posterSeed: data.posterSeed,
               duration: data.duration,
@@ -280,7 +286,9 @@ class ZakoVideoCard extends StatelessWidget {
                     borderRadius: BorderRadius.circular(tokens.cardInnerRadius),
                     child: ZakoVideoCover(
                       videoId: data.id,
+                      sourceId: data.sourceId,
                       coverUrl: data.coverUrl,
+                      coverHeaders: data.coverHeaders,
                       localCoverPath: data.localCoverPath,
                       posterSeed: data.posterSeed,
                       duration: data.duration,

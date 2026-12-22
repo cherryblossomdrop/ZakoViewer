@@ -3,9 +3,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
+import '../application/home_feed_filter_helper.dart';
 import '../../../../shared/widgets/zako_adaptive_overlay.dart';
 import '../../../../shared/widgets/zako_button.dart';
 import '../../../../shared/widgets/zako_controls.dart';
+import 'home_filter_groups_section.dart';
 
 /// Filter options returned by [showHomeFilterDialog].
 @immutable
@@ -15,12 +17,14 @@ class HomeFilterResult {
     required this.selectedTag,
     required this.includeVip,
     required this.timeRange,
+    this.selectedFilters = const {},
   });
 
   final String selectedCategory;
   final String selectedTag;
   final bool includeVip;
   final HomeTimeRange timeRange;
+  final Map<String, List<String>> selectedFilters;
 }
 
 /// Opens the source-aware Home filter overlay (sheet on compact, dialog on wide).
@@ -31,6 +35,7 @@ Future<HomeFilterResult?> showHomeFilterDialog({
   required String initialTag,
   required bool initialIncludeVip,
   required HomeTimeRange initialTimeRange,
+  Map<String, List<String>> initialFilters = const {},
 }) {
   final tokens = AppTokens.of(context);
   final layout = AppLayoutSpec.fromSize(MediaQuery.sizeOf(context));
@@ -43,6 +48,7 @@ Future<HomeFilterResult?> showHomeFilterDialog({
         initialTag: initialTag,
         initialIncludeVip: initialIncludeVip,
         initialTimeRange: initialTimeRange,
+        initialFilters: initialFilters,
         isSheet: true,
       ),
     );
@@ -56,6 +62,7 @@ Future<HomeFilterResult?> showHomeFilterDialog({
       initialTag: initialTag,
       initialIncludeVip: initialIncludeVip,
       initialTimeRange: initialTimeRange,
+      initialFilters: initialFilters,
       isSheet: false,
     ),
   );
@@ -68,6 +75,7 @@ class _HomeFilterOverlay extends StatefulWidget {
     required this.initialTag,
     required this.initialIncludeVip,
     required this.initialTimeRange,
+    required this.initialFilters,
     required this.isSheet,
   });
 
@@ -76,6 +84,7 @@ class _HomeFilterOverlay extends StatefulWidget {
   final String initialTag;
   final bool initialIncludeVip;
   final HomeTimeRange initialTimeRange;
+  final Map<String, List<String>> initialFilters;
   final bool isSheet;
 
   @override
@@ -89,7 +98,29 @@ class _HomeFilterOverlayState extends State<_HomeFilterOverlay> {
   late String _tag = widget.catalog.findTag(widget.initialTag)?.label ?? '';
   late bool _includeVip =
       widget.catalog.supportsVipFilter ? widget.initialIncludeVip : true;
-  late HomeTimeRange _timeRange = widget.initialTimeRange;
+  late HomeTimeRange _timeRange = widget.catalog.supportsTimeRangeFilter
+      ? widget.initialTimeRange
+      : HomeTimeRange.all;
+  late Map<String, List<String>> _selectedFilters = {
+    for (final e
+        in sanitizeSelectedFilterGroups(widget.initialFilters, widget.catalog)
+            .entries)
+      e.key: List<String>.of(e.value),
+  };
+
+  int get _draftSelectionCount {
+    var count = 0;
+    if (_tag.isNotEmpty) count++;
+    for (final values in _selectedFilters.values) {
+      count += values.length;
+    }
+    if (widget.catalog.supportsTimeRangeFilter &&
+        _timeRange != HomeTimeRange.all) {
+      count++;
+    }
+    if (widget.catalog.supportsVipFilter && !_includeVip) count++;
+    return count;
+  }
 
   void _resetDraft() {
     setState(() {
@@ -97,6 +128,34 @@ class _HomeFilterOverlayState extends State<_HomeFilterOverlay> {
       _tag = '';
       _timeRange = HomeTimeRange.all;
       _includeVip = true;
+      _selectedFilters = {};
+    });
+  }
+
+  void _clearGroup(String groupId) {
+    if (!_selectedFilters.containsKey(groupId)) return;
+    setState(() => _selectedFilters = Map.of(_selectedFilters)..remove(groupId));
+  }
+
+  void _toggleGroupOption(SourceFilterGroup group, String value) {
+    setState(() {
+      final next = Map<String, List<String>>.of(_selectedFilters);
+      final current = List<String>.of(next[group.id] ?? const []);
+      if (group.multiSelect) {
+        if (!current.remove(value)) current.add(value);
+        if (current.isEmpty) {
+          next.remove(group.id);
+        } else {
+          next[group.id] = current;
+        }
+      } else {
+        if (current.length == 1 && current.first == value) {
+          next.remove(group.id);
+        } else {
+          next[group.id] = [value];
+        }
+      }
+      _selectedFilters = next;
     });
   }
 
@@ -106,7 +165,13 @@ class _HomeFilterOverlayState extends State<_HomeFilterOverlay> {
         selectedCategory: _category,
         selectedTag: _tag,
         includeVip: widget.catalog.supportsVipFilter ? _includeVip : true,
-        timeRange: _timeRange,
+        timeRange: widget.catalog.supportsTimeRangeFilter
+            ? _timeRange
+            : HomeTimeRange.all,
+        selectedFilters: sanitizeSelectedFilterGroups(
+          _selectedFilters,
+          widget.catalog,
+        ),
       ),
     );
   }
@@ -168,21 +233,30 @@ class _HomeFilterOverlayState extends State<_HomeFilterOverlay> {
             ],
           ),
         ],
-        SizedBox(height: tokens.md),
-        _buildSectionTitle(context, '时间范围'),
-        SizedBox(height: tokens.sm),
-        Wrap(
-          spacing: tokens.sm,
-          runSpacing: tokens.xs,
-          children: [
-            for (final range in HomeTimeRange.values)
-              ZakoChip(
-                label: range.label,
-                selected: _timeRange == range,
-                onTap: () => setState(() => _timeRange = range),
-              ),
-          ],
-        ),
+        if (catalog.filterGroups.isNotEmpty)
+          HomeFilterGroupsSection(
+            groups: catalog.filterGroups,
+            selectedFilters: _selectedFilters,
+            onClearGroup: _clearGroup,
+            onToggleOption: _toggleGroupOption,
+          ),
+        if (catalog.supportsTimeRangeFilter) ...[
+          SizedBox(height: tokens.md),
+          _buildSectionTitle(context, '时间范围'),
+          SizedBox(height: tokens.sm),
+          Wrap(
+            spacing: tokens.sm,
+            runSpacing: tokens.xs,
+            children: [
+              for (final range in HomeTimeRange.values)
+                ZakoChip(
+                  label: range.label,
+                  selected: _timeRange == range,
+                  onTap: () => setState(() => _timeRange = range),
+                ),
+            ],
+          ),
+        ],
         if (catalog.supportsVipFilter) ...[
           SizedBox(height: tokens.md),
           _buildSectionTitle(context, '包含'),
@@ -203,9 +277,33 @@ class _HomeFilterOverlayState extends State<_HomeFilterOverlay> {
     final tokens = AppTokens.of(context);
     final theme = Theme.of(context);
 
+    final draftCount = _draftSelectionCount;
+    final countBadge = draftCount > 0
+        ? DecoratedBox(
+            decoration: BoxDecoration(
+              color: tokens.selectedCardFillColor,
+              borderRadius: BorderRadius.circular(tokens.pillRadius),
+            ),
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: tokens.sm,
+                vertical: tokens.xxs,
+              ),
+              child: Text(
+                '已选 $draftCount',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: theme.colorScheme.primary,
+                  fontWeight: tokens.emphasisWeight,
+                ),
+              ),
+            ),
+          )
+        : null;
+
     if (!widget.isSheet) {
       return ZakoDialogShell(
         title: '视频综合筛选',
+        titleTrailing: countBadge,
         maxWidth: tokens.sheetMaxWidth,
         content: SingleChildScrollView(child: _buildFilterSections(context)),
         actions: [
@@ -252,14 +350,19 @@ class _HomeFilterOverlayState extends State<_HomeFilterOverlay> {
               SizedBox(height: tokens.md),
               Row(
                 children: [
-                  Expanded(
-                    child: Text(
-                      '视频综合筛选',
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: tokens.headingWeight,
-                      ),
+                  Text(
+                    '视频综合筛选',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: tokens.headingWeight,
                     ),
                   ),
+                  if (countBadge != null) ...[
+                    SizedBox(width: tokens.xs),
+                    countBadge,
+                  ],
+                  const Spacer(),
                   ZakoButton(
                     label: '重置筛选',
                     variant: ZakoButtonVariant.ghost,

@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:zako_viewer/core/cover/cover_api.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/network/network_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
@@ -57,6 +58,16 @@ class VideoPageResult {
   final int pageSize;
 }
 
+/// Declarative source-level capabilities returned by optional `getCapabilities()`.
+@immutable
+class VideoSourceCapabilities {
+  const VideoSourceCapabilities({
+    this.defaultCoverHeaders = const {},
+  });
+
+  final Map<String, String> defaultCoverHeaders;
+}
+
 /// Abstract plugin interface for remote video catalog & detail sources.
 abstract class VideoDataSource {
   String get id;
@@ -69,6 +80,9 @@ abstract class VideoDataSource {
 
   /// Default HTTP headers (e.g. Referer) required when streaming/downloading from this source.
   Map<String, String> get defaultStreamHeaders => const {};
+
+  /// Declarative safe HTTP headers applied when fetching covers/galleries from this source.
+  Map<String, String> get defaultCoverHeaders => const {};
 
   /// Web entry URL used for manual human verification, or `null` if not needed.
   String? get webChallengeEntryUrl => null;
@@ -112,6 +126,18 @@ abstract class VideoDataSource {
   }) async =>
       const [];
 
+  /// Fetches the full dynamic filter catalog when supported by this source.
+  Future<SourceFilterCatalog?> fetchFilterCatalog({
+    CancelToken? cancelToken,
+  }) async =>
+      null;
+
+  /// Fetches declarative source capabilities such as `defaultCoverHeaders`.
+  Future<VideoSourceCapabilities> fetchCapabilities({
+    CancelToken? cancelToken,
+  }) async =>
+      VideoSourceCapabilities(defaultCoverHeaders: defaultCoverHeaders);
+
   Future<List<VideoItem>> getRecommend({CancelToken? cancelToken});
 
   Future<VideoPageResult> getVideoLists({
@@ -123,6 +149,29 @@ abstract class VideoDataSource {
     int limit = 20,
     CancelToken? cancelToken,
   });
+
+  /// Backward-compatible wrapper passing optional orthogonal `filters` and `entityFilter`.
+  Future<VideoPageResult> queryVideoLists({
+    int page = 1,
+    String order = '',
+    String keyword = '',
+    String channel = '',
+    String tags = '',
+    int limit = 20,
+    Map<String, Object?> filters = const {},
+    VideoEntityFilter? entityFilter,
+    CancelToken? cancelToken,
+  }) {
+    return getVideoLists(
+      page: page,
+      order: order,
+      keyword: keyword,
+      channel: channel,
+      tags: tags,
+      limit: limit,
+      cancelToken: cancelToken,
+    );
+  }
 
   Future<VideoItem?> getVideoDetail(String id, {CancelToken? cancelToken});
 
@@ -216,6 +265,11 @@ final dataSourceRegistryProvider = Provider<DataSourceRegistry>((ref) {
         probeDio: probeDio,
         onLog: onLog,
         supportsQualitySelection: true,
+        onCoverHeadersUpdated: (sourceId, headers) {
+          ref
+              .read(sourceCoverHeadersProvider.notifier)
+              .setSourceHeaders(sourceId, headers);
+        },
       ),
   ]);
 });

@@ -49,6 +49,8 @@ abstract final class HomeFeedHelpers {
       isVipEarlyAccess: item.isVip,
       posterSeed: item.posterSeed,
       coverUrl: item.coverUrl,
+      sourceId: item.sourceId,
+      coverHeaders: item.coverHeaders,
     );
   }
 
@@ -65,11 +67,13 @@ abstract final class HomeFeedHelpers {
       initialTag: feedState.selectedTag,
       initialIncludeVip: feedState.includeVip,
       initialTimeRange: feedState.timeRange,
+      initialFilters: feedState.selectedFilters,
     );
     if (result != null && context.mounted) {
       ref.read(homeFeedProvider.notifier).applyFilter(
         category: result.selectedCategory,
         tag: result.selectedTag,
+        filters: result.selectedFilters,
         includeVip: result.includeVip,
         timeRange: result.timeRange,
       );
@@ -82,15 +86,23 @@ abstract final class HomeFeedHelpers {
     HomeFeedState feedState,
   ) async {
     final isLiveMode = ref.read(liveNetworkModeProvider);
-    final sortOptions = isLiveMode
-        ? ref.read(activeSourceFilterCatalogProvider).sortOptions
-        : const <SourceSortOption>[];
+    final catalog = isLiveMode
+        ? ref.read(activeSourceFilterCatalogProvider)
+        : null;
+    final sortOptions = catalog?.sortOptions ?? const <SourceSortOption>[];
+    final initialRemoteOrder = feedState.selectedRemoteOrder ??
+        (catalog != null
+            ? sanitizeRemoteSortOrder(
+                catalog.findCategory(feedState.selectedCategory)?.defaultOrder,
+                catalog,
+              )
+            : null);
     final result = await showHomeSortDialog(
       context: context,
       initialDimension: feedState.sortDimension,
       initialDirection: feedState.sortDirection,
       dynamicSortOptions: sortOptions,
-      initialRemoteOrder: feedState.selectedRemoteOrder,
+      initialRemoteOrder: initialRemoteOrder,
     );
     if (result != null && context.mounted) {
       final notifier = ref.read(homeFeedProvider.notifier);

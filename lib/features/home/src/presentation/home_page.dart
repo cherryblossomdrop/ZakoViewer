@@ -34,9 +34,26 @@ class HomePage extends ConsumerStatefulWidget {
   const HomePage({
     super.key,
     this.initialQuery = '',
+    this.initialEntityKind = '',
+    this.initialEntityValue = '',
+    this.initialEntityLabel = '',
   });
 
   final String initialQuery;
+  final String initialEntityKind;
+  final String initialEntityValue;
+  final String initialEntityLabel;
+
+  VideoEntityFilter? get _resolvedEntityFilter {
+    final kind = VideoMetadataLinkKind.fromWire(initialEntityKind);
+    final value = initialEntityValue.trim();
+    if (kind == null || value.isEmpty) return null;
+    return VideoEntityFilter(
+      kind: kind,
+      value: value,
+      label: initialEntityLabel.trim(),
+    );
+  }
 
   @override
   ConsumerState<HomePage> createState() => _HomePageState();
@@ -51,20 +68,31 @@ class _HomePageState extends ConsumerState<HomePage> {
   @override
   void initState() {
     super.initState();
-    _syncInitialQuery();
+    _syncInitialParams();
     WidgetsBinding.instance.addPostFrameCallback((_) => _measureHeader());
   }
 
   @override
   void didUpdateWidget(covariant HomePage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.initialQuery != oldWidget.initialQuery &&
+    if (widget._resolvedEntityFilter != oldWidget._resolvedEntityFilter &&
+        widget._resolvedEntityFilter != null) {
+      _syncInitialParams();
+    } else if (widget.initialQuery != oldWidget.initialQuery &&
         widget.initialQuery.isNotEmpty) {
-      _syncInitialQuery();
+      _syncInitialParams();
     }
   }
 
-  void _syncInitialQuery() {
+  void _syncInitialParams() {
+    final entityFilter = widget._resolvedEntityFilter;
+    if (entityFilter != null) {
+      Future.microtask(() {
+        if (!mounted) return;
+        ref.read(homeFeedProvider.notifier).applyEntityFilter(entityFilter);
+      });
+      return;
+    }
     if (widget.initialQuery.isEmpty) return;
     Future.microtask(() {
       if (!mounted) return;
@@ -497,8 +525,13 @@ class _HomePageState extends ConsumerState<HomePage> {
                                 ? feedState.hasActiveFilter(
                                     supportsVipFilter:
                                         filterCatalog!.supportsVipFilter,
+                                    supportsTimeRangeFilter:
+                                        filterCatalog.supportsTimeRangeFilter,
                                   )
                                 : msnState!.hasNonDefaultFilter,
+                            activeFilterCount: isVideoMode
+                                ? feedState.activeFilterCountFor(filterCatalog!)
+                                : 0,
                             onToggleFilter: () => isVideoMode
                                 ? HomeFeedHelpers.openFilterDialog(
                                     context,
@@ -548,6 +581,14 @@ class _HomePageState extends ConsumerState<HomePage> {
                                 ? () => feedNotifier.selectTag('')
                                 : null,
                           ),
+                          if (isVideoMode && feedState.entityFilter != null)
+                            HomeEntityFilterBanner(
+                              filter: feedState.entityFilter!,
+                              onClear: () {
+                                feedNotifier.clearEntityFilter();
+                                GoRouter.maybeOf(context)?.go('/home');
+                              },
+                            ),
                         ],
                       ],
                     ),

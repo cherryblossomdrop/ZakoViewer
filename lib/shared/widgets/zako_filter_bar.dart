@@ -21,6 +21,7 @@ class ZakoFilterBar extends StatelessWidget {
     required this.onSelectCategory,
     this.activeTag = '',
     this.onClearActiveTag,
+    this.activeFilterCount = 0,
   });
 
   final bool hasActiveFilter;
@@ -34,24 +35,65 @@ class ZakoFilterBar extends StatelessWidget {
   final ValueChanged<String> onSelectCategory;
   final String activeTag;
   final VoidCallback? onClearActiveTag;
+  final int activeFilterCount;
 
   @override
   Widget build(BuildContext context) {
     final tokens = AppTokens.of(context);
     final icons = AppIcons.of(context);
+    final colorScheme = Theme.of(context).colorScheme;
     final trimmedTag = activeTag.trim();
+    final filterButton = ZakoIconButton(
+      icon: icons.filter,
+      tooltip: activeFilterCount > 0 ? '筛选（已选 $activeFilterCount 项）' : '筛选',
+      active: hasActiveFilter,
+      tonal: !hasActiveFilter,
+      onPressed: onToggleFilter,
+    );
 
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(
         children: [
-          ZakoIconButton(
-            icon: icons.filter,
-            tooltip: '筛选',
-            active: hasActiveFilter,
-            tonal: !hasActiveFilter,
-            onPressed: onToggleFilter,
-          ),
+          if (activeFilterCount > 0)
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                filterButton,
+                Positioned(
+                  right: 0,
+                  top: 0,
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: colorScheme.primary,
+                        borderRadius: BorderRadius.circular(tokens.pillRadius),
+                        border: Border.all(
+                          color: tokens.surfaceColor,
+                          width: tokens.borderWidth,
+                        ),
+                      ),
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: tokens.xs,
+                          vertical: tokens.xxs * 0.5,
+                        ),
+                        child: Text(
+                          activeFilterCount > 99 ? '99+' : '$activeFilterCount',
+                          style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                            color: colorScheme.onPrimary,
+                            fontWeight: tokens.headingWeight,
+                            height: 1.0,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            )
+          else
+            filterButton,
           SizedBox(width: tokens.sm),
           ZakoIconButton(
             icon: icons.sort,

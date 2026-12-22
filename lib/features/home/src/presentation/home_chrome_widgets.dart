@@ -2,6 +2,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:zako_viewer/core/theme/theme_api.dart';
+import 'package:zako_viewer/data/models/models_api.dart';
 import '../../../../shared/widgets/zako_button.dart';
 import '../../../../shared/widgets/zako_confirm_dialog.dart';
 import '../../../../shared/widgets/zako_controls.dart';
@@ -213,6 +214,74 @@ class HomeFeedStatusPlaceholder extends StatelessWidget {
           ],
         );
     }
+  }
+}
+
+/// Active structured entity aggregation banner displayed beneath the Home filter bar.
+class HomeEntityFilterBanner extends StatelessWidget {
+  const HomeEntityFilterBanner({
+    super.key,
+    required this.filter,
+    required this.onClear,
+  });
+
+  final VideoEntityFilter filter;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
+    final icons = AppIcons.of(context);
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    return Padding(
+      padding: EdgeInsets.only(top: tokens.xs),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: tokens.selectedCardFillColor,
+          borderRadius: BorderRadius.circular(tokens.cardInnerRadius),
+          border: Border.all(
+            color: colorScheme.primary.withValues(alpha: 0.28),
+            width: tokens.borderWidth,
+          ),
+        ),
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: tokens.sm,
+            vertical: tokens.xs,
+          ),
+          child: Row(
+            children: [
+              Icon(
+                icons.filter,
+                size: tokens.iconXs,
+                color: colorScheme.primary,
+              ),
+              SizedBox(width: tokens.xs),
+              Expanded(
+                child: Text(
+                  filter.bannerText,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    color: colorScheme.primary,
+                    fontWeight: tokens.emphasisWeight,
+                  ),
+                ),
+              ),
+              ZakoButton(
+                label: '退出聚合',
+                variant: ZakoButtonVariant.ghost,
+                compact: true,
+                icon: icons.close,
+                onPressed: onClear,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 

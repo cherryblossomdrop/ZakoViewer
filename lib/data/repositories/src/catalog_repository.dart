@@ -140,6 +140,18 @@ class RemoteVideosCacheNotifier extends Notifier<Map<String, VideoItem>> {
           duration: video.duration.isNotEmpty
               ? video.duration
               : existing.duration,
+          description: video.description.isNotEmpty
+              ? video.description
+              : existing.description,
+          galleryUrls: video.galleryUrls.isNotEmpty
+              ? video.galleryUrls
+              : existing.galleryUrls,
+          metadataLinks: video.metadataLinks.isNotEmpty
+              ? video.metadataLinks
+              : existing.metadataLinks,
+          coverHeaders: video.coverHeaders.isNotEmpty
+              ? video.coverHeaders
+              : existing.coverHeaders,
         );
       } else {
         next[video.id] = video;

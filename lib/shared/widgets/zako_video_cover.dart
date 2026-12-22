@@ -22,21 +22,29 @@ class ZakoVideoCover extends ConsumerStatefulWidget {
     required this.videoId,
     this.sourceId = '',
     this.coverUrl = '',
+    this.coverHeaders = const {},
     this.localCoverPath = '',
     this.posterSeed = 0,
     this.duration = '',
     this.isVipEarlyAccess = false,
     this.fallbackIcon,
+    this.fit = BoxFit.cover,
+    this.showScrimAndBadges = true,
+    this.respectCoverBlur = true,
   });
 
   final String videoId;
   final String sourceId;
   final String coverUrl;
+  final Map<String, String> coverHeaders;
   final String localCoverPath;
   final int posterSeed;
   final String duration;
   final bool isVipEarlyAccess;
   final IconData? fallbackIcon;
+  final BoxFit fit;
+  final bool showScrimAndBadges;
+  final bool respectCoverBlur;
 
   @override
   ConsumerState<ZakoVideoCover> createState() => _ZakoVideoCoverState();
@@ -52,19 +60,39 @@ class _ZakoVideoCoverState extends ConsumerState<ZakoVideoCover> {
     _resolveDiskCover();
   }
 
+  String _headerFingerprint(Map<String, String> headers) {
+    if (headers.isEmpty) return '';
+    final keys = headers.keys.toList()..sort();
+    return [for (final k in keys) '$k=${headers[k]}'].join('|');
+  }
+
+  String _effectiveSourceId() {
+    final trimmed = widget.sourceId.trim();
+    if (trimmed.isNotEmpty) return trimmed;
+    return ref.read(settingsProvider).activeSourceId;
+  }
+
   @override
   void didUpdateWidget(covariant ZakoVideoCover oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.videoId != widget.videoId ||
+        oldWidget.sourceId != widget.sourceId ||
         oldWidget.coverUrl != widget.coverUrl ||
-        oldWidget.localCoverPath != widget.localCoverPath) {
+        oldWidget.localCoverPath != widget.localCoverPath ||
+        _headerFingerprint(oldWidget.coverHeaders) !=
+            _headerFingerprint(widget.coverHeaders)) {
       _cachedFile = null;
       _resolveDiskCover();
     }
   }
 
-  void _resolveDiskCover() {
-    final key = '${widget.videoId}|${widget.coverUrl}|${widget.localCoverPath}';
+  void _resolveDiskCover({Map<String, String>? sourceDefaultsOverride}) {
+    final effectiveSource = _effectiveSourceId();
+    final sourceDefaults = sourceDefaultsOverride ??
+        (ref.read(sourceCoverHeadersProvider)[effectiveSource] ??
+            const <String, String>{});
+    final key =
+        '${widget.videoId}|$effectiveSource|${widget.coverUrl}|${widget.localCoverPath}|${_headerFingerprint(sourceDefaults)}|${_headerFingerprint(widget.coverHeaders)}';
     if (_lastResolvedKey == key) return;
     _lastResolvedKey = key;
 
@@ -74,12 +102,13 @@ class _ZakoVideoCoverState extends ConsumerState<ZakoVideoCover> {
     final coverManager = ref.read(coverCacheManagerProvider);
     if (coverManager.cacheDir.isEmpty) return;
 
-    unawaited(_loadOrPersistCover(coverManager, key));
+    unawaited(_loadOrPersistCover(coverManager, key, sourceDefaults));
   }
 
   Future<void> _loadOrPersistCover(
     CoverCacheManager coverManager,
     String requestKey,
+    Map<String, String> sourceDefaultCoverHeaders,
   ) async {
     final existing = await coverManager.findExistingCover(widget.videoId);
     if (!mounted || _lastResolvedKey != requestKey) return;
@@ -101,6 +130,8 @@ class _ZakoVideoCoverState extends ConsumerState<ZakoVideoCover> {
       sourceId: effectiveSourceId,
       sourceCookies: settings.sourceCookies,
       sourceUserAgents: settings.sourceUserAgents,
+      sourceDefaultCoverHeaders: sourceDefaultCoverHeaders,
+      itemCoverHeaders: widget.coverHeaders,
     );
     final persisted = await coverManager.ensureCoverPersisted(
       widget.videoId,
@@ -140,6 +171,22 @@ class _ZakoVideoCoverState extends ConsumerState<ZakoVideoCover> {
     final effectiveSourceId = widget.sourceId.trim().isNotEmpty
         ? widget.sourceId.trim()
         : activeSourceId;
+    final sourceDefaultCoverHeaders = ref.watch(
+      sourceCoverHeadersProvider.select(
+        (m) => m[effectiveSourceId] ?? const <String, String>{},
+      ),
+    );
+    ref.listen<Map<String, String>>(
+      sourceCoverHeadersProvider.select(
+        (m) => m[effectiveSourceId] ?? const <String, String>{},
+      ),
+      (prev, next) {
+        if (_cachedFile == null &&
+            _headerFingerprint(prev ?? const {}) != _headerFingerprint(next)) {
+          _resolveDiskCover(sourceDefaultsOverride: next);
+        }
+      },
+    );
     final pair = _paletteFor(colorScheme, widget.posterSeed);
 
     final fallbackArtwork = Stack(
@@ -189,11 +236,13 @@ class _ZakoVideoCoverState extends ConsumerState<ZakoVideoCover> {
         sourceId: effectiveSourceId,
         sourceCookies: sourceCookies,
         sourceUserAgents: sourceUserAgents,
+        sourceDefaultCoverHeaders: sourceDefaultCoverHeaders,
+        itemCoverHeaders: widget.coverHeaders,
       );
       return Image.network(
         widget.coverUrl.trim(),
         headers: headers,
-        fit: BoxFit.cover,
+        fit: widget.fit,
         loadingBuilder: (_, child, progress) =>
             progress == null ? child : fallbackArtwork,
         errorBuilder: (_, _, _) => fallbackArtwork,
@@ -204,13 +253,13 @@ class _ZakoVideoCoverState extends ConsumerState<ZakoVideoCover> {
     if (widget.localCoverPath.trim().isNotEmpty) {
       artwork = Image.file(
         File(widget.localCoverPath.trim()),
-        fit: BoxFit.cover,
+        fit: widget.fit,
         errorBuilder: (_, _, _) => buildNetworkOrFallback(),
       );
     } else if (_cachedFile != null) {
       artwork = Image.file(
         _cachedFile!,
-        fit: BoxFit.cover,
+        fit: widget.fit,
         errorBuilder: (_, _, _) => buildNetworkOrFallback(),
       );
     } else {
@@ -218,11 +267,12 @@ class _ZakoVideoCoverState extends ConsumerState<ZakoVideoCover> {
     }
 
     final formattedDuration = DurationFormatter.format(widget.duration);
+    final shouldBlur = widget.respectCoverBlur && coverBlurEnabled;
 
     return Stack(
       fit: StackFit.expand,
       children: [
-        if (coverBlurEnabled)
+        if (shouldBlur)
           ClipRect(
             child: ImageFiltered(
               imageFilter: ImageFilter.blur(
@@ -234,67 +284,69 @@ class _ZakoVideoCoverState extends ConsumerState<ZakoVideoCover> {
           )
         else
           artwork,
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: 0,
-          height: tokens.scrimHeight,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  tokens.badgeBgColor.withValues(alpha: 0),
-                  tokens.badgeBgColor,
-                ],
-              ),
-            ),
-          ),
-        ),
-        if (widget.isVipEarlyAccess)
+        if (widget.showScrimAndBadges) ...[
           Positioned(
-            left: tokens.compact,
-            bottom: tokens.compact,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: tokens.scrimHeight,
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: tokens.vipBadgeBg,
-                borderRadius: BorderRadius.circular(tokens.cardInnerRadius),
-              ),
-              child: Padding(
-                padding: EdgeInsets.all(tokens.xs),
-                child: Icon(
-                  icons.vip,
-                  size: tokens.iconXs,
-                  color: tokens.vipBadgeFg,
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    tokens.badgeBgColor.withValues(alpha: 0),
+                    tokens.badgeBgColor,
+                  ],
                 ),
               ),
             ),
           ),
-        if (formattedDuration.isNotEmpty)
-          Positioned(
-            right: tokens.xs,
-            bottom: tokens.xs,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: tokens.badgeBgColor,
-                borderRadius: BorderRadius.circular(tokens.cardInnerRadius),
-              ),
-              child: Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: tokens.xs,
-                  vertical: tokens.xxs,
+          if (widget.isVipEarlyAccess)
+            Positioned(
+              left: tokens.compact,
+              bottom: tokens.compact,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: tokens.vipBadgeBg,
+                  borderRadius: BorderRadius.circular(tokens.cardInnerRadius),
                 ),
-                child: Text(
-                  formattedDuration,
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: tokens.badgeFgColor,
-                    fontWeight: FontWeight.w600,
+                child: Padding(
+                  padding: EdgeInsets.all(tokens.xs),
+                  child: Icon(
+                    icons.vip,
+                    size: tokens.iconXs,
+                    color: tokens.vipBadgeFg,
                   ),
                 ),
               ),
             ),
-          ),
+          if (formattedDuration.isNotEmpty)
+            Positioned(
+              right: tokens.xs,
+              bottom: tokens.xs,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: tokens.badgeBgColor,
+                  borderRadius: BorderRadius.circular(tokens.cardInnerRadius),
+                ),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: tokens.xs,
+                    vertical: tokens.xxs,
+                  ),
+                  child: Text(
+                    formattedDuration,
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: tokens.badgeFgColor,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
       ],
     );
   }

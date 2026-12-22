@@ -12,5 +12,8 @@ export 'src/video_models.dart'
         HomeSortDimension,
         HomeSortDirection,
         HomeTimeRange,
+        VideoEntityFilter,
         VideoItem,
+        VideoMetadataLink,
+        VideoMetadataLinkKind,
         VideoStreamLine;

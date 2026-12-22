@@ -9,28 +9,71 @@ class SourceCategoryOption {
   const SourceCategoryOption({
     required this.label,
     this.order = '',
+    this.defaultOrder = '',
     this.channelId = '',
     this.tagQuery = '',
   });
 
   final String label;
   final String order;
+  final String defaultOrder;
   final String channelId;
   final String tagQuery;
 
   SourceCategoryOption copyWith({
     String? label,
     String? order,
+    String? defaultOrder,
     String? channelId,
     String? tagQuery,
   }) {
     return SourceCategoryOption(
       label: label ?? this.label,
       order: order ?? this.order,
+      defaultOrder: defaultOrder ?? this.defaultOrder,
       channelId: channelId ?? this.channelId,
       tagQuery: tagQuery ?? this.tagQuery,
     );
   }
+}
+
+/// Option inside a [SourceFilterGroup].
+@immutable
+class SourceFilterOption {
+  const SourceFilterOption({
+    required this.label,
+    required this.value,
+  });
+
+  final String label;
+  final String value;
+}
+
+/// Orthogonal single- or multi-select filter dimension declared by a plugin.
+@immutable
+class SourceFilterGroup {
+  const SourceFilterGroup({
+    required this.id,
+    required this.label,
+    this.multiSelect = false,
+    this.options = const [],
+  });
+
+  final String id;
+  final String label;
+  final bool multiSelect;
+  final List<SourceFilterOption> options;
+
+  SourceFilterOption? findOption(String value) {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) return null;
+    for (final option in options) {
+      if (option.value == trimmed) return option;
+    }
+    return null;
+  }
+
+  bool containsValue(String value) => findOption(value) != null;
 }
 
 /// Tag option exposed by a specific [VideoDataSource] filter catalog.
@@ -57,7 +100,7 @@ class SourceSortOption {
   final String orderValue;
 }
 
-/// Source-scoped catalog of supported categories, tags, sorts, and VIP capability.
+/// Source-scoped catalog of supported categories, tags, sorts, filter groups, and capabilities.
 @immutable
 class SourceFilterCatalog {
   const SourceFilterCatalog({
@@ -66,6 +109,8 @@ class SourceFilterCatalog {
     required this.tags,
     required this.supportsVipFilter,
     this.sortOptions = const [],
+    this.filterGroups = const [],
+    this.supportsTimeRangeFilter = true,
   });
 
   final String sourceId;
@@ -73,9 +118,20 @@ class SourceFilterCatalog {
   final List<SourceTagOption> tags;
   final List<SourceSortOption> sortOptions;
   final bool supportsVipFilter;
+  final List<SourceFilterGroup> filterGroups;
+  final bool supportsTimeRangeFilter;
 
   String get defaultCategory =>
       categories.isNotEmpty ? categories.first.label : '推荐';
+
+  SourceFilterGroup? findFilterGroup(String id) {
+    final trimmed = id.trim();
+    if (trimmed.isEmpty) return null;
+    for (final group in filterGroups) {
+      if (group.id == trimmed) return group;
+    }
+    return null;
+  }
 
   SourceCategoryOption? findCategory(String label) {
     final trimmed = label.trim();
@@ -112,6 +168,8 @@ class SourceFilterCatalog {
     List<SourceTagOption>? tags,
     List<SourceSortOption>? sortOptions,
     bool? supportsVipFilter,
+    List<SourceFilterGroup>? filterGroups,
+    bool? supportsTimeRangeFilter,
   }) {
     return SourceFilterCatalog(
       sourceId: sourceId,
@@ -119,6 +177,9 @@ class SourceFilterCatalog {
       tags: tags ?? this.tags,
       sortOptions: sortOptions ?? this.sortOptions,
       supportsVipFilter: supportsVipFilter ?? this.supportsVipFilter,
+      filterGroups: filterGroups ?? this.filterGroups,
+      supportsTimeRangeFilter:
+          supportsTimeRangeFilter ?? this.supportsTimeRangeFilter,
     );
   }
 }

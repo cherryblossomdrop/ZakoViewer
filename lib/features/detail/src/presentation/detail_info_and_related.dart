@@ -18,6 +18,8 @@ import '../../../../shared/widgets/zako_card.dart';
 import '../../../../shared/widgets/zako_controls.dart';
 import '../../../../shared/widgets/zako_glass_surface.dart';
 import '../../../../shared/widgets/zako_toast.dart';
+import 'detail_description_and_links.dart';
+import 'detail_gallery_section.dart';
 
 /// Video title, VIP badge, 4-column core actions, and clickable metadata tags.
 class DetailInfoAndActionsSection extends ConsumerWidget {
@@ -39,6 +41,16 @@ class DetailInfoAndActionsSection extends ConsumerWidget {
 
   void _searchTag(BuildContext context, String tag) {
     context.go('/home?q=${Uri.encodeComponent(tag)}');
+  }
+
+  void _openEntityFilter(BuildContext context, VideoMetadataLink link) {
+    final params = <String, String>{
+      'entityKind': link.kind.wireValue,
+      'entityValue': link.queryValue,
+      'entityLabel': link.label,
+    };
+    final query = Uri(queryParameters: params).query;
+    context.go('/home?$query');
   }
 
   Future<void> _launchExternalPlayer(
@@ -154,12 +166,6 @@ class DetailInfoAndActionsSection extends ConsumerWidget {
       ),
     );
 
-    final clickableTags = <String>[
-      video.author,
-      video.company,
-      video.series,
-      ...video.tags,
-    ].where((t) => t.trim().isNotEmpty).toSet().toList();
     final resolvedSize = VideoMetadataResolver.resolveVideoSizeLabel(
       completedTask: downloadTask?.isCompleted == true ? downloadTask : null,
       catalogSizeLabel: video.sizeLabel,
@@ -387,21 +393,27 @@ class DetailInfoAndActionsSection extends ConsumerWidget {
                     ),
                   ),
                   SizedBox(height: tokens.sm),
-                  Wrap(
-                    spacing: tokens.sm,
-                    runSpacing: tokens.xs,
-                    children: [
-                      for (final tag in clickableTags)
-                        ZakoChip(
-                          label: tag,
-                          onTap: () => _searchTag(context, tag),
-                        ),
-                    ],
+                  DetailMetadataLinksSection(
+                    video: video,
+                    onSelectEntity: (link) => _openEntityFilter(context, link),
+                    onLegacySearchTag: (tag) => _searchTag(context, tag),
                   ),
                 ],
               ),
             ),
           ),
+          if (video.description.trim().isNotEmpty) ...[
+            SizedBox(height: tokens.md),
+            DetailDescriptionCard(description: video.description),
+          ],
+          if (video.galleryUrls.isNotEmpty) ...[
+            SizedBox(height: tokens.md),
+            DetailGalleryStrip(
+              galleryUrls: video.galleryUrls,
+              sourceId: video.sourceId,
+              coverHeaders: video.coverHeaders,
+            ),
+          ],
         ],
       ),
     );

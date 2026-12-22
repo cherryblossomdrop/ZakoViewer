@@ -92,6 +92,8 @@ String resolveEffectiveListOrder(
   if (params.order.isEmpty &&
       state.selectedCategory == '推荐' &&
       state.selectedTag.isEmpty &&
+      state.selectedFilters.isEmpty &&
+      state.entityFilter == null &&
       state.timeRange == HomeTimeRange.all &&
       trimmedQuery.isEmpty) {
     return 'mv';
@@ -111,12 +113,14 @@ Future<HomeRemoteFetchResult> fetchHomeRemotePageByNumber({
   final safePage = page < 1 ? 1 : page;
   final params = resolveRemoteFeedQueryParams(state, catalog);
   final effectiveOrder = resolveEffectiveListOrder(state, catalog);
-  final result = await dataSource.getVideoLists(
+  final result = await dataSource.queryVideoLists(
     page: safePage,
     order: effectiveOrder,
     keyword: params.keyword,
     channel: params.channel,
     tags: params.tags,
+    filters: params.filters,
+    entityFilter: params.entityFilter,
     cancelToken: cancelToken,
   );
   final pageSize = result.pageSize > 0
@@ -143,6 +147,8 @@ Future<HomeRemoteFetchResult> fetchHomeRemoteFeed({
   final useRecommend =
       state.selectedCategory == '推荐' &&
       state.selectedTag.isEmpty &&
+      state.selectedFilters.isEmpty &&
+      state.entityFilter == null &&
       state.timeRange == HomeTimeRange.all &&
       trimmedQuery.isEmpty &&
       !hasActiveRemoteSort(state, catalog) &&
@@ -182,6 +188,8 @@ Future<HomeRemoteFetchResult> fetchNextHomeRemotePage({
   final isPureRecommend =
       state.selectedCategory == '推荐' &&
       state.selectedTag.isEmpty &&
+      state.selectedFilters.isEmpty &&
+      state.entityFilter == null &&
       state.timeRange == HomeTimeRange.all &&
       trimmedQuery.isEmpty &&
       !hasActiveRemoteSort(state, catalog);

@@ -54,6 +54,12 @@ class CoverCacheManager {
   static const int maxPlainFileKeyLength = 100;
   static const int maxCoverBytes = 8 * 1024 * 1024;
   static const int maxRedirects = 5;
+  static const Map<String, String> _kAllowedCoverHeaders = {
+    'referer': 'Referer',
+    'origin': 'Origin',
+    'accept': 'Accept',
+    'user-agent': 'User-Agent',
+  };
   static const Set<int> _kRedirectStatuses = {301, 302, 303, 307, 308};
   static final RegExp _kWindowsReserved = RegExp(
     r'^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$',
@@ -136,13 +142,51 @@ class CoverCacheManager {
     return false;
   }
 
-  /// Builds source-aware HTTP headers for fetching cover images.
+  /// Filters declarative cover headers to the safe allowlist (`Referer`,
+  /// `Origin`, `Accept`, `User-Agent`), stripping `Cookie`/`Authorization`/`Host`
+  /// and rejecting CRLF/NUL/overlong values.
+  static Map<String, String> sanitizeDeclarativeCoverHeaders(
+    Map<String, String> raw,
+  ) {
+    if (raw.isEmpty) return const {};
+    final cleaned = <String, String>{};
+    for (final entry in raw.entries) {
+      if (cleaned.length >= _kAllowedCoverHeaders.length) break;
+      final canonical = _kAllowedCoverHeaders[entry.key.trim().toLowerCase()];
+      if (canonical == null) continue;
+      final value = entry.value.trim();
+      if (value.isEmpty ||
+          value.length > 2048 ||
+          value.contains('\r') ||
+          value.contains('\n') ||
+          value.contains('\u0000')) {
+        continue;
+      }
+      cleaned[canonical] = value;
+    }
+    return cleaned.isEmpty ? const {} : Map<String, String>.unmodifiable(cleaned);
+  }
+
+  /// Returns a stable cache key inside `covers/` for a detail gallery image URL.
+  static String galleryCacheKey(String imageUrl) {
+    final digest = sha256.convert(utf8.encode(imageUrl.trim())).toString();
+    return 'gallery_$digest';
+  }
+
+  /// Builds source-aware HTTP headers for fetching cover and gallery images.
+  ///
+  /// Precedence (case-insensitive):
+  /// `itemCoverHeaders` > `sourceDefaultCoverHeaders` > fallback `Referer`/`User-Agent`.
+  /// Host-managed clearance `Cookie` is always preserved and cannot be overridden
+  /// by declarative headers.
   static Map<String, String> buildRequestHeaders({
     required String videoId,
     required String coverUrl,
     String sourceId = '',
     Map<String, String> sourceCookies = const {},
     Map<String, String> sourceUserAgents = const {},
+    Map<String, String> sourceDefaultCoverHeaders = const {},
+    Map<String, String> itemCoverHeaders = const {},
     String referer = '',
   }) {
     final normalizedSource = sourceId.trim();
@@ -161,13 +205,18 @@ class CoverCacheManager {
         effectiveReferer = '${parsed.scheme}://${parsed.host}/';
       }
     }
-    return <String, String>{
+    final merged = <String, String>{
       'User-Agent': (ua != null && ua.isNotEmpty)
           ? ua
           : kDefaultNetworkUserAgent,
       if (effectiveReferer.isNotEmpty) 'Referer': effectiveReferer,
-      if (cookie != null && cookie.isNotEmpty) 'Cookie': cookie,
     };
+    merged.addAll(sanitizeDeclarativeCoverHeaders(sourceDefaultCoverHeaders));
+    merged.addAll(sanitizeDeclarativeCoverHeaders(itemCoverHeaders));
+    if (cookie != null && cookie.isNotEmpty) {
+      merged['Cookie'] = cookie;
+    }
+    return merged;
   }
 
   /// Returns the target cover file (`{safeId}.jpg`) inside `covers/`.
@@ -457,6 +506,42 @@ class CoverCacheManager {
     }
   }
 }
+
+/// Stores sanitized per-source declarative default cover headers declared by
+/// plugins via `getCapabilities().defaultCoverHeaders`.
+class SourceCoverHeadersNotifier
+    extends Notifier<Map<String, Map<String, String>>> {
+  @override
+  Map<String, Map<String, String>> build() => const {};
+
+  void setSourceHeaders(String sourceId, Map<String, String> headers) {
+    final key = sourceId.trim();
+    if (key.isEmpty) return;
+    final sanitized = CoverCacheManager.sanitizeDeclarativeCoverHeaders(headers);
+    if (sanitized.isEmpty) {
+      removeSourceHeaders(key);
+      return;
+    }
+    final existing = state[key];
+    if (existing != null && mapEquals(existing, sanitized)) return;
+    state = Map<String, Map<String, String>>.unmodifiable({
+      ...state,
+      key: sanitized,
+    });
+  }
+
+  void removeSourceHeaders(String sourceId) {
+    final key = sourceId.trim();
+    if (key.isEmpty || !state.containsKey(key)) return;
+    final next = Map<String, Map<String, String>>.of(state)..remove(key);
+    state = Map<String, Map<String, String>>.unmodifiable(next);
+  }
+}
+
+final sourceCoverHeadersProvider = NotifierProvider<
+  SourceCoverHeadersNotifier,
+  Map<String, Map<String, String>>
+>(SourceCoverHeadersNotifier.new);
 
 /// Provides [CoverCacheManager] wired to [storagePathsProvider] and `coverDio`.
 final coverCacheManagerProvider = Provider<CoverCacheManager>((ref) {

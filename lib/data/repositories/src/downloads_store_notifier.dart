@@ -568,9 +568,17 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
     if (liveDownload) {
       if (isHttpUrl(video.coverUrl)) {
         final settings = ref.read(settingsProvider);
+        final sourceDefaults =
+            ref.read(sourceCoverHeadersProvider)[effectiveSourceId] ??
+                const <String, String>{};
         final coverHeaders = CoverCacheManager.buildRequestHeaders(
-          videoId: video.id, coverUrl: video.coverUrl,
-          sourceCookies: settings.sourceCookies, sourceUserAgents: settings.sourceUserAgents,
+          videoId: video.id,
+          coverUrl: video.coverUrl,
+          sourceId: effectiveSourceId,
+          sourceCookies: settings.sourceCookies,
+          sourceUserAgents: settings.sourceUserAgents,
+          sourceDefaultCoverHeaders: sourceDefaults,
+          itemCoverHeaders: video.coverHeaders,
         );
         unawaited(ref.read(coverCacheManagerProvider).ensureCoverPersisted(
           video.id, video.coverUrl, headers: coverHeaders,

@@ -577,5 +577,67 @@ void main() {
       final dbTasks = await db.downloadDao.getAll();
       expect(dbTasks.single.savePath, migratedFile.path);
     });
+
+    test('CoverCacheManager merges declarative headers with item > source > default precedence and strips forbidden headers', () async {
+      final merged = CoverCacheManager.buildRequestHeaders(
+        videoId: 'v1',
+        coverUrl: 'https://cdn.example.com/cover.jpg',
+        sourceId: 'src_a',
+        sourceCookies: const {'src_a': 'host_cookie=1'},
+        sourceUserAgents: const {'src_a': 'ClearanceUA/1.0'},
+        sourceDefaultCoverHeaders: const {
+          'referer': 'https://source.example.com/',
+          'Origin': 'https://source.example.com',
+          'Cookie': 'evil=1',
+          'Authorization': 'Bearer drop',
+          'Host': 'spoof.example.com',
+        },
+        itemCoverHeaders: const {
+          'Referer': 'https://item.example.com/',
+          'Accept': 'image/avif,*/*',
+          'Cookie': 'item_evil=1',
+        },
+      );
+      expect(merged['Referer'], 'https://item.example.com/');
+      expect(merged['Origin'], 'https://source.example.com');
+      expect(merged['Accept'], 'image/avif,*/*');
+      expect(merged['User-Agent'], 'ClearanceUA/1.0');
+      expect(merged['Cookie'], 'host_cookie=1');
+      expect(merged.containsKey('Authorization'), isFalse);
+      expect(merged.containsKey('Host'), isFalse);
+
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      final seenHeaders = <String, String>{};
+      final jpegBytes = Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE0, ...List<int>.filled(64, 1)]);
+      server.listen((req) async {
+        req.headers.forEach((k, v) => seenHeaders[k.toLowerCase()] = v.join(','));
+        req.response.statusCode = 200;
+        req.response.headers.contentType = ContentType('image', 'jpeg');
+        req.response.add(jpegBytes);
+        await req.response.close();
+      });
+
+      final tempRoot = await Directory.systemTemp.createTemp('zako_cover_hdr_');
+      addTearDown(() async {
+        if (await tempRoot.exists()) await tempRoot.delete(recursive: true);
+      });
+      final bundle = NetworkClientBundle();
+      addTearDown(bundle.close);
+      final coverMgr = CoverCacheManager(
+        cacheDir: tempRoot.path,
+        coverDio: bundle.coverDio,
+        allowLoopbackForTest: true,
+      );
+      final file = await coverMgr.ensureCoverPersisted(
+        CoverCacheManager.galleryCacheKey('http://127.0.0.1:${server.port}/g1.jpg'),
+        'http://127.0.0.1:${server.port}/g1.jpg',
+        headers: merged,
+      );
+      expect(file, isNotNull);
+      expect(seenHeaders['referer'], 'https://item.example.com/');
+      expect(seenHeaders['origin'], 'https://source.example.com');
+      expect(seenHeaders['accept'], 'image/avif,*/*');
+    });
   });
 }

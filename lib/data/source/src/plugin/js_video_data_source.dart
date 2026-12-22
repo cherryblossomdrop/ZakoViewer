@@ -149,12 +149,18 @@ class JsVideoDataSource extends VideoDataSource {
     JsPluginLogCallback? onLog,
     this.supportsQualitySelection = false,
     Map<String, String> defaultStreamHeaders = const {},
+    Map<String, String> defaultCoverHeaders = const {},
+    this.onCoverHeadersUpdated,
     this.webChallengeEntryUrl,
   }) : _defaultStreamHeaders = Map<String, String>.unmodifiable(
          defaultStreamHeaders,
        ),
        _valve = JsPayloadValve(onLog: onLog),
        _videoIdRegex = _compilePattern(manifest.videoIdPattern) {
+    _defaultCoverHeaders = _valve.sanitizeCoverHeadersMap(
+      defaultCoverHeaders,
+      sourceId: manifest.id,
+    );
     _streamResolver = JsStreamLineResolver(
       pluginId: manifest.id,
       runtime: runtime,
@@ -180,8 +186,11 @@ class JsVideoDataSource extends VideoDataSource {
   @override
   final Dio? probeDio;
   final Map<String, String> _defaultStreamHeaders;
+  final void Function(String sourceId, Map<String, String> headers)?
+      onCoverHeadersUpdated;
   final JsPayloadValve _valve;
   final RegExp? _videoIdRegex;
+  late Map<String, String> _defaultCoverHeaders;
   late final JsStreamLineResolver _streamResolver;
 
   @override
@@ -192,6 +201,9 @@ class JsVideoDataSource extends VideoDataSource {
 
   @override
   Map<String, String> get defaultStreamHeaders => _defaultStreamHeaders;
+
+  @override
+  Map<String, String> get defaultCoverHeaders => _defaultCoverHeaders;
 
   @override
   final String? webChallengeEntryUrl;
@@ -262,6 +274,7 @@ class JsVideoDataSource extends VideoDataSource {
   }
 
   /// Fetches the dynamic [SourceFilterCatalog] declared by this JS plugin.
+  @override
   Future<SourceFilterCatalog> fetchFilterCatalog({
     CancelToken? cancelToken,
   }) async {
@@ -277,6 +290,29 @@ class JsVideoDataSource extends VideoDataSource {
       rethrow;
     } catch (_) {
       return defaultFilterCatalog;
+    }
+  }
+
+  /// Fetches optional declarative source capabilities via `getCapabilities()`.
+  @override
+  Future<VideoSourceCapabilities> fetchCapabilities({
+    CancelToken? cancelToken,
+  }) async {
+    try {
+      await ensureLoaded();
+      final raw = await runtime.invoke(
+        id,
+        'getCapabilities',
+        cancelToken: _bridgeDioCancelToken(cancelToken),
+      );
+      final caps = _valve.sanitizeCapabilities(raw, sourceId: id);
+      _defaultCoverHeaders = caps.defaultCoverHeaders;
+      onCoverHeadersUpdated?.call(id, _defaultCoverHeaders);
+      return caps;
+    } on CloudflareChallengeException {
+      rethrow;
+    } catch (_) {
+      return VideoSourceCapabilities(defaultCoverHeaders: _defaultCoverHeaders);
     }
   }
 
@@ -315,21 +351,42 @@ class JsVideoDataSource extends VideoDataSource {
     String channel = '',
     String tags = '',
     int limit = 20,
+    Map<String, Object?> filters = const {},
+    VideoEntityFilter? entityFilter,
     CancelToken? cancelToken,
   }) async {
     await ensureLoaded();
+    final cleanFilters = <String, Object?>{};
+    for (final entry in filters.entries) {
+      final key = entry.key.trim();
+      if (key.isEmpty) continue;
+      final value = entry.value;
+      if (value is String) {
+        final trimmed = value.trim();
+        if (trimmed.isNotEmpty) cleanFilters[key] = trimmed;
+      } else if (value is List) {
+        final list = [
+          for (final item in value)
+            if (item != null && item.toString().trim().isNotEmpty)
+              item.toString().trim(),
+        ];
+        if (list.isNotEmpty) cleanFilters[key] = list;
+      }
+    }
+    final query = <String, Object?>{
+      'page': page < 1 ? 1 : page,
+      'order': order,
+      'keyword': keyword,
+      'channel': channel,
+      'tags': tags,
+      'limit': limit.clamp(1, JsPayloadValve.kMaxVideosPerPage),
+      if (cleanFilters.isNotEmpty) 'filters': cleanFilters,
+      if (entityFilter != null && entityFilter.value.trim().isNotEmpty)
+        'entityFilter': entityFilter.toQueryMap(),
+    };
     final raw = await _invokeOrThrowDataSource(
       'getVideoLists',
-      args: [
-        {
-          'page': page < 1 ? 1 : page,
-          'order': order,
-          'keyword': keyword,
-          'channel': channel,
-          'tags': tags,
-          'limit': limit.clamp(1, JsPayloadValve.kMaxVideosPerPage),
-        },
-      ],
+      args: [query],
       cancelToken: cancelToken,
     );
     return _valve.sanitizeVideoPage(
@@ -337,6 +394,31 @@ class JsVideoDataSource extends VideoDataSource {
       sourceId: id,
       fallbackPage: page < 1 ? 1 : page,
       fallbackPageSize: limit,
+    );
+  }
+
+  @override
+  Future<VideoPageResult> queryVideoLists({
+    int page = 1,
+    String order = '',
+    String keyword = '',
+    String channel = '',
+    String tags = '',
+    int limit = 20,
+    Map<String, Object?> filters = const {},
+    VideoEntityFilter? entityFilter,
+    CancelToken? cancelToken,
+  }) {
+    return getVideoLists(
+      page: page,
+      order: order,
+      keyword: keyword,
+      channel: channel,
+      tags: tags,
+      limit: limit,
+      filters: filters,
+      entityFilter: entityFilter,
+      cancelToken: cancelToken,
     );
   }
 

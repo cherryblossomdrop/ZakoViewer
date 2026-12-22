@@ -1,16 +1,20 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:zako_viewer/app.dart';
 import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/network/network_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
+import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
 import 'package:zako_viewer/features/detail/detail_api.dart';
 import 'package:zako_viewer/features/downloads/downloads_api.dart';
 import 'package:zako_viewer/features/favorites/favorites_api.dart';
 import 'package:zako_viewer/features/history/history_api.dart';
+import 'package:zako_viewer/features/home/home_api.dart';
 import 'package:zako_viewer/features/player/player_api.dart';
 import 'package:zako_viewer/features/settings/settings_api.dart';
 import 'package:zako_viewer/features/watchlater/watchlater_api.dart';
@@ -308,6 +312,175 @@ void main() {
         '127.0.0.1:7890',
       );
       ZakoToast.dismiss();
+    },
+  );
+
+  testWidgets(
+    'Detail description collapse/expand, gallery viewer swipe/Esc, metadataLinks entity filter & legacy tag fallback',
+    (tester) async {
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(420, 840);
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final container = _createTestContainer();
+      addTearDown(container.dispose);
+
+      const richVideo = VideoItem(
+        id: 'detail_v32',
+        title: 'Detail v3.2 Sample',
+        barcode: 'DEMO-032',
+        author: 'LegacyAuthor',
+        viewsCount: 100,
+        viewsLabel: '100',
+        publishDate: '2026-12-22',
+        timestampDaysAgo: 1,
+        duration: '05:00',
+        sizeLabel: '100 MB',
+        resolution: '1080P',
+        category: '推荐',
+        tags: ['OldTag'],
+        company: 'LegacyStudio',
+        series: 'LegacySeries',
+        isVip: false,
+        posterSeed: 32,
+        description:
+            '第一行简介内容用于验证三行折叠展开交互效果。第二行继续填充更多文字内容以确保在窄屏手机宽度下必定超出三行限制。第三行继续补充详细信息说明，第四行测试文字应该在默认收起时被隐藏，仅在点击展开后完整显示。',
+        galleryUrls: [
+          'https://cdn.example.com/gallery_1.jpg',
+          'https://cdn.example.com/gallery_2.jpg',
+          'https://cdn.example.com/gallery_3.jpg',
+        ],
+        metadataLinks: [
+          VideoMetadataLink(
+            kind: VideoMetadataLinkKind.actor,
+            label: '示例人物',
+            queryValue: 'actor_demo',
+          ),
+          VideoMetadataLink(
+            kind: VideoMetadataLinkKind.series,
+            label: '示例系列',
+            queryValue: 'series_demo',
+          ),
+        ],
+      );
+
+      final legacyVideo = richVideo.copyWith(
+        id: 'detail_legacy',
+        metadataLinks: const [],
+        description: '',
+        galleryUrls: const [],
+      );
+
+      final router = GoRouter(
+        initialLocation: '/detail-rich',
+        routes: [
+          GoRoute(
+            path: '/home',
+            builder: (context, state) {
+              final q = state.uri.queryParameters;
+              return Scaffold(
+                body: HomePage(
+                  initialQuery: q['q'] ?? '',
+                  initialEntityKind: q['entityKind'] ?? '',
+                  initialEntityValue: q['entityValue'] ?? '',
+                  initialEntityLabel: q['entityLabel'] ?? '',
+                ),
+              );
+            },
+          ),
+          GoRoute(
+            path: '/detail-rich',
+            builder: (_, _) => const Scaffold(
+              body: SingleChildScrollView(
+                child: DetailInfoAndActionsSection(video: richVideo),
+              ),
+            ),
+          ),
+          GoRoute(
+            path: '/detail-legacy',
+            builder: (_, _) => Scaffold(
+              body: SingleChildScrollView(
+                child: DetailInfoAndActionsSection(video: legacyVideo),
+              ),
+            ),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(
+            theme: AppThemeBuilder.buildMaterialTheme(
+              colorScheme: ColorScheme.fromSeed(
+                seedColor: const Color(0xFF4F46E5),
+                brightness: Brightness.light,
+              ),
+              visualStyle: AppVisualStyle.material3,
+              supportsNativeWindowEffects: false,
+            ),
+            routerConfig: router,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Description collapses by default and toggles cleanly.
+      expect(find.text('简介'), findsOneWidget);
+      expect(find.text('展开'), findsOneWidget);
+      await tester.tap(find.text('展开'));
+      await tester.pump();
+      expect(find.text('收起'), findsOneWidget);
+      await tester.tap(find.text('收起'));
+      await tester.pump();
+      expect(find.text('展开'), findsOneWidget);
+
+      // 2. Gallery strip opens viewer, steps page 1/3 -> 2/3, closes on Esc.
+      expect(find.text('预览图集'), findsOneWidget);
+      final thumbFinder = find.descendant(
+        of: find.byType(ListView),
+        matching: find.byType(GestureDetector),
+      );
+      await tester.tap(thumbFinder.first);
+      await tester.pumpAndSettle();
+      expect(find.text('1 / 3'), findsOneWidget);
+      await tester.tap(find.byTooltip('下一张'));
+      await tester.pumpAndSettle();
+      expect(find.text('2 / 3'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('2 / 3'), findsNothing);
+
+      // 3. Structured metadataLink navigates to Home entity filter banner (empty searchQuery).
+      await tester.tap(find.text('示例人物'));
+      await tester.pumpAndSettle();
+      expect(find.text('人物 · 示例人物'), findsOneWidget);
+      expect(container.read(homeFeedProvider).searchQuery, isEmpty);
+      expect(
+        container.read(homeFeedProvider).entityFilter,
+        const VideoEntityFilter(
+          kind: VideoMetadataLinkKind.actor,
+          value: 'actor_demo',
+          label: '示例人物',
+        ),
+      );
+      await tester.tap(find.text('退出聚合'));
+      await tester.pumpAndSettle();
+      expect(container.read(homeFeedProvider).entityFilter, isNull);
+
+      // 4. Legacy item without metadataLinks falls back to /home?q=.
+      router.go('/detail-legacy');
+      await tester.pumpAndSettle();
+      expect(find.text('简介'), findsNothing);
+      expect(find.text('预览图集'), findsNothing);
+      await tester.tap(find.text('LegacyAuthor'));
+      await tester.pumpAndSettle();
+      expect(container.read(homeFeedProvider).searchQuery, 'LegacyAuthor');
+      expect(container.read(homeFeedProvider).entityFilter, isNull);
     },
   );
 }

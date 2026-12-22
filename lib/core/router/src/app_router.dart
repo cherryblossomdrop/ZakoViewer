@@ -86,9 +86,15 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             routes: [
               GoRoute(
                 path: '/home',
-                builder: (context, state) => HomePage(
-                  initialQuery: state.uri.queryParameters['q'] ?? '',
-                ),
+                builder: (context, state) {
+                  final params = state.uri.queryParameters;
+                  return HomePage(
+                    initialQuery: params['q'] ?? '',
+                    initialEntityKind: params['entityKind'] ?? '',
+                    initialEntityValue: params['entityValue'] ?? '',
+                    initialEntityLabel: params['entityLabel'] ?? '',
+                  );
+                },
               ),
             ],
           ),

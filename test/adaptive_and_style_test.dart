@@ -14,6 +14,7 @@ import 'package:zako_viewer/shared/widgets/zako_glass_surface.dart';
 import 'package:zako_viewer/shared/widgets/zako_page_topbar.dart';
 import 'package:zako_viewer/shared/widgets/zako_profile_widgets.dart';
 import 'package:zako_viewer/shared/widgets/zako_shell_nav.dart';
+import 'package:zako_viewer/shared/widgets/zako_style_selector_group.dart';
 
 Widget _buildTestApp({
   required NoopWindowBridge windowBridge,
@@ -542,7 +543,7 @@ void main() {
   );
 
   testWidgets(
-    'ProfilePage and SettingsPageScaffold share unified halo canvas behind transparent topbar and animate scrolled tint',
+    'ProfilePage scrolls header inside halo ListView and SettingsPageScaffold clips body below transparent MD3 topbar',
     (tester) async {
       addTearDown(tester.view.reset);
       tester.view
@@ -612,132 +613,135 @@ void main() {
         await tester.pump(const Duration(milliseconds: 60));
       }
 
-      // MD3 Light & Dark: unified halo backdrop, extended transparent topbar, 180ms animated tint + hairline.
-      for (final pageEntry in <(String, Widget, Finder)>[
-        (
-          'ProfilePage',
-          const ProfilePage(),
-          find.byType(ZakoProfileBrandHeader),
-        ),
-        (
-          'SettingsHubPage',
-          const SettingsHubPage(),
-          find.byType(ZakoSettingsGroup),
-        ),
-      ]) {
-        final (label, page, firstContentFinder) = pageEntry;
-        for (final brightness in [Brightness.light, Brightness.dark]) {
-          await pumpStandalonePage(
-            page: page,
-            style: AppVisualStyle.material3,
-            brightness: brightness,
-            supportsNativeWindowEffects: false,
-          );
-
-          final scaffoldFinder = find.byType(Scaffold).first;
-          final topBarFinder = find.byType(ZakoPageTopBar);
-          final haloFinder = find.byType(ZakoAmbientHaloBackdrop);
-          final listViewFinder = find.byType(ListView);
-
-          expect(haloFinder, findsOneWidget, reason: '$label/$brightness halo');
-          expect(
-            find.byKey(ZakoAmbientHaloBackdrop.backdropLayerKey),
-            findsOneWidget,
-            reason: '$label/$brightness backdrop layer',
-          );
-          expect(
-            find.ancestor(
-              of: scaffoldFinder,
-              matching: haloFinder,
-            ),
-            findsOneWidget,
-            reason: '$label/$brightness halo wraps Scaffold',
-          );
-          expect(
-            find.ancestor(
+      AnimatedContainer findTopBarContainer(Finder topBarFinder) =>
+          tester.widget<AnimatedContainer>(
+            find.descendant(
               of: topBarFinder,
-              matching: haloFinder,
-            ),
-            findsOneWidget,
-            reason: '$label/$brightness halo wraps ZakoPageTopBar',
-          );
-          expect(
-            find.byType(BackdropFilter),
-            findsNothing,
-            reason: '$label/$brightness zero BackdropFilter in MD3',
+              matching: find.byType(AnimatedContainer),
+            ).first,
           );
 
-          final scaffold = tester.widget<Scaffold>(scaffoldFinder);
-          expect(scaffold.backgroundColor, Colors.transparent);
-          expect(scaffold.extendBodyBehindAppBar, isTrue);
+      // MD3 Light & Dark: ProfilePage scrolls header inside ListView; no fixed topbar overlay.
+      for (final brightness in [Brightness.light, Brightness.dark]) {
+        await pumpStandalonePage(
+          page: const ProfilePage(),
+          style: AppVisualStyle.material3,
+          brightness: brightness,
+          supportsNativeWindowEffects: false,
+        );
 
-          final topBarContext = tester.element(topBarFinder);
-          final tokens = AppTokens.of(topBarContext);
-          final colorScheme = Theme.of(topBarContext).colorScheme;
-          final expectedScrolledColor = brightness == Brightness.dark
-              ? colorScheme.surfaceContainerHigh.withValues(alpha: 0.84)
-              : colorScheme.surface.withValues(alpha: 0.84);
-          expect(tokens.topBarScrolledColor, expectedScrolledColor);
+        final scaffoldFinder = find.byType(Scaffold).first;
+        final haloFinder = find.byType(ZakoAmbientHaloBackdrop);
+        final listViewFinder = find.byType(ListView);
 
-          expect(
-            tester.getTopLeft(listViewFinder).dy,
-            0.0,
-            reason: '$label/$brightness ListView extends behind topbar',
-          );
-          expect(
-            tester.getTopLeft(firstContentFinder.first).dy,
-            32.0 + kToolbarHeight + tokens.md,
-            reason: '$label/$brightness first content clears status bar + topbar without double SafeArea',
-          );
+        expect(haloFinder, findsOneWidget);
+        expect(find.byKey(ZakoAmbientHaloBackdrop.backdropLayerKey), findsOneWidget);
+        expect(find.ancestor(of: scaffoldFinder, matching: haloFinder), findsOneWidget);
+        expect(find.byType(BackdropFilter), findsNothing);
+        expect(find.byType(ZakoPageTopBar), findsNothing);
 
-          AnimatedContainer findTopBarContainer() =>
-              tester.widget<AnimatedContainer>(
-                find.descendant(
-                  of: topBarFinder,
-                  matching: find.byType(AnimatedContainer),
-                ).first,
-              );
+        final scaffold = tester.widget<Scaffold>(scaffoldFinder);
+        expect(scaffold.backgroundColor, Colors.transparent);
+        expect(scaffold.extendBodyBehindAppBar, isFalse);
+        expect(scaffold.appBar, isNull);
 
-          final restContainer = findTopBarContainer();
-          expect(restContainer.duration, const Duration(milliseconds: 180));
-          expect(restContainer.curve, Curves.easeOutCubic);
-          expect(
-            (restContainer.decoration! as BoxDecoration).color,
-            Colors.transparent,
-          );
-          final restBorder =
-              (restContainer.foregroundDecoration! as BoxDecoration).border!
-                  as Border;
-          expect(restBorder.bottom.color.a, 0.0);
+        expect(tester.getTopLeft(listViewFinder).dy, 32.0);
+        final headerTitleFinder = find.text('我的');
+        final themeToggleFinder = find.byType(ZakoThemeModeToggleButton);
+        final settingsButtonFinder = find.byTooltip('设置');
+        expect(
+          find.descendant(of: listViewFinder, matching: headerTitleFinder),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: listViewFinder, matching: themeToggleFinder),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: listViewFinder, matching: settingsButtonFinder),
+          findsOneWidget,
+        );
 
-          await tester.drag(listViewFinder, const Offset(0, -160));
-          await tester.pump(const Duration(milliseconds: 240));
-          final scrollablePosition = tester
-              .state<ScrollableState>(
-                find.descendant(
-                  of: listViewFinder,
-                  matching: find.byType(Scrollable),
-                ),
-              )
-              .position;
-          expect(
-            scrollablePosition.pixels,
-            greaterThan(ZakoPageTopBar.kScrollUnderThreshold),
-            reason: '$label/$brightness must scroll past 8px threshold',
-          );
-
-          final scrolledContainer = findTopBarContainer();
-          expect(
-            (scrolledContainer.decoration! as BoxDecoration).color,
-            expectedScrolledColor,
-          );
-          final scrolledBorder =
-              (scrolledContainer.foregroundDecoration! as BoxDecoration).border!
-                  as Border;
-          expect(scrolledBorder.bottom.width, 1.0);
-          expect(scrolledBorder.bottom.color, tokens.dividerColor);
-          expect(tester.takeException(), isNull);
+        final restTitleTop = tester.getTopLeft(headerTitleFinder).dy;
+        await tester.drag(listViewFinder, const Offset(0, -160));
+        await tester.pump(const Duration(milliseconds: 240));
+        final scrolledTitleCount = headerTitleFinder.evaluate().length;
+        if (scrolledTitleCount > 0) {
+          expect(tester.getTopLeft(headerTitleFinder).dy, lessThan(restTitleTop));
         }
+        expect(tester.takeException(), isNull);
+      }
+
+      // MD3 Light & Dark: SettingsPageScaffold uses Column(transparent ZakoPageTopBar, Expanded(ListView)).
+      for (final brightness in [Brightness.light, Brightness.dark]) {
+        await pumpStandalonePage(
+          page: const SettingsHubPage(),
+          style: AppVisualStyle.material3,
+          brightness: brightness,
+          supportsNativeWindowEffects: false,
+        );
+
+        final scaffoldFinder = find.byType(Scaffold).first;
+        final topBarFinder = find.byType(ZakoPageTopBar);
+        final haloFinder = find.byType(ZakoAmbientHaloBackdrop);
+        final listViewFinder = find.byType(ListView);
+        final firstGroupFinder = find.byType(ZakoSettingsGroup).first;
+
+        expect(haloFinder, findsOneWidget);
+        expect(find.byKey(ZakoAmbientHaloBackdrop.backdropLayerKey), findsOneWidget);
+        expect(find.ancestor(of: scaffoldFinder, matching: haloFinder), findsOneWidget);
+        expect(find.ancestor(of: topBarFinder, matching: haloFinder), findsOneWidget);
+        expect(find.byType(BackdropFilter), findsNothing);
+
+        final scaffold = tester.widget<Scaffold>(scaffoldFinder);
+        expect(scaffold.backgroundColor, Colors.transparent);
+        expect(scaffold.extendBodyBehindAppBar, isFalse);
+        expect(scaffold.appBar, isNull);
+
+        final topBarRect = tester.getRect(topBarFinder);
+        final listViewRect = tester.getRect(listViewFinder);
+        final tokens = AppTokens.of(tester.element(topBarFinder));
+        expect(topBarRect.top, 32.0);
+        expect(topBarRect.height, kToolbarHeight);
+        expect(listViewRect.top, topBarRect.bottom);
+        expect(tester.getTopLeft(firstGroupFinder).dy, topBarRect.bottom + tokens.md);
+
+        final restContainer = findTopBarContainer(topBarFinder);
+        expect(restContainer.duration, const Duration(milliseconds: 180));
+        expect(restContainer.curve, Curves.easeOutCubic);
+        expect((restContainer.decoration! as BoxDecoration).color, Colors.transparent);
+        final restBorder =
+            (restContainer.foregroundDecoration! as BoxDecoration).border! as Border;
+        expect(restBorder.bottom.color.a, 0.0);
+
+        await tester.drag(listViewFinder, const Offset(0, -160));
+        await tester.pump(const Duration(milliseconds: 240));
+        final scrollablePosition = tester
+            .state<ScrollableState>(
+              find.descendant(
+                of: listViewFinder,
+                matching: find.byType(Scrollable),
+              ),
+            )
+            .position;
+        expect(scrollablePosition.pixels, greaterThan(ZakoPageTopBar.kScrollUnderThreshold));
+        expect(tester.getRect(listViewFinder).top, topBarRect.bottom);
+
+        final scrolledContainer = findTopBarContainer(topBarFinder);
+        expect((scrolledContainer.decoration! as BoxDecoration).color, Colors.transparent);
+        final scrolledBorder =
+            (scrolledContainer.foregroundDecoration! as BoxDecoration).border! as Border;
+        expect(scrolledBorder.bottom.width, 1.0);
+        expect(scrolledBorder.bottom.color, tokens.dividerColor);
+
+        await tester.drag(listViewFinder, const Offset(0, 220));
+        await tester.pump(const Duration(milliseconds: 240));
+        final returnedContainer = findTopBarContainer(topBarFinder);
+        expect((returnedContainer.decoration! as BoxDecoration).color, Colors.transparent);
+        final returnedBorder =
+            (returnedContainer.foregroundDecoration! as BoxDecoration).border! as Border;
+        expect(returnedBorder.bottom.color.a, 0.0);
+        expect(tester.takeException(), isNull);
       }
 
       // Fluent Mica & Acrylic: halo passes through cleanly, zero topbar blur, native translucency preserved.
@@ -745,38 +749,53 @@ void main() {
         AppVisualStyle.fluentMica,
         AppVisualStyle.fluentAcrylic,
       ]) {
-        for (final isProfile in [true, false]) {
-          final page =
-              isProfile ? const ProfilePage() : const SettingsHubPage();
-          await pumpStandalonePage(
-            page: page,
-            style: fluentStyle,
-            brightness: Brightness.dark,
-            supportsNativeWindowEffects: true,
-          );
+        await pumpStandalonePage(
+          page: const ProfilePage(),
+          style: fluentStyle,
+          brightness: Brightness.dark,
+          supportsNativeWindowEffects: true,
+        );
+        expect(find.byKey(ZakoAmbientHaloBackdrop.backdropLayerKey), findsNothing);
+        expect(find.byType(ZakoPageTopBar), findsNothing);
+        expect(
+          find.descendant(of: find.byType(ListView), matching: find.text('我的')),
+          findsOneWidget,
+        );
+        final profileScaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
+        expect(profileScaffold.extendBodyBehindAppBar, isFalse);
+        expect(profileScaffold.backgroundColor, Colors.transparent);
+        expect(tester.takeException(), isNull);
 
-          expect(
-            find.byKey(ZakoAmbientHaloBackdrop.backdropLayerKey),
-            findsNothing,
-          );
-          expect(
-            find.descendant(
-              of: find.byType(ZakoPageTopBar),
-              matching: find.byType(BackdropFilter),
-            ),
-            findsNothing,
-          );
-          final scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
-          final tokens = AppTokens.of(tester.element(find.byType(ZakoPageTopBar)));
-          expect(scaffold.extendBodyBehindAppBar, isTrue);
-          if (isProfile) {
-            expect(scaffold.backgroundColor, Colors.transparent);
-          } else {
-            expect(scaffold.backgroundColor, tokens.surfaceColor);
-            expect(tokens.surfaceColor.a, lessThan(1.0));
-          }
-          expect(tester.takeException(), isNull);
-        }
+        await pumpStandalonePage(
+          page: const SettingsHubPage(),
+          style: fluentStyle,
+          brightness: Brightness.dark,
+          supportsNativeWindowEffects: true,
+        );
+        final topBarFinder = find.byType(ZakoPageTopBar);
+        final listViewFinder = find.byType(ListView);
+        expect(find.byKey(ZakoAmbientHaloBackdrop.backdropLayerKey), findsNothing);
+        expect(
+          find.descendant(of: topBarFinder, matching: find.byType(BackdropFilter)),
+          findsNothing,
+        );
+        final settingsScaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
+        final tokens = AppTokens.of(tester.element(topBarFinder));
+        expect(settingsScaffold.extendBodyBehindAppBar, isFalse);
+        expect(settingsScaffold.backgroundColor, tokens.surfaceColor);
+        expect(tokens.surfaceColor.a, lessThan(1.0));
+
+        await tester.drag(listViewFinder, const Offset(0, -160));
+        await tester.pump(const Duration(milliseconds: 240));
+        final scrolledContainer = findTopBarContainer(topBarFinder);
+        expect(
+          (scrolledContainer.decoration! as BoxDecoration).color,
+          tokens.topBarScrolledColor,
+        );
+        final scrolledBorder =
+            (scrolledContainer.foregroundDecoration! as BoxDecoration).border! as Border;
+        expect(scrolledBorder.bottom.color, tokens.borderColor);
+        expect(tester.takeException(), isNull);
       }
     },
   );

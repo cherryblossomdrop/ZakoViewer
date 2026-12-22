@@ -426,14 +426,16 @@ void main() {
         await tester.pump(const Duration(milliseconds: 260));
 
         final scrolledBox = tester.widget<AnimatedContainer>(
-          find.descendant(
-            of: topBarFinder,
-            matching: find.byType(AnimatedContainer),
-          ).first,
+          find.descendant(of: topBarFinder, matching: find.byType(AnimatedContainer)).first,
         );
+        final scrolledBorder = (scrolledBox.foregroundDecoration! as BoxDecoration).border! as Border;
         expect(
           (scrolledBox.decoration! as BoxDecoration).color,
-          tokens.topBarScrolledColor,
+          style == AppVisualStyle.material3 ? tokens.transparent : tokens.topBarScrolledColor,
+        );
+        expect(
+          scrolledBorder.bottom.color,
+          style == AppVisualStyle.material3 ? tokens.dividerColor : tokens.borderColor,
         );
         expect(tester.takeException(), isNull);
       }
@@ -704,37 +706,42 @@ void main() {
 
     final topBarFinder = find.byType(ZakoPageTopBar);
     final tokens = AppTokens.of(tester.element(topBarFinder));
-    Color? currentTopBarColor() {
-      final box = tester.widget<AnimatedContainer>(
-        find.descendant(
-          of: topBarFinder,
-          matching: find.byType(AnimatedContainer),
-        ).first,
-      );
-      return (box.decoration! as BoxDecoration).color;
-    }
+    AnimatedContainer currentTopBarBox() => tester.widget<AnimatedContainer>(
+          find.descendant(
+            of: topBarFinder,
+            matching: find.byType(AnimatedContainer),
+          ).first,
+        );
+    Color? currentTopBarColor() =>
+        (currentTopBarBox().decoration! as BoxDecoration).color;
+    BorderSide currentBottomBorder() =>
+        ((currentTopBarBox().foregroundDecoration! as BoxDecoration).border! as Border).bottom;
 
     expect(actionBuildCount, 1);
     expect(bodyBuildCount, 1);
     expect(currentTopBarColor(), tokens.transparent);
+    expect(currentBottomBorder().color.a, 0.0);
 
-    // Small jitter within 8.0px threshold must keep top bar transparent.
+    // Small jitter within 8.0px threshold keeps top bar transparent without hairline.
     await tester.drag(find.byType(ListView), const Offset(0, -4));
     await tester.pump(const Duration(milliseconds: 260));
     expect(currentTopBarColor(), tokens.transparent);
+    expect(currentBottomBorder().color.a, 0.0);
     expect(actionBuildCount, 1);
     expect(bodyBuildCount, 1);
 
-    // Scroll past threshold -> tinted, then back to top -> transparent.
+    // Scroll past threshold -> stays transparent with hairline, then back to top -> hairline hides.
     await tester.drag(find.byType(ListView), const Offset(0, -180));
     await tester.pump(const Duration(milliseconds: 260));
-    expect(currentTopBarColor(), tokens.topBarScrolledColor);
+    expect(currentTopBarColor(), tokens.transparent);
+    expect(currentBottomBorder().color, tokens.dividerColor);
     expect(actionBuildCount, 1);
     expect(bodyBuildCount, 1);
 
     await tester.drag(find.byType(ListView), const Offset(0, 220));
     await tester.pump(const Duration(milliseconds: 260));
     expect(currentTopBarColor(), tokens.transparent);
+    expect(currentBottomBorder().color.a, 0.0);
     expect(actionBuildCount, 1);
     expect(bodyBuildCount, 1);
     expect(tester.takeException(), isNull);

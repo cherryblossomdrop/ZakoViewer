@@ -23,8 +23,7 @@ import 'package:zako_viewer/shared/widgets/log_export_result_dialog.dart';
 import 'package:zako_viewer/shared/widgets/web_challenge_dialog.dart';
 import 'package:zako_viewer/shared/widgets/zako_button.dart';
 import 'package:zako_viewer/shared/widgets/zako_dropdown.dart';
-import 'package:zako_viewer/shared/widgets/zako_file_browser_dialog.dart';
-import 'package:zako_viewer/shared/widgets/zako_toast.dart';
+import 'package:zako_viewer/shared/widgets/zako_path_input_dialog.dart';
 import 'package:zako_viewer/shared/widgets/zako_video_card.dart';
 
 class _StubVideoDataSource extends VideoDataSource {
@@ -279,100 +278,50 @@ void main() {
     expect(find.text('6515.63'), findsNothing);
   });
 
-  testWidgets('showZakoFolderBrowserDialog and showZakoFileBrowserDialog browse, create folder, and filter files', (tester) async {
-    final tempDir = Directory.systemTemp.createTempSync('zako_browser_test_');
-    addTearDown(() {
-      try {
-        if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
-      } catch (_) {}
-    });
-
-    final subDir = Directory(path.join(tempDir.path, 'ExistingFolder'));
-    subDir.createSync(recursive: true);
-    final zipFile = File(path.join(tempDir.path, 'ZakoViewer_Backup_20261202.zip'));
-    zipFile.writeAsBytesSync([0x50, 0x4B, 0x03, 0x04]);
-    File(path.join(tempDir.path, 'ignore_me.txt')).writeAsStringSync('ignored');
-
+  testWidgets('pickPlatformFileOrFallback validates allowedExtensions in fallback dialog and returns bridge file', (tester) async {
     final container = ProviderContainer(
       overrides: [
-        storagePathsProvider.overrideWithValue(
-          AppStoragePaths(
-            rootDir: tempDir.path,
-            dbDir: tempDir.path,
-            cacheDir: tempDir.path,
-            logsDir: tempDir.path,
-            configDir: tempDir.path,
-            defaultDownloadsDir: tempDir.path,
-            publicBackupsDisplayDir: tempDir.path,
-          ),
-        ),
+        storageBridgeProvider.overrideWithValue(const NoopStorageBridge()),
       ],
     );
     addTearDown(container.dispose);
 
-    String? pickedFolder;
     String? pickedFile;
-
-    await tester.pumpWidget(_wrapApp(
-      Consumer(
-        builder: (context, ref, _) => Scaffold(
-          body: Column(
-            children: [
-              ElevatedButton(
-                onPressed: () async => pickedFolder = await showZakoFolderBrowserDialog(
-                  context: context, ref: ref, initialPath: tempDir.path,
-                ),
-                child: const Text('OpenFolder'),
-              ),
-              ElevatedButton(
-                onPressed: () async => pickedFile = await showZakoFileBrowserDialog(
-                  context: context, ref: ref, initialPath: tempDir.path,
-                ),
-                child: const Text('OpenFile'),
-              ),
-            ],
+    await tester.pumpWidget(
+      _wrapApp(
+        Consumer(
+          builder: (context, ref, _) => Scaffold(
+            body: ElevatedButton(
+              onPressed: () async => pickedFile =
+                  await pickPlatformFileOrFallback(
+                    context: context,
+                    ref: ref,
+                    title: '选择备份文件',
+                    allowedExtensions: const ['.zip', '.json'],
+                  ),
+              child: const Text('OpenFile'),
+            ),
           ),
         ),
+        container: container,
       ),
-      container: container,
-    ));
+    );
     await tester.pumpAndSettle();
-
-    addTearDown(ZakoToast.dismiss);
-    Future<void> flushDiskAndPump() async {
-      for (var i = 0; i < 10; i++) {
-        await tester.pump(const Duration(milliseconds: 30));
-        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
-      }
-      await tester.pump();
-    }
-
-    await tester.tap(find.text('OpenFolder'));
-    await flushDiskAndPump();
-    expect(find.text('ExistingFolder'), findsOneWidget);
-    await tester.tap(find.byTooltip('新建文件夹'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), 'CustomSub');
-    await tester.tap(find.text('确认创建'));
-    await flushDiskAndPump();
-    ZakoToast.dismiss();
-    await tester.pumpAndSettle();
-    expect(find.text('CustomSub'), findsOneWidget);
-    await tester.tap(find.text('CustomSub'));
-    await flushDiskAndPump();
-    await tester.tap(find.text('选定目录'));
-    await tester.pumpAndSettle();
-    expect(path.basename(pickedFolder!), 'CustomSub');
 
     await tester.tap(find.text('OpenFile'));
-    await flushDiskAndPump();
-    expect(find.text('ZakoViewer_Backup_20261202.zip'), findsOneWidget);
-    expect(find.text('ignore_me.txt'), findsNothing);
-    await tester.tap(find.text('ZakoViewer_Backup_20261202.zip'));
-    await tester.pump();
-    await tester.tap(find.text('选定文件'));
     await tester.pumpAndSettle();
-    expect(pickedFile, zipFile.path);
+    await tester.enterText(find.byType(TextField), 'D:\\ignore_me.txt');
+    await tester.tap(find.text('确认路径'));
+    await tester.pumpAndSettle();
+    expect(find.text('仅支持 .zip / .json 文件'), findsOneWidget);
+
+    await tester.enterText(
+      find.byType(TextField),
+      'D:\\ZakoViewer_Backup_20261202.zip',
+    );
+    await tester.tap(find.text('确认路径'));
+    await tester.pumpAndSettle();
+    expect(pickedFile, 'D:\\ZakoViewer_Backup_20261202.zip');
   });
 
   test('Streaming BackupRestoreManager handles Room v4 ZIP restore, logs events, and resets busy state on error', () async {

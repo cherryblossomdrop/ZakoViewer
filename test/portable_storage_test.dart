@@ -12,6 +12,8 @@ import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import 'package:zako_viewer/features/home/home_api.dart';
 
+import 'support/seed_fixtures.dart';
+
 void main() {
   test(
     'WindowsPortableStorageBridge confines all directories under ./data/',
@@ -171,7 +173,7 @@ void main() {
   test(
     'completedDownloadsProvider suppresses active task updates and emits on completion/deletion',
     () async {
-      final container = ProviderContainer();
+      final container = ProviderContainer(overrides: seedRepositoryOverrides());
       addTearDown(container.dispose);
 
       var notifications = 0;
@@ -212,7 +214,7 @@ void main() {
   test(
     'homeFilteredVideosProvider, videosByIdProvider, and relatedVideosProvider cache and resolve accurately',
     () {
-      final container = ProviderContainer();
+      final container = ProviderContainer(overrides: seedRepositoryOverrides());
       addTearDown(container.dispose);
 
       const queryA = HomeFeedQuery(

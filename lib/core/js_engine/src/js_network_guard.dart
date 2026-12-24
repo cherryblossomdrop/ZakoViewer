@@ -221,82 +221,6 @@ class JsNetworkGuard {
     );
   }
 
-  /// Builds a fail-closed [HttpClient] supporting unified `direct` / `system` /
-  /// `custom` proxy routing while ALWAYS enforcing target-URL SSRF checks and
-  /// strict system CA + SNI TLS validation (never sets `badCertificateCallback`).
-  static HttpClient createPinnedHttpClient({
-    Duration? connectionTimeout,
-    Duration idleTimeout = const Duration(seconds: 5),
-    JsDnsLookup? dnsLookup,
-    JsSocketConnector? socketConnector,
-    bool allowLoopbackForTest = false,
-    NetworkProxyConfig? proxyConfig,
-    Map<String, String>? proxyEnvironmentForTest,
-  }) {
-    final lookup = dnsLookup ?? InternetAddress.lookup;
-    final connector = socketConnector ?? _defaultSocketConnector;
-    final effectiveProxy = proxyConfig ?? NetworkProxyRuntime.current;
-    final client = allowLoopbackForTest
-        ? HttpOverrides.runWithHttpOverrides(
-            HttpClient.new,
-            _DirectIoHttpOverrides(),
-          )
-        : HttpClient();
-    client.idleTimeout = idleTimeout;
-    client.findProxy = (Uri url) {
-      final directive = NetworkProxyRuntime.resolveDartFindProxy(
-        url,
-        effectiveProxy,
-        environmentOverride: proxyEnvironmentForTest,
-      );
-      final viaProxy = directive.trim().toUpperCase() != 'DIRECT';
-      _validateTargetUrl(
-        url,
-        viaProxy: viaProxy,
-        allowLoopbackForTest: allowLoopbackForTest,
-        checkLiteralIpForProxy: viaProxy,
-      );
-      return directive;
-    };
-    if (effectiveProxy.mode == NetworkProxyMode.custom &&
-        effectiveProxy.isValid &&
-        effectiveProxy.hasAuth) {
-      client.addProxyCredentials(
-        effectiveProxy.host,
-        effectiveProxy.port,
-        '',
-        HttpClientBasicCredentials(
-          effectiveProxy.username,
-          effectiveProxy.password,
-        ),
-      );
-    }
-    if (connectionTimeout != null) {
-      client.connectionTimeout = connectionTimeout;
-    }
-    // Strict system CA + SNI validation; never configure badCertificateCallback.
-    client.connectionFactory = (Uri url, String? proxyHost, int? proxyPort) async {
-      final useProxyTunnel =
-          proxyHost != null && proxyHost.trim().isNotEmpty && proxyPort != null;
-      _validateTargetUrl(
-        url,
-        viaProxy: useProxyTunnel,
-        allowLoopbackForTest: allowLoopbackForTest,
-        checkLiteralIpForProxy: useProxyTunnel,
-      );
-      if (useProxyTunnel) {
-        return Socket.startConnect(proxyHost.trim(), proxyPort);
-      }
-      return _dialPinnedDirectSocket(
-        url,
-        lookup: lookup,
-        connector: connector,
-        allowLoopbackForTest: allowLoopbackForTest,
-      );
-    };
-    return client;
-  }
-
   /// Builds a fail-closed RFC 9112 compliant [ZakoCanonicalHttpClient] with
   /// strict `Host:`-first encoding, unified proxy routing, SSRF defenses, and
   /// atomic DNS-to-socket pinning.
@@ -731,5 +655,3 @@ class JsNetworkGuard {
     return ConnectionTask.fromSocket<Socket>(secureFuture, tcpTask.cancel);
   }
 }
-
-final class _DirectIoHttpOverrides extends HttpOverrides {}

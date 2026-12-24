@@ -38,6 +38,8 @@ export 'src/platform_providers.dart'
         storageBridgeProvider,
         storagePathsProvider,
         windowBridgeProvider;
+export 'src/platform_file_picker_helper.dart'
+    show normalizePickerExtensions, resolveAndroidSafDirectoryUri;
 export 'src/platform_storage_bridge.dart'
     show
         AndroidStorageBridge,

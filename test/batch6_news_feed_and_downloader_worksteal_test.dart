@@ -24,6 +24,8 @@ import 'package:zako_viewer/features/settings/settings_api.dart';
 import 'package:zako_viewer/shared/widgets/zako_toast.dart';
 import 'package:zako_viewer/shared/widgets/zako_video_card.dart';
 
+import 'support/seed_fixtures.dart';
+
 class _DirectHttpOverrides extends HttpOverrides {}
 
 class _StubArticleSource implements ArticleDataSource {
@@ -157,6 +159,7 @@ void main() {
       var msnCreatedCount = 0;
       var msnDisposedCount = 0;
       final container = ProviderContainer(overrides: [
+        ...seedRepositoryOverrides(),
         windowBridgeProvider.overrideWithValue(NoopWindowBridge()),
         storageBridgeProvider.overrideWithValue(NoopStorageBridge()),
         storagePathsProvider.overrideWithValue(_kTestPaths),

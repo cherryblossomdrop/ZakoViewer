@@ -368,13 +368,16 @@ void main() {
 
       // Verify HTTPS preserves original domain as TLS SNI while pinning 198.18.1.54.
       connects.clear();
-      final pinnedHttpsClient = JsNetworkGuard.createPinnedHttpClient(
+      final pinnedHttpsClient = JsNetworkGuard.createPinnedCanonicalClient(
         dnsLookup: fakeLookup,
         socketConnector: captureConnector,
       );
       addTearDown(() => pinnedHttpsClient.close(force: true));
       await expectLater(
-        () async => (await pinnedHttpsClient.getUrl(Uri.parse('https://fakeip.example.com/api'))).close(),
+        () => pinnedHttpsClient.send(
+          method: 'GET',
+          uri: Uri.parse('https://fakeip.example.com/api'),
+        ),
         throwsA(isA<FormatException>().having((e) => e.message, 'msg', 'CAPTURED_SNI_PROBE')),
       );
       expect(connects.single, (ip: '198.18.1.54', sni: 'fakeip.example.com', isHttps: true));
@@ -391,7 +394,10 @@ void main() {
         );
       }
       await expectLater(
-        () async => (await pinnedHttpsClient.getUrl(Uri.parse('https://198.18.1.54/api'))).close(),
+        () => pinnedHttpsClient.send(
+          method: 'GET',
+          uri: Uri.parse('https://198.18.1.54/api'),
+        ),
         throwsA(isA<JsSecurityViolationException>().having((e) => e.code, 'code', 'DNS_REBINDING_BLOCKED')),
       );
       await expectLater(

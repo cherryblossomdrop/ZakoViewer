@@ -15,7 +15,7 @@ import 'package:zako_viewer/core/network/network_api.dart';
 import 'package:zako_viewer/core/player/player_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
-import 'package:zako_viewer/features/detail/detail_api.dart';
+import 'package:zako_viewer/features/player/player_api.dart';
 
 class _FakeDiagKernel implements PlayerKernel, PlayerKernelDiagnostics {
   final _pos = StreamController<Duration>.broadcast();
@@ -419,7 +419,8 @@ void main() {
       );
       addTearDown(container.dispose);
 
-      final sub = container.listen(videoDetailSessionProvider(video.id), (_, _) {});
+      final sessionArgs = PlayerSessionArgs(videoId: video.id);
+      final sub = container.listen(playerSessionProvider(sessionArgs), (_, _) {});
       addTearDown(sub.close);
       await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(createdKernels.single.openedUris.single, 'https://line1.example.com/a.m3u8');
@@ -427,13 +428,13 @@ void main() {
       createdKernels.first.emitError('Failed to open https://line1.example.com/a.m3u8');
       await Future<void>.delayed(const Duration(milliseconds: 30));
       expect(createdKernels.first.openedUris.last, 'https://line2.example.com/b.m3u8');
-      expect(container.read(videoDetailSessionProvider(video.id)).activeNodeLabel, '线路 2');
+      expect(container.read(playerSessionProvider(sessionArgs)).activeNodeLabel, '线路 2');
 
       for (var i = 1; i <= 3; i++) {
         createdKernels.first.emitLog('ffmpeg', 'error', 'HTTP error 403 Forbidden seg$i.ts');
       }
       await Future<void>.delayed(const Duration(milliseconds: 30));
-      final finalState = container.read(videoDetailSessionProvider(video.id));
+      final finalState = container.read(playerSessionProvider(sessionArgs));
       expect(finalState.isBuffering, isFalse);
       expect(finalState.isPlaying, isFalse);
       expect(finalState.playbackError, contains('403'));

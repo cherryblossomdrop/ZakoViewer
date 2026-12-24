@@ -89,8 +89,6 @@ const Set<String> _kRatchetCoreToDataEdges = {
 };
 
 const Set<String> _kSharedAllowedDartIoFiles = {
-  'lib/shared/widgets/zako_file_browser_dialog.dart',
-  'lib/shared/widgets/zako_file_browser_widgets.dart',
   'lib/shared/widgets/zako_video_cover.dart',
 };
 
@@ -99,6 +97,7 @@ const List<String> _kForbiddenPackagePrefixes = [
   'package:drift/',
   'package:sqlite3/',
   'package:media_kit',
+  'package:file_picker/',
 ];
 
 final RegExp _kWordRegex = RegExp(r'\b[A-Za-z_][A-Za-z0-9_]*\b');

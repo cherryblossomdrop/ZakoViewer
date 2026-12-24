@@ -9,8 +9,9 @@ import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import '../../../player/player_api.dart';
 import '../application/video_detail_notifier.dart';
 
-/// 16:9 inline player viewport for [VideoDetailPage] backed by [videoDetailSessionProvider].
-class DetailInlinePlayerSection extends ConsumerWidget {
+/// 16:9 inline player viewport for [VideoDetailPage] backed by the shared
+/// [playerSessionProvider] (same session & kernel as fullscreen `PlayerPage`).
+class DetailInlinePlayerSection extends ConsumerStatefulWidget {
   const DetailInlinePlayerSection({
     super.key,
     required this.video,
@@ -20,55 +21,81 @@ class DetailInlinePlayerSection extends ConsumerWidget {
   final VideoItem video;
   final String? sessionVideoId;
 
+  @override
+  ConsumerState<DetailInlinePlayerSection> createState() =>
+      _DetailInlinePlayerSectionState();
+}
+
+class _DetailInlinePlayerSectionState
+    extends ConsumerState<DetailInlinePlayerSection> {
+  PlayerSessionNotifier? _attachedNotifier;
+  late PlayerSessionArgs _attachedArgs;
+
   String get _sessionId {
-    final trimmed = sessionVideoId?.trim() ?? '';
-    return trimmed.isNotEmpty ? trimmed : video.id;
+    final trimmed = widget.sessionVideoId?.trim() ?? '';
+    return trimmed.isNotEmpty ? trimmed : widget.video.id;
+  }
+
+  PlayerSessionArgs get _sessionArgs => PlayerSessionArgs(videoId: _sessionId);
+
+  @override
+  void initState() {
+    super.initState();
+    _attachedArgs = _sessionArgs;
+    _attachInlineView(_attachedArgs);
+  }
+
+  @override
+  void didUpdateWidget(covariant DetailInlinePlayerSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final nextArgs = _sessionArgs;
+    if (nextArgs != _attachedArgs) {
+      _attachedNotifier?.detachView(PlayerViewHost.inline);
+      _attachedNotifier = null;
+      _attachedArgs = nextArgs;
+      _attachInlineView(nextArgs);
+    }
+  }
+
+  void _attachInlineView(PlayerSessionArgs args) {
+    Future.microtask(() {
+      if (!mounted || args != _attachedArgs) return;
+      final notifier = ref.read(playerSessionProvider(args).notifier);
+      _attachedNotifier = notifier;
+      notifier.attachView(PlayerViewHost.inline);
+    });
+  }
+
+  @override
+  void dispose() {
+    final notifier = _attachedNotifier;
+    _attachedNotifier = null;
+    if (notifier != null) {
+      Future.microtask(() => notifier.detachView(PlayerViewHost.inline));
+    }
+    super.dispose();
   }
 
   void _handleBack(BuildContext context) {
     context.canPop() ? context.pop() : context.go('/home');
   }
 
-  Future<void> _openFullscreenPlayer(
-    BuildContext context,
-    WidgetRef ref,
-  ) async {
+  Future<void> _openFullscreenPlayer(BuildContext context) async {
     final sid = _sessionId;
-    final notifier = ref.read(videoDetailSessionProvider(sid).notifier);
-    final session = ref.read(videoDetailSessionProvider(sid));
-    final wasPlaying = session.isPlaying;
-    notifier.prepareFullscreenHandoff();
-    final node = session.selectedCdnNode ?? session.activeNodeLabel;
-    final queryParams = <String, String>{
-      if (session.currentSeconds > 0)
-        'startSec': session.currentSeconds.toStringAsFixed(2),
-      if (node != null && node.isNotEmpty) 'node': node,
-      'speed': session.speed.toString(),
-      'aspect': session.aspectIndex.toString(),
-      'playing': wasPlaying.toString(),
-    };
-    final target = Uri(
-      path: '/player/$sid',
-      queryParameters: queryParams,
-    ).toString();
-    final returned = await context.push<Object?>(target);
+    final notifier = ref.read(playerSessionProvider(_sessionArgs).notifier);
+    notifier.beginFullscreenTransition();
+    final returned = await context.push<Object?>('/player/$sid');
     if (!context.mounted) return;
+    notifier.cancelFullscreenTransition();
     if (returned is PlayerFullscreenReturnPayload &&
         returned.videoId != null &&
         returned.videoId != sid &&
-        returned.videoId != video.id) {
-      notifier.cancelFullscreenHandoffIfUnclaimed();
+        returned.videoId != widget.video.id) {
       context.pushReplacement('/video/${returned.videoId}');
-      return;
     }
-    notifier.syncFromFullscreen(returned);
   }
 
-  void _switchToNeighbor(
-    BuildContext context,
-    WidgetRef ref,
-    PlaybackQueueItem target,
-  ) {
+  void _switchToNeighbor(BuildContext context, PlaybackQueueItem target) {
     final sid = _sessionId;
     final related = ref.read(relatedVideosProvider(sid));
     final completed = ref.read(completedDownloadsProvider);
@@ -86,36 +113,48 @@ class DetailInlinePlayerSection extends ConsumerWidget {
 
   Future<void> _handleMoreAction(
     BuildContext context,
-    WidgetRef ref,
-    VideoDetailSessionState session,
+    PlayerSessionState session,
     String action,
   ) {
     final sid = _sessionId;
-    final notifier = ref.read(videoDetailSessionProvider(sid).notifier);
+    final notifier = ref.read(playerSessionProvider(_sessionArgs).notifier);
     return executeSharedPlayerMoreAction(
       context: context,
       ref: ref,
       action: action,
       videoId: sid,
-      video: video,
+      video: widget.video,
       isLocalPlayback: session.isLocalPlayback,
       currentSelectedCdnNode: session.selectedCdnNode ?? session.activeNodeLabel,
       onSelectCdnNode: notifier.selectCdnNode,
       availableQualities: session.availableQualities,
       selectedQualityId: session.selectedQualityId,
       onSelectQuality: notifier.selectQuality,
-      onCancelAutoHide: notifier.cancelOverlayAutoHide,
-      onScheduleAutoHide: notifier.scheduleOverlayAutoHide,
-      onBeforeExternalLaunch: notifier.pauseForFullscreen,
+      onCancelAutoHide: notifier.cancelControlsAutoHide,
+      onScheduleAutoHide: notifier.scheduleControlsAutoHide,
+      onBeforeExternalLaunch: notifier.pauseForExternalLaunch,
     );
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final sid = _sessionId;
+    final args = _sessionArgs;
+    ref.listen<String?>(
+      videoDetailSessionProvider(sid).select((s) => s.detailError),
+      (_, next) {
+        if (next != null) {
+          ref.read(playerSessionProvider(args).notifier).notifyDetailError(next);
+        }
+      },
+    );
+
     final neighbors = ref.watch(playbackNeighborsProvider(sid));
-    final session = ref.watch(videoDetailSessionProvider(sid));
-    final notifier = ref.read(videoDetailSessionProvider(sid).notifier);
+    final session = ref.watch(playerSessionProvider(args));
+    final notifier = ref.read(playerSessionProvider(args).notifier);
+    final surfaceHandle = session.activeHost == PlayerViewHost.fullscreen
+        ? null
+        : notifier.videoController;
 
     return AspectRatio(
       aspectRatio: 16.0 / 9.0,
@@ -125,26 +164,26 @@ class DetailInlinePlayerSection extends ConsumerWidget {
         autofocus: false,
         data: ZakoPlayerStageData(
           videoId: sid,
-          video: video,
-          title: video.title,
+          video: widget.video,
+          title: widget.video.title,
           isLocalPlayback: session.isLocalPlayback,
           activeNodeLabel: session.activeNodeLabel,
-          videoController: notifier.videoController,
+          videoController: surfaceHandle,
           isPlaying: session.isPlaying,
           isBuffering: session.isBuffering,
           isLocked: session.isLocked,
-          showControls: session.showOverlay,
+          showControls: session.showControls,
           aspectIndex: session.aspectIndex,
           aspectLabel: session.aspectLabel,
           videoAspectRatio: session.videoAspectRatio,
-          speed: session.speed,
+          speed: session.playbackSpeed,
           brightness: session.brightness,
           softwareBrightnessVeil: session.softwareBrightnessVeil,
           totalSeconds: session.totalSeconds,
           progress: session.progress,
           bufferedProgress: session.bufferedProgress,
           currentLabel: session.formattedCurrent,
-          durationLabel: session.formattedDurationLabel(video.duration),
+          durationLabel: session.formattedDurationLabel(widget.video.duration),
           hud: session.hud,
           isVipLocked: session.isVipLocked,
           playbackError: session.playbackError,
@@ -154,7 +193,7 @@ class DetailInlinePlayerSection extends ConsumerWidget {
           playbackCompletedSeq: session.playbackCompletedSeq,
         ),
         callbacks: ZakoPlayerStageCallbacks(
-          onTap: notifier.toggleOverlay,
+          onTap: notifier.toggleControls,
           onDoubleTapCenter: notifier.handleDoubleTap,
           onSeekBySeconds: notifier.seekBySeconds,
           onLongPressStart: notifier.startLongPressSpeed,
@@ -174,31 +213,29 @@ class DetailInlinePlayerSection extends ConsumerWidget {
           onCycleAspectRatio: notifier.cycleAspectRatio,
           onBeginScrub: notifier.beginScrub,
           onCommitScrub: notifier.commitScrub,
-          onSelectSpeed: notifier.setSpeed,
+          onSelectSpeed: notifier.setPlaybackSpeed,
           onSelectQuality: notifier.selectQuality,
           onSelectPlaylistEntry: (entry) {
-            if (entry.id == sid || entry.id == video.id) return;
+            if (entry.id == sid || entry.id == widget.video.id) return;
             final completed = ref.read(completedDownloadsProvider);
             _switchToNeighbor(
               context,
-              ref,
               PlaybackQueueItem(
                 videoId: entry.id,
                 localPath: completed[entry.id]?.savePath ?? '',
               ),
             );
           },
-          onToggleFullscreen: () => _openFullscreenPlayer(context, ref),
-          onMoreAction: (action) =>
-              _handleMoreAction(context, ref, session, action),
-          onCancelAutoHide: notifier.cancelOverlayAutoHide,
-          onScheduleAutoHide: notifier.scheduleOverlayAutoHide,
+          onToggleFullscreen: () => _openFullscreenPlayer(context),
+          onMoreAction: (action) => _handleMoreAction(context, session, action),
+          onCancelAutoHide: notifier.cancelControlsAutoHide,
+          onScheduleAutoHide: notifier.scheduleControlsAutoHide,
           onSkipPrevious: neighbors.previous == null
               ? null
-              : () => _switchToNeighbor(context, ref, neighbors.previous!),
+              : () => _switchToNeighbor(context, neighbors.previous!),
           onSkipNext: neighbors.next == null
               ? null
-              : () => _switchToNeighbor(context, ref, neighbors.next!),
+              : () => _switchToNeighbor(context, neighbors.next!),
         ),
       ),
     );

@@ -3,8 +3,14 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
+import 'package:zako_viewer/core/duration/duration_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
+import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart' show StreamQualityOption;
+import 'playback_source_coordinator.dart' show PlaybackSourceCoordinator;
+
+/// View surface host attached to a shared player session.
+enum PlayerViewHost { inline, fullscreen }
 
 /// Contract for any playback controller that can be paused by global audio exclusion.
 abstract interface class AudioExcludableSession {
@@ -39,6 +45,47 @@ class PlayerVideoSize {
 
   @override
   int get hashCode => Object.hash(width, height);
+}
+
+/// Returns whether [video] has at least one direct or named stream line.
+bool hasPlayablePlayerStreams(VideoItem? video) =>
+    video != null &&
+    (video.videoLines.isNotEmpty ||
+        video.mp4Lines.isNotEmpty ||
+        video.namedLines.isNotEmpty);
+
+/// Tracks failed startup lines and picks the next fallback line or terminal error.
+class StartupFailoverTracker {
+  final Set<String> failedNames = <String>{};
+  final Set<String> failedUrls = <String>{};
+
+  void clear() {
+    failedNames.clear();
+    failedUrls.clear();
+  }
+
+  String? recordFailureAndPickNext({
+    required VideoItem? video,
+    String? failedName,
+    String? failedUrl,
+  }) {
+    if (failedName != null && failedName.trim().isNotEmpty) {
+      failedNames.add(failedName.trim());
+    }
+    if (failedUrl != null && failedUrl.trim().isNotEmpty) {
+      failedUrls.add(failedUrl.trim());
+    }
+    for (final line in PlaybackSourceCoordinator.collectCandidateLines(video)) {
+      if (!failedNames.contains(line.name) && !failedUrls.contains(line.url)) {
+        return line.name;
+      }
+    }
+    return null;
+  }
+
+  static String formatExhaustedError(String reason) => reason.contains('403')
+      ? '视频分片拒绝访问 (403)，请切换线路或重试'
+      : '当前视频所有线路起播失败，请切换节点或重试';
 }
 
 /// Formats playback seconds into `mm:ss` or `hh:mm:ss`.
@@ -212,27 +259,7 @@ void applyBrightnessStep({
 
 const List<String> kPlayerAspectRatioLabels = ['适应', '填充', '16:9', '4:3'];
 
-/// Read-only view implemented by inline and fullscreen player states so
-/// [PlayerSessionControlMixin] can share playback, gesture, HUD, and timer logic.
-abstract interface class PlayerSessionControlView {
-  bool get isPlaying;
-  bool get isLocked;
-  bool get isOverlayVisible;
-  int get aspectIndex;
-  double get currentSpeed;
-  bool get isLongPressSpeeding;
-  double get brightness;
-  double get volume;
-  bool get softwareBrightnessVeil;
-  double get totalSeconds;
-  double get currentSeconds;
-  bool get hasKernel;
-  bool get isPrepared;
-  double? get scrubSeconds;
-  bool get isHorizontalSeeking;
-}
-
-/// Family parameter identifying a player session.
+/// Family parameter identifying a shared player session.
 @immutable
 class PlayerSessionArgs {
   const PlayerSessionArgs({
@@ -257,7 +284,17 @@ class PlayerSessionArgs {
   int get hashCode => Object.hash(videoId, localPath, forceOnline);
 }
 
-enum PlayerHudKind { play, pause, lock, unlock, seek, brightness, volume, speedBoost, quality }
+enum PlayerHudKind {
+  play,
+  pause,
+  lock,
+  unlock,
+  seek,
+  brightness,
+  volume,
+  speedBoost,
+  quality,
+}
 
 @immutable
 class PlayerHudState {
@@ -268,7 +305,8 @@ class PlayerHudState {
   final double? progress;
 }
 
-/// Snapshot returned from fullscreen `PlayerPage` to `VideoDetailNotifier`.
+/// Lightweight pop payload returned from fullscreen `PlayerPage` so
+/// `VideoDetailPage` can navigate if the user switched episodes in fullscreen.
 @immutable
 class PlayerFullscreenReturnPayload {
   const PlayerFullscreenReturnPayload({
@@ -290,68 +328,74 @@ class PlayerFullscreenReturnPayload {
   final bool isPlaying;
 }
 
-/// Immutable state for an active fullscreen player session.
+/// Immutable state for the unified inline + fullscreen player session.
 @immutable
-class PlayerSessionState implements PlayerSessionControlView {
+class PlayerSessionState {
   const PlayerSessionState({
-    required this.args, this.isPlaying = true, this.isBuffering = false,
-    this.isLocked = false, this.showControls = true, this.aspectIndex = 0,
-    this.playbackSpeed = 1.0, this.isLongPressSpeeding = false,
-    this.brightness = 0.72, this.volume = 0.65,
-    required this.totalSeconds, required this.currentSeconds,
-    this.bufferedSeconds = 0.0, this.hasKernel = false, this.isPrepared = false,
-    this.videoSize, this.isLocalFileOverride,
-    this.scrubSeconds, this.isHorizontalSeeking = false, this.hud,
-    this.selectedCdnNode, this.activeNodeLabel, this.softwareBrightnessVeil = false,
-    this.isVipLocked = false, this.playbackError,
+    required this.args,
+    this.isPlaying = true,
+    this.isBuffering = false,
+    this.isLocked = false,
+    this.showControls = true,
+    this.aspectIndex = 0,
+    this.playbackSpeed = 1.0,
+    this.isLongPressSpeeding = false,
+    this.brightness = 0.72,
+    this.volume = 0.65,
+    required this.totalSeconds,
+    required this.currentSeconds,
+    this.bufferedSeconds = 0.0,
+    this.hasKernel = false,
+    this.isPrepared = false,
+    this.videoSize,
+    this.isLocalFileOverride,
+    this.scrubSeconds,
+    this.isHorizontalSeeking = false,
+    this.hud,
+    this.selectedCdnNode,
+    this.activeNodeLabel,
+    this.softwareBrightnessVeil = false,
+    this.isVipLocked = false,
+    this.playbackError,
     this.availableQualities = const [],
     this.selectedQualityId,
     this.bufferingSpeedBytesPerSec,
     this.resolvedEstimatedBytes,
     this.playbackCompletedSeq = 0,
+    this.activeHost,
   });
 
   final PlayerSessionArgs args;
-  @override
   final bool isPlaying;
   final bool isBuffering;
-  @override
   final bool isLocked;
   final bool showControls;
-  @override
   final bool isLongPressSpeeding;
-  @override
   final bool hasKernel;
-  @override
   final bool isPrepared;
-  @override
   final bool isHorizontalSeeking;
-  @override
   final bool softwareBrightnessVeil;
   final bool isVipLocked;
-  @override
   final int aspectIndex;
   final double playbackSpeed;
-  @override
   final double brightness;
-  @override
   final double volume;
-  @override
   final double totalSeconds;
-  @override
   final double currentSeconds;
   final double bufferedSeconds;
   final PlayerVideoSize? videoSize;
   final bool? isLocalFileOverride;
-  @override
   final double? scrubSeconds;
   final PlayerHudState? hud;
-  final String? selectedCdnNode, activeNodeLabel, playbackError;
+  final String? selectedCdnNode;
+  final String? activeNodeLabel;
+  final String? playbackError;
   final List<StreamQualityOption> availableQualities;
   final String? selectedQualityId;
   final int? bufferingSpeedBytesPerSec;
   final int? resolvedEstimatedBytes;
   final int playbackCompletedSeq;
+  final PlayerViewHost? activeHost;
 
   StreamQualityOption? get activeQuality {
     if (availableQualities.isEmpty) return null;
@@ -364,33 +408,55 @@ class PlayerSessionState implements PlayerSessionControlView {
   }
 
   String? get activeQualityLabel => activeQuality?.label;
-
-  @override
-  bool get isOverlayVisible => showControls;
-  @override
-  double get currentSpeed => playbackSpeed;
   double get videoAspectRatio =>
       (videoSize != null && videoSize!.isValid) ? videoSize!.aspectRatio : (16.0 / 9.0);
   double get displaySeconds => scrubSeconds ?? currentSeconds;
-  bool get isLocalPlayback => isLocalFileOverride ?? (args.localPath.trim().isNotEmpty && !args.forceOnline);
-  String get aspectLabel => kPlayerAspectRatioLabels[aspectIndex % kPlayerAspectRatioLabels.length];
-  double get progress => totalSeconds > 0 ? (displaySeconds / totalSeconds).clamp(0.0, 1.0) : 0.0;
-  double get bufferedProgress => totalSeconds > 0 ? (bufferedSeconds / totalSeconds).clamp(0.0, 1.0) : 0.0;
+  bool get isLocalPlayback =>
+      isLocalFileOverride ?? (args.localPath.trim().isNotEmpty && !args.forceOnline);
+  String get aspectLabel =>
+      kPlayerAspectRatioLabels[aspectIndex % kPlayerAspectRatioLabels.length];
+  double get progress =>
+      totalSeconds > 0 ? (displaySeconds / totalSeconds).clamp(0.0, 1.0) : 0.0;
+  double get bufferedProgress =>
+      totalSeconds > 0 ? (bufferedSeconds / totalSeconds).clamp(0.0, 1.0) : 0.0;
   String get formattedCurrent => formatPlaybackTimestamp(displaySeconds);
   String get formattedTotal => formatPlaybackTimestamp(totalSeconds);
-  String formattedDurationLabel(String fallbackDuration) => totalSeconds > 0
-      ? formattedTotal
-      : (fallbackDuration.trim().isNotEmpty ? fallbackDuration.trim() : '--:--');
+  String formattedDurationLabel(String fallbackDuration) {
+    if (totalSeconds > 0) return formattedTotal;
+    final normalized = DurationFormatter.format(fallbackDuration);
+    if (normalized.isNotEmpty) return normalized;
+    return fallbackDuration.trim().isNotEmpty ? fallbackDuration.trim() : '--:--';
+  }
 
   PlayerSessionState copyWith({
-    bool? isPlaying, bool? isBuffering, bool? isLocked, bool? showControls,
-    int? aspectIndex, double? playbackSpeed, bool? isLongPressSpeeding,
-    double? brightness, double? volume, double? totalSeconds,
-    double? currentSeconds, double? bufferedSeconds, bool? hasKernel, bool? isPrepared,
-    PlayerVideoSize? videoSize, bool? isLocalFileOverride, double? scrubSeconds, bool clearScrub = false,
-    bool? isHorizontalSeeking, PlayerHudState? hud, bool clearHud = false,
-    String? selectedCdnNode, String? activeNodeLabel, bool clearActiveNodeLabel = false,
-    bool? softwareBrightnessVeil, bool? isVipLocked, String? playbackError, bool clearPlaybackError = false,
+    bool? isPlaying,
+    bool? isBuffering,
+    bool? isLocked,
+    bool? showControls,
+    int? aspectIndex,
+    double? playbackSpeed,
+    bool? isLongPressSpeeding,
+    double? brightness,
+    double? volume,
+    double? totalSeconds,
+    double? currentSeconds,
+    double? bufferedSeconds,
+    bool? hasKernel,
+    bool? isPrepared,
+    PlayerVideoSize? videoSize,
+    bool? isLocalFileOverride,
+    double? scrubSeconds,
+    bool clearScrub = false,
+    bool? isHorizontalSeeking,
+    PlayerHudState? hud,
+    bool clearHud = false,
+    String? selectedCdnNode,
+    String? activeNodeLabel,
+    bool clearActiveNodeLabel = false,
+    bool? softwareBrightnessVeil,
+    bool? isVipLocked,
+    String? playbackError,
+    bool clearPlaybackError = false,
     List<StreamQualityOption>? availableQualities,
     String? selectedQualityId,
     bool clearSelectedQualityId = false,
@@ -399,14 +465,20 @@ class PlayerSessionState implements PlayerSessionControlView {
     int? resolvedEstimatedBytes,
     bool clearResolvedEstimatedBytes = false,
     int? playbackCompletedSeq,
+    PlayerViewHost? activeHost,
+    bool clearActiveHost = false,
   }) {
     return PlayerSessionState(
-      args: args, isPlaying: isPlaying ?? this.isPlaying,
-      isBuffering: isBuffering ?? this.isBuffering, isLocked: isLocked ?? this.isLocked,
-      showControls: showControls ?? this.showControls, aspectIndex: aspectIndex ?? this.aspectIndex,
+      args: args,
+      isPlaying: isPlaying ?? this.isPlaying,
+      isBuffering: isBuffering ?? this.isBuffering,
+      isLocked: isLocked ?? this.isLocked,
+      showControls: showControls ?? this.showControls,
+      aspectIndex: aspectIndex ?? this.aspectIndex,
       playbackSpeed: playbackSpeed ?? this.playbackSpeed,
       isLongPressSpeeding: isLongPressSpeeding ?? this.isLongPressSpeeding,
-      brightness: brightness ?? this.brightness, volume: volume ?? this.volume,
+      brightness: brightness ?? this.brightness,
+      volume: volume ?? this.volume,
       totalSeconds: totalSeconds ?? this.totalSeconds,
       currentSeconds: currentSeconds ?? this.currentSeconds,
       bufferedSeconds: bufferedSeconds ?? this.bufferedSeconds,
@@ -418,10 +490,15 @@ class PlayerSessionState implements PlayerSessionControlView {
       isHorizontalSeeking: isHorizontalSeeking ?? this.isHorizontalSeeking,
       hud: clearHud ? null : (hud ?? this.hud),
       selectedCdnNode: selectedCdnNode ?? this.selectedCdnNode,
-      activeNodeLabel: clearActiveNodeLabel ? null : (activeNodeLabel ?? this.activeNodeLabel),
-      softwareBrightnessVeil: softwareBrightnessVeil ?? this.softwareBrightnessVeil,
+      activeNodeLabel: clearActiveNodeLabel
+          ? null
+          : (activeNodeLabel ?? this.activeNodeLabel),
+      softwareBrightnessVeil:
+          softwareBrightnessVeil ?? this.softwareBrightnessVeil,
       isVipLocked: isVipLocked ?? this.isVipLocked,
-      playbackError: clearPlaybackError ? null : (playbackError ?? this.playbackError),
+      playbackError: clearPlaybackError
+          ? null
+          : (playbackError ?? this.playbackError),
       availableQualities: availableQualities ?? this.availableQualities,
       selectedQualityId: clearSelectedQualityId
           ? null
@@ -433,6 +510,7 @@ class PlayerSessionState implements PlayerSessionControlView {
           ? null
           : (resolvedEstimatedBytes ?? this.resolvedEstimatedBytes),
       playbackCompletedSeq: playbackCompletedSeq ?? this.playbackCompletedSeq,
+      activeHost: clearActiveHost ? null : (activeHost ?? this.activeHost),
     );
   }
 }

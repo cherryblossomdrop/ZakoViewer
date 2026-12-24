@@ -28,7 +28,4 @@ export 'src/presentation/player_more_menu.dart'
 export 'src/presentation/player_page.dart' show PlayerPage;
 export 'src/presentation/player_stage_shell.dart'
     show ZakoPlayerStage, ZakoPlayerStageCallbacks, ZakoPlayerStageData;
-export 'src/presentation/player_viewport.dart'
-    show
-        PlayerViewportCanvas,
-        isVideoVipEarlyAccessLocked;
+export 'src/presentation/player_viewport.dart' show PlayerViewportCanvas;

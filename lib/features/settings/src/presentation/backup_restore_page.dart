@@ -10,7 +10,7 @@ import '../../../../shared/widgets/zako_button.dart';
 import '../../../../shared/widgets/zako_card.dart';
 import '../../../../shared/widgets/zako_confirm_dialog.dart';
 import '../../../../shared/widgets/zako_controls.dart';
-import '../../../../shared/widgets/zako_file_browser_dialog.dart';
+import '../../../../shared/widgets/zako_path_input_dialog.dart';
 import '../../../../shared/widgets/zako_toast.dart';
 import '../application/backup_restore_notifier.dart';
 import 'backup_restore_dialogs.dart';
@@ -131,7 +131,7 @@ class _BackupRestorePageState extends ConsumerState<BackupRestorePage>
         ? paths.publicBackupsDisplayDir.trim()
         : '${paths.cacheDir}/backups';
 
-    final selectedPath = await showZakoFileBrowserDialog(
+    final selectedPath = await pickPlatformFileOrFallback(
       context: context,
       ref: ref,
       initialPath: initialDir,

@@ -242,12 +242,13 @@ void main() {
       );
       addTearDown(container.dispose);
 
+      final sessionArgs = PlayerSessionArgs(videoId: video.id);
       final sub = container.listen(
-        videoDetailSessionProvider(video.id),
+        playerSessionProvider(sessionArgs),
         (_, _) {},
       );
       final notifier = container.read(
-        videoDetailSessionProvider(video.id).notifier,
+        playerSessionProvider(sessionArgs).notifier,
       );
       await Future<void>.delayed(const Duration(milliseconds: 20));
       final kernel = created.single;
@@ -261,7 +262,7 @@ void main() {
       notifier.endHorizontalSeek();
       expect(kernel.seeks, isEmpty);
       expect(
-        container.read(videoDetailSessionProvider(video.id)).currentSeconds,
+        container.read(playerSessionProvider(sessionArgs)).currentSeconds,
         0.0,
       );
 
@@ -278,7 +279,7 @@ void main() {
       kernel.emitDuration(const Duration(seconds: 300));
       await Future<void>.delayed(Duration.zero);
       expect(
-        container.read(videoDetailSessionProvider(video.id)).isPrepared,
+        container.read(playerSessionProvider(sessionArgs)).isPrepared,
         isFalse,
       );
       notifier.commitScrub(125);
@@ -288,7 +289,7 @@ void main() {
       kernel.emitBuffering(false);
       await Future<void>.delayed(Duration.zero);
       expect(
-        container.read(videoDetailSessionProvider(video.id)).isPrepared,
+        container.read(playerSessionProvider(sessionArgs)).isPrepared,
         isTrue,
       );
       expect(kernel.seeks, [const Duration(seconds: 125)]);
@@ -297,7 +298,7 @@ void main() {
       kernel.emitDuration(const Duration(seconds: 8));
       await Future<void>.delayed(Duration.zero);
       expect(
-        container.read(videoDetailSessionProvider(video.id)).totalSeconds,
+        container.read(playerSessionProvider(sessionArgs)).totalSeconds,
         300.0,
       );
 
@@ -387,15 +388,16 @@ void main() {
       kernel.emitBuffering(false);
       await tester.pump();
 
+      const fsArgs = PlayerSessionArgs(videoId: 'vid_handoff');
       final detailNotifier = container.read(
-        videoDetailSessionProvider(video.id).notifier,
+        playerSessionProvider(fsArgs).notifier,
       );
-      detailNotifier.setSpeed(1.5);
+      detailNotifier.setPlaybackSpeed(1.5);
       detailNotifier.commitScrub(90);
       await tester.pump();
       expect(kernel.openCalls, 1);
 
-      // Enter fullscreen -> same kernel handed off, zero reload & zero pause.
+      // Enter fullscreen -> same session & kernel shared, zero reload & zero pause.
       await tester.tap(
         find.descendant(
           of: find.byType(DetailInlinePlayerSection),
@@ -409,7 +411,6 @@ void main() {
       expect(kernel.pauseCalls, 0);
       expect(kernel.disposeCalls, 0);
 
-      const fsArgs = PlayerSessionArgs(videoId: 'vid_handoff');
       expect(container.read(playerSessionProvider(fsArgs)).playbackSpeed, 1.5);
       expect(container.read(playerSessionProvider(fsArgs)).currentSeconds, 90.0);
 
@@ -430,11 +431,11 @@ void main() {
       expect(kernel.openCalls, 1);
       expect(kernel.disposeCalls, 0);
       expect(
-        container.read(videoDetailSessionProvider(video.id)).speed,
+        container.read(playerSessionProvider(fsArgs)).playbackSpeed,
         2.0,
       );
       expect(
-        container.read(videoDetailSessionProvider(video.id)).currentSeconds,
+        container.read(playerSessionProvider(fsArgs)).currentSeconds,
         closeTo(150.0, 0.1),
       );
 
@@ -490,10 +491,12 @@ void main() {
       unawaited(router.push('/video/${vidA.id}'));
       await _pumpRouteTransition(tester);
 
+      final argsA = PlayerSessionArgs(videoId: vidA.id);
+      final argsB = PlayerSessionArgs(videoId: vidB.id);
       expect(created, hasLength(1));
       final kernelA = created[0];
       expect(
-        container.read(videoDetailSessionProvider(vidA.id)).isPlaying,
+        container.read(playerSessionProvider(argsA)).isPlaying,
         isTrue,
       );
 
@@ -507,7 +510,7 @@ void main() {
       await _pumpRouteTransition(tester);
       expect(find.text('KeepPlaying'), findsOneWidget);
       expect(
-        container.read(videoDetailSessionProvider(vidA.id)).isPlaying,
+        container.read(playerSessionProvider(argsA)).isPlaying,
         isTrue,
       );
       Navigator.of(tester.element(find.text('KeepPlaying'))).pop();
@@ -521,20 +524,20 @@ void main() {
       final kernelB = created[1];
       expect(kernelA.pauseCalls, greaterThanOrEqualTo(1));
       expect(
-        container.read(videoDetailSessionProvider(vidA.id)).isPlaying,
+        container.read(playerSessionProvider(argsA)).isPlaying,
         isFalse,
       );
       expect(
-        container.read(videoDetailSessionProvider(vidB.id)).isPlaying,
+        container.read(playerSessionProvider(argsB)).isPlaying,
         isTrue,
       );
 
       // Resuming A directly via coordinator pauses B.
-      container.read(videoDetailSessionProvider(vidA.id).notifier).togglePlayPause();
+      container.read(playerSessionProvider(argsA).notifier).togglePlayPause();
       await tester.pump();
       expect(kernelB.pauseCalls, greaterThanOrEqualTo(1));
       expect(
-        container.read(videoDetailSessionProvider(vidB.id)).isPlaying,
+        container.read(playerSessionProvider(argsB)).isPlaying,
         isFalse,
       );
 

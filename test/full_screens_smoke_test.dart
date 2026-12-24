@@ -20,9 +20,12 @@ import 'package:zako_viewer/features/settings/settings_api.dart';
 import 'package:zako_viewer/features/watchlater/watchlater_api.dart';
 import 'package:zako_viewer/shared/widgets/zako_toast.dart';
 
+import 'support/seed_fixtures.dart';
+
 ProviderContainer _createTestContainer({bool externalPluginsUnlocked = false}) {
   return ProviderContainer(
     overrides: [
+      ...seedRepositoryOverrides(),
       appPreferencesStoreProvider.overrideWithValue(
         InMemoryAppPreferencesStore(
           AppPreferencesSnapshot(

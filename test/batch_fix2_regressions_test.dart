@@ -297,8 +297,9 @@ void main() {
 
         // Vertical swipe inside left side of player -> adjusts brightness, keeps page scroll at 0.
         final gestureRect = tester.getRect(find.byType(PlayerGestureSurface));
+        const vid1Args = PlayerSessionArgs(videoId: 'vid_1');
         final beforeBrightness =
-            container.read(videoDetailSessionProvider('vid_1')).brightness;
+            container.read(playerSessionProvider(vid1Args)).brightness;
         final insideDrag = await tester.startGesture(
           Offset(
             gestureRect.left + gestureRect.width * 0.25,
@@ -314,7 +315,7 @@ void main() {
         await tester.pump();
 
         expect(
-          container.read(videoDetailSessionProvider('vid_1')).brightness,
+          container.read(playerSessionProvider(vid1Args)).brightness,
           greaterThan(beforeBrightness),
         );
         final scrollableState = tester.state<ScrollableState>(

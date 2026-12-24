@@ -299,7 +299,7 @@ void main() {
       final onlineVideo = _sampleVideo(id: 'ma_online', title: 'Online Alpha', sourceId: 'mock_alpha');
       container.read(remoteVideosCacheProvider.notifier).put(onlineVideo);
       final detailSub = container.listen(
-        videoDetailSessionProvider('ma_online'),
+        playerSessionProvider(const PlayerSessionArgs(videoId: 'ma_online')),
         (_, _) {},
         fireImmediately: true,
       );
@@ -338,7 +338,11 @@ void main() {
         ],
       );
       container.read(remoteVideosCacheProvider.notifier).put(detailVideo);
-      final sub = container.listen(videoDetailSessionProvider('mb_hawa'), (_, _) {}, fireImmediately: true);
+      final sub = container.listen(
+        playerSessionProvider(const PlayerSessionArgs(videoId: 'mb_hawa')),
+        (_, _) {},
+        fireImmediately: true,
+      );
       await Future<void>.delayed(const Duration(milliseconds: 30));
       expect(resolver.resolveCalls, 1);
 
@@ -388,13 +392,19 @@ void main() {
       addTearDown(container.dispose);
       container.read(remoteVideosCacheProvider.notifier).put(partialCached);
 
-      final sub = container.listen(videoDetailSessionProvider('mb_snos'), (_, _) {}, fireImmediately: true);
+      final detailSub = container.listen(videoDetailSessionProvider('mb_snos'), (_, _) {}, fireImmediately: true);
+      addTearDown(detailSub.close);
+      final sub = container.listen(
+        playerSessionProvider(const PlayerSessionArgs(videoId: 'mb_snos')),
+        (_, _) {},
+        fireImmediately: true,
+      );
       addTearDown(sub.close);
       await Future<void>.delayed(const Duration(milliseconds: 180));
       expect(resolver.resolveCalls, 1);
     });
 
-    test('PlayerSessionNotifier exit without alive detail owner disposes kernel; unclaimed handoff reaps', () async {
+    test('PlayerSessionNotifier ref-counting: exit without inline disposes kernel; shared inline+fullscreen stays alive until all detach', () async {
       final spyKernel = _SpyPlayerKernel();
       final dir = await Directory.systemTemp.createTemp('zako_exit_nodetail_');
       addTearDown(() async {
@@ -410,12 +420,15 @@ void main() {
       );
       addTearDown(container.dispose);
 
+      // Case 1: Fullscreen-only (no inline detail attached) -> detachView immediately disposes kernel.
       final args = PlayerSessionArgs(videoId: 'v01', localPath: localFile.path);
       final sub = container.listen(playerSessionProvider(args), (_, _) {}, fireImmediately: true);
       await Future<void>.delayed(const Duration(milliseconds: 40));
       expect(spyKernel.openCount, 1);
 
-      container.read(playerSessionProvider(args).notifier).releaseForDetailReturn();
+      final notifier = container.read(playerSessionProvider(args).notifier);
+      notifier.attachView(PlayerViewHost.fullscreen);
+      notifier.detachView(PlayerViewHost.fullscreen);
       await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(
         spyKernel.disposeCount,
@@ -425,32 +438,37 @@ void main() {
       expect(spyKernel.isCurrentlyPlaying, isFalse);
       sub.close();
 
-      final orphanKernel = _SpyPlayerKernel();
-      final coordinator = PlayerSessionCoordinator(
-        handoffReapTimeout: const Duration(milliseconds: 60),
+      // Case 2: Both inline & fullscreen attached -> detaching fullscreen keeps kernel alive;
+      // detaching inline afterwards disposes kernel cleanly.
+      final sharedKernel = _SpyPlayerKernel();
+      final sharedContainer = ProviderContainer(
+        overrides: [
+          liveNetworkModeProvider.overrideWithValue(true),
+          playerKernelFactoryProvider.overrideWithValue(() => sharedKernel),
+        ],
       );
-      addTearDown(coordinator.disposeAllOrphaned);
-      final ctrl = PlayerKernelSessionController(
-        kernel: orphanKernel,
-        streamProxy: LocalStreamProxy(),
-        videoId: 'v02',
-        coordinator: coordinator,
+      addTearDown(sharedContainer.dispose);
+      final sharedArgs = PlayerSessionArgs(videoId: 'v02', localPath: localFile.path);
+      final sharedSub = sharedContainer.listen(
+        playerSessionProvider(sharedArgs),
+        (_, _) {},
+        fireImmediately: true,
       );
-      coordinator.stageReturnHandoff(
-        FullscreenSessionHandoff(
-          controller: ctrl,
-          fromOwner: Object(),
-          videoId: 'v02',
-          isPlaying: true,
-          currentSeconds: 10,
-          totalSeconds: 100,
-          bufferedSeconds: 20,
-          speed: 1.0,
-          aspectIndex: 0,
-        ),
-      );
-      await Future<void>.delayed(const Duration(milliseconds: 140));
-      expect(orphanKernel.disposeCount, 1);
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+      final sharedNotifier = sharedContainer.read(playerSessionProvider(sharedArgs).notifier);
+      sharedNotifier.attachView(PlayerViewHost.inline);
+      sharedNotifier.attachView(PlayerViewHost.fullscreen);
+      expect(sharedContainer.read(playerSessionProvider(sharedArgs)).activeHost, PlayerViewHost.fullscreen);
+
+      sharedNotifier.detachView(PlayerViewHost.fullscreen);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(sharedKernel.disposeCount, 0);
+      expect(sharedContainer.read(playerSessionProvider(sharedArgs)).activeHost, PlayerViewHost.inline);
+
+      sharedNotifier.detachView(PlayerViewHost.inline);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(sharedKernel.disposeCount, 1);
+      sharedSub.close();
     });
   });
 }

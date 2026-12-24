@@ -12,7 +12,6 @@ import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'package:zako_viewer/core/player/player_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
-import 'package:zako_viewer/features/detail/detail_api.dart';
 import 'package:zako_viewer/features/player/player_api.dart';
 
 class _FakePlayerKernel implements PlayerKernel {
@@ -498,22 +497,23 @@ void main() {
       expect(kernel.disposeCalls, 1);
       expect(spyMedia.resetBrightnessCalls, 1);
 
-      // VideoDetailNotifier opens kernel auto-playing at 00:00 without auto-seeking.
+      // Re-opening unified PlayerSessionNotifier resumes from saved history position without duplicate seeks.
+      const inlineArgs = PlayerSessionArgs(videoId: 'v_kernel');
       final detailSub = container.listen(
-        videoDetailSessionProvider('v_kernel'),
+        playerSessionProvider(inlineArgs),
         (_, _) {},
       );
       await Future<void>.delayed(const Duration(milliseconds: 30));
       expect(createdKernels, hasLength(2));
       final detailKernel = createdKernels[1];
-      final detailState = container.read(videoDetailSessionProvider('v_kernel'));
-      expect(detailState.currentSeconds, 0.0);
+      final detailState = container.read(playerSessionProvider(inlineArgs));
+      expect(detailState.currentSeconds, 150.0);
       expect(detailKernel.openedUris, ['https://cdn.example.com/v_kernel.mp4']);
       expect(detailKernel.autoPlays, [true]);
       expect(detailKernel.seeks, isEmpty);
 
       final detailNotifier =
-          container.read(videoDetailSessionProvider('v_kernel').notifier);
+          container.read(playerSessionProvider(inlineArgs).notifier);
       detailNotifier.togglePlayPause();
       expect(detailKernel.pauseCalls, 1);
       detailNotifier.togglePlayPause();

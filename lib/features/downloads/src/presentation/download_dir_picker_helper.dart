@@ -12,17 +12,18 @@ import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'package:zako_viewer/data/local/local_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
-import '../../../../shared/widgets/zako_file_browser_dialog.dart';
+import '../../../../shared/widgets/zako_path_input_dialog.dart';
 import '../../../../shared/widgets/zako_task_dialogs.dart';
 import '../../../../shared/widgets/zako_toast.dart';
 
-/// Opens [showZakoFolderBrowserDialog] and migrates existing download files if changed.
+/// Opens the native directory picker (or manual path fallback) and migrates
+/// existing download files if changed.
 Future<void> pickAndMigrateDownloadDirectory(
   BuildContext context,
   WidgetRef ref, {
   required String currentPath,
 }) async {
-  final selected = await showZakoFolderBrowserDialog(
+  final selected = await pickPlatformDirectoryOrFallback(
     context: context,
     ref: ref,
     initialPath: currentPath,

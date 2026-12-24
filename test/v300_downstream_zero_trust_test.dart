@@ -734,13 +734,17 @@ void main() {
         username: 'u1',
         password: 'p1',
       );
-      final client = JsNetworkGuard.createPinnedHttpClient(proxyConfig: cfg);
+      final client = JsNetworkGuard.createPinnedCanonicalClient(proxyConfig: cfg);
       addTearDown(() => client.close(force: true));
 
       // Public target routes through 127.0.0.1 proxy gateway and sends Proxy-Authorization.
-      final req = await client.getUrl(Uri.parse('http://example.com/hello'));
-      final resp = await req.close();
-      final body = await utf8.decodeStream(resp);
+      final resp = await client.send(
+        method: 'GET',
+        uri: Uri.parse('http://example.com/hello'),
+      );
+      final body = utf8.decode(
+        await resp.stream.fold<List<int>>([], (a, b) => a..addAll(b)),
+      );
       expect(resp.statusCode, HttpStatus.ok);
       expect(body, 'proxied-ok');
       expect(capturedRequestUri, contains('example.com/hello'));
@@ -753,14 +757,14 @@ void main() {
         'http://169.254.169.254/latest/meta-data/',
       ]) {
         await expectLater(
-          client.getUrl(Uri.parse(target)),
+          client.send(method: 'GET', uri: Uri.parse(target)),
           throwsA(isA<JsSecurityViolationException>().having((e) => e.code, 'code', 'SSRF_BLOCKED')),
           reason: 'Should block SSRF target $target even via proxy',
         );
       }
       // Loopback target bypasses proxy and is blocked by direct SSRF/DNS-rebinding guard.
       await expectLater(
-        client.getUrl(Uri.parse('http://[::1]:8080/internal')),
+        client.send(method: 'GET', uri: Uri.parse('http://[::1]:8080/internal')),
         throwsA(isA<JsSecurityViolationException>().having((e) => e.code, 'code', 'DNS_REBINDING_BLOCKED')),
       );
 

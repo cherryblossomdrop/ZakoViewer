@@ -438,7 +438,9 @@ void main() {
       expect(find.byType(QualityBadge), findsOneWidget);
       final multiMenu = tester.widget<PlayerMoreMenuButton>(find.byType(PlayerMoreMenuButton));
       expect(multiMenu.items.any((i) => i.id == 'quality'), isTrue);
-      await multiContainer.read(videoDetailSessionProvider(multiVideo.id).notifier).selectQuality('720p');
+      await multiContainer
+          .read(playerSessionProvider(PlayerSessionArgs(videoId: multiVideo.id)).notifier)
+          .selectQuality('720p');
       await tester.pump();
 
       expect(multiKernel.openCalls.last.uri, 'https://cdn.example.com/720.m3u8');

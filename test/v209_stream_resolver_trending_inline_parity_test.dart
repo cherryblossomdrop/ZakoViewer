@@ -252,15 +252,16 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
 
+      const emptyArgs = PlayerSessionArgs(videoId: 'mv_empty_dur');
       expect(find.textContaining('08:42'), findsNothing);
       expect(find.text('00:00 / --:--'), findsOneWidget);
-      expect(container.read(videoDetailSessionProvider(_kEmptyDurationVideo.id)).totalSeconds, 0.0);
+      expect(container.read(playerSessionProvider(emptyArgs)).totalSeconds, 0.0);
 
       kernel.emitDuration(const Duration(seconds: 7228));
       await tester.pump();
 
       expect(find.text('00:00 / 02:00:28'), findsOneWidget);
-      expect(container.read(videoDetailSessionProvider(_kEmptyDurationVideo.id)).totalSeconds, 7228.0);
+      expect(container.read(playerSessionProvider(emptyArgs)).totalSeconds, 7228.0);
       expect(container.read(remoteVideosCacheProvider)[_kEmptyDurationVideo.id]?.duration, '02:00:28');
 
       await tester.pumpWidget(const SizedBox.shrink());
@@ -296,9 +297,10 @@ void main() {
         expect(find.textContaining('播放 340.9K'), findsOneWidget);
         expect(find.textContaining('Author Demo'), findsOneWidget);
 
+        const fsArgs = PlayerSessionArgs(videoId: 'mv_empty_dur');
         final rect = tester.getRect(find.byType(PlayerGestureSurface));
-        final beforeB = container.read(videoDetailSessionProvider(_kEmptyDurationVideo.id)).brightness;
-        final beforeV = container.read(videoDetailSessionProvider(_kEmptyDurationVideo.id)).volume;
+        final beforeB = container.read(playerSessionProvider(fsArgs)).brightness;
+        final beforeV = container.read(playerSessionProvider(fsArgs)).volume;
 
         final leftDrag = await tester.startGesture(
           Offset(rect.left + rect.width * 0.25, rect.center.dy),
@@ -310,7 +312,7 @@ void main() {
         await tester.pump();
         await leftDrag.up();
         await tester.pump();
-        expect(container.read(videoDetailSessionProvider(_kEmptyDurationVideo.id)).brightness, greaterThan(beforeB));
+        expect(container.read(playerSessionProvider(fsArgs)).brightness, greaterThan(beforeB));
 
         final rightDrag = await tester.startGesture(
           Offset(rect.left + rect.width * 0.75, rect.center.dy),
@@ -322,16 +324,17 @@ void main() {
         await tester.pump();
         await rightDrag.up();
         await tester.pump();
-        expect(container.read(videoDetailSessionProvider(_kEmptyDurationVideo.id)).volume, greaterThan(beforeV));
+        expect(container.read(playerSessionProvider(fsArgs)).volume, greaterThan(beforeV));
       }
 
       await verifySwipesAtSize(const Size(390, 844), navigate: true);
       await verifySwipesAtSize(const Size(1024, 768));
 
-      final detailNotifier = container.read(videoDetailSessionProvider(_kEmptyDurationVideo.id).notifier);
+      const fsArgs = PlayerSessionArgs(videoId: 'mv_empty_dur');
+      final detailNotifier = container.read(playerSessionProvider(fsArgs).notifier);
       createdKernels.first.emitDuration(const Duration(seconds: 600));
       await tester.pump();
-      detailNotifier.setSpeed(1.5);
+      detailNotifier.setPlaybackSpeed(1.5);
       detailNotifier.cycleAspectRatio();
       detailNotifier.commitScrub(120.0);
       await tester.pump();
@@ -341,7 +344,6 @@ void main() {
       await tester.pump(const Duration(milliseconds: 350));
       expect(find.byType(PlayerPage), findsOneWidget);
 
-      const fsArgs = PlayerSessionArgs(videoId: 'mv_empty_dur');
       expect(container.read(playerSessionProvider(fsArgs)).playbackSpeed, 1.5);
       expect(container.read(playerSessionProvider(fsArgs)).aspectIndex, 1);
 
@@ -355,8 +357,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 350));
 
       expect(find.byType(VideoDetailPage), findsOneWidget);
-      final synced = container.read(videoDetailSessionProvider(_kEmptyDurationVideo.id));
-      expect(synced.speed, 2.0);
+      final synced = container.read(playerSessionProvider(fsArgs));
+      expect(synced.playbackSpeed, 2.0);
       expect(synced.aspectIndex, 2);
       expect(synced.currentSeconds, closeTo(240.0, 0.1));
       expect(createdKernels.first.lastRate, 2.0);

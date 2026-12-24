@@ -14,7 +14,7 @@ import 'package:zako_viewer/data/local/local_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import 'package:zako_viewer/features/settings/settings_api.dart';
-import 'package:zako_viewer/shared/widgets/zako_file_browser_dialog.dart';
+import 'package:zako_viewer/shared/widgets/zako_path_input_dialog.dart';
 import 'package:zako_viewer/shared/widgets/zako_toast.dart';
 
 Widget _wrapApp(Widget child, {ProviderContainer? container}) {
@@ -324,104 +324,148 @@ void main() {
       expect(androidPaths.map((e) => e.label), ['应用下载', 'Movies', '存储根目录']);
     });
 
-    testWidgets('showZakoFolderBrowserDialog supports quick path chips and inline path editing with validation', (tester) async {
-      final tempRoot = Directory.systemTemp.createTempSync('zako_browser_enh_');
+    test('resolveAndroidSafDirectoryUri and normalizePickerExtensions handle Windows file URIs and Android SAF trees', () {
+      expect(normalizePickerExtensions(const ['.zip', 'JSON', ' .js ', 'js']), [
+        'zip',
+        'json',
+        'js',
+      ]);
+      expect(
+        resolveAndroidSafDirectoryUri(
+          Uri.parse('content://com.android.externalstorage.documents/tree/primary%3ADownload%2FZakoViewer'),
+        ),
+        '/storage/emulated/0/Download/ZakoViewer',
+      );
+      expect(
+        resolveAndroidSafDirectoryUri(
+          Uri.parse('content://com.android.externalstorage.documents/tree/1A2B-3C4D%3AMovies'),
+        ),
+        '/storage/1A2B-3C4D/Movies',
+      );
+      expect(
+        resolveAndroidSafDirectoryUri(
+          Uri.parse('content://com.android.providers.downloads.documents/tree/downloads'),
+        ),
+        isNull,
+      );
+    });
+
+    testWidgets('pickPlatformDirectoryOrFallback uses native bridge override and falls back to manual path input dialog', (tester) async {
+      final tempRoot = Directory.systemTemp.createTempSync('zako_picker_fallback_');
       addTearDown(() {
         try {
           if (tempRoot.existsSync()) tempRoot.deleteSync(recursive: true);
         } catch (_) {}
       });
 
-      final startDir = Directory(path.join(tempRoot.path, 'start'))..createSync(recursive: true);
-      final quickDir = Directory(path.join(tempRoot.path, 'quick_target'))..createSync(recursive: true);
-      Directory(path.join(quickDir.path, 'InsideQuick')).createSync(recursive: true);
-      final typedDir = Directory(path.join(tempRoot.path, 'typed_target'))..createSync(recursive: true);
-      Directory(path.join(typedDir.path, 'InsideTyped')).createSync(recursive: true);
+      final quickDir = Directory(path.join(tempRoot.path, 'quick_target'))
+        ..createSync(recursive: true);
+      final nativeDir = path.join(tempRoot.path, 'native_picked');
 
-      final storageBridge = NoopStorageBridge(
-        quickPathsOverride: [
-          StorageQuickPath(
-            label: '快捷测试目录',
-            path: quickDir.path,
-            kind: StorageQuickPathKind.downloads,
-          ),
-        ],
-      );
-      final container = ProviderContainer(
+      // 1. Native picker override succeeds directly without opening fallback dialog.
+      final nativeContainer = ProviderContainer(
         overrides: [
-          storageBridgeProvider.overrideWithValue(storageBridge),
-          storagePathsProvider.overrideWithValue(
-            _tempPaths(tempRoot.path, defaultDownloads: startDir.path),
-          ),
-        ],
-      );
-      addTearDown(container.dispose);
-
-      String? pickedFolder;
-      await tester.pumpWidget(_wrapApp(
-        Consumer(
-          builder: (context, ref, _) => Scaffold(
-            body: ElevatedButton(
-              onPressed: () async => pickedFolder = await showZakoFolderBrowserDialog(
-                context: context,
-                ref: ref,
-                initialPath: startDir.path,
-              ),
-              child: const Text('OpenPicker'),
+          storageBridgeProvider.overrideWithValue(
+            NoopStorageBridge(
+              pickDirectoryOverride: ({initialDirectory, dialogTitle}) async =>
+                  nativeDir,
             ),
           ),
+        ],
+      );
+      addTearDown(nativeContainer.dispose);
+
+      String? pickedNative;
+      await tester.pumpWidget(
+        _wrapApp(
+          Consumer(
+            builder: (context, ref, _) => Scaffold(
+              body: ElevatedButton(
+                onPressed: () async => pickedNative =
+                    await pickPlatformDirectoryOrFallback(
+                      context: context,
+                      ref: ref,
+                      title: '选择下载目录',
+                      initialPath: tempRoot.path,
+                    ),
+                child: const Text('PickNative'),
+              ),
+            ),
+          ),
+          container: nativeContainer,
         ),
-        container: container,
-      ));
-      await tester.pumpAndSettle();
-
-      Future<void> flushDiskAndPump([bool Function()? done]) async {
-        for (var i = 0; i < 16; i++) {
-          await tester.pump(const Duration(milliseconds: 25));
-          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
-          await tester.pump();
-          if (done != null && done()) break;
-        }
-      }
-
-      await tester.tap(find.text('OpenPicker'));
-      await flushDiskAndPump(
-        () =>
-            find.text('快捷测试目录').evaluate().isNotEmpty &&
-            find.byType(CircularProgressIndicator).evaluate().isEmpty,
       );
       await tester.pumpAndSettle();
+      await tester.tap(find.text('PickNative'));
+      await tester.pumpAndSettle();
+      expect(pickedNative, nativeDir);
+      expect(find.text('确认路径'), findsNothing);
 
-      // 1. Tap quick path chip to jump directly.
+      // 2. When native picker is unavailable, falls back to showPathInputFallbackDialog
+      // with quick-path chips, validation, and 4-char aligned buttons.
+      final fallbackContainer = ProviderContainer(
+        overrides: [
+          storageBridgeProvider.overrideWithValue(
+            NoopStorageBridge(
+              quickPathsOverride: [
+                StorageQuickPath(
+                  label: '快捷测试目录',
+                  path: quickDir.path,
+                  kind: StorageQuickPathKind.downloads,
+                ),
+              ],
+            ),
+          ),
+          storagePathsProvider.overrideWithValue(
+            _tempPaths(tempRoot.path, defaultDownloads: quickDir.path),
+          ),
+        ],
+      );
+      addTearDown(fallbackContainer.dispose);
+
+      String? pickedFallback;
+      await tester.pumpWidget(
+        _wrapApp(
+          Consumer(
+            builder: (context, ref, _) => Scaffold(
+              body: ElevatedButton(
+                onPressed: () async => pickedFallback =
+                    await pickPlatformDirectoryOrFallback(
+                      context: context,
+                      ref: ref,
+                      title: '选择下载目录',
+                      initialPath: '',
+                    ),
+                child: const Text('PickFallback'),
+              ),
+            ),
+          ),
+          container: fallbackContainer,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('PickFallback'));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 25));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        if (find.text('确认路径').evaluate().isNotEmpty) break;
+      }
+      await tester.pumpAndSettle();
+
+      // Empty path is rejected with inline validation error.
+      await tester.tap(find.text('确认路径'));
+      await tester.pumpAndSettle();
+      expect(find.text('请输入目录路径'), findsOneWidget);
+
+      // Tapping quick path chip fills the field and submits cleanly.
       expect(find.text('快捷测试目录'), findsOneWidget);
       await tester.tap(find.text('快捷测试目录'));
-      await flushDiskAndPump(() => find.text('InsideQuick').evaluate().isNotEmpty);
-      expect(find.text('InsideQuick'), findsOneWidget);
-
-      // 2. Tap path banner to enter inline editing, test invalid path stays in edit mode with error.
-      await tester.tap(find.text(quickDir.path));
       await tester.pumpAndSettle();
-      expect(find.byType(TextField), findsOneWidget);
-
-      await tester.enterText(
-        find.byType(TextField),
-        path.join(tempRoot.path, 'does_not_exist'),
-      );
-      await tester.testTextInput.receiveAction(TextInputAction.go);
-      await flushDiskAndPump(() => find.text('目标路径不存在').evaluate().isNotEmpty);
-      expect(find.text('目标路径不存在'), findsOneWidget);
-      expect(find.byType(TextField), findsOneWidget);
-
-      // 3. Submit valid path via Enter and verify directory switches and confirms.
-      await tester.enterText(find.byType(TextField), typedDir.path);
-      await tester.testTextInput.receiveAction(TextInputAction.go);
-      await flushDiskAndPump(() => find.text('InsideTyped').evaluate().isNotEmpty);
-      expect(find.text('InsideTyped'), findsOneWidget);
-      expect(find.byType(TextField), findsNothing);
-
-      await tester.tap(find.text('选定目录'));
+      await tester.tap(find.text('确认路径'));
       await tester.pumpAndSettle();
-      expect(path.normalize(pickedFolder!), path.normalize(typedDir.path));
+      expect(path.normalize(pickedFallback!), path.normalize(quickDir.path));
     });
 
     testWidgets('PrivacySettingsPage & ProfilePage toggle global SFW Only mode', (tester) async {

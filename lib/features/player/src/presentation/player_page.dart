@@ -48,6 +48,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
   late final FullscreenPlayerModeNotifier _fullscreenNotifier;
   late final PlatformWindowBridge _windowBridge;
   late final ScreenOrientationCoordinator _orientationCoordinator;
+  PlayerSessionNotifier? _attachedNotifier;
   late String _activeVideoId;
   late String _activeLocalPath;
   late bool _activeForceOnline;
@@ -128,7 +129,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
     _fullscreenNotifier = ref.read(fullscreenPlayerModeProvider.notifier);
     _windowBridge = ref.read(windowBridgeProvider);
     _orientationCoordinator = ref.read(screenOrientationCoordinatorProvider);
-    final hasHandoff = widget.initialSeconds != null ||
+    final hasInitialParams = widget.initialSeconds != null ||
         (widget.initialCdnNode?.trim().isNotEmpty ?? false) ||
         widget.initialSpeed != null ||
         widget.initialAspectIndex != null ||
@@ -137,8 +138,10 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
       if (!mounted) return;
       _fullscreenNotifier.setFullscreen(true);
       final notifier = ref.read(playerSessionProvider(_sessionArgs).notifier);
-      if (hasHandoff) {
-        notifier.applyInitialHandoff(
+      _attachedNotifier = notifier;
+      notifier.attachView(PlayerViewHost.fullscreen);
+      if (hasInitialParams) {
+        notifier.applyInitialParams(
           startSeconds: widget.initialSeconds,
           cdnNode: widget.initialCdnNode,
           initialSpeed: widget.initialSpeed,
@@ -176,6 +179,11 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
 
   @override
   void dispose() {
+    final notifier = _attachedNotifier;
+    _attachedNotifier = null;
+    if (notifier != null) {
+      Future.microtask(() => notifier.detachView(PlayerViewHost.fullscreen));
+    }
     Future.microtask(() => _fullscreenNotifier.setFullscreen(false));
     _restoreOrientationOnExit();
     super.dispose();
@@ -183,7 +191,10 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
 
   void _exitPlayer() {
     final session = ref.read(playerSessionProvider(_sessionArgs));
-    ref.read(playerSessionProvider(_sessionArgs).notifier).releaseForDetailReturn();
+    final PlayerSessionNotifier notifier = _attachedNotifier ??
+        ref.read(playerSessionProvider(_sessionArgs).notifier);
+    _attachedNotifier = null;
+    notifier.detachView(PlayerViewHost.fullscreen);
     _restoreOrientationOnExit();
     final payload = PlayerFullscreenReturnPayload(
       videoId: _activeVideoId,
@@ -239,6 +250,12 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
         : (completed[target.videoId]?.savePath ?? '');
     final savedSpeed = currentSession.playbackSpeed;
     final savedAspect = currentSession.aspectIndex;
+    final prevNotifier = _attachedNotifier;
+    _attachedNotifier = null;
+    prevNotifier?.detachView(
+      PlayerViewHost.fullscreen,
+      pauseIfStillAttached: true,
+    );
     setState(() {
       _activeVideoId = target.videoId;
       _activeLocalPath = nextLocalPath;
@@ -249,7 +266,9 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
     Future.microtask(() {
       if (!mounted) return;
       final nextNotifier = ref.read(playerSessionProvider(_sessionArgs).notifier);
-      nextNotifier.applyInitialHandoff(
+      _attachedNotifier = nextNotifier;
+      nextNotifier.attachView(PlayerViewHost.fullscreen);
+      nextNotifier.applyInitialParams(
         initialSpeed: savedSpeed,
         initialAspectIndex: savedAspect,
         initialPlaying: true,

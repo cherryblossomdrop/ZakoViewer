@@ -23,7 +23,7 @@ import 'package:zako_viewer/shared/widgets/zako_glass_surface.dart';
 import 'package:zako_viewer/shared/widgets/zako_page_topbar.dart';
 import 'package:zako_viewer/shared/widgets/zako_text_field.dart';
 import 'package:zako_viewer/shared/widgets/zako_toast.dart';
-
+import 'support/seed_fixtures.dart';
 Widget _wrapTheme(
   Widget child, {
   AppVisualStyle style = AppVisualStyle.material3,
@@ -227,7 +227,7 @@ void main() {
             isJsPlugin: true,
           ),
         ),
-        windowBridgeProvider.overrideWithValue(NoopWindowBridge()),
+        ...seedRepositoryOverrides(), windowBridgeProvider.overrideWithValue(NoopWindowBridge()),
         storageBridgeProvider.overrideWithValue(NoopStorageBridge()),
         storagePathsProvider.overrideWithValue(
           const AppStoragePaths(

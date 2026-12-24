@@ -14,6 +14,8 @@ import 'package:zako_viewer/shared/widgets/zako_glass_surface.dart';
 import 'package:zako_viewer/shared/widgets/zako_shell_nav.dart';
 import 'package:zako_viewer/shared/widgets/zako_shell_scaffold.dart';
 
+import 'support/seed_fixtures.dart';
+
 class _FluentDesktopWindowBridge extends NoopWindowBridge {
   @override
   bool get usesCustomTitleBar => true;
@@ -268,6 +270,7 @@ void main() {
             isJsPlugin: true,
           ),
         ),
+        ...seedRepositoryOverrides(),
       ],
     );
     addTearDown(container.dispose);

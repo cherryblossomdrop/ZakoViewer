@@ -13,7 +13,7 @@ import 'package:zako_viewer/data/source/source_api.dart';
 import '../../../../shared/widgets/web_challenge_dialog.dart';
 import '../../../../shared/widgets/zako_button.dart';
 import '../../../../shared/widgets/zako_confirm_dialog.dart';
-import '../../../../shared/widgets/zako_file_browser_dialog.dart';
+import '../../../../shared/widgets/zako_path_input_dialog.dart';
 import '../../../../shared/widgets/zako_toast.dart';
 import 'plugin_detail_sheet.dart';
 import 'plugin_install_review_dialog.dart';
@@ -80,7 +80,7 @@ class _DataSourceSettingsPageState
 
   Future<void> _importLocalPlugin() async {
     final pluginsDir = ref.read(storagePathsProvider).pluginsDir;
-    final pickedPath = await showZakoFileBrowserDialog(
+    final pickedPath = await pickPlatformFileOrFallback(
       context: context,
       ref: ref,
       initialPath: pluginsDir,

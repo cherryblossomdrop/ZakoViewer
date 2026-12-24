@@ -18,13 +18,18 @@ import 'package:zako_viewer/features/player/player_api.dart';
 import 'package:zako_viewer/features/settings/settings_api.dart';
 import 'package:zako_viewer/features/watchlater/watchlater_api.dart';
 
+import 'support/seed_fixtures.dart';
+
 void main() {
   group('HomeFeedNotifier', () {
     test('handles dataSourceDisabled -> content-driven activation, share ciphers, filters, pagination, and retry', () {
       final container = ProviderContainer(
         overrides: [
           catalogRepositoryProvider.overrideWithValue(
-            InMemoryCatalogRepository(requiresActivation: true),
+            InMemoryCatalogRepository(
+              seed: kSeedVideos,
+              requiresActivation: true,
+            ),
           ),
           activeContentSourceProvider.overrideWith((ref) {
             final activeId = ref.watch(settingsProvider.select((s) => s.activeSourceId));
@@ -106,7 +111,7 @@ void main() {
 
   group('FavoritesViewNotifier', () {
     test('navigates folders, filters subtree recursively, and handles 3-state batch selection', () {
-      final container = ProviderContainer();
+      final container = ProviderContainer(overrides: seedRepositoryOverrides());
       addTearDown(container.dispose);
 
       final viewNotifier = container.read(favoritesViewProvider.notifier);
@@ -171,53 +176,40 @@ void main() {
 
   group('VideoDetailNotifier, PlayerSessionNotifier & CdnProbeNotifier', () {
     testWidgets('manages playback timers, scrubs, gesture guards, CDN probe, and clean teardown', (tester) async {
-      final container = ProviderContainer();
+      final container = ProviderContainer(overrides: seedRepositoryOverrides());
       addTearDown(container.dispose);
 
-      // VideoDetailNotifier.
+      // VideoDetailNotifier (pure detail metadata & comments UI state).
       final detailSub = container.listen(videoDetailSessionProvider('v01'), (_, _) {});
       addTearDown(detailSub.close);
       final detailNotifier = container.read(videoDetailSessionProvider('v01').notifier);
-      final detailInitial = container.read(videoDetailSessionProvider('v01')).currentSeconds;
-
-      detailNotifier.setSpeed(1.5);
-      detailNotifier.togglePlayPause();
-      expect(container.read(videoDetailSessionProvider('v01')).isPlaying, isTrue);
-      await tester.pump(const Duration(seconds: 2));
-      expect(
-        container.read(videoDetailSessionProvider('v01')).currentSeconds,
-        closeTo(detailInitial + 3.0, 0.01),
-      );
-
-      detailNotifier.beginScrub(100);
-      detailNotifier.beginScrub(120);
-      expect(container.read(videoDetailSessionProvider('v01')).displaySeconds, 120);
-      detailNotifier.commitScrub(125);
-      expect(container.read(videoDetailSessionProvider('v01')).currentSeconds, 125);
-      expect(container.read(videoDetailSessionProvider('v01')).scrubSeconds, isNull);
-
-      detailNotifier.toggleOverlay();
+      expect(container.read(videoDetailSessionProvider('v01')).areCommentsExpanded, isFalse);
       detailNotifier.toggleCommentsExpanded();
-      detailNotifier.selectCdnNode('线路 2');
-      detailNotifier.pauseForFullscreen();
-      expect(container.read(videoDetailSessionProvider('v01')).isPlaying, isFalse);
+      expect(container.read(videoDetailSessionProvider('v01')).areCommentsExpanded, isTrue);
 
-      // PlayerSessionNotifier.
+      // Unified PlayerSessionNotifier (shared by inline & fullscreen views).
       const args = PlayerSessionArgs(videoId: 'v01');
       final playerSub = container.listen(playerSessionProvider(args), (_, _) {});
       addTearDown(playerSub.close);
       final playerNotifier = container.read(playerSessionProvider(args).notifier);
-
       final pInitial = container.read(playerSessionProvider(args)).currentSeconds;
+
+      playerNotifier.setPlaybackSpeed(1.5);
       await tester.pump(const Duration(seconds: 2));
       expect(
         container.read(playerSessionProvider(args)).currentSeconds,
-        closeTo(pInitial + 2.0, 0.01),
+        closeTo(pInitial + 3.0, 0.01),
       );
+      playerNotifier.setPlaybackSpeed(1.0);
+      playerNotifier.toggleControls();
+      playerNotifier.selectCdnNode('线路 2');
 
       playerNotifier.beginScrub(200);
+      playerNotifier.beginScrub(205);
+      expect(container.read(playerSessionProvider(args)).displaySeconds, 205);
       playerNotifier.commitScrub(210);
       expect(container.read(playerSessionProvider(args)).currentSeconds, 210);
+      expect(container.read(playerSessionProvider(args)).scrubSeconds, isNull);
 
       playerNotifier.beginHorizontalSeek();
       playerNotifier.updateHorizontalSeek(85, 1000);
@@ -291,7 +283,7 @@ void main() {
 
   group('DownloadsViewNotifier, WatchHistoryViewNotifier & WatchLaterViewNotifier', () {
     test('DownloadsViewNotifier coordinates tabs, selection auto-exit, and library transfers', () {
-      final container = ProviderContainer();
+      final container = ProviderContainer(overrides: seedRepositoryOverrides());
       addTearDown(container.dispose);
 
       final notifier = container.read(downloadsViewProvider.notifier);
@@ -326,7 +318,7 @@ void main() {
     });
 
     test('WatchHistoryViewNotifier groups by day bucket, filters, transfers, and auto-exits selection', () {
-      final container = ProviderContainer();
+      final container = ProviderContainer(overrides: seedRepositoryOverrides());
       addTearDown(container.dispose);
 
       final notifier = container.read(watchHistoryViewProvider.notifier);
@@ -353,7 +345,7 @@ void main() {
     });
 
     test('WatchLaterViewNotifier filters, auto-exits selection, and batch transfers/removes', () {
-      final container = ProviderContainer();
+      final container = ProviderContainer(overrides: seedRepositoryOverrides());
       addTearDown(container.dispose);
 
       final notifier = container.read(watchLaterViewProvider.notifier);

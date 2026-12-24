@@ -12,6 +12,8 @@ export 'src/playback_source_coordinator.dart'
         playbackSourceCoordinatorProvider;
 export 'src/media_kit_player_kernel.dart'
     show MediaKitPlayerKernel, PlayerKernel, PlayerKernelFactory;
+export 'src/player_gesture_timers.dart'
+    show PlayerGestureMath, PlayerSessionTimers, SeekBounceGuard;
 export 'src/player_history_helper.dart'
     show
         PlayerDiagnosticLogger,
@@ -32,22 +34,25 @@ export 'src/system_player_kernel.dart'
         SystemPlayerKernel,
         SystemVideoControllerAdapter,
         SystemVideoSnapshot;
-export 'src/player_session_control_mixin.dart' show PlayerSessionControlMixin;
 export 'src/player_session_coordinator.dart'
-    show
-        FullscreenSessionHandoff,
-        PlayerSessionCoordinator;
+    show PlayerSessionCoordinator, playerSessionCoordinatorProvider;
 export 'src/player_session_models.dart'
     show
         PlayerFullscreenReturnPayload,
         PlayerHudKind,
         PlayerHudState,
+        PlayerKernelCallbacks,
         PlayerSessionArgs,
-        PlayerSessionControlView,
         PlayerSessionState,
         PlayerVideoSize,
+        PlayerViewHost,
+        StartupFailoverTracker,
+        advanceOfflinePlaybackTick,
+        applyBrightnessStep,
+        buildPlayerKernelCallbacks,
         clampPlayerSeekSeconds,
-        formatPlaybackTimestamp,
-        kPlayerAspectRatioLabels;
+        hasPlayablePlayerStreams,
+        kPlayerAspectRatioLabels,
+        syncInitialDeviceMedia;
 export 'src/player_video_surface.dart'
     show PlayerVideoHandle, PlayerVideoSurface;

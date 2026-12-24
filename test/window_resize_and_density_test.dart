@@ -14,6 +14,8 @@ import 'package:zako_viewer/shared/widgets/zako_button.dart';
 import 'package:zako_viewer/shared/widgets/zako_shell_nav.dart';
 import 'package:zako_viewer/shared/widgets/zako_video_card.dart';
 
+import 'support/seed_fixtures.dart';
+
 class _DesktopWindowBridge extends NoopWindowBridge {
   @override
   bool get usesCustomTitleBar => true;
@@ -22,6 +24,7 @@ class _DesktopWindowBridge extends NoopWindowBridge {
 ProviderContainer _createContainer({required PlatformWindowBridge bridge}) {
   return ProviderContainer(
     overrides: [
+      ...seedRepositoryOverrides(),
       appPreferencesStoreProvider.overrideWithValue(
         InMemoryAppPreferencesStore(
           const AppPreferencesSnapshot(
@@ -275,17 +278,20 @@ void main() {
       await tester.tap(find.text('推荐').last);
       await tester.pumpAndSettle();
       await tester.tap(find.byType(ZakoVideoCard).first);
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
       expect(find.byType(VideoDetailPage), findsOneWidget);
       for (final size in sweepSizes) {
         tester.view.physicalSize = size;
-        await tester.pumpAndSettle();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
         expect(find.byType(VideoDetailPage), findsOneWidget);
         expect(tester.takeException(), isNull);
       }
 
       await tester.tap(find.byTooltip('返回').first);
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
     }
   });
 }

@@ -2,7 +2,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:zako_viewer/data/local/local_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
-import 'seed_library_data.dart';
 
 /// Persistence contract for hierarchical favorite folders and video references.
 abstract interface class FavoritesRepository {
@@ -19,16 +18,16 @@ abstract interface class FavoritesRepository {
   Future<void> saveItems(List<FavoriteVideo> items);
 }
 
-/// Ephemeral in-memory favorites repository backed by seed folders & items.
+/// Ephemeral in-memory favorites repository (empty by default).
 class InMemoryFavoritesRepository implements FavoritesRepository {
   InMemoryFavoritesRepository({
     List<FavoriteFolder>? seedFolders,
     List<FavoriteVideo>? seedItems,
   }) : _folders = List<FavoriteFolder>.unmodifiable(
-         seedFolders ?? kSeedFavoriteFolders,
+         seedFolders ?? const [],
        ),
        _items = List<FavoriteVideo>.unmodifiable(
-         seedItems ?? kSeedFavoriteItems,
+         seedItems ?? const [],
        );
 
   List<FavoriteFolder> _folders;
@@ -70,11 +69,11 @@ abstract interface class DownloadsRepository {
   Future<void> saveTasks(List<DownloadTask> tasks);
 }
 
-/// Ephemeral in-memory downloads repository backed by [kSeedDownloadTasks].
+/// Ephemeral in-memory downloads repository (empty by default).
 class InMemoryDownloadsRepository implements DownloadsRepository {
   InMemoryDownloadsRepository({List<DownloadTask>? seedTasks})
     : _tasks = List<DownloadTask>.unmodifiable(
-        seedTasks ?? kSeedDownloadTasks,
+        seedTasks ?? const [],
       );
 
   List<DownloadTask> _tasks;
@@ -157,7 +156,7 @@ abstract interface class HistoryRepository {
   Future<void> clearSearchHistory() => saveSearchHistory(const []);
 }
 
-/// Ephemeral in-memory history repository backed by seed collections.
+/// Ephemeral in-memory history repository (empty by default).
 class InMemoryHistoryRepository implements HistoryRepository {
   InMemoryHistoryRepository({
     List<WatchHistoryEntry>? seedEntries,
@@ -165,16 +164,15 @@ class InMemoryHistoryRepository implements HistoryRepository {
     List<String>? seedSearchHistory,
     List<SearchHistoryEntity>? seedSearchHistoryEntities,
   }) : _entries = List<WatchHistoryEntry>.unmodifiable(
-         seedEntries ?? kSeedHistoryEntries,
+         seedEntries ?? const [],
        ),
        _watchLaterIds = List<String>.unmodifiable(
-         seedWatchLaterIds ?? const ['v02', 'v06', 'v10'],
+         seedWatchLaterIds ?? const [],
        ),
        _searchHistoryEntities = List<SearchHistoryEntity>.unmodifiable(
          seedSearchHistoryEntities ??
              [
-               for (final q in (seedSearchHistory ??
-                   const ['WinUI 3', 'Zygote', '莫奈取色', 'libmpv']))
+               for (final q in (seedSearchHistory ?? const <String>[]))
                  SearchHistoryEntity(query: q, searchedAt: 0, isNsfw: false),
              ],
        );

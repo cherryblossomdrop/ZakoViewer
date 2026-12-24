@@ -6,8 +6,10 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
+import '../../../../core/player/player_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
+import '../../../player/player_api.dart' show playerSessionProvider;
 import '../../../../shared/widgets/zako_button.dart';
 import '../../../../shared/widgets/zako_page_topbar.dart';
 import '../application/video_detail_notifier.dart';
@@ -40,6 +42,7 @@ class _VideoDetailPageState extends ConsumerState<VideoDetailPage>
   late final ScreenOrientationCoordinator _orientationCoordinator;
   RouteObserver<PageRoute<dynamic>>? _routeObserver;
   PageRoute<dynamic>? _subscribedRoute;
+  bool _hasInlinePlayer = false;
 
   @override
   void initState() {
@@ -78,16 +81,20 @@ class _VideoDetailPageState extends ConsumerState<VideoDetailPage>
 
   @override
   void didPushNext() {
+    if (!_hasInlinePlayer) return;
+    final args = PlayerSessionArgs(videoId: widget.videoId);
     ref
-        .read(videoDetailSessionProvider(widget.videoId).notifier)
-        .pauseForRouteCovered();
+        .read(playerSessionProvider(args).notifier)
+        .pauseForRouteCovered(fromHost: PlayerViewHost.inline);
   }
 
   @override
   void didPop() {
+    if (!_hasInlinePlayer) return;
+    final args = PlayerSessionArgs(videoId: widget.videoId);
     ref
-        .read(videoDetailSessionProvider(widget.videoId).notifier)
-        .stopForRoutePop();
+        .read(playerSessionProvider(args).notifier)
+        .stopForRoutePop(fromHost: PlayerViewHost.inline);
   }
 
   @override
@@ -113,6 +120,7 @@ class _VideoDetailPageState extends ConsumerState<VideoDetailPage>
     final rawVideo = sessionVideo ?? ref.watch(videosByIdProvider)[widget.videoId];
     final hiddenBySfw = sfwOnly && (rawVideo?.isNsfw ?? false);
     final video = hiddenBySfw ? null : rawVideo;
+    _hasInlinePlayer = video != null;
 
     if (video == null) {
       return Scaffold(

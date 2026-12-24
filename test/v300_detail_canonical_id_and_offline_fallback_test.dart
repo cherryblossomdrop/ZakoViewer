@@ -18,6 +18,7 @@ import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
 import 'package:zako_viewer/features/detail/detail_api.dart';
+import 'package:zako_viewer/features/player/player_api.dart';
 
 class _SpyKernel implements PlayerKernel {
   final _posCtrl = StreamController<Duration>.broadcast();
@@ -389,18 +390,26 @@ void main() {
           fireImmediately: true,
         );
         addTearDown(sub.close);
+        const aliasArgs = PlayerSessionArgs(videoId: 'legacy_alias_id');
+        final playerSub = container.listen(
+          playerSessionProvider(aliasArgs),
+          (_, _) {},
+          fireImmediately: true,
+        );
+        addTearDown(playerSub.close);
         await Future<void>.delayed(const Duration(milliseconds: 80));
 
-        final session = container.read(
+        final detailState = container.read(
           videoDetailSessionProvider('legacy_alias_id'),
         );
-        expect(session.resolvedVideo?.id, 'canonical_123');
-        expect(session.currentSeconds, 0.0);
-        expect(session.isLocalPlayback, isTrue);
+        final playerState = container.read(playerSessionProvider(aliasArgs));
+        expect(detailState.resolvedVideo?.id, 'canonical_123');
+        expect(playerState.currentSeconds, 42.0);
+        expect(playerState.isLocalPlayback, isTrue);
         expect(spyKernel.openedUris, [localFile.path]);
 
         container
-            .read(videoDetailSessionProvider('legacy_alias_id').notifier)
+            .read(playerSessionProvider(aliasArgs).notifier)
             .recordSessionProgress(88);
         final updatedHistory = container.read(watchHistoryStoreProvider);
         expect(updatedHistory.length, 1);
@@ -459,6 +468,13 @@ void main() {
             fireImmediately: true,
           );
           addTearDown(sub.close);
+          const offlineArgs = PlayerSessionArgs(videoId: 'offline_dl_001');
+          final playerSub = container.listen(
+            playerSessionProvider(offlineArgs),
+            (_, _) {},
+            fireImmediately: true,
+          );
+          addTearDown(playerSub.close);
           await Future<void>.delayed(const Duration(milliseconds: 80));
 
           final session = container.read(
@@ -473,7 +489,7 @@ void main() {
             session.resolvedVideo?.coverUrl,
             'https://cdn.example.com/local_cover.jpg',
           );
-          expect(session.isLocalPlayback, isTrue);
+          expect(container.read(playerSessionProvider(offlineArgs)).isLocalPlayback, isTrue);
           expect(spyKernel.openedUris, [localFile.path]);
         },
       );
@@ -695,9 +711,10 @@ void main() {
           isTrue,
         );
 
-        // Opening VideoDetailNotifier directly by canonical_123 plays local file.
+        // Opening unified PlayerSessionNotifier directly by canonical_123 plays local file.
+        const canonArgs = PlayerSessionArgs(videoId: 'canonical_123');
         final sub = container.listen(
-          videoDetailSessionProvider('canonical_123'),
+          playerSessionProvider(canonArgs),
           (_, _) {},
           fireImmediately: true,
         );
@@ -705,7 +722,7 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 80));
 
         expect(
-          container.read(videoDetailSessionProvider('canonical_123')).isLocalPlayback,
+          container.read(playerSessionProvider(canonArgs)).isLocalPlayback,
           isTrue,
         );
         expect(spyKernel.openedUris, [localFile.path]);

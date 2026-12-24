@@ -5,7 +5,6 @@ import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
-import 'seed_videos_data.dart';
 import 'video_id_alias_index.dart';
 
 /// Contract for loading the video catalog from memory, network, or local cache.
@@ -15,12 +14,12 @@ abstract interface class CatalogRepository {
   List<VideoItem> loadCatalog();
 }
 
-/// Default test-safe in-memory catalog repository backed by [kSeedVideos].
+/// Default empty in-memory catalog repository (tests may inject fixtures via [seed]).
 class InMemoryCatalogRepository implements CatalogRepository {
   InMemoryCatalogRepository({
     List<VideoItem>? seed,
     this.requiresActivation = false,
-  }) : _seed = List<VideoItem>.unmodifiable(seed ?? kSeedVideos);
+  }) : _seed = List<VideoItem>.unmodifiable(seed ?? const []);
 
   final List<VideoItem> _seed;
 

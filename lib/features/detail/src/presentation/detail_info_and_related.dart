@@ -10,7 +10,8 @@ import 'package:zako_viewer/core/share/share_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
-import '../../../player/player_api.dart' show promptAndEnqueueVideoDownload;
+import '../../../player/player_api.dart'
+    show playerSessionProvider, promptAndEnqueueVideoDownload;
 import '../application/video_detail_notifier.dart';
 import '../../../../shared/widgets/folder_tree_dialog.dart';
 import '../../../../shared/widgets/zako_button.dart';
@@ -354,7 +355,11 @@ class DetailInfoAndActionsSection extends ConsumerWidget {
                       );
                     } else {
                       final preResolved = ref
-                          .read(videoDetailSessionProvider(sid).notifier)
+                          .read(
+                            playerSessionProvider(
+                              PlayerSessionArgs(videoId: sid),
+                            ).notifier,
+                          )
                           .activeResolvedSource;
                       promptAndEnqueueVideoDownload(
                         context: context,

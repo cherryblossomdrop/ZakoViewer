@@ -16,12 +16,15 @@ import 'package:zako_viewer/shared/widgets/zako_profile_widgets.dart';
 import 'package:zako_viewer/shared/widgets/zako_shell_nav.dart';
 import 'package:zako_viewer/shared/widgets/zako_style_selector_group.dart';
 
+import 'support/seed_fixtures.dart';
+
 Widget _buildTestApp({
   required NoopWindowBridge windowBridge,
   required NoopStorageBridge storageBridge,
 }) {
   return ProviderScope(
     overrides: [
+      ...seedRepositoryOverrides(),
       appPreferencesStoreProvider.overrideWithValue(
         InMemoryAppPreferencesStore(
           const AppPreferencesSnapshot(

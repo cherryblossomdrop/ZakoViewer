@@ -191,11 +191,13 @@ void main() {
           const VideoDetailPage(videoId: 'v_test_207'),
         ),
       );
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
 
       // Detail page starts cleanly at 00:00 (0.0s, never 25%).
+      const sessionArgs = PlayerSessionArgs(videoId: 'v_test_207');
       final initialSession =
-          container.read(videoDetailSessionProvider('v_test_207'));
+          container.read(playerSessionProvider(sessionArgs));
       expect(initialSession.currentSeconds, 0.0);
       expect(initialSession.progress, 0.0);
       expect(find.text('00:00 / 10:00'), findsOneWidget);
@@ -217,11 +219,11 @@ void main() {
       await mouseDrag.up();
       await tester.pump();
       expect(
-        container.read(videoDetailSessionProvider('v_test_207')).brightness,
+        container.read(playerSessionProvider(sessionArgs)).brightness,
         0.72,
       );
       expect(
-        container.read(videoDetailSessionProvider('v_test_207')).hud,
+        container.read(playerSessionProvider(sessionArgs)).hud,
         isNull,
       );
 
@@ -231,7 +233,7 @@ void main() {
       await tester.sendEventToBinding(wheelPointer.scroll(const Offset(0, 100)));
       await tester.pump();
       await tester.pump();
-      var session = container.read(videoDetailSessionProvider('v_test_207'));
+      var session = container.read(playerSessionProvider(sessionArgs));
       expect(session.softwareBrightnessVeil, isTrue);
       expect(session.brightness, closeTo(0.95, 0.001));
       expect(session.hud?.kind, PlayerHudKind.brightness);
@@ -239,7 +241,7 @@ void main() {
       await tester.sendEventToBinding(wheelPointer.hover(rightPoint));
       await tester.sendEventToBinding(wheelPointer.scroll(const Offset(0, -100)));
       await tester.pump();
-      session = container.read(videoDetailSessionProvider('v_test_207'));
+      session = container.read(playerSessionProvider(sessionArgs));
       expect(session.volume, closeTo(0.70, 0.001));
       expect(session.hud?.kind, PlayerHudKind.volume);
 
@@ -260,7 +262,7 @@ void main() {
       await tester.pump();
       await touchDrag.up();
       await tester.pump();
-      session = container.read(videoDetailSessionProvider('v_test_207'));
+      session = container.read(playerSessionProvider(sessionArgs));
       expect(session.brightness, greaterThan(prevBrightness));
       expect(scrollState.position.pixels, 0.0);
 

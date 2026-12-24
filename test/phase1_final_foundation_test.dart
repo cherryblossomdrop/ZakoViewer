@@ -20,6 +20,8 @@ import 'package:zako_viewer/shared/widgets/zako_style_selector_group.dart';
 import 'package:zako_viewer/shared/widgets/zako_video_card.dart';
 import 'package:zako_viewer/shared/widgets/zako_window_title_bar.dart';
 
+import 'support/seed_fixtures.dart';
+
 class _DesktopTestWindowBridge extends NoopWindowBridge {
   @override
   bool get usesCustomTitleBar => true;
@@ -57,6 +59,7 @@ Widget _buildApp(PlatformWindowBridge windowBridge) {
         ),
       ),
       windowBridgeProvider.overrideWithValue(windowBridge),
+      ...seedRepositoryOverrides(),
       storageBridgeProvider.overrideWithValue(NoopStorageBridge()),
       storagePathsProvider.overrideWithValue(
         const AppStoragePaths(

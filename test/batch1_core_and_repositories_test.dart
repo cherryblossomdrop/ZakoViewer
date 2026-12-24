@@ -10,6 +10,8 @@ import 'package:zako_viewer/core/share/share_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
 
+import 'support/seed_fixtures.dart';
+
 void main() {
   group('ZakoLogger & FileLogSink', () {
     test('LogsNotifier records levels, enforces ring buffer cap, exports, and clears', () {
@@ -218,9 +220,17 @@ void main() {
 
   group('InMemory Repositories & Library Notifiers', () {
     test('InMemoryFavoritesRepository persists folder and item mutations', () {
-      final repo = InMemoryFavoritesRepository();
+      final repo = InMemoryFavoritesRepository(
+        seedFolders: kSeedFavoriteFolders,
+        seedItems: kSeedFavoriteItems,
+      );
       final container = ProviderContainer(
-        overrides: [favoritesRepositoryProvider.overrideWithValue(repo)],
+        overrides: [
+          catalogRepositoryProvider.overrideWithValue(
+            InMemoryCatalogRepository(seed: kSeedVideos),
+          ),
+          favoritesRepositoryProvider.overrideWithValue(repo),
+        ],
       );
       addTearDown(container.dispose);
 
@@ -261,9 +271,14 @@ void main() {
     });
 
     test('InMemoryDownloadsRepository persists task creation, progress, completion, and deletion', () {
-      final repo = InMemoryDownloadsRepository();
+      final repo = InMemoryDownloadsRepository(seedTasks: kSeedDownloadTasks);
       final container = ProviderContainer(
-        overrides: [downloadsRepositoryProvider.overrideWithValue(repo)],
+        overrides: [
+          catalogRepositoryProvider.overrideWithValue(
+            InMemoryCatalogRepository(seed: kSeedVideos),
+          ),
+          downloadsRepositoryProvider.overrideWithValue(repo),
+        ],
       );
       addTearDown(container.dispose);
 
@@ -295,9 +310,18 @@ void main() {
     });
 
     test('InMemoryHistoryRepository persists WatchLater, SearchHistory, and respects incognitoMode', () {
-      final repo = InMemoryHistoryRepository();
+      final repo = InMemoryHistoryRepository(
+        seedEntries: kSeedHistoryEntries,
+        seedWatchLaterIds: kSeedWatchLaterIds,
+        seedSearchHistory: kSeedSearchHistory,
+      );
       final container = ProviderContainer(
-        overrides: [historyRepositoryProvider.overrideWithValue(repo)],
+        overrides: [
+          catalogRepositoryProvider.overrideWithValue(
+            InMemoryCatalogRepository(seed: kSeedVideos),
+          ),
+          historyRepositoryProvider.overrideWithValue(repo),
+        ],
       );
       addTearDown(container.dispose);
 

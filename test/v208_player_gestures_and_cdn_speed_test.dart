@@ -208,10 +208,11 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 20));
 
-      final detailNotifier = container.read(videoDetailSessionProvider(_kSampleVideo.id).notifier);
+      final sampleArgs = PlayerSessionArgs(videoId: _kSampleVideo.id);
+      final detailNotifier = container.read(playerSessionProvider(sampleArgs).notifier);
       detailNotifier.togglePlayPause();
       await tester.pump();
-      var detailState = container.read(videoDetailSessionProvider(_kSampleVideo.id));
+      var detailState = container.read(playerSessionProvider(sampleArgs));
       expect(detailState.hud?.kind, PlayerHudKind.pause);
       expect(detailState.hud?.label, '已暂停');
       expect(find.text('已暂停'), findsOneWidget);
@@ -219,7 +220,7 @@ void main() {
 
       detailNotifier.togglePlayPause();
       await tester.pump();
-      detailState = container.read(videoDetailSessionProvider(_kSampleVideo.id));
+      detailState = container.read(playerSessionProvider(sampleArgs));
       expect(detailState.hud?.kind, PlayerHudKind.play);
       expect(detailState.hud?.label, '继续播放');
       expect(find.text('继续播放'), findsOneWidget);
@@ -248,7 +249,8 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 20));
 
-      container.read(videoDetailSessionProvider(_kSampleVideo.id).notifier).commitScrub(100);
+      final sampleArgs = PlayerSessionArgs(videoId: _kSampleVideo.id);
+      container.read(playerSessionProvider(sampleArgs).notifier).commitScrub(100);
       await tester.pump();
 
       final rect = tester.getRect(find.byType(DetailInlinePlayerSection));
@@ -265,27 +267,27 @@ void main() {
       }
 
       await touchDoubleTap(leftPt);
-      expect(container.read(videoDetailSessionProvider(_kSampleVideo.id)).currentSeconds, closeTo(90.0, 0.1));
+      expect(container.read(playerSessionProvider(sampleArgs)).currentSeconds, closeTo(90.0, 0.1));
 
       await touchDoubleTap(centerPt);
-      expect(container.read(videoDetailSessionProvider(_kSampleVideo.id)).isPlaying, isFalse);
+      expect(container.read(playerSessionProvider(sampleArgs)).isPlaying, isFalse);
       await touchDoubleTap(centerPt);
-      expect(container.read(videoDetailSessionProvider(_kSampleVideo.id)).isPlaying, isTrue);
+      expect(container.read(playerSessionProvider(sampleArgs)).isPlaying, isTrue);
 
       await touchDoubleTap(rightPt);
-      expect(container.read(videoDetailSessionProvider(_kSampleVideo.id)).currentSeconds, closeTo(100.0, 0.1));
+      expect(container.read(playerSessionProvider(sampleArgs)).currentSeconds, closeTo(100.0, 0.1));
 
       final hold = await tester.startGesture(centerPt, kind: PointerDeviceKind.touch);
       await tester.pump(const Duration(milliseconds: 600));
-      var state = container.read(videoDetailSessionProvider(_kSampleVideo.id));
+      var state = container.read(playerSessionProvider(sampleArgs));
       expect(state.isLongPressSpeeding, isTrue);
-      expect(state.speed, 2.0);
+      expect(state.playbackSpeed, 2.0);
 
       await hold.up();
       await tester.pump();
-      state = container.read(videoDetailSessionProvider(_kSampleVideo.id));
+      state = container.read(playerSessionProvider(sampleArgs));
       expect(state.isLongPressSpeeding, isFalse);
-      expect(state.speed, 1.0);
+      expect(state.playbackSpeed, 1.0);
 
       await _drainWidgetTimers(tester);
     });

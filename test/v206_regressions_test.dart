@@ -13,6 +13,8 @@ import 'package:zako_viewer/features/settings/settings_api.dart';
 import 'package:zako_viewer/shared/widgets/zako_glass_surface.dart';
 import 'package:zako_viewer/shared/widgets/zako_toast.dart';
 
+import 'support/seed_fixtures.dart';
+
 class _ChallengeMockSource extends VideoDataSource {
   @override
   String get id => 'mock_video';
@@ -79,6 +81,7 @@ ProviderContainer _createTestContainer({
 }) {
   return ProviderContainer(
     overrides: [
+      ...seedRepositoryOverrides(),
       windowBridgeProvider.overrideWithValue(NoopWindowBridge()),
       storageBridgeProvider.overrideWithValue(NoopStorageBridge()),
       storagePathsProvider.overrideWithValue(_kTestPaths),

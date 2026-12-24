@@ -10,7 +10,6 @@ import '../../../../shared/widgets/zako_button.dart';
 import '../../../../shared/widgets/zako_card.dart';
 import '../../../../shared/widgets/zako_confirm_dialog.dart';
 import '../../../../shared/widgets/zako_controls.dart';
-import '../../../../shared/widgets/zako_path_input_dialog.dart';
 import '../../../../shared/widgets/zako_toast.dart';
 import '../application/backup_restore_notifier.dart';
 import 'backup_restore_dialogs.dart';
@@ -28,6 +27,7 @@ class _BackupRestorePageState extends ConsumerState<BackupRestorePage>
     with WidgetsBindingObserver {
   bool _hasStoragePermission = true;
   bool _checkingPermission = false;
+  bool _pickingBackup = false;
 
   @override
   void initState() {
@@ -126,50 +126,79 @@ class _BackupRestorePageState extends ConsumerState<BackupRestorePage>
   }
 
   Future<void> _startRestore() async {
+    if (_pickingBackup || ref.read(backupRestoreProvider).isBusy) return;
+    setState(() => _pickingBackup = true);
+
     final paths = ref.read(storagePathsProvider);
     final initialDir = paths.publicBackupsDisplayDir.trim().isNotEmpty
         ? paths.publicBackupsDisplayDir.trim()
         : '${paths.cacheDir}/backups';
 
-    final selectedPath = await pickPlatformFileOrFallback(
-      context: context,
-      ref: ref,
-      initialPath: initialDir,
-      allowedExtensions: const ['.zip', '.json'],
-      title: '选择备份文件',
-    );
-    if (selectedPath == null || !mounted) return;
-
-    final strategy = await showRestoreStrategyDialog(
-      context: context,
-      filePath: selectedPath,
-    );
-    if (strategy == null || !mounted) return;
-
-    final notifier = ref.read(backupRestoreProvider.notifier);
-    final rootNav = Navigator.of(context, rootNavigator: true);
-    var modalClosed = false;
-    unawaited(
-      showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        useRootNavigator: true,
-        barrierColor: AppTokens.of(context).overlayScrimColor,
-        builder: (_) => const BackupProgressDialog(title: '正在恢复备份'),
-      ).whenComplete(() => modalClosed = true),
-    );
-
+    String? selectedPath;
     try {
-      await notifier.restoreBackup(strategy, filePath: selectedPath);
+      try {
+        selectedPath = await ref
+            .read(storageBridgeProvider)
+            .pickFile(
+              allowedExtensions: const ['.zip', '.json'],
+              initialDirectory: initialDir.isEmpty ? null : initialDir,
+              dialogTitle: '选择备份文件',
+            );
+      } on PlatformException catch (e) {
+        if (e.code == 'already_active') return;
+        if (mounted) {
+          ZakoToast.show(context, '无法打开系统文件选择器，请重试');
+        }
+        return;
+      } catch (_) {
+        if (mounted) {
+          ZakoToast.show(context, '无法打开系统文件选择器，请重试');
+        }
+        return;
+      }
+
+      if (selectedPath == null || !mounted) return;
+
+      final strategy = await showRestoreStrategyDialog(
+        context: context,
+        filePath: selectedPath,
+      );
+      if (strategy == null || !mounted) return;
+
+      final notifier = ref.read(backupRestoreProvider.notifier);
+      final rootNav = Navigator.of(context, rootNavigator: true);
+      var modalClosed = false;
+      unawaited(
+        showDialog<void>(
+          context: context,
+          barrierDismissible: false,
+          useRootNavigator: true,
+          barrierColor: AppTokens.of(context).overlayScrimColor,
+          builder: (_) => const BackupProgressDialog(title: '正在恢复备份'),
+        ).whenComplete(() => modalClosed = true),
+      );
+
+      try {
+        await notifier.restoreBackup(strategy, filePath: selectedPath);
+      } finally {
+        if (!modalClosed && rootNav.canPop()) {
+          rootNav.pop();
+        }
+      }
+      if (!mounted) return;
+
+      final result = ref.read(backupRestoreProvider).lastRestoreResult;
+      await showBackupRestoreResultDialog(context: context, result: result);
     } finally {
-      if (!modalClosed && rootNav.canPop()) {
-        rootNav.pop();
+      if (selectedPath != null) {
+        unawaited(
+          cleanupStagedPickedFile(selectedPath, cacheDir: paths.cacheDir),
+        );
+      }
+      if (mounted) {
+        setState(() => _pickingBackup = false);
       }
     }
-    if (!mounted) return;
-
-    final result = ref.read(backupRestoreProvider).lastRestoreResult;
-    await showBackupRestoreResultDialog(context: context, result: result);
   }
 
   @override
@@ -362,7 +391,7 @@ class _BackupRestorePageState extends ConsumerState<BackupRestorePage>
                     Text(
                       backupState.availableBackups.isEmpty
                           ? '支持浏览目录选择 .zip 或 .json 备份，自动兼容老版本 Room v4 与新版本 Drift 数据库结构。'
-                          : '已在公共及缓存目录检测到 ${backupState.availableBackups.length} 份备份归档，点击下方通过内置文件选择器导入。',
+                          : '已在公共及缓存目录检测到 ${backupState.availableBackups.length} 份备份归档，点击下方通过系统文件选择器导入。',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: colorScheme.onSurfaceVariant,
                       ),
@@ -373,7 +402,9 @@ class _BackupRestorePageState extends ConsumerState<BackupRestorePage>
                       icon: icons.restore,
                       variant: ZakoButtonVariant.outlined,
                       expand: true,
-                      onPressed: backupState.isBusy ? null : _startRestore,
+                      onPressed: (backupState.isBusy || _pickingBackup)
+                          ? null
+                          : _startRestore,
                     ),
                   ],
                 ),

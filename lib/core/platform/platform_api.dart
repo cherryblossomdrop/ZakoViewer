@@ -39,14 +39,19 @@ export 'src/platform_providers.dart'
         storagePathsProvider,
         windowBridgeProvider;
 export 'src/platform_file_picker_helper.dart'
-    show normalizePickerExtensions, resolveAndroidSafDirectoryUri;
+    show
+        cleanupStagedPickedFile,
+        cleanupStagedPickedFiles,
+        normalizePickerExtensions,
+        purgePickedFileCache,
+        resolveAndroidSafDirectoryUri,
+        resolveAndroidSafFileUri,
+        resolvePickedPlatformFile;
 export 'src/platform_storage_bridge.dart'
     show
         AndroidStorageBridge,
         AppStoragePaths,
         NoopStorageBridge,
-        StorageQuickPath,
-        StorageQuickPathKind,
         WindowsPortableStorageBridge,
         createPlatformStorageBridge,
         ensureAppCacheSubDir;

@@ -6,31 +6,6 @@ import 'package:path/path.dart' as path;
 
 import 'platform_file_picker_helper.dart';
 
-/// Semantic kind of a platform quick-jump directory entry.
-enum StorageQuickPathKind {
-  appDownloads,
-  desktop,
-  downloads,
-  documents,
-  videos,
-  externalRoot,
-  folder,
-}
-
-/// Platform-resolved quick navigation shortcut exposed by [PlatformStorageBridge].
-@immutable
-class StorageQuickPath {
-  const StorageQuickPath({
-    required this.label,
-    required this.path,
-    this.kind = StorageQuickPathKind.folder,
-  });
-
-  final String label;
-  final String path;
-  final StorageQuickPathKind kind;
-}
-
 /// Resolved runtime directory layout for the application.
 @immutable
 class AppStoragePaths {
@@ -92,8 +67,6 @@ abstract interface class PlatformStorageBridge {
 
   Future<AppStoragePaths> initialize();
 
-  Future<List<StorageQuickPath>> resolveQuickPaths(AppStoragePaths paths);
-
   /// Opens the native OS directory picker; returns `null` if cancelled.
   /// Throws [UnsupportedError] when no native picker is available.
   Future<String?> pickDirectory({
@@ -138,14 +111,12 @@ PlatformStorageBridge createPlatformStorageBridge() {
 class WindowsPortableStorageBridge implements PlatformStorageBridge {
   WindowsPortableStorageBridge({
     this.executablePathOverride,
-    this.environmentOverride,
     this.pickDirectoryOverride,
     this.pickFileOverride,
     this.pickFilesOverride,
   });
 
   final String? executablePathOverride;
-  final Map<String, String>? environmentOverride;
   final PickDirectoryOverride? pickDirectoryOverride;
   final PickFileOverride? pickFileOverride;
   final PickFilesOverride? pickFilesOverride;
@@ -245,54 +216,6 @@ class WindowsPortableStorageBridge implements PlatformStorageBridge {
       dialogTitle: dialogTitle,
       stagingDir: _cacheDir != null ? path.join(_cacheDir!, 'picked') : null,
     );
-  }
-
-  @override
-  Future<List<StorageQuickPath>> resolveQuickPaths(AppStoragePaths paths) async {
-    final env = environmentOverride ?? Platform.environment;
-    final userProfile = _resolveWindowsUserProfile(env);
-    final candidates = <StorageQuickPath>[
-      if (paths.defaultDownloadsDir.trim().isNotEmpty)
-        StorageQuickPath(
-          label: '便携下载',
-          path: path.normalize(paths.defaultDownloadsDir.trim()),
-          kind: StorageQuickPathKind.appDownloads,
-        ),
-      if (userProfile.isNotEmpty) ...[
-        StorageQuickPath(
-          label: '桌面',
-          path: path.join(userProfile, 'Desktop'),
-          kind: StorageQuickPathKind.desktop,
-        ),
-        StorageQuickPath(
-          label: '下载',
-          path: path.join(userProfile, 'Downloads'),
-          kind: StorageQuickPathKind.downloads,
-        ),
-        StorageQuickPath(
-          label: '文档',
-          path: path.join(userProfile, 'Documents'),
-          kind: StorageQuickPathKind.documents,
-        ),
-        StorageQuickPath(
-          label: '视频',
-          path: path.join(userProfile, 'Videos'),
-          kind: StorageQuickPathKind.videos,
-        ),
-      ],
-    ];
-    return _filterExistingQuickPaths(candidates, caseInsensitive: true);
-  }
-
-  String _resolveWindowsUserProfile(Map<String, String> env) {
-    final direct = (env['USERPROFILE'] ?? '').trim();
-    if (direct.isNotEmpty) return path.normalize(direct);
-    final drive = (env['HOMEDRIVE'] ?? '').trim();
-    final homePath = (env['HOMEPATH'] ?? '').trim();
-    if (drive.isNotEmpty && homePath.isNotEmpty) {
-      return path.normalize('$drive$homePath');
-    }
-    return '';
   }
 }
 
@@ -398,6 +321,7 @@ class AndroidStorageBridge implements PlatformStorageBridge {
       initialDirectory: initialDirectory,
       dialogTitle: dialogTitle,
       stagingDir: _cacheDir != null ? path.join(_cacheDir!, 'picked') : null,
+      externalRoot: externalRootOverride,
     );
   }
 
@@ -432,55 +356,18 @@ class AndroidStorageBridge implements PlatformStorageBridge {
       initialDirectory: initialDirectory,
       dialogTitle: dialogTitle,
       stagingDir: _cacheDir != null ? path.join(_cacheDir!, 'picked') : null,
+      externalRoot: externalRootOverride,
     );
-  }
-
-  @override
-  Future<List<StorageQuickPath>> resolveQuickPaths(AppStoragePaths paths) async {
-    final extRoot = externalRootOverride.trim().isNotEmpty
-        ? path.normalize(externalRootOverride.trim())
-        : '/storage/emulated/0';
-    final candidates = <StorageQuickPath>[
-      if (paths.defaultDownloadsDir.trim().isNotEmpty)
-        StorageQuickPath(
-          label: '应用下载',
-          path: path.normalize(paths.defaultDownloadsDir.trim()),
-          kind: StorageQuickPathKind.appDownloads,
-        ),
-      StorageQuickPath(
-        label: 'Download',
-        path: path.join(extRoot, 'Download'),
-        kind: StorageQuickPathKind.downloads,
-      ),
-      StorageQuickPath(
-        label: 'Documents',
-        path: path.join(extRoot, 'Documents'),
-        kind: StorageQuickPathKind.documents,
-      ),
-      StorageQuickPath(
-        label: 'Movies',
-        path: path.join(extRoot, 'Movies'),
-        kind: StorageQuickPathKind.videos,
-      ),
-      StorageQuickPath(
-        label: '存储根目录',
-        path: extRoot,
-        kind: StorageQuickPathKind.externalRoot,
-      ),
-    ];
-    return _filterExistingQuickPaths(candidates);
   }
 }
 
 class NoopStorageBridge implements PlatformStorageBridge {
   const NoopStorageBridge({
-    this.quickPathsOverride,
     this.pickDirectoryOverride,
     this.pickFileOverride,
     this.pickFilesOverride,
   });
 
-  final List<StorageQuickPath>? quickPathsOverride;
   final PickDirectoryOverride? pickDirectoryOverride;
   final PickFileOverride? pickFileOverride;
   final PickFilesOverride? pickFilesOverride;
@@ -560,57 +447,6 @@ class NoopStorageBridge implements PlatformStorageBridge {
       UnsupportedError('Native file picker unavailable'),
     );
   }
-
-  @override
-  Future<List<StorageQuickPath>> resolveQuickPaths(AppStoragePaths paths) async {
-    if (quickPathsOverride != null) {
-      return _filterExistingQuickPaths(quickPathsOverride!);
-    }
-    final candidates = <StorageQuickPath>[
-      if (paths.defaultDownloadsDir.trim().isNotEmpty)
-        StorageQuickPath(
-          label: '默认下载',
-          path: path.normalize(paths.defaultDownloadsDir.trim()),
-          kind: StorageQuickPathKind.appDownloads,
-        ),
-      if (paths.rootDir.trim().isNotEmpty)
-        StorageQuickPath(
-          label: '数据根目录',
-          path: path.normalize(paths.rootDir.trim()),
-          kind: StorageQuickPathKind.folder,
-        ),
-    ];
-    return _filterExistingQuickPaths(candidates);
-  }
-}
-
-Future<List<StorageQuickPath>> _filterExistingQuickPaths(
-  List<StorageQuickPath> candidates, {
-  bool caseInsensitive = false,
-}) async {
-  final result = <StorageQuickPath>[];
-  final seen = <String>{};
-  for (final item in candidates) {
-    final trimmed = item.path.trim();
-    if (trimmed.isEmpty) continue;
-    final normalized = path.normalize(trimmed);
-    final dedupeKey = caseInsensitive ? normalized.toLowerCase() : normalized;
-    if (!seen.add(dedupeKey)) continue;
-    try {
-      if (await Directory(normalized).exists()) {
-        result.add(
-          StorageQuickPath(
-            label: item.label,
-            path: normalized,
-            kind: item.kind,
-          ),
-        );
-      }
-    } catch (_) {
-      // Skip inaccessible directories.
-    }
-  }
-  return List<StorageQuickPath>.unmodifiable(result);
 }
 
 Future<AppStoragePaths> ensureBaseDirectories(

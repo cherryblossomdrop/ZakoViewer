@@ -592,6 +592,9 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
   Future<int> _clearCacheOnDisk() async {
     final manager = ref.read(coverCacheManagerProvider);
     await manager.clearCacheDirectory();
+    await purgePickedFileCache(
+      cacheDir: ref.read(storagePathsProvider).cacheDir,
+    );
     return refreshCacheSizeLabel();
   }
 

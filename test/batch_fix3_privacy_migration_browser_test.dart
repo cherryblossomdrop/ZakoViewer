@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:file_picker/file_picker.dart' show PlatformFile;
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -19,8 +22,38 @@ import 'package:zako_viewer/data/source/source_api.dart';
 import 'package:zako_viewer/features/settings/settings_api.dart';
 import 'package:zako_viewer/shared/widgets/zako_button.dart';
 import 'package:zako_viewer/shared/widgets/zako_controls.dart';
-import 'package:zako_viewer/shared/widgets/zako_path_input_dialog.dart';
 import 'package:zako_viewer/shared/widgets/zako_toast.dart';
+
+final class _FakePickedPlatformFile extends PlatformFile {
+  _FakePickedPlatformFile({
+    required this.name,
+    required this.uri,
+    List<int>? bytes,
+  }) : _bytes = Uint8List.fromList(bytes ?? const []);
+
+  @override
+  final String name;
+
+  @override
+  final Uri uri;
+
+  final Uint8List _bytes;
+
+  @override
+  Never get xFile => throw UnimplementedError();
+
+  @override
+  int? lengthSync() => _bytes.length;
+
+  @override
+  Future<int?> length() async => _bytes.length;
+
+  @override
+  Future<Uint8List> readAsBytes() async => _bytes;
+
+  @override
+  Stream<Uint8List> readAsByteStream() => Stream<Uint8List>.value(_bytes);
+}
 
 Widget _wrapApp(Widget child, {ProviderContainer? container}) {
   final scheme = AppThemeBuilder.resolveColorScheme(brightness: Brightness.light);
@@ -410,41 +443,7 @@ void main() {
     });
   });
 
-  group('3. Platform quick paths & editable file browser', () {
-    test('WindowsPortableStorageBridge and AndroidStorageBridge resolve only existing deduplicated quick paths', () async {
-      final tempRoot = await Directory.systemTemp.createTemp('zako_quick_paths_');
-      addTearDown(() async {
-        if (await tempRoot.exists()) await tempRoot.delete(recursive: true);
-      });
-
-      final winHome = path.join(tempRoot.path, 'win_user');
-      final winDesktop = path.join(winHome, 'Desktop');
-      final winDownloads = path.join(winHome, 'Downloads');
-      final winPortableDl = path.join(tempRoot.path, 'portable_dl');
-      await Directory(winDesktop).create(recursive: true);
-      await Directory(winDownloads).create(recursive: true);
-      await Directory(winPortableDl).create(recursive: true);
-
-      final winBridge = WindowsPortableStorageBridge(
-        environmentOverride: {'USERPROFILE': winHome},
-      );
-      final winPaths = await winBridge.resolveQuickPaths(
-        _tempPaths(tempRoot.path, defaultDownloads: winPortableDl),
-      );
-      expect(winPaths.map((e) => e.label), ['便携下载', '桌面', '下载']);
-
-      final androidRoot = path.join(tempRoot.path, 'android_ext');
-      await Directory(path.join(androidRoot, 'Download')).create(recursive: true);
-      await Directory(path.join(androidRoot, 'Movies')).create(recursive: true);
-
-      final androidBridge = AndroidStorageBridge(externalRootOverride: androidRoot);
-      final androidPaths = await androidBridge.resolveQuickPaths(
-        _tempPaths(tempRoot.path, defaultDownloads: path.join(androidRoot, 'Download')),
-      );
-      // Duplicate path between defaultDownloadsDir and Download is deduplicated.
-      expect(androidPaths.map((e) => e.label), ['应用下载', 'Movies', '存储根目录']);
-    });
-
+  group('3. Android SAF zero-copy resolution, reentry guard & picked cleanup', () {
     test('resolveAndroidSafDirectoryUri and normalizePickerExtensions handle Windows file URIs and Android SAF trees', () {
       expect(normalizePickerExtensions(const ['.zip', 'JSON', ' .js ', 'js']), [
         'zip',
@@ -471,122 +470,197 @@ void main() {
       );
     });
 
-    testWidgets('pickPlatformDirectoryOrFallback uses native bridge override and falls back to manual path input dialog', (tester) async {
-      final tempRoot = Directory.systemTemp.createTempSync('zako_picker_fallback_');
+    test('resolveAndroidSafFileUri resolves primary, encoded CJK/space, tree/document, SD volume, raw: and rejects unmappable URIs', () {
+      expect(
+        resolveAndroidSafFileUri(
+          'content://com.android.externalstorage.documents/document/primary%3A4%2FZakoViewer_Backup_xxx.zip',
+        ),
+        '/storage/emulated/0/4/ZakoViewer_Backup_xxx.zip',
+      );
+      expect(
+        resolveAndroidSafFileUri(
+          'content://com.android.externalstorage.documents/document/primary%3ADownload%2F%E5%A4%87%E4%BB%BD%202026%2F%E6%88%91%E7%9A%84%20backup.zip',
+        ),
+        '/storage/emulated/0/Download/备份 2026/我的 backup.zip',
+      );
+      expect(
+        resolveAndroidSafFileUri(
+          'content://com.android.externalstorage.documents/tree/primary%3A4/document/primary%3A4%2FZakoViewer_Backup_xxx.zip',
+        ),
+        '/storage/emulated/0/4/ZakoViewer_Backup_xxx.zip',
+      );
+      expect(
+        resolveAndroidSafFileUri(
+          'content://com.android.externalstorage.documents/document/1A2B-3C4D%3ABackups%2Fbig.zip',
+        ),
+        '/storage/1A2B-3C4D/Backups/big.zip',
+      );
+      expect(
+        resolveAndroidSafFileUri('raw:/storage/emulated/0/Download/big.zip'),
+        '/storage/emulated/0/Download/big.zip',
+      );
+      expect(
+        resolveAndroidSafFileUri(
+          'content://com.android.providers.downloads.documents/document/raw%3A%2Fstorage%2Femulated%2F0%2FDownload%2Fbig.zip',
+        ),
+        '/storage/emulated/0/Download/big.zip',
+      );
+      expect(
+        resolveAndroidSafFileUri(
+          'content://com.android.providers.downloads.documents/document/msf%3A1000000033',
+        ),
+        isNull,
+      );
+      expect(
+        resolveAndroidSafFileUri(
+          'content://com.google.android.apps.docs.storage/document/acc%3D1%3Bdoc%3D2',
+        ),
+        isNull,
+      );
+      expect(
+        resolveAndroidSafFileUri(
+          'content://com.android.externalstorage.documents/document/primary%3A..%2Fetc%2Fpasswd',
+        ),
+        isNull,
+      );
+      expect(resolveAndroidSafFileUri(''), isNull);
+    });
+
+    test('resolvePickedPlatformFile uses zero-copy direct path when local SAF target is readable and stages only unmappable URIs', () async {
+      final tempRoot = await Directory.systemTemp.createTemp('zako_saf_zero_copy_');
+      addTearDown(() async {
+        if (await tempRoot.exists()) await tempRoot.delete(recursive: true);
+      });
+
+      final extRoot = path.join(tempRoot.path, 'ext');
+      final cacheDir = path.join(tempRoot.path, 'cache');
+      final stagingDir = path.join(cacheDir, 'picked');
+      final localBackup = File(path.join(extRoot, '4', 'ZakoViewer_Backup.zip'));
+      await localBackup.parent.create(recursive: true);
+      await localBackup.writeAsBytes(const [1, 2, 3, 4]);
+
+      final localPicked = _FakePickedPlatformFile(
+        name: 'ZakoViewer_Backup.zip',
+        uri: Uri.parse(
+          'content://com.android.externalstorage.documents/document/primary%3A4%2FZakoViewer_Backup.zip',
+        ),
+        bytes: const [1, 2, 3, 4],
+      );
+      final resolvedLocal = await resolvePickedPlatformFile(
+        localPicked,
+        externalRoot: extRoot.replaceAll('\\', '/'),
+        stagingDir: stagingDir,
+      );
+      expect(path.normalize(resolvedLocal), path.normalize(localBackup.path));
+      expect(Directory(stagingDir).existsSync(), isFalse);
+
+      // Cloud/virtual document cannot map to local disk -> falls back to staging.
+      final cloudPicked = _FakePickedPlatformFile(
+        name: 'cloud_backup.zip',
+        uri: Uri.parse(
+          'content://com.google.android.apps.docs.storage/document/acc%3D1%3Bdoc%3D9',
+        ),
+        bytes: const [9, 8, 7],
+      );
+      final stagedPath = await resolvePickedPlatformFile(
+        cloudPicked,
+        externalRoot: extRoot.replaceAll('\\', '/'),
+        stagingDir: stagingDir,
+        contentUriStager: (_, targetPath) async {
+          await File(targetPath).writeAsBytes(const [9, 8, 7]);
+          return true;
+        },
+      );
+      expect(path.isWithin(stagingDir, stagedPath), isTrue);
+      expect(File(stagedPath).existsSync(), isTrue);
+
+      // Cleanup deletes staged file in cache/picked/ but refuses real user files.
+      expect(await cleanupStagedPickedFile(localBackup.path, cacheDir: cacheDir), isFalse);
+      expect(localBackup.existsSync(), isTrue);
+      expect(await cleanupStagedPickedFile(stagedPath, cacheDir: cacheDir), isTrue);
+      expect(File(stagedPath).existsSync(), isFalse);
+    });
+
+    testWidgets('BackupRestorePage guards reentry, never opens path input dialog, and cleans staged file in finally', (tester) async {
+      final tempRoot = Directory.systemTemp.createTempSync('zako_restore_reentry_');
       addTearDown(() {
         try {
           if (tempRoot.existsSync()) tempRoot.deleteSync(recursive: true);
         } catch (_) {}
       });
+      final paths = _tempPaths(tempRoot.path);
+      final stagedFile = File(path.join(paths.cacheDir, 'picked', 'staged_backup.zip'));
+      stagedFile.parent.createSync(recursive: true);
+      stagedFile.writeAsBytesSync(const [1, 2, 3]);
 
-      final quickDir = Directory(path.join(tempRoot.path, 'quick_target'))
-        ..createSync(recursive: true);
-      final nativeDir = path.join(tempRoot.path, 'native_picked');
-
-      // 1. Native picker override succeeds directly without opening fallback dialog.
-      final nativeContainer = ProviderContainer(
+      final pickCompleter = Completer<String?>();
+      var pickCallCount = 0;
+      final container = ProviderContainer(
         overrides: [
+          storagePathsProvider.overrideWithValue(paths),
           storageBridgeProvider.overrideWithValue(
             NoopStorageBridge(
-              pickDirectoryOverride: ({initialDirectory, dialogTitle}) async =>
-                  nativeDir,
+              pickFileOverride: ({allowedExtensions, initialDirectory, dialogTitle}) {
+                pickCallCount++;
+                return pickCompleter.future;
+              },
             ),
           ),
         ],
       );
-      addTearDown(nativeContainer.dispose);
+      addTearDown(container.dispose);
 
-      String? pickedNative;
-      await tester.pumpWidget(
-        _wrapApp(
-          Consumer(
-            builder: (context, ref, _) => Scaffold(
-              body: ElevatedButton(
-                onPressed: () async => pickedNative =
-                    await pickPlatformDirectoryOrFallback(
-                      context: context,
-                      ref: ref,
-                      title: '选择下载目录',
-                      initialPath: tempRoot.path,
-                    ),
-                child: const Text('PickNative'),
-              ),
-            ),
-          ),
-          container: nativeContainer,
-        ),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('PickNative'));
-      await tester.pumpAndSettle();
-      expect(pickedNative, nativeDir);
+      await tester.pumpWidget(_wrapApp(const BackupRestorePage(), container: container));
+      await tester.pump();
+
+      final restoreBtn = find.text('选择备份');
+      await tester.ensureVisible(restoreBtn);
+      await tester.tap(restoreBtn);
+      await tester.pump();
+      // Second tap while picker is active must be ignored.
+      await tester.tap(restoreBtn, warnIfMissed: false);
+      await tester.pump();
+      expect(pickCallCount, 1);
       expect(find.text('确认路径'), findsNothing);
 
-      // 2. When native picker is unavailable, falls back to showPathInputFallbackDialog
-      // with quick-path chips, validation, and 4-char aligned buttons.
-      final fallbackContainer = ProviderContainer(
+      // Complete pick with staged file -> strategy dialog opens; cancel it -> finally cleans staged file.
+      pickCompleter.complete(stagedFile.path);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.text('确认路径'), findsNothing);
+      final cancelBtn = find.text('取消操作');
+      expect(cancelBtn, findsOneWidget);
+      await tester.tap(cancelBtn);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      for (var i = 0; i < 6 && stagedFile.existsSync(); i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 30)),
+        );
+        await tester.pump();
+      }
+      expect(stagedFile.existsSync(), isFalse);
+
+      // already_active PlatformException is silently ignored without any fallback dialog.
+      final errContainer = ProviderContainer(
         overrides: [
+          storagePathsProvider.overrideWithValue(paths),
           storageBridgeProvider.overrideWithValue(
             NoopStorageBridge(
-              quickPathsOverride: [
-                StorageQuickPath(
-                  label: '快捷测试目录',
-                  path: quickDir.path,
-                  kind: StorageQuickPathKind.downloads,
-                ),
-              ],
+              pickFileOverride: ({allowedExtensions, initialDirectory, dialogTitle}) =>
+                  Future<String?>.error(PlatformException(code: 'already_active')),
             ),
-          ),
-          storagePathsProvider.overrideWithValue(
-            _tempPaths(tempRoot.path, defaultDownloads: quickDir.path),
           ),
         ],
       );
-      addTearDown(fallbackContainer.dispose);
-
-      String? pickedFallback;
-      await tester.pumpWidget(
-        _wrapApp(
-          Consumer(
-            builder: (context, ref, _) => Scaffold(
-              body: ElevatedButton(
-                onPressed: () async => pickedFallback =
-                    await pickPlatformDirectoryOrFallback(
-                      context: context,
-                      ref: ref,
-                      title: '选择下载目录',
-                      initialPath: '',
-                    ),
-                child: const Text('PickFallback'),
-              ),
-            ),
-          ),
-          container: fallbackContainer,
-        ),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('PickFallback'));
-      for (var i = 0; i < 10; i++) {
-        await tester.pump(const Duration(milliseconds: 25));
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 20)),
-        );
-        if (find.text('确认路径').evaluate().isNotEmpty) break;
-      }
-      await tester.pumpAndSettle();
-
-      // Empty path is rejected with inline validation error.
-      await tester.tap(find.text('确认路径'));
-      await tester.pumpAndSettle();
-      expect(find.text('请输入目录路径'), findsOneWidget);
-
-      // Tapping quick path chip fills the field and submits cleanly.
-      expect(find.text('快捷测试目录'), findsOneWidget);
-      await tester.tap(find.text('快捷测试目录'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('确认路径'));
-      await tester.pumpAndSettle();
-      expect(path.normalize(pickedFallback!), path.normalize(quickDir.path));
+      addTearDown(errContainer.dispose);
+      await tester.pumpWidget(_wrapApp(const BackupRestorePage(), container: errContainer));
+      await tester.pump();
+      await tester.ensureVisible(find.text('选择备份'));
+      await tester.tap(find.text('选择备份'));
+      await tester.pump();
+      expect(find.text('确认路径'), findsNothing);
+      expect(find.text('无法打开系统文件选择器，请重试'), findsNothing);
     });
 
     testWidgets('PrivacySettingsPage & ProfilePage toggle global SFW Only mode', (tester) async {
@@ -703,90 +777,6 @@ void main() {
         expect(resolved[1].status, PluginBatchPreflightStatus.failed);
         expect(resolved[2].status, PluginBatchPreflightStatus.ready);
         expect(resolved[2].preview?.manifest.version, '2.0.0');
-      },
-    );
-
-    testWidgets(
-      'pickPlatformFilesOrFallback returns native multi-selection or falls back to manual path dialog',
-      (tester) async {
-        final tempRoot = Directory.systemTemp.createTempSync('zako_pick_multi_');
-        addTearDown(() => tempRoot.deleteSync(recursive: true));
-        final fileA = path.join(tempRoot.path, 'a.js');
-        final fileB = path.join(tempRoot.path, 'b.js');
-
-        final nativeContainer = ProviderContainer(
-          overrides: [
-            storageBridgeProvider.overrideWithValue(
-              NoopStorageBridge(
-                pickFilesOverride:
-                    ({allowedExtensions, initialDirectory, dialogTitle}) async =>
-                        [fileA, fileB, fileA],
-              ),
-            ),
-          ],
-        );
-        addTearDown(nativeContainer.dispose);
-
-        var pickedNative = <String>[];
-        await tester.pumpWidget(
-          _wrapApp(
-            Consumer(
-              builder: (context, ref, _) => Scaffold(
-                body: ElevatedButton(
-                  onPressed: () async => pickedNative =
-                      await pickPlatformFilesOrFallback(
-                        context: context,
-                        ref: ref,
-                        title: '选择插件脚本',
-                        allowedExtensions: const ['.js'],
-                      ),
-                  child: const Text('PickMultiNative'),
-                ),
-              ),
-            ),
-            container: nativeContainer,
-          ),
-        );
-        await tester.pump();
-        await tester.tap(find.text('PickMultiNative'));
-        await tester.pump();
-        expect(pickedNative, [path.normalize(fileA), path.normalize(fileB)]);
-
-        final fallbackContainer = ProviderContainer(
-          overrides: [
-            storageBridgeProvider.overrideWithValue(const NoopStorageBridge()),
-            storagePathsProvider.overrideWithValue(_tempPaths(tempRoot.path)),
-          ],
-        );
-        addTearDown(fallbackContainer.dispose);
-
-        var pickedFallback = <String>[];
-        await tester.pumpWidget(
-          _wrapApp(
-            Consumer(
-              builder: (context, ref, _) => Scaffold(
-                body: ElevatedButton(
-                  onPressed: () async => pickedFallback =
-                      await pickPlatformFilesOrFallback(
-                        context: context,
-                        ref: ref,
-                        title: '选择插件脚本',
-                        allowedExtensions: const ['.js'],
-                      ),
-                  child: const Text('PickMultiFallback'),
-                ),
-              ),
-            ),
-            container: fallbackContainer,
-          ),
-        );
-        await tester.pump();
-        await tester.tap(find.text('PickMultiFallback'));
-        await _pumpUntilFound(tester, find.text('确认路径'));
-        await tester.enterText(find.byType(TextField), fileA);
-        await tester.tap(find.text('确认路径'));
-        await tester.pump();
-        expect(pickedFallback, [fileA]);
       },
     );
 

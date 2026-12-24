@@ -23,7 +23,6 @@ import 'package:zako_viewer/shared/widgets/log_export_result_dialog.dart';
 import 'package:zako_viewer/shared/widgets/web_challenge_dialog.dart';
 import 'package:zako_viewer/shared/widgets/zako_button.dart';
 import 'package:zako_viewer/shared/widgets/zako_dropdown.dart';
-import 'package:zako_viewer/shared/widgets/zako_path_input_dialog.dart';
 import 'package:zako_viewer/shared/widgets/zako_video_card.dart';
 
 class _StubVideoDataSource extends VideoDataSource {
@@ -276,52 +275,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('01:48:35'), findsOneWidget);
     expect(find.text('6515.63'), findsNothing);
-  });
-
-  testWidgets('pickPlatformFileOrFallback validates allowedExtensions in fallback dialog and returns bridge file', (tester) async {
-    final container = ProviderContainer(
-      overrides: [
-        storageBridgeProvider.overrideWithValue(const NoopStorageBridge()),
-      ],
-    );
-    addTearDown(container.dispose);
-
-    String? pickedFile;
-    await tester.pumpWidget(
-      _wrapApp(
-        Consumer(
-          builder: (context, ref, _) => Scaffold(
-            body: ElevatedButton(
-              onPressed: () async => pickedFile =
-                  await pickPlatformFileOrFallback(
-                    context: context,
-                    ref: ref,
-                    title: '选择备份文件',
-                    allowedExtensions: const ['.zip', '.json'],
-                  ),
-              child: const Text('OpenFile'),
-            ),
-          ),
-        ),
-        container: container,
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('OpenFile'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), 'D:\\ignore_me.txt');
-    await tester.tap(find.text('确认路径'));
-    await tester.pumpAndSettle();
-    expect(find.text('仅支持 .zip / .json 文件'), findsOneWidget);
-
-    await tester.enterText(
-      find.byType(TextField),
-      'D:\\ZakoViewer_Backup_20261202.zip',
-    );
-    await tester.tap(find.text('确认路径'));
-    await tester.pumpAndSettle();
-    expect(pickedFile, 'D:\\ZakoViewer_Backup_20261202.zip');
   });
 
   test('Streaming BackupRestoreManager handles Room v4 ZIP restore, logs events, and resets busy state on error', () async {

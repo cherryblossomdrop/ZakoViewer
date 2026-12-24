@@ -1,8 +1,19 @@
-import 'dart:io' show Directory, File, Platform;
+import 'dart:io' show Directory, File, FileMode, Platform;
 
+// ignore: depend_on_referenced_packages
+import 'package:android_file_picker/android_file_picker.dart'
+    show AndroidSAFOptions, FilePickerAndroidOptions;
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/services.dart' show PlatformException;
+import 'package:flutter/services.dart'
+    show MethodChannel, MissingPluginException, PlatformException;
 import 'package:path/path.dart' as path;
+
+const MethodChannel _kPlatformStorageChannel = MethodChannel(
+  'moe.zako.viewer/platform_storage',
+);
+
+const FilePickerAndroidOptions _kAndroidZeroCopyOptions =
+    FilePickerAndroidOptions(safOptions: AndroidSAFOptions(copyToCache: false));
 
 /// Normalizes extension filters to dot-less lowercase tokens for `file_picker`.
 List<String> normalizePickerExtensions(List<String>? extensions) {
@@ -63,6 +74,145 @@ String? resolveAndroidSafDirectoryUri(
   return null;
 }
 
+/// Converts a file URI returned by Android SAF (`content://`, `file://`, or
+/// DownloadsProvider `raw:/storage/...`) into a local filesystem path without
+/// copying file bytes. Returns `null` when the URI cannot be mapped safely.
+String? resolveAndroidSafFileUri(
+  String rawUri, {
+  String externalRoot = '/storage/emulated/0',
+}) {
+  final trimmed = rawUri.trim();
+  if (trimmed.isEmpty) return null;
+
+  final directRaw = _stripRawLocalPath(trimmed);
+  if (directRaw != null) return directRaw;
+
+  final uri = Uri.tryParse(trimmed);
+  if (uri == null) return null;
+  if (uri.scheme == 'file') {
+    try {
+      final filePath = uri.toFilePath().trim();
+      return filePath.isEmpty ? null : path.normalize(filePath);
+    } catch (_) {
+      return null;
+    }
+  }
+  if (uri.scheme != 'content') return null;
+
+  String decodedPath;
+  try {
+    decodedPath = Uri.decodeComponent(uri.path);
+  } catch (_) {
+    return null;
+  }
+
+  final docIndex = decodedPath.lastIndexOf('/document/');
+  if (docIndex < 0) return null;
+  final docId = decodedPath.substring(docIndex + 10).trim();
+  if (docId.isEmpty) return null;
+
+  final rawDocPath = _stripRawLocalPath(docId);
+  if (rawDocPath != null) return rawDocPath;
+
+  if (uri.host.toLowerCase() != 'com.android.externalstorage.documents') {
+    return null;
+  }
+
+  final colonIndex = docId.indexOf(':');
+  if (colonIndex <= 0) return null;
+  final volume = docId.substring(0, colonIndex).trim();
+  final relative = docId
+      .substring(colonIndex + 1)
+      .replaceAll('\\', '/')
+      .replaceAll(RegExp(r'^/+'), '')
+      .trim();
+  if (relative.isEmpty || !_isSafeRelativePosixPath(relative)) {
+    return null;
+  }
+
+  if (volume.toLowerCase() == 'primary') {
+    final root = externalRoot.trim().isNotEmpty
+        ? externalRoot.trim()
+        : '/storage/emulated/0';
+    return path.posix.normalize(path.posix.join(root, relative));
+  }
+  if (RegExp(r'^[A-Za-z0-9_-]{2,32}$').hasMatch(volume)) {
+    return path.posix.normalize(path.posix.join('/storage/$volume', relative));
+  }
+  return null;
+}
+
+String? _stripRawLocalPath(String candidate) {
+  if (!candidate.toLowerCase().startsWith('raw:')) return null;
+  final stripped = candidate.substring(4).replaceAll('\\', '/').trim();
+  if (!stripped.startsWith('/') || RegExp(r'[\x00-\x1F]').hasMatch(stripped)) {
+    return null;
+  }
+  if (stripped.split('/').contains('..')) return null;
+  return path.posix.normalize(stripped);
+}
+
+bool _isSafeRelativePosixPath(String relative) {
+  if (RegExp(r'[\x00-\x1F]').hasMatch(relative)) return false;
+  return !relative.split('/').contains('..');
+}
+
+bool _isLocalFileReadable(String filePath) {
+  try {
+    final file = File(filePath);
+    if (!file.existsSync()) return false;
+    final raf = file.openSync(mode: FileMode.read);
+    raf.closeSync();
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+/// Resolves a [PlatformFile] to a readable local path with strict zero-copy
+/// priority:
+/// 1. Direct readable `picked.path`.
+/// 2. Android SAF `picked.uri` mapped via [resolveAndroidSafFileUri] if local
+///    file exists and is readable (zero bytes copied).
+/// 3. Fallback staging into [stagingDir] (e.g. `cache/picked/`) only for
+///    unmappable cloud/virtual documents.
+Future<String> resolvePickedPlatformFile(
+  PlatformFile picked, {
+  String externalRoot = '/storage/emulated/0',
+  String? stagingDir,
+  int index = 0,
+  bool Function(String filePath)? isReadableFile,
+  Future<bool> Function(String uri, String targetPath)? contentUriStager,
+}) async {
+  final canRead = isReadableFile ?? _isLocalFileReadable;
+
+  final directPath = picked.path?.trim();
+  if (directPath != null && directPath.isNotEmpty) {
+    final normalized = path.normalize(directPath);
+    if (canRead(normalized)) {
+      return normalized;
+    }
+  }
+
+  final rawUri = picked.uri.toString().trim();
+  if (rawUri.isNotEmpty) {
+    final resolvedSafPath = resolveAndroidSafFileUri(
+      rawUri,
+      externalRoot: externalRoot,
+    );
+    if (resolvedSafPath != null && canRead(resolvedSafPath)) {
+      return resolvedSafPath;
+    }
+  }
+
+  return _stagePickedFile(
+    picked,
+    stagingDir: stagingDir,
+    index: index,
+    contentUriStager: contentUriStager,
+  );
+}
+
 String? _existingInitialDirectory(String? rawDir) {
   final trimmed = rawDir?.trim() ?? '';
   if (trimmed.isEmpty) return null;
@@ -94,14 +244,15 @@ Future<String?> pickNativeDirectory({
   return resolved;
 }
 
-/// Opens the native OS single-file picker via `file_picker`, staging Android
-/// SAF `content://` files into [stagingDir] so downstream consumers receive a
-/// real readable local file path.
+/// Opens the native OS single-file picker via `file_picker` with Android
+/// zero-copy SAF options (`copyToCache: false`), mapping local documents
+/// directly and staging only unmappable virtual/cloud URIs into [stagingDir].
 Future<String?> pickNativeFile({
   List<String>? allowedExtensions,
   String? initialDirectory,
   String? dialogTitle,
   String? stagingDir,
+  String externalRoot = '/storage/emulated/0',
 }) async {
   final exts = normalizePickerExtensions(allowedExtensions);
   final initDir = _existingInitialDirectory(initialDirectory);
@@ -114,6 +265,7 @@ Future<String?> pickNativeFile({
         initialDirectory: initDir,
         type: FileType.custom,
         allowedExtensions: exts,
+        androidOptions: _kAndroidZeroCopyOptions,
       );
     } on PlatformException {
       if (!Platform.isAndroid) rethrow;
@@ -121,6 +273,7 @@ Future<String?> pickNativeFile({
         dialogTitle: dialogTitle,
         initialDirectory: initDir,
         type: FileType.any,
+        androidOptions: _kAndroidZeroCopyOptions,
       );
     }
   } else {
@@ -128,15 +281,16 @@ Future<String?> pickNativeFile({
       dialogTitle: dialogTitle,
       initialDirectory: initDir,
       type: FileType.any,
+      androidOptions: _kAndroidZeroCopyOptions,
     );
   }
   if (picked == null) return null;
 
-  final directPath = picked.path?.trim();
-  if (directPath != null && directPath.isNotEmpty) {
-    return path.normalize(directPath);
-  }
-  return _stagePickedFile(picked, stagingDir: stagingDir);
+  return resolvePickedPlatformFile(
+    picked,
+    externalRoot: externalRoot,
+    stagingDir: stagingDir,
+  );
 }
 
 /// Normalizes and deduplicates picked local file paths while preserving order.
@@ -159,14 +313,15 @@ List<String> normalizeAndDedupePickedPaths(
   return List<String>.unmodifiable(result);
 }
 
-/// Opens the native OS multi-file picker via `file_picker`, staging Android
-/// SAF `content://` files into [stagingDir] so downstream consumers receive
-/// real readable local file paths.
+/// Opens the native OS multi-file picker via `file_picker` with Android
+/// zero-copy SAF options (`copyToCache: false`), mapping local documents
+/// directly and staging only unmappable virtual/cloud URIs into [stagingDir].
 Future<List<String>> pickNativeFiles({
   List<String>? allowedExtensions,
   String? initialDirectory,
   String? dialogTitle,
   String? stagingDir,
+  String externalRoot = '/storage/emulated/0',
 }) async {
   final exts = normalizePickerExtensions(allowedExtensions);
   final initDir = _existingInitialDirectory(initialDirectory);
@@ -179,6 +334,7 @@ Future<List<String>> pickNativeFiles({
         initialDirectory: initDir,
         type: FileType.custom,
         allowedExtensions: exts,
+        androidOptions: _kAndroidZeroCopyOptions,
       );
     } on PlatformException {
       if (!Platform.isAndroid) rethrow;
@@ -186,6 +342,7 @@ Future<List<String>> pickNativeFiles({
         dialogTitle: dialogTitle,
         initialDirectory: initDir,
         type: FileType.any,
+        androidOptions: _kAndroidZeroCopyOptions,
       );
     }
   } else {
@@ -193,21 +350,21 @@ Future<List<String>> pickNativeFiles({
       dialogTitle: dialogTitle,
       initialDirectory: initDir,
       type: FileType.any,
+      androidOptions: _kAndroidZeroCopyOptions,
     );
   }
   if (pickedFiles.isEmpty) return const [];
 
   final resolved = <String>[];
   for (var index = 0; index < pickedFiles.length; index++) {
-    final picked = pickedFiles[index];
-    final directPath = picked.path?.trim();
-    if (directPath != null && directPath.isNotEmpty) {
-      resolved.add(directPath);
-    } else {
-      resolved.add(
-        await _stagePickedFile(picked, stagingDir: stagingDir, index: index),
-      );
-    }
+    resolved.add(
+      await resolvePickedPlatformFile(
+        pickedFiles[index],
+        externalRoot: externalRoot,
+        stagingDir: stagingDir,
+        index: index,
+      ),
+    );
   }
   return normalizeAndDedupePickedPaths(resolved);
 }
@@ -216,6 +373,7 @@ Future<String> _stagePickedFile(
   PlatformFile picked, {
   String? stagingDir,
   int index = 0,
+  Future<bool> Function(String uri, String targetPath)? contentUriStager,
 }) async {
   final baseDir = (stagingDir != null && stagingDir.trim().isNotEmpty)
       ? stagingDir.trim()
@@ -226,14 +384,114 @@ Future<String> _stagePickedFile(
   final stampedName =
       '${DateTime.now().microsecondsSinceEpoch}_${index}_$safeName';
   final target = File(path.join(baseDir, stampedName));
+
+  if (picked.uri.scheme == 'content') {
+    final stager = contentUriStager ?? _stageAndroidContentUriNative;
+    final staged = await stager(picked.uri.toString(), target.path);
+    if (staged && target.existsSync()) {
+      return path.normalize(target.path);
+    }
+  }
+
   final sink = target.openWrite();
   try {
     await sink.addStream(picked.readAsByteStream());
     await sink.flush();
+  } catch (_) {
+    try {
+      if (target.existsSync()) target.deleteSync();
+    } catch (_) {}
+    rethrow;
   } finally {
     await sink.close();
   }
   return path.normalize(target.path);
+}
+
+Future<bool> _stageAndroidContentUriNative(
+  String uri,
+  String targetPath,
+) async {
+  if (!Platform.isAndroid) return false;
+  try {
+    final ok = await _kPlatformStorageChannel.invokeMethod<bool>(
+      'stageContentUri',
+      {'uri': uri, 'targetPath': targetPath},
+    );
+    return ok ?? false;
+  } on MissingPluginException {
+    return false;
+  } on PlatformException {
+    return false;
+  }
+}
+
+/// Deletes [filePath] if and only if it resides inside `<cacheDir>/picked/`.
+Future<bool> cleanupStagedPickedFile(
+  String? filePath, {
+  required String cacheDir,
+}) async {
+  final rawPath = filePath?.trim() ?? '';
+  final rawCache = cacheDir.trim();
+  if (rawPath.isEmpty || rawCache.isEmpty) return false;
+
+  final pickedRoot = path.normalize(path.join(rawCache, 'picked'));
+  final normalizedTarget = path.normalize(rawPath);
+  if (!path.isWithin(pickedRoot, normalizedTarget)) return false;
+
+  try {
+    final file = File(normalizedTarget);
+    if (await file.exists()) {
+      await file.delete();
+      return true;
+    }
+  } catch (_) {
+    // Best-effort cleanup of staged cache file.
+  }
+  return false;
+}
+
+/// Deletes every path in [filePaths] that resides inside `<cacheDir>/picked/`.
+Future<int> cleanupStagedPickedFiles(
+  Iterable<String> filePaths, {
+  required String cacheDir,
+}) async {
+  var removed = 0;
+  for (final filePath in filePaths) {
+    if (await cleanupStagedPickedFile(filePath, cacheDir: cacheDir)) {
+      removed++;
+    }
+  }
+  return removed;
+}
+
+/// Purges stale staged files in `<cacheDir>/picked/` and (on Android) clears
+/// legacy `file_picker` native cache copies under `context.cacheDir/file_picker`.
+Future<void> purgePickedFileCache({
+  required String cacheDir,
+  bool clearNativePickerCache = true,
+}) async {
+  final rawCache = cacheDir.trim();
+  if (rawCache.isNotEmpty) {
+    final pickedDir = Directory(path.join(rawCache, 'picked'));
+    try {
+      if (pickedDir.existsSync()) {
+        await for (final entity in pickedDir.list(followLinks: false)) {
+          try {
+            await entity.delete(recursive: true);
+          } catch (_) {}
+        }
+      }
+    } catch (_) {}
+  }
+
+  if (clearNativePickerCache && Platform.isAndroid) {
+    try {
+      await FilePicker.clearTemporaryFiles();
+    } catch (_) {
+      // Ignore MissingPluginException or transient cache errors.
+    }
+  }
 }
 
 String _sanitizePickedFileName(String rawName) {

@@ -3,18 +3,26 @@ package moe.zako.viewer
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.io.FileOutputStream
+import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
     private var downloadKeepAliveChannel: MethodChannel? = null
     private var pendingNavigateRoute: String? = null
     private var pendingPermissionResult: MethodChannel.Result? = null
+    private val storageIoExecutor = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -43,6 +51,15 @@ class MainActivity : FlutterActivity() {
                     val extDir = applicationContext.getExternalFilesDir(null)?.absolutePath
                         ?: applicationContext.filesDir.absolutePath
                     result.success(extDir)
+                }
+                METHOD_STAGE_CONTENT_URI -> {
+                    val uriStr = call.argument<String>("uri")?.trim().orEmpty()
+                    val targetPath = call.argument<String>("targetPath")?.trim().orEmpty()
+                    if (uriStr.isEmpty() || targetPath.isEmpty()) {
+                        result.error("invalid_args", "Missing uri or targetPath", null)
+                    } else {
+                        handleStageContentUri(uriStr, targetPath, result)
+                    }
                 }
                 else -> result.notImplemented()
             }
@@ -137,7 +154,37 @@ class MainActivity : FlutterActivity() {
         pendingPermissionResult = null
         downloadKeepAliveChannel?.setMethodCallHandler(null)
         downloadKeepAliveChannel = null
+        storageIoExecutor.shutdownNow()
         super.onDestroy()
+    }
+
+    private fun handleStageContentUri(
+        uriStr: String,
+        targetPath: String,
+        result: MethodChannel.Result,
+    ) {
+        storageIoExecutor.execute {
+            val target = File(targetPath)
+            try {
+                target.parentFile?.mkdirs()
+                val input = applicationContext.contentResolver.openInputStream(Uri.parse(uriStr))
+                    ?: throw IllegalStateException("Cannot open input stream for $uriStr")
+                input.use { source ->
+                    FileOutputStream(target).use { output ->
+                        source.copyTo(output, bufferSize = 64 * 1024)
+                        output.flush()
+                    }
+                }
+                mainHandler.post { result.success(true) }
+            } catch (e: Throwable) {
+                try {
+                    if (target.exists()) target.delete()
+                } catch (_: Throwable) {}
+                mainHandler.post {
+                    result.error("stage_failed", e.message ?: "Failed to stage content URI", null)
+                }
+            }
+        }
     }
 
     private fun handleRequestNotificationPermission(result: MethodChannel.Result) {
@@ -187,6 +234,7 @@ class MainActivity : FlutterActivity() {
         const val PLATFORM_STORAGE_CHANNEL = "moe.zako.viewer/platform_storage"
         const val METHOD_GET_APP_STORAGE_DIR = "getAppStorageDir"
         const val METHOD_GET_EXTERNAL_APP_FILES_DIR = "getExternalAppFilesDir"
+        const val METHOD_STAGE_CONTENT_URI = "stageContentUri"
 
         const val DOWNLOAD_KEEP_ALIVE_CHANNEL = "moe.zako.viewer/download_keep_alive"
         const val METHOD_REQUEST_NOTIFICATION_PERMISSION = "requestNotificationPermissionIfNeeded"

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -13,7 +14,6 @@ import 'package:zako_viewer/data/source/source_api.dart';
 import '../../../../shared/widgets/web_challenge_dialog.dart';
 import '../../../../shared/widgets/zako_button.dart';
 import '../../../../shared/widgets/zako_confirm_dialog.dart';
-import '../../../../shared/widgets/zako_path_input_dialog.dart';
 import '../../../../shared/widgets/zako_toast.dart';
 import 'plugin_batch_install_dialog.dart';
 import 'plugin_detail_sheet.dart';
@@ -33,6 +33,7 @@ class DataSourceSettingsPage extends ConsumerStatefulWidget {
 class _DataSourceSettingsPageState
     extends ConsumerState<DataSourceSettingsPage> {
   bool _busy = false;
+  bool _pickingPlugins = false;
 
   @override
   void initState() {
@@ -140,25 +141,58 @@ class _DataSourceSettingsPageState
   }
 
   Future<void> _importLocalPlugin() async {
-    final pluginsDir = ref.read(storagePathsProvider).pluginsDir;
-    final pickedPaths = await pickPlatformFilesOrFallback(
-      context: context,
-      ref: ref,
-      initialPath: pluginsDir,
-      allowedExtensions: const ['.js'],
-      title: '选择插件脚本',
-    );
-    if (pickedPaths.isEmpty || !mounted) return;
+    if (_pickingPlugins || _busy) return;
+    setState(() => _pickingPlugins = true);
 
-    if (pickedPaths.length == 1) {
+    final storagePaths = ref.read(storagePathsProvider);
+    final pluginsDir = storagePaths.pluginsDir.trim();
+    var pickedPaths = const <String>[];
+    try {
+      try {
+        pickedPaths = await ref
+            .read(storageBridgeProvider)
+            .pickFiles(
+              allowedExtensions: const ['.js'],
+              initialDirectory: pluginsDir.isEmpty ? null : pluginsDir,
+              dialogTitle: '选择插件脚本',
+            );
+      } on PlatformException catch (e) {
+        if (e.code == 'already_active') return;
+        if (mounted) {
+          ZakoToast.show(context, '无法打开系统文件选择器，请重试');
+        }
+        return;
+      } catch (_) {
+        if (mounted) {
+          ZakoToast.show(context, '无法打开系统文件选择器，请重试');
+        }
+        return;
+      }
+
+      if (pickedPaths.isEmpty || !mounted) return;
+
+      if (pickedPaths.length == 1) {
+        await _runPluginTask(
+          () => _prepareAndReviewLocalPluginFile(pickedPaths.first),
+        );
+        return;
+      }
       await _runPluginTask(
-        () => _prepareAndReviewLocalPluginFile(pickedPaths.first),
+        () => _prepareAndReviewBatchLocalPluginFiles(pickedPaths),
       );
-      return;
+    } finally {
+      if (pickedPaths.isNotEmpty) {
+        unawaited(
+          cleanupStagedPickedFiles(
+            pickedPaths,
+            cacheDir: storagePaths.cacheDir,
+          ),
+        );
+      }
+      if (mounted) {
+        setState(() => _pickingPlugins = false);
+      }
     }
-    await _runPluginTask(
-      () => _prepareAndReviewBatchLocalPluginFiles(pickedPaths),
-    );
   }
 
   Future<void> _importFromClipboard() {
@@ -399,7 +433,9 @@ class _DataSourceSettingsPageState
             tooltip: '安装插件',
             icon: icons.add,
             iconSize: tokens.iconMd,
-            onPressed: _busy ? null : () => unawaited(_openInstallPluginMenu()),
+            onPressed: (_busy || _pickingPlugins)
+                ? null
+                : () => unawaited(_openInstallPluginMenu()),
           ),
       ],
       children: [

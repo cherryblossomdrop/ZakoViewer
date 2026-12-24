@@ -19,6 +19,7 @@ Future<void> main() async {
 
   final storageBridge = createPlatformStorageBridge();
   final storagePaths = await storageBridge.initialize();
+  unawaited(purgePickedFileCache(cacheDir: storagePaths.cacheDir));
   const buildMode = kReleaseMode
       ? 'release'
       : (kProfileMode ? 'profile' : 'debug');

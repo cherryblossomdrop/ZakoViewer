@@ -112,6 +112,7 @@ class FavoriteFolderTile extends StatelessWidget {
     required this.isSelectionMode,
     required this.isSelected,
     required this.onTap,
+    this.showNsfwBadge = false,
     this.onContextMenu,
   });
 
@@ -120,6 +121,7 @@ class FavoriteFolderTile extends StatelessWidget {
   final bool isSelectionMode;
   final bool isSelected;
   final VoidCallback onTap;
+  final bool showNsfwBadge;
   final ZakoContextMenuCallback? onContextMenu;
 
   @override
@@ -183,6 +185,30 @@ class FavoriteFolderTile extends StatelessWidget {
                 ],
               ),
             ),
+            if (showNsfwBadge) ...[
+              SizedBox(width: tokens.sm),
+              Container(
+                padding: EdgeInsets.symmetric(
+                  horizontal: tokens.sm,
+                  vertical: tokens.xxs,
+                ),
+                decoration: BoxDecoration(
+                  color: tokens.dangerColor.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(tokens.pillRadius),
+                  border: Border.all(
+                    color: tokens.dangerColor.withValues(alpha: 0.45),
+                    width: tokens.borderWidth,
+                  ),
+                ),
+                child: Text(
+                  'NSFW',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: tokens.dangerColor,
+                    fontWeight: tokens.headingWeight,
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
       ),

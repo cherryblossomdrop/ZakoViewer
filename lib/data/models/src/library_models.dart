@@ -8,26 +8,80 @@ class FavoriteFolder {
     required this.parentId,
     required this.name,
     required this.createdAt,
+    this.isNsfw = false,
   });
 
   final String id;
   final String? parentId;
   final String name;
   final String createdAt;
+  final bool isNsfw;
 
   FavoriteFolder copyWith({
     String? id,
     String? parentId,
     String? name,
     String? createdAt,
+    bool? isNsfw,
   }) {
     return FavoriteFolder(
       id: id ?? this.id,
       parentId: parentId ?? this.parentId,
       name: name ?? this.name,
       createdAt: createdAt ?? this.createdAt,
+      isNsfw: isNsfw ?? this.isNsfw,
     );
   }
+}
+
+/// Collects all non-root folders marked as NSFW along with all of their
+/// nested descendant folder IDs.
+Set<String> collectEffectiveNsfwFolderIds(List<FavoriteFolder> folders) {
+  final nsfwIds = <String>{
+    for (final folder in folders)
+      if (folder.parentId != null && folder.isNsfw) folder.id,
+  };
+  if (nsfwIds.isEmpty) return const <String>{};
+  var added = true;
+  while (added) {
+    added = false;
+    for (final folder in folders) {
+      if (folder.parentId != null &&
+          nsfwIds.contains(folder.parentId) &&
+          nsfwIds.add(folder.id)) {
+        added = true;
+      }
+    }
+  }
+  return Set<String>.unmodifiable(nsfwIds);
+}
+
+/// Resolves [currentFolderId] to the nearest visible (non-NSFW) ancestor when
+/// [sfwOnly] is enabled, falling back to `'root'` (or first visible folder).
+String resolveVisibleFavoriteFolderId({
+  required String currentFolderId,
+  required List<FavoriteFolder> folders,
+  required bool sfwOnly,
+}) {
+  if (!sfwOnly) return currentFolderId;
+  final hiddenIds = collectEffectiveNsfwFolderIds(folders);
+  if (!hiddenIds.contains(currentFolderId)) return currentFolderId;
+
+  final byId = {for (final f in folders) f.id: f};
+  var cursor = byId[currentFolderId]?.parentId;
+  var guard = 0;
+  while (cursor != null && guard < 32) {
+    if (!hiddenIds.contains(cursor) && byId.containsKey(cursor)) {
+      return cursor;
+    }
+    cursor = byId[cursor]?.parentId;
+    guard++;
+  }
+  if (byId.containsKey('root')) return 'root';
+  for (final folder in folders) {
+    if (!hiddenIds.contains(folder.id)) return folder.id;
+  }
+  return 'root';
 }
 
 /// Favorite video reference inside a [FavoriteFolder].

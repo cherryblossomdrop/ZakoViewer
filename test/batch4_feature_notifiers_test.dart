@@ -625,5 +625,96 @@ void main() {
       expect(container.read(filteredWatchLaterVideosProvider).length, 2);
       expect(container.read(searchHistoryProvider), containsAll(['safe query', 'restricted query']));
     });
+
+    test('custom NSFW subfolder hides folder, nested descendants, counts, search and redirects currentFolderId under SFW Only', () {
+      const sfwVideo = VideoItem(
+        id: 'v_safe_in_nsfw_folder',
+        title: 'Safe Inside Hidden Folder',
+        barcode: 'SAFE-2',
+        author: 'A',
+        viewsCount: 10,
+        viewsLabel: '10',
+        publishDate: '2026-12-01',
+        timestampDaysAgo: 1,
+        duration: '01:00',
+        sizeLabel: '10 MB',
+        resolution: '1080P',
+        category: '推荐',
+        tags: [],
+        company: '',
+        series: '',
+        isVip: false,
+        posterSeed: 1,
+        sourceId: kBundledMsnPluginId,
+        isNsfw: false,
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          catalogRepositoryProvider.overrideWithValue(
+            InMemoryCatalogRepository(
+              seed: const [sfwVideo],
+              requiresActivation: false,
+            ),
+          ),
+          favoritesRepositoryProvider.overrideWithValue(
+            InMemoryFavoritesRepository(
+              seedFolders: const [
+                FavoriteFolder(id: 'root', parentId: null, name: '根目录', createdAt: '2026-12-01'),
+                FavoriteFolder(id: 'f_safe', parentId: 'root', name: '日常', createdAt: '2026-12-01'),
+                FavoriteFolder(id: 'f_vr', parentId: 'root', name: 'VR', createdAt: '2026-12-01'),
+                FavoriteFolder(id: 'f_vr_sub', parentId: 'f_vr', name: 'VR子目录', createdAt: '2026-12-01'),
+              ],
+              seedItems: const [
+                FavoriteVideo(
+                  id: 'fav_nested',
+                  folderId: 'f_vr_sub',
+                  videoId: 'v_safe_in_nsfw_folder',
+                  customTitle: 'Safe Inside Hidden Folder',
+                  addedAt: '2026-12-01',
+                  isNsfw: false,
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      // Root folder cannot be marked NSFW.
+      expect(container.read(favoritesStoreProvider.notifier).toggleFolderNsfw('root'), isFalse);
+      // Mark VR subfolder as NSFW.
+      expect(container.read(favoritesStoreProvider.notifier).toggleFolderNsfw('f_vr'), isTrue);
+      expect(
+        collectEffectiveNsfwFolderIds(container.read(favoritesStoreProvider).folders),
+        containsAll(['f_vr', 'f_vr_sub']),
+      );
+
+      // Navigate into nested subfolder and keep FavoritesViewNotifier active.
+      container.read(favoritesViewProvider.notifier).enterFolder('f_vr_sub');
+      expect(container.read(favoritesStoreProvider).currentFolderId, 'f_vr_sub');
+
+      // Enable SFW Only: auto-exits NSFW subtree back to root and hides VR + descendant + counts + search.
+      container.read(settingsProvider.notifier).setSfwOnly(true);
+      expect(container.read(favoritesStoreProvider).currentFolderId, 'root');
+      expect(container.read(favoritesDirectChildCountsProvider)['root'], 1);
+      expect(
+        container.read(favoritesVisibleSliceProvider).folders.map((f) => f.id),
+        ['f_safe'],
+      );
+      container.read(favoritesViewProvider.notifier).setSearchQuery('VR');
+      expect(container.read(favoritesVisibleSliceProvider).folders, isEmpty);
+      container.read(favoritesViewProvider.notifier).setSearchQuery('Safe Inside');
+      expect(container.read(favoritesVisibleSliceProvider).items, isEmpty);
+
+      // Disable SFW Only: restores folder and nested item with zero data loss.
+      container.read(favoritesViewProvider.notifier).setSearchQuery('');
+      container.read(settingsProvider.notifier).setSfwOnly(false);
+      expect(container.read(favoritesDirectChildCountsProvider)['root'], 2);
+      expect(
+        container.read(favoritesVisibleSliceProvider).folders.map((f) => f.id),
+        containsAll(['f_safe', 'f_vr']),
+      );
+    });
   });
 }

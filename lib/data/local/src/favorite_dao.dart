@@ -75,22 +75,39 @@ class FavoriteDao {
   Future<int> insertFolder({
     int? parentId,
     required String name,
+    bool isNsfw = false,
     int? createdAt,
     int? updatedAt,
   }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
+    final effectiveNsfw = parentId != null && isNsfw;
     final id = await _db.customInsert(
-      'INSERT INTO favorite_folders (parentId, name, createdAt, updatedAt) '
-      'VALUES (?, ?, ?, ?)',
+      'INSERT INTO favorite_folders (parentId, name, is_nsfw, createdAt, updatedAt) '
+      'VALUES (?, ?, ?, ?, ?)',
       variables: [
         parentId == null ? const Variable<int>(null) : Variable.withInt(parentId),
         Variable.withString(name),
+        Variable.withInt(effectiveNsfw ? 1 : 0),
         Variable.withInt(createdAt ?? now),
         Variable.withInt(updatedAt ?? now),
       ],
     );
     _db.markTablesUpdated({_db.favoriteFoldersTable});
     return id;
+  }
+
+  Future<void> setFolderNsfw(int folderId, bool isNsfw) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await _db.customUpdate(
+      'UPDATE favorite_folders SET is_nsfw = ?, updatedAt = ? '
+      'WHERE id = ? AND parentId IS NOT NULL',
+      variables: [
+        Variable.withInt(isNsfw ? 1 : 0),
+        Variable.withInt(now),
+        Variable.withInt(folderId),
+      ],
+    );
+    _db.markTablesUpdated({_db.favoriteFoldersTable});
   }
 
   Future<void> renameFolder(int folderId, String newName) async {

@@ -12,24 +12,34 @@ class FavoriteFolderEntity {
     required this.name,
     required this.createdAt,
     required this.updatedAt,
+    this.isNsfw = false,
   });
 
-  factory FavoriteFolderEntity.fromRow(QueryRow row) => FavoriteFolderEntity(
-    id: row.read<int>('id'),
-    parentId: row.readNullable<int>('parentId'),
-    name: row.read<String>('name'),
-    createdAt: row.read<int>('createdAt'),
-    updatedAt: row.read<int>('updatedAt'),
-  );
+  factory FavoriteFolderEntity.fromRow(QueryRow row) {
+    final parentId = row.readNullable<int>('parentId');
+    return FavoriteFolderEntity(
+      id: row.read<int>('id'),
+      parentId: parentId,
+      name: row.read<String>('name'),
+      createdAt: row.read<int>('createdAt'),
+      updatedAt: row.read<int>('updatedAt'),
+      isNsfw:
+          parentId != null && _readOptionalBool(row, 'is_nsfw', fallback: false),
+    );
+  }
 
   factory FavoriteFolderEntity.fromJson(Map<String, dynamic> json) {
     final now = DateTime.now().millisecondsSinceEpoch;
+    final parentId = json['parentId'] == null ? null : _asInt(json['parentId']);
     return FavoriteFolderEntity(
       id: _asInt(json['id']),
-      parentId: json['parentId'] == null ? null : _asInt(json['parentId']),
+      parentId: parentId,
       name: (json['name'] as String?) ?? '',
       createdAt: _asInt(json['createdAt'], fallback: now),
       updatedAt: _asInt(json['updatedAt'], fallback: now),
+      isNsfw:
+          parentId != null &&
+          _asBool(json['isNsfw'] ?? json['is_nsfw'], fallback: false),
     );
   }
 
@@ -38,6 +48,7 @@ class FavoriteFolderEntity {
   final String name;
   final int createdAt;
   final int updatedAt;
+  final bool isNsfw;
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -45,6 +56,7 @@ class FavoriteFolderEntity {
     'name': name,
     'createdAt': createdAt,
     'updatedAt': updatedAt,
+    'isNsfw': isNsfw,
   };
 
   FavoriteFolderEntity copyWith({
@@ -54,12 +66,14 @@ class FavoriteFolderEntity {
     String? name,
     int? createdAt,
     int? updatedAt,
+    bool? isNsfw,
   }) => FavoriteFolderEntity(
     id: id ?? this.id,
     parentId: clearParentId ? null : (parentId ?? this.parentId),
     name: name ?? this.name,
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
+    isNsfw: isNsfw ?? this.isNsfw,
   );
 }
 

@@ -137,6 +137,7 @@ class _PluginBatchInstallReviewDialogState
     for (var i = 0; i < widget.items.length; i++)
       if (widget.items[i].isSelectable) i,
   };
+  final Set<int> _expandedIndices = <int>{};
 
   void _setSelected(int index, bool selected) {
     if (!widget.items[index].isSelectable) return;
@@ -145,6 +146,15 @@ class _PluginBatchInstallReviewDialogState
         _selectedIndices.add(index);
       } else {
         _selectedIndices.remove(index);
+      }
+    });
+  }
+
+  void _toggleExpanded(int index) {
+    if (!widget.items[index].isSelectable) return;
+    setState(() {
+      if (!_expandedIndices.add(index)) {
+        _expandedIndices.remove(index);
       }
     });
   }
@@ -212,8 +222,12 @@ class _PluginBatchInstallReviewDialogState
               _BatchPluginItemCard(
                 item: widget.items[i],
                 selected: _selectedIndices.contains(i),
+                expanded: _expandedIndices.contains(i),
                 onChanged: widget.items[i].isSelectable
                     ? (val) => _setSelected(i, val)
+                    : null,
+                onToggleExpand: widget.items[i].isSelectable
+                    ? () => _toggleExpanded(i)
                     : null,
               ),
             ],
@@ -276,12 +290,16 @@ class _BatchPluginItemCard extends StatelessWidget {
   const _BatchPluginItemCard({
     required this.item,
     required this.selected,
+    required this.expanded,
     required this.onChanged,
+    required this.onToggleExpand,
   });
 
   final PluginBatchPreflightItem item;
   final bool selected;
+  final bool expanded;
   final ValueChanged<bool>? onChanged;
+  final VoidCallback? onToggleExpand;
 
   @override
   Widget build(BuildContext context) {
@@ -368,101 +386,122 @@ class _BatchPluginItemCard extends StatelessWidget {
     );
     final warningText = _buildWarningText(diff, hasWebChallenge);
 
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onChanged == null ? null : () => onChanged!(!selected),
-      child: Container(
-        padding: EdgeInsets.all(tokens.sm),
-        decoration: BoxDecoration(
-          color: tokens.controlFillColor,
-          borderRadius: BorderRadius.circular(tokens.cardInnerRadius),
-          border: Border.all(
-            color: diff.hasPrivilegeEscalation
-                ? tokens.dangerColor.withValues(alpha: 0.65)
-                : tokens.borderColor,
-            width: tokens.borderWidth,
-          ),
+    return Container(
+      padding: EdgeInsets.all(tokens.sm),
+      decoration: BoxDecoration(
+        color: tokens.controlFillColor,
+        borderRadius: BorderRadius.circular(tokens.cardInnerRadius),
+        border: Border.all(
+          color: diff.hasPrivilegeEscalation
+              ? tokens.dangerColor.withValues(alpha: 0.65)
+              : tokens.borderColor,
+          width: tokens.borderWidth,
         ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            ZakoCheckbox(value: selected, onChanged: onChanged),
-            SizedBox(width: tokens.xs),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ZakoCheckbox(value: selected, onChanged: onChanged),
+              SizedBox(width: tokens.xs),
+              Expanded(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: onToggleExpand,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Expanded(
-                        child: Text(
-                          manifest.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            fontWeight: tokens.headingWeight,
-                          ),
-                        ),
-                      ),
-                      SizedBox(width: tokens.xs),
-                      PluginRatingBadge(rating: manifest.contentRating),
-                    ],
-                  ),
-                  SizedBox(height: tokens.xxs),
-                  Wrap(
-                    spacing: tokens.xs,
-                    runSpacing: tokens.xxs,
-                    children: [
-                      _CompactTag(
-                        label: versionLabel,
-                        color: diff.isUpdate
-                            ? colorScheme.primary
-                            : colorScheme.secondary,
-                      ),
-                      _CompactTag(
-                        label: manifest.contentType == JsPluginContentType.video
-                            ? '视频'
-                            : '资讯',
-                        color: colorScheme.primary,
-                      ),
-                    ],
-                  ),
-                  SizedBox(height: tokens.xxs),
-                  Text(
-                    '${manifest.allowedDomains.length} 个域名 · $permSummary',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                  if (warningText != null) ...[
-                    SizedBox(height: tokens.xxs),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(
-                          icons.warning,
-                          size: tokens.iconXs,
-                          color: tokens.dangerColor,
-                        ),
-                        SizedBox(width: tokens.xxs),
-                        Expanded(
-                          child: Text(
-                            warningText,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: tokens.dangerColor,
-                              fontWeight: tokens.emphasisWeight,
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              manifest.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                fontWeight: tokens.headingWeight,
+                              ),
                             ),
                           ),
+                          SizedBox(width: tokens.xs),
+                          PluginRatingBadge(rating: manifest.contentRating),
+                        ],
+                      ),
+                      SizedBox(height: tokens.xxs),
+                      Wrap(
+                        spacing: tokens.xs,
+                        runSpacing: tokens.xxs,
+                        children: [
+                          _CompactTag(
+                            label: versionLabel,
+                            color: diff.isUpdate
+                                ? colorScheme.primary
+                                : colorScheme.secondary,
+                          ),
+                          _CompactTag(
+                            label:
+                                manifest.contentType ==
+                                    JsPluginContentType.video
+                                ? '视频'
+                                : '资讯',
+                            color: colorScheme.primary,
+                          ),
+                        ],
+                      ),
+                      SizedBox(height: tokens.xxs),
+                      Text(
+                        '${manifest.allowedDomains.length} 个域名 · $permSummary',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                      if (warningText != null) ...[
+                        SizedBox(height: tokens.xxs),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(
+                              icons.warning,
+                              size: tokens.iconXs,
+                              color: tokens.dangerColor,
+                            ),
+                            SizedBox(width: tokens.xxs),
+                            Expanded(
+                              child: Text(
+                                warningText,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: tokens.dangerColor,
+                                  fontWeight: tokens.emphasisWeight,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ],
-                    ),
-                  ],
-                ],
+                    ],
+                  ),
+                ),
               ),
+            ],
+          ),
+          if (expanded) ...[
+            SizedBox(height: tokens.sm),
+            Divider(
+              height: tokens.borderWidth,
+              thickness: tokens.borderWidth,
+              color: tokens.dividerColor,
+            ),
+            SizedBox(height: tokens.sm),
+            _BatchPluginDetailPanel(
+              preview: preview,
+              onCollapse: onToggleExpand,
             ),
           ],
-        ),
+        ],
       ),
     );
   }
@@ -485,6 +524,106 @@ class _BatchPluginItemCard extends StatelessWidget {
       return '含高危权限：人机验证网页';
     }
     return null;
+  }
+}
+
+class _BatchPluginDetailPanel extends StatelessWidget {
+  const _BatchPluginDetailPanel({
+    required this.preview,
+    required this.onCollapse,
+  });
+
+  final JsPluginInstallPreview preview;
+  final VoidCallback? onCollapse;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final manifest = preview.manifest;
+    final diff = preview.diffReport;
+    final sortedDomains = manifest.allowedDomains.toList()..sort();
+    final sortedPerms = manifest.permissions.toList()
+      ..sort((a, b) => a.wireValue.compareTo(b.wireValue));
+    final nonCriticalWarnings = preview.auditReport.findings
+        .where((f) => f.severity != JsAuditSeverity.critical)
+        .toList(growable: false);
+    final mutedStyle = theme.textTheme.bodySmall?.copyWith(
+      color: colorScheme.onSurfaceVariant,
+    );
+    final labelStyle = theme.textTheme.labelSmall?.copyWith(
+      color: colorScheme.onSurfaceVariant,
+      fontWeight: tokens.headingWeight,
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('ID: ${manifest.id}', style: mutedStyle),
+        if (manifest.author.isNotEmpty) ...[
+          SizedBox(height: tokens.xxs),
+          Text('作者：${manifest.author}', style: mutedStyle),
+        ],
+        if (manifest.description.isNotEmpty) ...[
+          SizedBox(height: tokens.xs),
+          Text(manifest.description, style: theme.textTheme.bodySmall),
+        ],
+        SizedBox(height: tokens.sm),
+        Text('完整性指纹 (SHA-256)', style: labelStyle),
+        SizedBox(height: tokens.xxs),
+        if (diff.isUpdate && diff.previousSha256 != null) ...[
+          Text('旧：${diff.previousSha256}', style: mutedStyle),
+          Text('新：${diff.nextSha256}', style: theme.textTheme.bodySmall),
+        ] else
+          Text(manifest.sha256, style: mutedStyle),
+        SizedBox(height: tokens.sm),
+        Text('授权访问域名 (${sortedDomains.length})', style: labelStyle),
+        SizedBox(height: tokens.xxs),
+        ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: tokens.xl * 5),
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final domain in sortedDomains)
+                  Text('• $domain', style: theme.textTheme.bodySmall),
+              ],
+            ),
+          ),
+        ),
+        SizedBox(height: tokens.sm),
+        Text('申请的能力权限', style: labelStyle),
+        SizedBox(height: tokens.xxs),
+        if (sortedPerms.isEmpty)
+          Text('未申请额外敏感权限（纯离线解析）', style: mutedStyle)
+        else
+          for (final perm in sortedPerms) ...[
+            Text(
+              '• ${pluginPermissionLabel(perm)}：${pluginPermissionDescription(perm)}',
+              style: theme.textTheme.bodySmall,
+            ),
+          ],
+        if (nonCriticalWarnings.isNotEmpty) ...[
+          SizedBox(height: tokens.sm),
+          Text('静态体检提示 (${nonCriticalWarnings.length})', style: labelStyle),
+          SizedBox(height: tokens.xxs),
+          for (final finding in nonCriticalWarnings)
+            Text('• ${finding.message}', style: mutedStyle),
+        ],
+        SizedBox(height: tokens.sm),
+        ZakoButton(
+          label: '收起详情',
+          variant: ZakoButtonVariant.ghost,
+          foregroundColor: colorScheme.onSurfaceVariant,
+          compact: true,
+          expand: true,
+          onPressed: onCollapse,
+        ),
+      ],
+    );
   }
 }
 

@@ -4,9 +4,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
+import 'package:zako_viewer/data/models/models_api.dart';
+import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
 import 'package:zako_viewer/features/favorites/favorites_api.dart';
 import 'package:zako_viewer/shared/widgets/batch_action_menu.dart';
+import 'package:zako_viewer/shared/widgets/folder_tree_dialog.dart';
 import 'package:zako_viewer/shared/widgets/multi_select_top_bar.dart';
 import 'package:zako_viewer/shared/widgets/zako_button.dart';
 import 'package:zako_viewer/shared/widgets/zako_dropdown.dart';
@@ -409,5 +412,94 @@ void main() {
         expect(tester.takeException(), isNull);
       }
     }
+  });
+
+  testWidgets('Zygote folder context menu toggles custom NSFW flag and syncs FavoritesPage & FolderTreeDialog with SFW Only', (tester) async {
+    tester.view
+      ..devicePixelRatio = 1.0
+      ..physicalSize = const Size(420, 840);
+    addTearDown(tester.view.reset);
+
+    final container = ProviderContainer(
+      overrides: [
+        favoritesRepositoryProvider.overrideWithValue(
+          InMemoryFavoritesRepository(
+            seedFolders: const [
+              FavoriteFolder(id: 'root', parentId: null, name: '根目录', createdAt: '2026-12-01'),
+              FavoriteFolder(id: 'f_vr', parentId: 'root', name: 'VR', createdAt: '2026-12-01'),
+              FavoriteFolder(id: 'f_vr_child', parentId: 'f_vr', name: 'VR精选', createdAt: '2026-12-01'),
+              FavoriteFolder(id: 'f_safe', parentId: 'root', name: '公开合集', createdAt: '2026-12-01'),
+            ],
+            seedItems: const [],
+          ),
+        ),
+        activeContentSourceProvider.overrideWithValue(
+          const ActiveContentSource(
+            kind: ActiveContentSourceKind.video,
+            sourceId: 'mock_video',
+            displayName: 'Mock Video',
+            isJsPlugin: true,
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      _wrapWithStyle(
+        style: AppVisualStyle.material3,
+        container: container,
+        child: const FavoritesPage(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('VR'), findsOneWidget);
+    expect(find.text('NSFW'), findsNothing);
+
+    // Long-press subfolder opens global Zygote folder menu with '标记为NSFW'.
+    await tester.longPress(find.text('VR'));
+    await tester.pumpAndSettle();
+    expect(find.text('批量多选'), findsOneWidget);
+    expect(find.text('重命名项'), findsOneWidget);
+    expect(find.text('移动目录'), findsOneWidget);
+    expect(find.text('标记为NSFW'), findsOneWidget);
+    expect(find.text('删除目录'), findsOneWidget);
+
+    await tester.tap(find.text('标记为NSFW'));
+    await tester.pumpAndSettle();
+    expect(
+      container.read(favoritesStoreProvider).folders.singleWhere((f) => f.id == 'f_vr').isNsfw,
+      isTrue,
+    );
+    expect(find.text('NSFW'), findsOneWidget);
+
+    // Long-pressing again shows '取消NSFW'.
+    await tester.longPress(find.text('VR'));
+    await tester.pumpAndSettle();
+    expect(find.text('取消NSFW'), findsOneWidget);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+
+    // Enabling SFW Only hides VR subfolder completely from FavoritesPage.
+    container.read(settingsProvider.notifier).setSfwOnly(true);
+    await tester.pumpAndSettle();
+    expect(find.text('VR'), findsNothing);
+    expect(find.text('公开合集'), findsOneWidget);
+
+    // Global FolderTreeDialog also hides NSFW folder and its nested children under SFW Only.
+    final ctx = tester.element(find.byType(FavoritesPage));
+    final dialogFuture = showFolderTreeDialog(
+      context: ctx,
+      folders: container.read(favoritesStoreProvider).folders,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('公开合集'), findsWidgets);
+    expect(find.text('VR'), findsNothing);
+    expect(find.text('VR精选'), findsNothing);
+    await tester.tap(find.text('取消操作'));
+    await tester.pumpAndSettle();
+    expect(await dialogFuture, isNull);
+    await tester.pump(const Duration(seconds: 4));
   });
 }

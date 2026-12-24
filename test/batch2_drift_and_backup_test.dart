@@ -465,5 +465,143 @@ void main() {
         isTrue,
       );
     });
+
+    test('migrates v9 -> v10 favorite_folders.is_nsfw and round-trips folder NSFW via Drift & backup merge', () async {
+      final dir = await Directory.systemTemp.createTemp('zako_v10_folder_nsfw_');
+      addTearDown(() async {
+        if (await dir.exists()) await dir.delete(recursive: true);
+      });
+      final dbDir = path.join(dir.path, 'db');
+      await Directory(dbDir).create(recursive: true);
+      final raw = sq.sqlite3.open(path.join(dbDir, 'zakoviewer.db'));
+      try {
+        raw.execute('PRAGMA user_version = 9;');
+        raw.execute('''
+          CREATE TABLE favorite_folders (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            parentId INTEGER,
+            name TEXT NOT NULL,
+            createdAt INTEGER NOT NULL,
+            updatedAt INTEGER NOT NULL
+          );
+          INSERT INTO favorite_folders (id, parentId, name, createdAt, updatedAt) VALUES (1, NULL, '根目录', 1000, 1000);
+          INSERT INTO favorite_folders (id, parentId, name, createdAt, updatedAt) VALUES (2, 1, 'VR', 1000, 1000);
+          CREATE TABLE favorite_items (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            folderId INTEGER NOT NULL,
+            videoId TEXT NOT NULL,
+            title TEXT NOT NULL,
+            coverUrl TEXT NOT NULL DEFAULT '',
+            duration TEXT NOT NULL DEFAULT '',
+            author TEXT NOT NULL DEFAULT '',
+            viewsLabel TEXT NOT NULL DEFAULT '',
+            isVip INTEGER NOT NULL DEFAULT 0,
+            is_nsfw INTEGER NOT NULL DEFAULT 1,
+            addedAt INTEGER NOT NULL
+          );
+          CREATE TABLE watch_history (
+            videoId TEXT NOT NULL PRIMARY KEY,
+            title TEXT NOT NULL,
+            coverUrl TEXT NOT NULL DEFAULT '',
+            duration TEXT NOT NULL DEFAULT '',
+            author TEXT NOT NULL DEFAULT '',
+            viewsLabel TEXT NOT NULL DEFAULT '',
+            isVip INTEGER NOT NULL DEFAULT 0,
+            is_nsfw INTEGER NOT NULL DEFAULT 1,
+            watchedAt INTEGER NOT NULL,
+            playbackPositionMs INTEGER NOT NULL DEFAULT 0,
+            totalDurationMs INTEGER NOT NULL DEFAULT 0
+          );
+          CREATE TABLE watch_later (
+            videoId TEXT NOT NULL PRIMARY KEY,
+            title TEXT NOT NULL,
+            coverUrl TEXT NOT NULL DEFAULT '',
+            duration TEXT NOT NULL DEFAULT '',
+            author TEXT NOT NULL DEFAULT '',
+            viewsLabel TEXT NOT NULL DEFAULT '',
+            isVip INTEGER NOT NULL DEFAULT 0,
+            is_nsfw INTEGER NOT NULL DEFAULT 1,
+            addedAt INTEGER NOT NULL
+          );
+          CREATE TABLE downloads (
+            videoId TEXT NOT NULL PRIMARY KEY,
+            title TEXT NOT NULL,
+            coverUrl TEXT NOT NULL DEFAULT '',
+            savePath TEXT NOT NULL,
+            totalBytes INTEGER NOT NULL DEFAULT 0,
+            downloadedBytes INTEGER NOT NULL DEFAULT 0,
+            status TEXT NOT NULL DEFAULT 'PENDING',
+            errorMessage TEXT,
+            speedBps INTEGER NOT NULL DEFAULT 0,
+            activeNodesCount INTEGER NOT NULL DEFAULT 0,
+            createdAt INTEGER NOT NULL,
+            completedAt INTEGER,
+            cdnUrlsJson TEXT NOT NULL DEFAULT '',
+            duration TEXT NOT NULL DEFAULT '',
+            author TEXT NOT NULL DEFAULT '',
+            viewsLabel TEXT NOT NULL DEFAULT '',
+            sourceId TEXT NOT NULL DEFAULT '',
+            quality TEXT NOT NULL DEFAULT '',
+            lastLineName TEXT,
+            is_nsfw INTEGER NOT NULL DEFAULT 1
+          );
+          CREATE TABLE search_history (
+            query TEXT NOT NULL PRIMARY KEY,
+            searchedAt INTEGER NOT NULL,
+            is_nsfw INTEGER NOT NULL DEFAULT 1
+          );
+        ''');
+      } finally {
+        raw.close();
+      }
+
+      final db = ZakoDatabase.lazyFile(dbDir);
+      addTearDown(db.close);
+      expect(db.schemaVersion, 10);
+
+      final migratedFolders = await db.favoriteDao.getAllFolders();
+      expect(migratedFolders.map((f) => (f.name, f.isNsfw)), [
+        ('根目录', false),
+        ('VR', false),
+      ]);
+
+      final repo = DriftFavoritesRepository(db);
+      final initial = await repo.watchFolders().first;
+      final vr = initial.singleWhere((f) => f.name == 'VR');
+      await repo.saveFolders([
+        for (final f in initial)
+          if (f.id == vr.id) f.copyWith(isNsfw: true) else f,
+      ]);
+      final updated = await db.favoriteDao.getAllFolders();
+      expect(updated.singleWhere((f) => f.name == 'VR').isNsfw, isTrue);
+      // Root folder can never be marked NSFW even via DAO.
+      await db.favoriteDao.setFolderNsfw(1, true);
+      expect((await db.favoriteDao.getRootFolder())?.isNsfw, isFalse);
+
+      // Export & restore into a fresh DB preserves folder isNsfw.
+      final manager = BackupRestoreManager(
+        database: db,
+        cacheDir: path.join(dir.path, 'cache'),
+        defaultDownloadsDir: path.join(dir.path, 'dl'),
+      );
+      final exported = await manager.exportBackup();
+      expect(exported.success, isTrue);
+
+      final db2 = ZakoDatabase.inMemory();
+      addTearDown(db2.close);
+      final manager2 = BackupRestoreManager(
+        database: db2,
+        cacheDir: path.join(dir.path, 'cache2'),
+        defaultDownloadsDir: path.join(dir.path, 'dl2'),
+      );
+      final restored = await manager2.restoreBackup(
+        filePath: exported.filePath!,
+        strategy: RestoreStrategy.overwrite,
+      );
+      expect(restored.success, isTrue);
+      final restoredFolders = await db2.favoriteDao.getAllFolders();
+      expect(restoredFolders.singleWhere((f) => f.name == 'VR').isNsfw, isTrue);
+      expect(restoredFolders.singleWhere((f) => f.parentId == null).isNsfw, isFalse);
+    });
   });
 }

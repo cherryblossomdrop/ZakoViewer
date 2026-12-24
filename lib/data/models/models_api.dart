@@ -5,7 +5,9 @@ export 'src/library_models.dart'
         DownloadTaskPhase,
         FavoriteFolder,
         FavoriteVideo,
-        WatchHistoryEntry;
+        WatchHistoryEntry,
+        collectEffectiveNsfwFolderIds,
+        resolveVisibleFavoriteFolderId;
 export 'src/video_models.dart'
     show
         CommentItem,

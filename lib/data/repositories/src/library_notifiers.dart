@@ -171,12 +171,29 @@ class FavoritesStoreNotifier extends Notifier<FavoritesStoreState> {
     final folders = repo.loadFolders();
     final items = repo.loadItems();
 
+    ref.listen<bool>(sfwOnlyEnabledProvider, (prev, next) {
+      if (!next) return;
+      final visibleId = resolveVisibleFavoriteFolderId(
+        currentFolderId: state.currentFolderId,
+        folders: state.folders,
+        sfwOnly: true,
+      );
+      if (visibleId != state.currentFolderId) {
+        state = state.copyWith(currentFolderId: visibleId);
+      }
+    });
+
     _bindStream(ref, repo.watchFolders(), (nextFolders) {
-      final resolvedId = nextFolders.any((f) => f.id == state.currentFolderId)
+      final candidateId = nextFolders.any((f) => f.id == state.currentFolderId)
           ? state.currentFolderId
           : (nextFolders.any((f) => f.id == 'root')
                 ? 'root'
                 : (nextFolders.firstOrNull?.id ?? 'root'));
+      final resolvedId = resolveVisibleFavoriteFolderId(
+        currentFolderId: candidateId,
+        folders: nextFolders,
+        sfwOnly: ref.read(sfwOnlyEnabledProvider),
+      );
       state = state.copyWith(folders: nextFolders, currentFolderId: resolvedId);
     });
     _bindStream(
@@ -234,6 +251,36 @@ class FavoritesStoreNotifier extends Notifier<FavoritesStoreState> {
       ],
     );
     _persist(saveFolders: true);
+  }
+
+  /// Marks or unmarks a subfolder as NSFW (root folder is always immutable SFW).
+  void setFolderNsfw(String folderId, bool isNsfw) {
+    if (folderId == 'root') return;
+    var changed = false;
+    final nextFolders = <FavoriteFolder>[
+      for (final f in state.folders)
+        if (f.id == folderId && f.parentId != null && f.isNsfw != isNsfw) ...[
+          (() {
+            changed = true;
+            return f.copyWith(isNsfw: isNsfw);
+          })(),
+        ] else
+          f,
+    ];
+    if (!changed) return;
+    state = state.copyWith(folders: nextFolders);
+    _persist(saveFolders: true);
+  }
+
+  /// Toggles the custom NSFW flag on a subfolder and returns the new value.
+  bool toggleFolderNsfw(String folderId) {
+    final target = state.folders.where((f) => f.id == folderId).firstOrNull;
+    if (target == null || target.parentId == null || folderId == 'root') {
+      return false;
+    }
+    final next = !target.isNsfw;
+    setFolderNsfw(folderId, next);
+    return next;
   }
 
   void deleteFolders(Set<String> folderIds) {

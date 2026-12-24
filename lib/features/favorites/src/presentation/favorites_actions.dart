@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/player/player_api.dart';
+import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
@@ -116,37 +117,41 @@ abstract final class FavoritesActions {
     Offset? globalPosition,
   }) {
     final icons = AppIcons.of(context);
-    return showAdaptiveVideoActionMenu(
+    return showAdaptiveFolderActionMenu(
       context: context,
       globalPosition: globalPosition,
       title: folder.name,
-      excluded: BaseVideoMenuAction.values.toSet(),
-      onBaseAction: (_) {},
-      extraActions: [
-        VideoMenuAction(
-          id: 'batch_select',
-          label: '批量多选',
-          icon: icons.batchSelect,
-          onSelected: onEnterSelection,
-        ),
-        VideoMenuAction(
-          id: 'rename_folder',
-          label: '重命名项',
-          icon: icons.edit,
-          onSelected: onRename,
-        ),
-        VideoMenuAction(
-          id: 'move_folder',
-          label: '移动目录',
-          icon: icons.driveFileMove,
-          onSelected: () => _moveSelection(
-            context: context,
-            ref: ref,
-            folderIds: {folder.id},
-            title: '移动目录「${folder.name}」',
-          ),
-        ),
-      ],
+      isNsfw: folder.isNsfw,
+      excluded: folder.parentId == null
+          ? const {BaseFolderMenuAction.toggleNsfw}
+          : const <BaseFolderMenuAction>{},
+      onBaseAction: (action) {
+        switch (action) {
+          case BaseFolderMenuAction.batchSelect:
+            onEnterSelection();
+          case BaseFolderMenuAction.rename:
+            onRename();
+          case BaseFolderMenuAction.move:
+            _moveSelection(
+              context: context,
+              ref: ref,
+              folderIds: {folder.id},
+              title: '移动目录「${folder.name}」',
+            );
+          case BaseFolderMenuAction.toggleNsfw:
+            final markedNsfw = ref
+                .read(favoritesStoreProvider.notifier)
+                .toggleFolderNsfw(folder.id);
+            if (context.mounted) {
+              ZakoToast.show(
+                context,
+                markedNsfw
+                    ? '已将「${folder.name}」标记为 NSFW'
+                    : '已取消「${folder.name}」的 NSFW 标记',
+              );
+            }
+        }
+      },
       destructiveAction: VideoMenuAction(
         id: 'delete_folder',
         label: '删除目录',
@@ -287,18 +292,28 @@ abstract final class FavoritesActions {
     String title = '选择目标收藏夹',
   }) {
     final storeState = ref.read(favoritesStoreProvider);
+    final sfwOnly = ref.read(sfwOnlyEnabledProvider);
+    final hiddenNsfwIds = sfwOnly
+        ? collectEffectiveNsfwFolderIds(storeState.folders)
+        : const <String>{};
     final excludedTargets = <String>{
       for (final fId in excludedFolderIds)
         ...collectFavoriteSubtreeFolderIds(fId, storeState.folders),
+      ...hiddenNsfwIds,
     };
     final validFolders = storeState.folders
         .where((f) => !excludedTargets.contains(f.id))
         .toList();
+    final initialSelected = resolveVisibleFavoriteFolderId(
+      currentFolderId: storeState.currentFolderId,
+      folders: storeState.folders,
+      sfwOnly: sfwOnly,
+    );
 
     return pickFavoriteFolderId(
       context: context,
       folders: validFolders,
-      initialSelectedFolderId: storeState.currentFolderId,
+      initialSelectedFolderId: initialSelected,
       title: title,
       onCreateFolder: (name, parentId) => ref
           .read(favoritesStoreProvider.notifier)

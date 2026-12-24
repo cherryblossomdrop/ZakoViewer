@@ -73,7 +73,24 @@ Set<String> collectFavoriteSubtreeFolderIds(
 /// Manages Favorites search query, folder navigation, and 3-state batch selection.
 class FavoritesViewNotifier extends Notifier<FavoritesViewState> {
   @override
-  FavoritesViewState build() => const FavoritesViewState();
+  FavoritesViewState build() {
+    ref.listen<bool>(sfwOnlyEnabledProvider, (prev, next) {
+      if (!next) return;
+      final store = ref.read(favoritesStoreProvider);
+      final visibleId = resolveVisibleFavoriteFolderId(
+        currentFolderId: store.currentFolderId,
+        folders: store.folders,
+        sfwOnly: true,
+      );
+      if (visibleId != store.currentFolderId) {
+        ref.read(favoritesStoreProvider.notifier).enterFolder(visibleId);
+      }
+      if (state.isSelectionMode) {
+        exitSelection();
+      }
+    });
+    return const FavoritesViewState();
+  }
 
   void setSearchQuery(String query) {
     if (state.searchQuery == query) return;
@@ -227,15 +244,21 @@ final favoritesDirectChildCountsProvider = Provider<Map<String, int>>((ref) {
   final sfwOnly = ref.watch(sfwOnlyEnabledProvider);
   final folders = ref.watch(favoritesStoreProvider.select((s) => s.folders));
   final items = ref.watch(favoritesStoreProvider.select((s) => s.items));
+  final nsfwFolderIds = sfwOnly
+      ? collectEffectiveNsfwFolderIds(folders)
+      : const <String>{};
   final counts = <String, int>{};
   for (final folder in folders) {
+    if (nsfwFolderIds.contains(folder.id)) continue;
     final parentId = folder.parentId;
     if (parentId != null) {
       counts[parentId] = (counts[parentId] ?? 0) + 1;
     }
   }
   for (final item in items) {
-    if (sfwOnly && item.isNsfw) continue;
+    if (sfwOnly && (item.isNsfw || nsfwFolderIds.contains(item.folderId))) {
+      continue;
+    }
     counts[item.folderId] = (counts[item.folderId] ?? 0) + 1;
   }
   return Map<String, int>.unmodifiable(counts);
@@ -251,35 +274,50 @@ final favoritesVisibleSliceProvider =
   );
   final catalogMap = ref.watch(videosByIdProvider);
   final parsed = SearchQueryParser.parse(searchQuery);
+  final nsfwFolderIds = sfwOnly
+      ? collectEffectiveNsfwFolderIds(store.folders)
+      : const <String>{};
+  final effectiveFolderId = resolveVisibleFavoriteFolderId(
+    currentFolderId: store.currentFolderId,
+    folders: store.folders,
+    sfwOnly: sfwOnly,
+  );
 
   if (parsed.rawQuery.isEmpty) {
     final folders = List<FavoriteFolder>.unmodifiable(
-      store.folders.where((f) => f.parentId == store.currentFolderId),
+      store.folders.where(
+        (f) => f.parentId == effectiveFolderId && !nsfwFolderIds.contains(f.id),
+      ),
     );
     final items = List<FavoriteVideo>.unmodifiable(
       store.items.where(
-        (i) => i.folderId == store.currentFolderId && (!sfwOnly || !i.isNsfw),
+        (i) =>
+            i.folderId == effectiveFolderId &&
+            (!sfwOnly || (!i.isNsfw && !nsfwFolderIds.contains(i.folderId))),
       ),
     );
     return (folders: folders, items: items);
   }
 
   final subtreeIds = collectFavoriteSubtreeFolderIds(
-    store.currentFolderId,
+    effectiveFolderId,
     store.folders,
   );
   final folders = List<FavoriteFolder>.unmodifiable(
     store.folders.where(
       (f) =>
-          f.id != store.currentFolderId &&
+          f.id != effectiveFolderId &&
           f.parentId != null &&
+          !nsfwFolderIds.contains(f.id) &&
           subtreeIds.contains(f.id) &&
           parsed.matchesText(f.name),
     ),
   );
   final items = List<FavoriteVideo>.unmodifiable(
     store.items.where((item) {
-      if (sfwOnly && item.isNsfw) return false;
+      if (sfwOnly && (item.isNsfw || nsfwFolderIds.contains(item.folderId))) {
+        return false;
+      }
       if (!subtreeIds.contains(item.folderId)) return false;
       final video = catalogMap[item.videoId];
       final fields = <String>[

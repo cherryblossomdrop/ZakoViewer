@@ -56,6 +56,7 @@ class DriftFavoritesRepository implements FavoritesRepository {
           parentId: r.parentId == null ? null : _toDomainParentId(r.parentId!),
           name: r.name,
           createdAt: _formatDate(r.createdAt),
+          isNsfw: r.parentId != null && r.isNsfw,
         ),
     ];
   }
@@ -110,14 +111,26 @@ class DriftFavoritesRepository implements FavoritesRepository {
           final now = DateTime.now().millisecondsSinceEpoch;
           if (existingDbId != null && existingById.containsKey(existingDbId)) {
             await _db.customUpdate(
-              'UPDATE favorite_folders SET parentId = ?, name = ?, updatedAt = ? WHERE id = ?',
-              variables: [Variable.withInt(parentDbId), Variable.withString(folder.name), Variable.withInt(now), Variable.withInt(existingDbId)],
+              'UPDATE favorite_folders SET parentId = ?, name = ?, is_nsfw = ?, updatedAt = ? WHERE id = ?',
+              variables: [
+                Variable.withInt(parentDbId),
+                Variable.withString(folder.name),
+                Variable.withInt(folder.isNsfw ? 1 : 0),
+                Variable.withInt(now),
+                Variable.withInt(existingDbId),
+              ],
             );
             keepDbIds.add(existingDbId);
           } else {
             final insertedId = await _db.customInsert(
-              'INSERT INTO favorite_folders (parentId, name, createdAt, updatedAt) VALUES (?, ?, ?, ?)',
-              variables: [Variable.withInt(parentDbId), Variable.withString(folder.name), Variable.withInt(now), Variable.withInt(now)],
+              'INSERT INTO favorite_folders (parentId, name, is_nsfw, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?)',
+              variables: [
+                Variable.withInt(parentDbId),
+                Variable.withString(folder.name),
+                Variable.withInt(folder.isNsfw ? 1 : 0),
+                Variable.withInt(now),
+                Variable.withInt(now),
+              ],
             );
             _domainToDbFolderId[folder.id] = insertedId;
             _dbToDomainFolderId[insertedId] = folder.id;

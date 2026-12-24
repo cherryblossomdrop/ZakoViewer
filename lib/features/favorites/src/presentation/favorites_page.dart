@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/player/player_api.dart';
+import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
@@ -136,6 +137,7 @@ class FavoritesPage extends ConsumerWidget {
     final colorScheme = theme.colorScheme;
 
     final favState = ref.watch(favoritesStoreProvider);
+    final sfwOnly = ref.watch(sfwOnlyEnabledProvider);
     final viewState = ref.watch(favoritesViewProvider);
     final viewNotifier = ref.read(favoritesViewProvider.notifier);
     final visibleSlice = ref.watch(favoritesVisibleSliceProvider);
@@ -145,6 +147,22 @@ class FavoritesPage extends ConsumerWidget {
     final coverFallbacks = ref.watch(videoCoverFallbackMapProvider);
 
     final folderMap = {for (final f in favState.folders) f.id: f};
+    final effectiveFolderId = resolveVisibleFavoriteFolderId(
+      currentFolderId: favState.currentFolderId,
+      folders: favState.folders,
+      sfwOnly: sfwOnly,
+    );
+    final visibleBreadcrumbs = <FavoriteFolder>[];
+    {
+      String? cursor = effectiveFolderId;
+      var guard = 0;
+      while (cursor != null && folderMap.containsKey(cursor) && guard < 32) {
+        final folder = folderMap[cursor]!;
+        visibleBreadcrumbs.insert(0, folder);
+        cursor = folder.parentId;
+        guard++;
+      }
+    }
     final subFolders = visibleSlice.folders;
     final visibleItems = visibleSlice.items;
     final isSearching = viewState.searchQuery.trim().isNotEmpty;
@@ -162,7 +180,7 @@ class FavoritesPage extends ConsumerWidget {
       visibleItems: visibleItems,
     );
 
-    final currentFolder = folderMap[favState.currentFolderId];
+    final currentFolder = folderMap[effectiveFolderId];
     final bottomInset = ZakoShellInsets.bottomOf(context);
 
     return ZakoSelectionEscapeScope(
@@ -256,7 +274,7 @@ class FavoritesPage extends ConsumerWidget {
                     padding: EdgeInsets.only(top: tokens.sm),
                     sliver: SliverToBoxAdapter(
                       child: BreadcrumbBar(
-                        breadcrumbs: favState.breadcrumbs,
+                        breadcrumbs: visibleBreadcrumbs,
                         onFolderTap: (folder) =>
                             viewNotifier.navigateToBreadcrumb(folder.id),
                       ),
@@ -291,6 +309,7 @@ class FavoritesPage extends ConsumerWidget {
                           isSelectionMode: viewState.isSelectionMode,
                           isSelected:
                               viewState.selectedFolderIds.contains(folder.id),
+                          showNsfwBadge: !sfwOnly && folder.isNsfw,
                           onTap: () {
                             if (viewState.isSelectionMode) {
                               viewNotifier.toggleFolderSelection(folder.id);
@@ -362,7 +381,7 @@ class FavoritesPage extends ConsumerWidget {
                         final completedTask =
                             completedDownloads[favItem.videoId];
                         final originFolder = isSearching &&
-                                favItem.folderId != favState.currentFolderId
+                                favItem.folderId != effectiveFolderId
                             ? folderMap[favItem.folderId]?.name
                             : null;
                         final meta = VideoMetadataResolver.resolveCardMetadata(

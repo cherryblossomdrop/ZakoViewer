@@ -213,14 +213,40 @@ Future<String> resolvePickedPlatformFile(
   );
 }
 
+/// Filters out SAF-restricted Android app-private paths (`Android/data`,
+/// `Android/obb`) before passing [rawDir] as `initialDirectory` to
+/// `FilePicker.pickDirectory`, preventing slow DocumentsUI lookup & fallback.
+String? sanitizeNativeDirectoryInitialPath(
+  String? rawDir, {
+  bool? isAndroid,
+  bool Function(String dirPath)? directoryExists,
+}) {
+  final trimmed = rawDir?.trim() ?? '';
+  if (trimmed.isEmpty) return null;
+  final android = isAndroid ?? Platform.isAndroid;
+  if (android) {
+    final normalized = trimmed.replaceAll('\\', '/').toLowerCase();
+    if (normalized.contains('/android/data') ||
+        normalized.contains('/android/obb')) {
+      return null;
+    }
+  }
+  final checkExists = directoryExists ?? _directoryExistsSync;
+  return checkExists(trimmed) ? trimmed : null;
+}
+
+bool _directoryExistsSync(String dirPath) {
+  try {
+    return Directory(dirPath).existsSync();
+  } catch (_) {
+    return false;
+  }
+}
+
 String? _existingInitialDirectory(String? rawDir) {
   final trimmed = rawDir?.trim() ?? '';
   if (trimmed.isEmpty) return null;
-  try {
-    return Directory(trimmed).existsSync() ? trimmed : null;
-  } catch (_) {
-    return null;
-  }
+  return _directoryExistsSync(trimmed) ? trimmed : null;
 }
 
 /// Opens the native OS directory picker via `file_picker`.
@@ -231,7 +257,7 @@ Future<String?> pickNativeDirectory({
 }) async {
   final uri = await FilePicker.pickDirectory(
     dialogTitle: dialogTitle,
-    initialDirectory: _existingInitialDirectory(initialDirectory),
+    initialDirectory: sanitizeNativeDirectoryInitialPath(initialDirectory),
   );
   if (uri == null) return null;
   final resolved = resolveAndroidSafDirectoryUri(

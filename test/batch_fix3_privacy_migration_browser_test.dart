@@ -881,9 +881,21 @@ void main() {
         expect(find.text('预检失败'), findsOneWidget);
         expect(find.text('broken.js'), findsOneWidget);
 
-        // Uncheck Gamma 源 so only Alpha, Beta upgrade, and fail_boot commit.
+        // Tapping plugin info expands details without unchecking; only checkbox unchecks.
         await tester.ensureVisible(find.text('Gamma 源'));
         await tester.tap(find.text('Gamma 源'));
+        await tester.pump();
+        expect(find.text('ID: gamma_src'), findsOneWidget);
+        final collapseBtn = tester.widget<ZakoButton>(
+          find.widgetWithText(ZakoButton, '收起详情'),
+        );
+        expect(collapseBtn.variant, ZakoButtonVariant.ghost);
+        await tester.ensureVisible(find.text('收起详情'));
+        await tester.tap(find.text('收起详情'));
+        await tester.pump();
+        expect(find.text('ID: gamma_src'), findsNothing);
+        await tester.ensureVisible(find.byType(ZakoCheckbox).at(2));
+        await tester.tap(find.byType(ZakoCheckbox).at(2));
         await tester.pump();
 
         await tester.tap(find.text('确认安装'));

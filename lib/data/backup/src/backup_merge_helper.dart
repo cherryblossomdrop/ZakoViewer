@@ -34,12 +34,18 @@ Future<Map<int, int>> _mergeBackupFolderTree(
           .where((f) => f.parentId == mappedParentId && f.name == folder.name)
           .firstOrNull;
       if (matched != null) {
+        if (folder.isNsfw && !matched.isNsfw) {
+          await db.favoriteDao.setFolderNsfw(matched.id, true);
+          final idx = existing.indexWhere((f) => f.id == matched.id);
+          if (idx >= 0) existing[idx] = matched.copyWith(isNsfw: true);
+        }
         oldToNew[folder.id] = matched.id;
       } else {
         final now = DateTime.now().millisecondsSinceEpoch;
         final newId = await db.favoriteDao.insertFolder(
           parentId: mappedParentId,
           name: folder.name,
+          isNsfw: folder.isNsfw,
           createdAt: folder.createdAt,
           updatedAt: now,
         );

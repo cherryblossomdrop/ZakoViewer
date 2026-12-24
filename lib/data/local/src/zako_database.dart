@@ -131,7 +131,7 @@ class ZakoDatabase extends GeneratedDatabase {
   late final SearchHistoryDao searchHistoryDao = SearchHistoryDao(this);
 
   @override
-  int get schemaVersion => 9;
+  int get schemaVersion => 10;
 
   @override
   Iterable<TableInfo<Table, dynamic>> get allTables => [
@@ -216,6 +216,11 @@ class ZakoDatabase extends GeneratedDatabase {
             "UPDATE downloads SET is_nsfw = 0 WHERE LOWER(TRIM(sourceId)) = 'msn_news'",
           );
         }
+        if (from < 10) {
+          await customStatement(
+            'ALTER TABLE favorite_folders ADD COLUMN is_nsfw INTEGER NOT NULL DEFAULT 0',
+          );
+        }
         _log(ZakoLogLevel.info, 'Schema migration v$from -> v$to completed');
       } catch (e, st) {
         _log(
@@ -252,6 +257,7 @@ class ZakoDatabase extends GeneratedDatabase {
       'id INTEGER PRIMARY KEY AUTOINCREMENT, '
       'parentId INTEGER, '
       'name TEXT NOT NULL, '
+      'is_nsfw INTEGER NOT NULL DEFAULT 0, '
       'createdAt INTEGER NOT NULL, '
       'updatedAt INTEGER NOT NULL)',
     );

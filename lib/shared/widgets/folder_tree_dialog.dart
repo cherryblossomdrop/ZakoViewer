@@ -1,7 +1,9 @@
 import 'dart:async';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'zako_adaptive_overlay.dart';
@@ -15,6 +17,7 @@ Future<String?> pickFavoriteFolderId({
   required List<FavoriteFolder> folders,
   String? initialSelectedFolderId,
   String title = '选择目标收藏夹',
+  bool? sfwOnly,
   FutureOr<String?> Function(String name, String? parentId)? onCreateFolder,
   void Function(String folderId)? onSelected,
   String? successToast,
@@ -24,6 +27,7 @@ Future<String?> pickFavoriteFolderId({
     folders: folders,
     initialSelectedFolderId: initialSelectedFolderId,
     title: title,
+    sfwOnly: sfwOnly,
     onCreateFolder: onCreateFolder == null
         ? null
         : (name, parentId) async => onCreateFolder(name, parentId),
@@ -42,16 +46,46 @@ Future<String?> showFolderTreeDialog({
   required List<FavoriteFolder> folders,
   String? initialSelectedFolderId,
   String title = '选择目标收藏夹',
+  bool? sfwOnly,
   Future<String?> Function(String name, String? parentId)? onCreateFolder,
 }) {
   final tokens = AppTokens.of(context);
+  final bool resolvedSfwOnly =
+      sfwOnly ??
+      (() {
+        try {
+          return ProviderScope.containerOf(
+            context,
+            listen: false,
+          ).read(sfwOnlyEnabledProvider);
+        } catch (_) {
+          return false;
+        }
+      })();
+  final effectiveFolders = resolvedSfwOnly
+      ? (() {
+          final hiddenIds = collectEffectiveNsfwFolderIds(folders);
+          return [
+            for (final f in folders)
+              if (!hiddenIds.contains(f.id)) f,
+          ];
+        })()
+      : folders;
+  final effectiveInitialId = initialSelectedFolderId == null
+      ? null
+      : resolveVisibleFavoriteFolderId(
+          currentFolderId: initialSelectedFolderId,
+          folders: folders,
+          sfwOnly: resolvedSfwOnly,
+        );
   return showDialog<String>(
     context: context,
     barrierColor: tokens.overlayScrimColor,
     builder: (dialogContext) => _FolderTreeDialog(
-      folders: folders,
-      initialSelectedFolderId: initialSelectedFolderId,
+      folders: effectiveFolders,
+      initialSelectedFolderId: effectiveInitialId,
       title: title,
+      sfwOnly: resolvedSfwOnly,
       onCreateFolder: onCreateFolder,
     ),
   );
@@ -62,12 +96,14 @@ class _FolderTreeDialog extends StatefulWidget {
     required this.folders,
     required this.initialSelectedFolderId,
     required this.title,
+    required this.sfwOnly,
     required this.onCreateFolder,
   });
 
   final List<FavoriteFolder> folders;
   final String? initialSelectedFolderId;
   final String title;
+  final bool sfwOnly;
   final Future<String?> Function(String name, String? parentId)? onCreateFolder;
 
   @override
@@ -233,6 +269,7 @@ class _FolderTreeDialogState extends State<_FolderTreeDialog> {
                           hasChildren: node.hasChildren,
                           isExpanded: node.isExpanded,
                           isSelected: _selectedId == folder.id,
+                          showNsfwBadge: !widget.sfwOnly && folder.isNsfw,
                           onToggleExpand: () {
                             setState(() {
                               if (node.isExpanded) {
@@ -290,6 +327,7 @@ class _FolderTreeRow extends StatelessWidget {
     required this.hasChildren,
     required this.isExpanded,
     required this.isSelected,
+    required this.showNsfwBadge,
     required this.onToggleExpand,
     required this.onSelect,
   });
@@ -299,6 +337,7 @@ class _FolderTreeRow extends StatelessWidget {
   final bool hasChildren;
   final bool isExpanded;
   final bool isSelected;
+  final bool showNsfwBadge;
   final VoidCallback onToggleExpand;
   final VoidCallback onSelect;
 
@@ -393,12 +432,38 @@ class _FolderTreeRow extends StatelessWidget {
                       ),
                     ),
                   ),
-                  if (!tokens.isFluent && isSelected)
+                  if (showNsfwBadge) ...[
+                    SizedBox(width: tokens.xs),
+                    Container(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: tokens.compact,
+                        vertical: tokens.xxs / 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: tokens.dangerColor.withValues(alpha: 0.10),
+                        borderRadius: BorderRadius.circular(tokens.pillRadius),
+                        border: Border.all(
+                          color: tokens.dangerColor.withValues(alpha: 0.45),
+                          width: tokens.borderWidth,
+                        ),
+                      ),
+                      child: Text(
+                        'NSFW',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: tokens.dangerColor,
+                          fontWeight: tokens.headingWeight,
+                        ),
+                      ),
+                    ),
+                  ],
+                  if (!tokens.isFluent && isSelected) ...[
+                    SizedBox(width: tokens.xs),
                     Icon(
                       icons.check,
                       size: tokens.iconIntermediate,
                       color: colorScheme.primary,
                     ),
+                  ],
                 ],
               ),
             ),

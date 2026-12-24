@@ -39,6 +39,35 @@ enum BaseVideoMenuAction {
   }
 }
 
+/// Locked Zygote base folder menu actions shared across folder long-press sheets
+/// and desktop context menus.
+enum BaseFolderMenuAction {
+  batchSelect('批量多选'),
+  rename('重命名项'),
+  move('移动目录'),
+  toggleNsfw('标记为NSFW');
+
+  const BaseFolderMenuAction(this.label);
+
+  final String label;
+
+  String labelFor({bool isNsfw = false}) {
+    if (this == BaseFolderMenuAction.toggleNsfw) {
+      return isNsfw ? '取消NSFW' : '标记为NSFW';
+    }
+    return label;
+  }
+
+  IconData iconFor(AppIconSet icons) {
+    return switch (this) {
+      BaseFolderMenuAction.batchSelect => icons.batchSelect,
+      BaseFolderMenuAction.rename => icons.edit,
+      BaseFolderMenuAction.move => icons.driveFileMove,
+      BaseFolderMenuAction.toggleNsfw => icons.visibilityOff,
+    };
+  }
+}
+
 /// Immutable menu entry rendered by the private Zygote menu list.
 @immutable
 class VideoMenuAction {
@@ -102,6 +131,89 @@ List<VideoMenuAction> _buildVideoMenuActions({
   return actions;
 }
 
+/// Three-stage Zygote folder action builder:
+/// 1. Locked base folder actions minus [excluded]
+/// 2. Page-specific [extraActions]
+/// 3. Bottom-pinned [destructiveAction]
+List<VideoMenuAction> _buildFolderMenuActions({
+  required AppIconSet icons,
+  required bool isNsfw,
+  required Set<BaseFolderMenuAction> excluded,
+  required ValueChanged<BaseFolderMenuAction> onBaseAction,
+  required List<VideoMenuAction> extraActions,
+  VideoMenuAction? destructiveAction,
+}) {
+  final actions = <VideoMenuAction>[
+    for (final base in BaseFolderMenuAction.values)
+      if (!excluded.contains(base))
+        VideoMenuAction(
+          id: base.name,
+          label: base.labelFor(isNsfw: isNsfw),
+          icon: base.iconFor(icons),
+          onSelected: () => onBaseAction(base),
+        ),
+    ...extraActions,
+  ];
+
+  if (destructiveAction != null) {
+    actions.add(
+      VideoMenuAction(
+        id: destructiveAction.id,
+        label: destructiveAction.label,
+        icon: destructiveAction.icon,
+        supportingText: destructiveAction.supportingText,
+        isDestructive: true,
+        enabled: destructiveAction.enabled,
+        onSelected: destructiveAction.onSelected,
+      ),
+    );
+  }
+
+  return actions;
+}
+
+/// Displays the unified Zygote folder action menu anchored near [globalPosition]
+/// when non-null (desktop right-click), or as a modal action sheet when null
+/// (mobile long-press).
+Future<void> showAdaptiveFolderActionMenu({
+  required BuildContext context,
+  Offset? globalPosition,
+  required String title,
+  String? subtitle,
+  bool isNsfw = false,
+  Set<BaseFolderMenuAction> excluded = const {},
+  required ValueChanged<BaseFolderMenuAction> onBaseAction,
+  List<VideoMenuAction> extraActions = const [],
+  VideoMenuAction? destructiveAction,
+}) {
+  final tokens = AppTokens.of(context);
+  final icons = AppIcons.of(context);
+  final actions = _buildFolderMenuActions(
+    icons: icons,
+    isNsfw: isNsfw,
+    excluded: excluded,
+    onBaseAction: onBaseAction,
+    extraActions: extraActions,
+    destructiveAction: destructiveAction,
+  );
+  if (globalPosition != null) {
+    return _showAnchoredVideoMenu(
+      context: context,
+      globalPosition: globalPosition,
+      title: title,
+      actions: actions,
+      alignRightToAnchor: false,
+      tokens: tokens,
+    );
+  }
+  return _showActionsModalSheet(
+    context: context,
+    title: title,
+    subtitle: subtitle,
+    actions: actions,
+  );
+}
+
 /// Displays the unified Zygote video action menu anchored near [globalPosition]
 /// when non-null (desktop right-click), or as a modal action sheet when null
 /// (mobile long-press).
@@ -147,9 +259,7 @@ Future<void> _showStandardVideoActionSheet({
   List<VideoMenuAction> extraActions = const [],
   VideoMenuAction? destructiveAction,
 }) {
-  final tokens = AppTokens.of(context);
   final icons = AppIcons.of(context);
-  final layout = AppLayoutSpec.fromSize(MediaQuery.sizeOf(context));
   final actions = _buildVideoMenuActions(
     icons: icons,
     excluded: excluded,
@@ -157,6 +267,22 @@ Future<void> _showStandardVideoActionSheet({
     extraActions: extraActions,
     destructiveAction: destructiveAction,
   );
+  return _showActionsModalSheet(
+    context: context,
+    title: title,
+    subtitle: subtitle,
+    actions: actions,
+  );
+}
+
+Future<void> _showActionsModalSheet({
+  required BuildContext context,
+  required String title,
+  String? subtitle,
+  required List<VideoMenuAction> actions,
+}) {
+  final tokens = AppTokens.of(context);
+  final layout = AppLayoutSpec.fromSize(MediaQuery.sizeOf(context));
 
   if (!layout.isCompact) {
     return showDialog<void>(

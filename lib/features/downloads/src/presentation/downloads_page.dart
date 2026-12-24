@@ -406,20 +406,11 @@ class _DownloadsPageState extends ConsumerState<DownloadsPage> {
                       VideoItem(
                         id: task.videoId,
                         title: task.title.isNotEmpty ? task.title : task.videoId,
-                        barcode: task.videoId,
-                        author: task.author,
-                        viewsCount: 0,
-                        viewsLabel: task.viewsLabel,
-                        publishDate: '',
-                        timestampDaysAgo: 0,
+                        subtitle: task.author,
+                        badges: task.viewsLabel.isNotEmpty
+                            ? [task.viewsLabel]
+                            : const [],
                         duration: task.duration,
-                        sizeLabel: task.sizeLabel,
-                        resolution: task.resolution,
-                        category: '离线缓存',
-                        tags: const [],
-                        company: '',
-                        series: '',
-                        isVip: false,
                         posterSeed: task.posterSeed,
                         coverUrl: task.coverUrl,
                         sourceId: task.sourceId.isNotEmpty

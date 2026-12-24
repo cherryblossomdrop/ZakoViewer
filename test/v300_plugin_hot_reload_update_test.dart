@@ -27,7 +27,7 @@ Uint8List _buildPluginBytes({
       final manifest = jsonEncode({
     'id': id, 'name': name, 'version': version, 'author': 'tester',
     'description': 'Hot reload test plugin v$version', 'contentType': contentType,
-    'apiVersion': 1, 'allowedDomains': allowedDomains, 'permissions': permissions,
+    'apiVersion': 2, 'allowedDomains': allowedDomains, 'permissions': permissions,
   });
   return Uint8List.fromList(utf8.encode('/* @zako-manifest $manifest */\n$body\n'));
 }
@@ -140,7 +140,7 @@ void main() {
         final executors = <_FakeExecutor>[];
         var nextId = 0;
         var faultOnV1Recommend = false;
-        var exportOverride = const ['getRecommend', 'getVideoLists', 'getVideoDetail', 'searchVideos', 'resolveStream'];
+        var exportOverride = const ['getFeed', 'getDetail', 'resolveStream'];
 
         final container = _createTestContainer(
           tempDir: tempDir,
@@ -150,28 +150,29 @@ void main() {
               onInvoke: (source, method, argsJson) async {
                 if (method == '__zakoInspectExports') return jsonEncode(exportOverride);
                 final isV2 = source.contains('PLUGIN_V2');
-                if (!isV2 && faultOnV1Recommend && method == 'getRecommend') {
+                if (!isV2 && faultOnV1Recommend && method == 'getFeed') {
                   throw const JsSandboxException(code: 'ISOLATE_CRASHED', message: 'simulated v1 isolate crash');
                 }
                 final ver = isV2 ? 'v2' : 'v1';
                 final label = isV2 ? 'V2' : 'V1';
-                if (method == 'getRecommend') {
-                  return jsonEncode([
-                    {
-                      'id': 'vid_$ver', 'title': 'Video $label',
-                      'namedLines': [{'name': '线路$label', 'url': 'https://api.example.com/$ver/play', 'isEmbed': true}],
-                    },
-                  ]);
-                }
-                if (method == 'getVideoLists') {
+                if (method == 'getFeed') {
                   return jsonEncode({
                     'items': [
                       {
-                        'id': 'list_$ver', 'title': 'List $label',
-                        'namedLines': [{'name': '线路$label', 'url': 'https://api.example.com/$ver/play', 'isEmbed': true}],
+                        'id': 'vid_$ver', 'title': 'Video $label',
+                        'lines': [{'name': '线路$label', 'url': 'https://api.example.com/$ver/play', 'isDirect': false}],
                       },
                     ],
                     'totalCount': 1, 'page': 1, 'pageSize': 20,
+                  });
+                }
+                if (method == 'getDetail') {
+                  return jsonEncode({
+                    'id': 'vid_$ver',
+                    'title': 'Video $label',
+                    'lines': [
+                      {'name': '线路$label', 'url': 'https://api.example.com/$ver/play', 'isDirect': false},
+                    ],
                   });
                 }
                 if (method == 'resolveStream') {
@@ -204,10 +205,10 @@ void main() {
         final filterStore = container.read(sourceFilterCatalogStoreProvider.notifier);
 
         final v1Source = container.read(activeDataSourceProvider)!;
-        expect((await v1Source.getRecommend()).single.title, 'Video V1');
+        expect((await v1Source.getFeed()).items.single.title, 'Video V1');
 
         final v1Resolved = await v1Source.streamResolver!.resolve(
-          const VideoStreamLine(name: '线路V1', url: 'https://api.example.com/v1/play', isEmbed: true),
+          const VideoStreamLine(name: '线路V1', url: 'https://api.example.com/v1/play', isDirect: false),
         );
         expect(v1Resolved?.url, 'https://api.example.com/v1/master.m3u8');
         expect(v1Source.streamResolver!.lookupCachedDurationSeconds('https://api.example.com/v1/play'), 111);
@@ -216,13 +217,13 @@ void main() {
         expect(container.read(sourceLineCacheProvider)[pluginId], ['线路V1']);
         expect(container.read(remoteVideosCacheProvider).containsKey('vid_v1'), isTrue);
         filterStore.registerPluginCatalog(const SourceFilterCatalog(
-          sourceId: pluginId, categories: [SourceCategoryOption(label: 'V1分类')], tags: [], supportsVipFilter: false,
+          sourceId: pluginId, categories: [SourceCategoryOption(label: 'V1分类')],
         ));
         expect(container.read(sourceFilterCatalogStoreProvider)[pluginId], isNotNull);
 
         faultOnV1Recommend = true;
         for (var i = 0; i < runtime.policy.circuitBreakerThreshold; i++) {
-          await expectLater(v1Source.getRecommend(), throwsA(isA<DataSourceException>()));
+          await expectLater(v1Source.getFeed(), throwsA(isA<DataSourceException>()));
         }
         expect(runtime.isCircuitOpen(pluginId), isTrue);
         expect(runtime.consecutiveFailures(pluginId), runtime.policy.circuitBreakerThreshold);
@@ -241,9 +242,9 @@ void main() {
         expect(container.read(sourceFilterCatalogStoreProvider)[pluginId], isNull);
         expect(v2Source.streamResolver!.lookupCachedDurationSeconds('https://api.example.com/v1/play'), isNull);
 
-        expect((await v2Source.getRecommend()).single.title, 'Video V2');
+        expect((await v2Source.getFeed()).items.single.title, 'Video V2');
         final v2Resolved = await v2Source.streamResolver!.resolve(
-          const VideoStreamLine(name: '线路V2', url: 'https://api.example.com/v2/play', isEmbed: true),
+          const VideoStreamLine(name: '线路V2', url: 'https://api.example.com/v2/play', isDirect: false),
         );
         expect(v2Resolved?.url, 'https://api.example.com/v2/master.m3u8');
 
@@ -280,9 +281,9 @@ void main() {
           executorFactory: () => _FakeExecutor(
             id: 1,
             onInvoke: (source, method, _) async {
-              if (method == '__zakoInspectExports') return jsonEncode(['getRecommend', 'getVideoLists', 'getVideoDetail', 'searchVideos']);
+              if (method == '__zakoInspectExports') return jsonEncode(['getFeed', 'getDetail']);
               if (source.contains('REMOTE_V1') && crashV1) throw const JsSandboxException(code: 'ISOLATE_CRASHED', message: 'boom');
-              return jsonEncode([{'id': source.contains('REMOTE_V2') ? 'rv2' : 'rv1', 'title': source.contains('REMOTE_V2') ? 'Remote V2' : 'Remote V1'}]);
+              return jsonEncode({'items': [{'id': source.contains('REMOTE_V2') ? 'rv2' : 'rv1', 'title': source.contains('REMOTE_V2') ? 'Remote V2' : 'Remote V1'}], 'totalCount': 1, 'page': 1});
             },
           ),
         );
@@ -304,7 +305,7 @@ void main() {
         final src1 = container.read(activeDataSourceProvider)!;
         crashV1 = true;
         for (var i = 0; i < runtime.policy.circuitBreakerThreshold; i++) {
-          await expectLater(src1.getRecommend(), throwsA(isA<DataSourceException>()));
+          await expectLater(src1.getFeed(), throwsA(isA<DataSourceException>()));
         }
         expect(runtime.isCircuitOpen('remote.hot'), isTrue);
 
@@ -312,7 +313,7 @@ void main() {
         expect(runtime.isCircuitOpen('remote.hot'), isFalse);
         expect(runtime.cookieHeaderForPluginHost('remote.hot', 'old-cdn.example.com'), isEmpty);
         expect(runtime.cookieHeaderForPluginHost('remote.hot', 'api.example.com'), contains('cf_clearance=abc'));
-        expect((await container.read(activeDataSourceProvider)!.getRecommend()).single.title, 'Remote V2');
+        expect((await container.read(activeDataSourceProvider)!.getFeed()).items.single.title, 'Remote V2');
       },
     );
   });
@@ -327,10 +328,8 @@ void main() {
         final executors = <_FakeExecutor>[];
         var seq = 0;
         var exportsToReturn = const [
-          'getRecommend',
-          'getVideoLists',
-          'getVideoDetail',
-          'searchVideos',
+          'getFeed',
+          'getDetail',
         ];
         var crashVideo = false;
         final bundledMsn = _buildPluginBytes(
@@ -397,10 +396,8 @@ void main() {
 
         // Video plugin rollback preserves quarantine.
         exportsToReturn = const [
-          'getRecommend',
-          'getVideoLists',
-          'getVideoDetail',
-          'searchVideos',
+          'getFeed',
+          'getDetail',
         ];
         final v1Bytes = _buildPluginBytes(
           id: 'rb.video',
@@ -413,12 +410,12 @@ void main() {
         crashVideo = true;
         final src = container.read(activeDataSourceProvider)!;
         for (var i = 0; i < runtime.policy.circuitBreakerThreshold; i++) {
-          await expectLater(src.getRecommend(), throwsA(isA<DataSourceException>()));
+          await expectLater(src.getFeed(), throwsA(isA<DataSourceException>()));
         }
         expect(runtime.isCircuitOpen('rb.video'), isTrue);
 
         // Broken v2 missing exports triggers rollback and preserves quarantine.
-        exportsToReturn = const ['getRecommend'];
+        exportsToReturn = const ['getFeed'];
         final badV2 = _buildPluginBytes(
           id: 'rb.video',
           version: '2.0.0',
@@ -448,13 +445,11 @@ void main() {
 
         crashVideo = false;
         exportsToReturn = const [
-          'getRecommend',
-          'getVideoLists',
-          'getVideoDetail',
-          'searchVideos',
+          'getFeed',
+          'getDetail',
         ];
         await manager.commitInstall(await manager.prepareInstall(v1Bytes));
-        final reinstalled = await container.read(activeDataSourceProvider)!.getRecommend();
+        final reinstalled = (await container.read(activeDataSourceProvider)!.getFeed()).items;
         expect(reinstalled.single.title, 'OK');
       },
     );
@@ -482,13 +477,11 @@ void main() {
           version: '1.0.0',
           body: '''
             globalThis.plugin = {
-              async getRecommend() {
+              async getFeed() {
                 function boom() { return boom(); }
                 return boom();
               },
-              async getVideoLists() { return { items: [], totalCount: 0, page: 1 }; },
-              async getVideoDetail() { return null; },
-              async searchVideos() { return { items: [], totalCount: 0, page: 1 }; },
+              async getDetail() { return null; },
               async resolveStream() { return { url: "https://api.example.com/v1.m3u8" }; }
             };
           ''',
@@ -498,12 +491,14 @@ void main() {
           version: '2.0.0',
           body: '''
             globalThis.plugin = {
-              async getRecommend() {
-                return [{ id: "qjs_v2", title: "Real QJS V2", namedLines: [{ name: "线路Q2", url: "https://api.example.com/v2", isEmbed: true }] }];
+              async getFeed() {
+                return {
+                  items: [{ id: "qjs_v2", title: "Real QJS V2", lines: [{ name: "线路Q2", url: "https://api.example.com/v2", isDirect: false }] }],
+                  totalCount: 1,
+                  page: 1
+                };
               },
-              async getVideoLists() { return { items: [], totalCount: 0, page: 1 }; },
-              async getVideoDetail() { return null; },
-              async searchVideos() { return { items: [], totalCount: 0, page: 1 }; },
+              async getDetail() { return null; },
               async resolveStream() { return { url: "https://api.example.com/v2.m3u8" }; }
             };
           ''',
@@ -515,7 +510,7 @@ void main() {
         final v1Source = container.read(activeDataSourceProvider)!;
         for (var i = 0; i < runtime.policy.circuitBreakerThreshold; i++) {
           await expectLater(
-            v1Source.getRecommend(),
+            v1Source.getFeed(),
             throwsA(anything),
           );
         }
@@ -526,13 +521,13 @@ void main() {
         expect(runtime.consecutiveFailures(pluginId), 0);
 
         final v2Source = container.read(activeDataSourceProvider)!;
-        final rec = await v2Source.getRecommend();
+        final rec = (await v2Source.getFeed()).items;
         expect(rec.single.title, 'Real QJS V2');
         final resolved = await v2Source.streamResolver!.resolve(
           const VideoStreamLine(
             name: '线路Q2',
             url: 'https://api.example.com/v2',
-            isEmbed: true,
+            isDirect: false,
           ),
         );
         expect(resolved?.url, 'https://api.example.com/v2.m3u8');
@@ -563,7 +558,7 @@ void main() {
         'author': 'tester',
         'description': 'Clipboard import test plugin',
         'contentType': 'video',
-        'apiVersion': 1,
+        'apiVersion': 2,
         'allowedDomains': ['api.example.com'],
         'permissions': ['network'],
         'minHostVersion': ?minHostVersion,
@@ -693,10 +688,8 @@ void main() {
           onInvoke: (_, method, _) async {
             if (method == '__zakoInspectExports') {
               return jsonEncode(const [
-                'getRecommend',
-                'getVideoLists',
-                'getVideoDetail',
-                'searchVideos',
+                'getFeed',
+                'getDetail',
               ]);
             }
             return '[]';

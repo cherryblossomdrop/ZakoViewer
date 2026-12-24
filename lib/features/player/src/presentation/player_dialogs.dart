@@ -301,6 +301,7 @@ Future<void> promptAndEnqueueVideoDownload({
               id: q.id,
               label: q.label,
               url: q.url,
+              headers: q.headers,
               estimatedBytes: q.estimatedBytes,
               isAuto: q.isAuto,
             ),

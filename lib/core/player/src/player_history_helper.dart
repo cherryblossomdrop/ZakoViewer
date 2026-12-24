@@ -142,9 +142,9 @@ void persistWatchHistoryProgress({
     watchedAt: '刚刚',
     posterSeed: video.posterSeed,
     coverUrl: video.coverUrl,
-    author: video.author,
-    viewsLabel: video.viewsLabel,
-    isVip: video.isVip,
+    author: video.subtitle,
+    viewsLabel: video.badges.isNotEmpty ? video.badges.first : '',
+    isVip: video.isAccessLocked,
     playbackPositionMs: effectivePosMs,
     totalDurationMs: totalMs,
   );

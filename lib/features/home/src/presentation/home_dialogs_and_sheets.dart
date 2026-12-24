@@ -80,10 +80,10 @@ class _HomeSortDialogState extends State<_HomeSortDialog> {
     if (options.isEmpty) return '';
     final initial = widget.initialRemoteOrder?.trim() ?? '';
     if (initial.isNotEmpty &&
-        options.any((opt) => opt.orderValue.trim() == initial)) {
+        options.any((opt) => opt.value.trim() == initial)) {
       return initial;
     }
-    return options.first.orderValue.trim();
+    return options.first.value.trim();
   }
 
   @override
@@ -115,10 +115,10 @@ class _HomeSortDialogState extends State<_HomeSortDialog> {
                         ZakoChip(
                           label: option.label,
                           selected:
-                              _selectedRemoteOrder == option.orderValue.trim(),
+                              _selectedRemoteOrder == option.value.trim(),
                           onTap: () => setState(
                             () => _selectedRemoteOrder =
-                                option.orderValue.trim(),
+                                option.value.trim(),
                           ),
                         ),
                     ],

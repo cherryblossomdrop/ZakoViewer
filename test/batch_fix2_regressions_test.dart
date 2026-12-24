@@ -27,16 +27,26 @@ const _kStoragePaths = AppStoragePaths(
 );
 
 VideoItem _makeVideo(String id, String title, String barcode, {int seed = 1}) => VideoItem(
-  id: id, title: title, author: '作者', company: 'Demo Studio', series: '系列一',
-  category: '推荐', duration: '10:00', viewsLabel: '1.2万', viewsCount: 12000,
-  publishDate: '2026-12-01', timestampDaysAgo: seed, barcode: barcode,
-  resolution: '1080P', sizeLabel: '120 MB', isVip: false, posterSeed: seed,
-  tags: const ['标签一', '标签二', '标签三'],
-  videoLines: ['https://cdn.example.com/$id.mp4'],
-);
+  id: id, title: title, subtitle: '作者', duration: '10:00',
+  publishDate: '2026-12-01', posterSeed: seed,
+  lines: [VideoStreamLine(name: '线路 1', url: 'https://cdn.example.com/$id.mp4')],);
 
 final _kVideos = [
-  _makeVideo('vid_1', '测试视频一：第一集', 'ZAKO-001', seed: 1),
+  _makeVideo('vid_1', '测试视频一：第一集', 'ZAKO-001', seed: 1).copyWith(
+    sections: [
+      const DetailTextSection(
+        title: '简介',
+        content: '用于确保详情页内容高度充足，支持向下滚动并测试内嵌播放器取消吸顶效果的占位说明文本。',
+      ),
+      DetailMediaGridSection(
+        title: '相关推荐',
+        items: [
+          for (var i = 2; i <= 6; i++)
+            _makeVideo('vid_$i', '测试视频$i', 'ZAKO-00$i', seed: i),
+        ],
+      ),
+    ],
+  ),
   _makeVideo('vid_2', '测试视频二：第二集', 'ZAKO-002', seed: 2),
   _makeVideo('vid_3', '测试视频三：第三集', 'ZAKO-003', seed: 3),
   _makeVideo('vid_4', '测试视频四：第四集', 'ZAKO-004', seed: 4),

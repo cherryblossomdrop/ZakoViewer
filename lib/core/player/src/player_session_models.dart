@@ -47,12 +47,9 @@ class PlayerVideoSize {
   int get hashCode => Object.hash(width, height);
 }
 
-/// Returns whether [video] has at least one direct or named stream line.
+/// Returns whether [video] has at least one stream line.
 bool hasPlayablePlayerStreams(VideoItem? video) =>
-    video != null &&
-    (video.videoLines.isNotEmpty ||
-        video.mp4Lines.isNotEmpty ||
-        video.namedLines.isNotEmpty);
+    video != null && video.lines.isNotEmpty;
 
 /// Tracks failed startup lines and picks the next fallback line or terminal error.
 class StartupFailoverTracker {
@@ -355,7 +352,7 @@ class PlayerSessionState {
     this.selectedCdnNode,
     this.activeNodeLabel,
     this.softwareBrightnessVeil = false,
-    this.isVipLocked = false,
+    this.accessLock,
     this.playbackError,
     this.availableQualities = const [],
     this.selectedQualityId,
@@ -375,7 +372,7 @@ class PlayerSessionState {
   final bool isPrepared;
   final bool isHorizontalSeeking;
   final bool softwareBrightnessVeil;
-  final bool isVipLocked;
+  final MediaAccessLock? accessLock;
   final int aspectIndex;
   final double playbackSpeed;
   final double brightness;
@@ -407,6 +404,7 @@ class PlayerSessionState {
     return availableQualities.first;
   }
 
+  bool get isAccessLocked => accessLock != null;
   String? get activeQualityLabel => activeQuality?.label;
   double get videoAspectRatio =>
       (videoSize != null && videoSize!.isValid) ? videoSize!.aspectRatio : (16.0 / 9.0);
@@ -454,7 +452,8 @@ class PlayerSessionState {
     String? activeNodeLabel,
     bool clearActiveNodeLabel = false,
     bool? softwareBrightnessVeil,
-    bool? isVipLocked,
+    MediaAccessLock? accessLock,
+    bool clearAccessLock = false,
     String? playbackError,
     bool clearPlaybackError = false,
     List<StreamQualityOption>? availableQualities,
@@ -495,7 +494,7 @@ class PlayerSessionState {
           : (activeNodeLabel ?? this.activeNodeLabel),
       softwareBrightnessVeil:
           softwareBrightnessVeil ?? this.softwareBrightnessVeil,
-      isVipLocked: isVipLocked ?? this.isVipLocked,
+      accessLock: clearAccessLock ? null : (accessLock ?? this.accessLock),
       playbackError: clearPlaybackError
           ? null
           : (playbackError ?? this.playbackError),

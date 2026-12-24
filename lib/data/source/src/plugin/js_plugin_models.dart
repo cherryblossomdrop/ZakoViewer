@@ -17,6 +17,7 @@ class JsPluginRecord {
     required this.updatedAtMs,
     this.lastError,
     this.quarantined = false,
+    this.supportsHomeSections = false,
     this.supportsPaginatedComments = false,
   });
 
@@ -29,6 +30,7 @@ class JsPluginRecord {
   final int updatedAtMs;
   final String? lastError;
   final bool quarantined;
+  final bool supportsHomeSections;
   final bool supportsPaginatedComments;
 
   String get id => manifest.id;
@@ -46,6 +48,7 @@ class JsPluginRecord {
     String? lastError,
     bool clearLastError = false,
     bool? quarantined,
+    bool? supportsHomeSections,
     bool? supportsPaginatedComments,
   }) {
     return JsPluginRecord(
@@ -58,6 +61,8 @@ class JsPluginRecord {
       updatedAtMs: updatedAtMs ?? this.updatedAtMs,
       lastError: clearLastError ? null : (lastError ?? this.lastError),
       quarantined: quarantined ?? this.quarantined,
+      supportsHomeSections:
+          supportsHomeSections ?? this.supportsHomeSections,
       supportsPaginatedComments:
           supportsPaginatedComments ?? this.supportsPaginatedComments,
     );
@@ -90,6 +95,7 @@ class JsPluginRecord {
     'updatedAtMs': updatedAtMs,
     if (lastError != null) 'lastError': lastError,
     'quarantined': quarantined,
+    if (supportsHomeSections) 'supportsHomeSections': true,
     if (supportsPaginatedComments) 'supportsPaginatedComments': true,
   };
 
@@ -175,6 +181,7 @@ class JsPluginRecord {
       updatedAtMs: (json['updatedAtMs'] as num?)?.toInt() ?? 0,
       lastError: json['lastError']?.toString(),
       quarantined: json['quarantined'] == true,
+      supportsHomeSections: json['supportsHomeSections'] == true,
       supportsPaginatedComments: json['supportsPaginatedComments'] == true,
     );
   }

@@ -16,7 +16,8 @@ import 'plugin/js_video_data_source.dart';
 import 'source_filter_catalog.dart';
 import 'stream_quality_models.dart';
 
-/// Contract for resolving indirect/embed stream URLs into playable media URLs.
+/// Unified contract for resolving any [VideoStreamLine] into playable media URLs
+/// and authoritative quality options.
 abstract interface class StreamLineResolver {
   Future<ResolvedStreamResult?> resolve(
     VideoStreamLine line, {
@@ -43,7 +44,7 @@ class DataSourceException implements IOException {
   String toString() => '[$code] $message';
 }
 
-/// Paginated domain video list returned by a [VideoDataSource].
+/// Paginated domain video list returned by `VideoDataSource.getFeed`.
 @immutable
 class VideoPageResult {
   const VideoPageResult({
@@ -51,12 +52,14 @@ class VideoPageResult {
     required this.totalCount,
     required this.page,
     this.pageSize = 20,
+    this.hasMore,
   });
 
   final List<VideoItem> items;
   final int totalCount;
   final int page;
   final int pageSize;
+  final bool? hasMore;
 }
 
 /// Declarative source-level capabilities returned by optional `getCapabilities()`.
@@ -69,7 +72,7 @@ class VideoSourceCapabilities {
   final Map<String, String> defaultCoverHeaders;
 }
 
-/// Abstract plugin interface for remote video catalog & detail sources.
+/// Abstract plugin interface for remote video catalog & detail sources (`apiVersion: 2`).
 abstract class VideoDataSource {
   String get id;
 
@@ -82,10 +85,10 @@ abstract class VideoDataSource {
   SourceFilterCatalog get defaultFilterCatalog =>
       defaultFilterCatalogForSource(id);
 
-  /// Default HTTP headers (e.g. Referer) required when streaming/downloading from this source.
+  /// Default HTTP headers (e.g. Referer) required when streaming/downloading.
   Map<String, String> get defaultStreamHeaders => const {};
 
-  /// Declarative safe HTTP headers applied when fetching covers/galleries from this source.
+  /// Declarative safe HTTP headers applied when fetching covers/galleries.
   Map<String, String> get defaultCoverHeaders => const {};
 
   /// Web entry URL used for manual human verification, or `null` if not needed.
@@ -94,13 +97,16 @@ abstract class VideoDataSource {
   /// Optional allowed domains enforced by WebView navigation & cookie guards.
   List<String> get webChallengeAllowedDomains => const [];
 
-  /// Optional lazy embed/redirect stream resolver owned by this source.
+  /// Unified stream resolver owned by this source.
   StreamLineResolver? get streamResolver => null;
 
-  /// Whether this data source can expose multi-quality variants on supported lines.
+  /// Whether this data source exports `getHomeSections`.
+  bool get supportsHomeSections => false;
+
+  /// Whether this data source can expose multi-quality variants.
   bool get supportsQualitySelection => false;
 
-  /// Whether this data source exports on-demand paginated `getVideoComments`.
+  /// Whether this data source exports on-demand paginated `getComments`.
   bool get supportsPaginatedComments => false;
 
   /// Optional shared [Dio] client used for lightweight stream byte estimation.
@@ -127,74 +133,44 @@ abstract class VideoDataSource {
   /// Returns whether [videoId] belongs specifically to this source.
   bool ownsVideoId(String videoId) => false;
 
-  /// Fetches optional remote category entries for runtime catalog enrichment.
-  Future<List<({String chid, String name})>> fetchRemoteCategories({
-    CancelToken? cancelToken,
-  }) async =>
-      const [];
-
   /// Fetches the full dynamic filter catalog when supported by this source.
   Future<SourceFilterCatalog?> fetchFilterCatalog({
     CancelToken? cancelToken,
-  }) async =>
-      null;
+  }) async => null;
 
   /// Fetches declarative source capabilities such as `defaultCoverHeaders`.
   Future<VideoSourceCapabilities> fetchCapabilities({
     CancelToken? cancelToken,
-  }) async =>
-      VideoSourceCapabilities(defaultCoverHeaders: defaultCoverHeaders);
+  }) async => VideoSourceCapabilities(defaultCoverHeaders: defaultCoverHeaders);
 
-  Future<List<VideoItem>> getRecommend({CancelToken? cancelToken});
+  /// Fetches controlled Home page sections (`getHomeSections`).
+  /// Returning empty falls back cleanly to `getFeed(page: 1)`.
+  Future<List<HomeSection>> getHomeSections({
+    CancelToken? cancelToken,
+  }) async => const [];
 
-  Future<VideoPageResult> getVideoLists({
+  /// Unified paginated feed & search query (`getFeed`).
+  Future<VideoPageResult> getFeed({
     int page = 1,
-    String order = '',
+    String category = '',
+    String sort = '',
     String keyword = '',
-    String channel = '',
-    String tags = '',
+    Map<String, Object?> filters = const {},
+    VideoEntityFilter? entityFilter,
     int limit = 20,
     CancelToken? cancelToken,
   });
 
-  /// Backward-compatible wrapper passing optional orthogonal `filters` and `entityFilter`.
-  Future<VideoPageResult> queryVideoLists({
-    int page = 1,
-    String order = '',
-    String keyword = '',
-    String channel = '',
-    String tags = '',
-    int limit = 20,
-    Map<String, Object?> filters = const {},
-    VideoEntityFilter? entityFilter,
-    CancelToken? cancelToken,
-  }) {
-    return getVideoLists(
-      page: page,
-      order: order,
-      keyword: keyword,
-      channel: channel,
-      tags: tags,
-      limit: limit,
-      cancelToken: cancelToken,
-    );
-  }
+  /// Fetches detail metadata, unified `lines`, and controlled `sections` (`getDetail`).
+  Future<VideoItem?> getDetail(String id, {CancelToken? cancelToken});
 
-  Future<VideoItem?> getVideoDetail(String id, {CancelToken? cancelToken});
-
-  /// Fetches on-demand paginated rich comments for [videoId].
-  Future<VideoCommentsPage> getVideoComments(
-    String videoId, {
+  /// Fetches on-demand paginated rich comments for [id] (`getComments`).
+  Future<VideoCommentsPage> getComments(
+    String id, {
     int page = 1,
     String? cursor,
     CancelToken? cancelToken,
   }) async => const VideoCommentsPage();
-
-  Future<VideoPageResult> searchVideos(
-    String keyword, {
-    int page = 1,
-    CancelToken? cancelToken,
-  });
 }
 
 /// Registry managing available [VideoDataSource] plugins.
@@ -217,9 +193,9 @@ class DataSourceRegistry {
 
   /// Sources that expose a manual web human-verification entry URL.
   List<VideoDataSource> get webChallengeSources => List.unmodifiable([
-        for (final source in _sources.values)
-          if (source.webChallengeEntryUrl != null) source,
-      ]);
+    for (final source in _sources.values)
+      if (source.webChallengeEntryUrl != null) source,
+  ]);
 
   /// Resolves the owning [VideoDataSource] for [videoId], or [fallback].
   VideoDataSource? resolveForVideoId(
@@ -236,8 +212,7 @@ class DataSourceRegistry {
   VideoDataSource? resolveSourceForVideoId(
     String videoId, {
     VideoDataSource? fallback,
-  }) =>
-      resolveForVideoId(videoId, fallback: fallback);
+  }) => resolveForVideoId(videoId, fallback: fallback);
 }
 
 /// Creates a log forwarder callback bound to [logsProvider].
@@ -253,6 +228,7 @@ createSourceLogForwarder(Ref ref) {
       case ZakoLogLevel.warn:
         logs.warn(tag, message);
       case ZakoLogLevel.error:
+        logs.error(tag, message);
       case ZakoLogLevel.fatal:
         logs.error(tag, message);
     }
@@ -276,19 +252,20 @@ final dataSourceRegistryProvider = Provider<DataSourceRegistry>((ref) {
     for (final record in pluginState.records)
       if (!sfwOnly || !record.isNsfw)
         JsVideoDataSource(
-        manifest: record.manifest,
-        runtime: runtime,
-        ensureLoaded: () => manager.ensurePluginLoaded(record.id),
-        probeDio: probeDio,
-        onLog: onLog,
-        supportsQualitySelection: true,
-        supportsPaginatedComments: record.supportsPaginatedComments,
-        onCoverHeadersUpdated: (sourceId, headers) {
-          ref
-              .read(sourceCoverHeadersProvider.notifier)
-              .setSourceHeaders(sourceId, headers);
-        },
-      ),
+          manifest: record.manifest,
+          runtime: runtime,
+          ensureLoaded: () => manager.ensurePluginLoaded(record.id),
+          probeDio: probeDio,
+          onLog: onLog,
+          supportsHomeSections: record.supportsHomeSections,
+          supportsQualitySelection: true,
+          supportsPaginatedComments: record.supportsPaginatedComments,
+          onCoverHeadersUpdated: (sourceId, headers) {
+            ref
+                .read(sourceCoverHeadersProvider.notifier)
+                .setSourceHeaders(sourceId, headers);
+          },
+        ),
   ]);
 });
 

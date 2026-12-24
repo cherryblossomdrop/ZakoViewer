@@ -106,7 +106,7 @@
 
 - **应用标识与版本基线**：
   - Android `applicationId` 固定为 `moe.zako.viewer`，应用显示名固定为 `ZakoViewer`（严禁使用 `com.example`）。
-  - 跨平台插件化架构已推进至 **`3.1.2+103`**（契约 `v3.1.0-sdk.2`，`apiVersion: 1`）纯插件宿主基线（彻底物理剥离全部历史内置视频源，仅保留通用空壳播放器 + 零信任 QuickJS-NG 插件生态）。
+  - 跨平台插件化架构已推进至 **`4.0.0+200`**（契约 `v4.0.0-sdk.1`，硬切 `apiVersion: 2`，彻底废除 v1 兼容）纯插件宿主基线（推荐页/详情页受控板块引擎 + 统一流/画质模型 + 通用 `accessLock` 与空页穿透 + `playlist` 合集多选批量下载 + 零信任 QuickJS-NG 插件生态）。
 - **索引增量实测同步（严禁全量读码）**：每次增删改源码文件后，先运行 `scripts/index_delta.ps1 -SyncLoc` 获取自 `LAST_INDEXED_COMMIT` 起的增量变更清单（`A`/`M`/`D`/`R`）、全盘对账、实测行数同步与 5 分区统计，仅读取变更文件局部更新 `CODEBASE_INDEX.md` 并刷新顶部统计与 `LAST_INDEXED_COMMIT`（严禁读取未变更源码文件）；更新索引后必须通过 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/index_delta.ps1 -Verify` 返回 `0`。
 - **单架构精准裁剪与包体控制**：拒绝塞入多套 CPU 架构库的肥胖通用包；除非后续用户明确指令针对特定架构独立分包，默认严格按目标平台单架构最小化打包，且**双端最终交付产物统一收口输出至项目根目录 `dist/` 下**（严禁将产物保留在 `build/app/outputs/flutter-apk/` 等中间编译目录）：
   - **Android 构建产物**：严格锁定 `arm64-v8a` 单一 ABI（通过 `--target-platform android-arm64` 与 Gradle `jniLibs.excludes` 双重剔除 `armeabi-v7a`、`armeabi`、`x86`、`x86_64`、`riscv64`），统一移动输出至 `dist/ZakoViewer-<versionName>-arm64-v8a-<buildType>.apk`，并清空 `build/app/outputs/flutter-apk/` 与 `build/app/outputs/apk/` 下的中间 `.apk` / `.sha1` 文件；本地 Gradle 子构建严禁附加 `--no-daemon`。
@@ -128,7 +128,7 @@
 1. `docs/PLUGIN_SDK.md` 是 ZakoViewer JS 插件契约的唯一权威文档（SSOT）。
 2. 每次修改 `lib/core/js_engine/`、`lib/data/source/src/plugin/`、`home_feed_filter_helper.dart`（筛选参数映射）、人机验证透传或下游出口守卫时，必须主动判断是否影响插件契约（Manifest 字段、权限、`host.*` API 签名与配额、出口阀门上限、熔断边界、导出函数或回传/查询参数）。
 3. 只要任一变更影响插件契约，必须在同一次提交中同步更新 `docs/PLUGIN_SDK.md` 并递增顶部 `契约版本` 与 `最后更新日期`，严禁代码改完而文档滞后。
-4. **原生原语下沉与版本门禁（`v3.1.0-sdk.1`）**：保持 `apiVersion: 1` 向后兼容，通用高频能力下沉至宿主受控原语（`host.codec` / `host.hls` / 扩展 `host.crypto`）与宿主侧 Master M3U8 自动解析/体积估算接管，通过可选 `minHostVersion`（`HOST_VERSION_TOO_LOW`）在安装/更新期拦截不兼容插件。
+4. **v4.0.0 跨代契约硬切（`v4.0.0-sdk.1` / `apiVersion: 2`）**：彻底废除 `apiVersion: 1` 兼容与降级分支（静态审计与冷启加载期以 `UNSUPPORTED_API_VERSION` 拒绝旧版插件）；保留宿主受控原语（`host.codec` / `host.hls` / `host.crypto`）与 `minHostVersion`（`HOST_VERSION_TOO_LOW`），升级为推荐页/详情页受控板块引擎（`getHomeSections` / `DetailSection`）、干净 `getFeed`、统一流与画质模型（`resolveStream` + 宿主 Master M3U8 自动展开与 HEAD/Range-0 体积探测）、通用 `accessLock` 与 `playlist` 合集多选批量下载。
 
 ---
 

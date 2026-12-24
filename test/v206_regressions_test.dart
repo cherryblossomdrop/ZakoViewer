@@ -23,17 +23,13 @@ class _ChallengeMockSource extends VideoDataSource {
   @override
   String? get webChallengeEntryUrl => 'https://video.example.com/';
   @override
-  Future<List<VideoItem>> getRecommend({CancelToken? cancelToken}) async => const [];
-  @override
-  Future<VideoPageResult> getVideoLists({
-    int page = 1, String order = '', String keyword = '',
-    String channel = '', String tags = '', int limit = 20, CancelToken? cancelToken,
+  Future<VideoPageResult> getFeed({
+    int page = 1, int limit = 20, String category = '', String sort = '',
+    Map<String, Object?> filters = const {}, VideoEntityFilter? entityFilter,
+    String keyword = '', CancelToken? cancelToken,
   }) async => const VideoPageResult(items: [], totalCount: 0, page: 1);
   @override
-  Future<VideoItem?> getVideoDetail(String id, {CancelToken? cancelToken}) async => null;
-  @override
-  Future<VideoPageResult> searchVideos(String keyword, {int page = 1, CancelToken? cancelToken}) async =>
-      const VideoPageResult(items: [], totalCount: 0, page: 1);
+  Future<VideoItem?> getDetail(String id, {CancelToken? cancelToken}) async => null;
 }
 
 const _kTestPaths = AppStoragePaths(
@@ -47,23 +43,11 @@ const _kTestPaths = AppStoragePaths(
 const _kTestVideo = VideoItem(
   id: 'v01',
   title: 'WinUI 3 原生 Mica 与亚克力合成体验演示',
-  author: 'ZakoLab',
-  company: 'NeoStudio',
-  series: 'Fluent 系列',
-  category: '推荐',
+  subtitle: 'ZakoLab',
   duration: '12:34',
-  viewsLabel: '1.2万',
-  viewsCount: 12000,
   publishDate: '2026-11-28',
-  timestampDaysAgo: 1,
-  barcode: 'ZAKO-206',
-  resolution: '1080P',
-  sizeLabel: '256 MB',
-  isVip: false,
   posterSeed: 1,
-  tags: ['WinUI 3', 'Fluent'],
-  videoLines: ['https://example.com/1.mp4', 'https://example.com/2.mp4'],
-);
+  lines: [VideoStreamLine(name: '线路 1', url: 'https://example.com/1.mp4'), VideoStreamLine(name: '线路 2', url: 'https://example.com/2.mp4')],);
 
 void _expectNeutralGrayscale(Color color) {
   final argb = color.toARGB32();

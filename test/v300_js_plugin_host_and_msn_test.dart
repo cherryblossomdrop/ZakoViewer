@@ -31,7 +31,7 @@ Uint8List _buildPluginBytes({
     'author': 'ZakoTest',
     'description': 'Test plugin $id v$version',
     'contentType': contentType,
-    'apiVersion': 1,
+    'apiVersion': 2,
     'videoIdPattern': ?videoIdPattern,
     'allowedDomains': allowedDomains,
     'permissions': permissions,
@@ -244,10 +244,8 @@ void main() {
 
       var spawnCount = 0;
       List<String> nextExports = const [
-        'getRecommend',
-        'getVideoLists',
-        'getVideoDetail',
-        'searchVideos',
+        'getFeed',
+        'getDetail',
       ];
 
       final container = ProviderContainer(
@@ -609,7 +607,7 @@ void main() {
       expect(detail, isNotNull);
       expect(detail!.paragraphs, ['第一段真机解析正文。', '第二段正文']);
       expect(detail.imageUrls, ['https://img-s-msn-com.akamaized.net/body.jpg']);
-      expect(audit.manifest!.version, '1.0.1');
+      expect(audit.manifest!.version, '2.0.0');
       expect(audit.manifest!.contentRating, JsPluginContentRating.sfw);
     });
 
@@ -671,7 +669,7 @@ void main() {
       await container1.read(jsPluginManagerProvider.notifier).ensureInitialized();
       final upgraded = container1.read(jsPluginManagerProvider).findById(kBundledMsnPluginId);
       expect(upgraded, isNotNull);
-      expect(upgraded!.manifest.version, '1.0.1');
+      expect(upgraded!.manifest.version, '2.0.0');
       expect(upgraded.manifest.contentRating, JsPluginContentRating.sfw);
       expect(upgraded.isNsfw, isFalse);
       expect(upgraded.enabled, isFalse);

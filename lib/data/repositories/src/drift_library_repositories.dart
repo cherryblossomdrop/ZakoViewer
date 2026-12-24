@@ -647,9 +647,11 @@ class DriftHistoryRepository implements HistoryRepository {
             title: v.title.isNotEmpty ? v.title : (prev?.title ?? v.id),
             coverUrl: v.coverUrl.isNotEmpty ? v.coverUrl : (prev?.coverUrl ?? ''),
             duration: v.duration.isNotEmpty ? v.duration : (prev?.duration ?? ''),
-            author: v.author.isNotEmpty ? v.author : (prev?.author ?? ''),
-            viewsLabel: v.viewsLabel.isNotEmpty ? v.viewsLabel : (prev?.viewsLabel ?? ''),
-            isVip: v.isVip || (prev?.isVip ?? false),
+            author: v.subtitle.isNotEmpty ? v.subtitle : (prev?.author ?? ''),
+            viewsLabel: v.badges.isNotEmpty
+                ? v.badges.join(' · ')
+                : (prev?.viewsLabel ?? ''),
+            isVip: v.isAccessLocked || (prev?.isVip ?? false),
             isNsfw: v.isNsfw || (prev?.isNsfw ?? false),
             addedAt: prev?.addedAt ?? (baseTime - i * 1000),
           ),

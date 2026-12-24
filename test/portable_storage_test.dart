@@ -126,9 +126,9 @@ void main() {
   test(
     'AppPreferencesSnapshot.fromJson gracefully ignores deprecated legacy keys and exposes version metadata',
     () {
-      expect(kAppVersionName, '3.2.0');
-      expect(kAppBuildNumber, 104);
-      expect(kAppDisplayVersion, '版本 3.2.0 (104)');
+      expect(kAppVersionName, '4.0.0');
+      expect(kAppBuildNumber, 200);
+      expect(kAppDisplayVersion, '版本 4.0.0 (200)');
 
       final legacy = AppPreferencesSnapshot.fromJson({
         'visualStyle': 'fluentMica',
@@ -220,7 +220,6 @@ void main() {
       const queryA = HomeFeedQuery(
         searchQuery: '',
         selectedCategory: '推荐',
-        includeVip: true,
         timeRange: HomeTimeRange.all,
         sortDimension: HomeSortDimension.views,
         sortDirection: HomeSortDirection.desc,
@@ -228,7 +227,6 @@ void main() {
       const queryB = HomeFeedQuery(
         searchQuery: '',
         selectedCategory: '推荐',
-        includeVip: true,
         timeRange: HomeTimeRange.all,
         sortDimension: HomeSortDimension.views,
         sortDirection: HomeSortDirection.desc,
@@ -246,13 +244,6 @@ void main() {
       final related = container.read(relatedVideosProvider('v01'));
       expect(related.length, 6);
       expect(related.any((v) => v.id == 'v01'), isFalse);
-      final firstNonMatching =
-          related.indexWhere((v) => v.category != target!.category);
-      if (firstNonMatching != -1) {
-        for (var i = firstNonMatching; i < related.length; i++) {
-          expect(related[i].category, isNot(target!.category));
-        }
-      }
     },
   );
 }

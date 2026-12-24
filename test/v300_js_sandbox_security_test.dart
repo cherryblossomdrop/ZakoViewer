@@ -23,7 +23,7 @@ Uint8List _pluginBytes(
     'author': 'Zako',
     'description': 'Zero-trust test plugin',
     'contentType': 'video',
-    'apiVersion': 1,
+    'apiVersion': 2,
     'videoIdPattern': ?videoIdPattern,
     'allowedDomains': allowedDomains,
     'permissions': permissions,
@@ -94,7 +94,7 @@ void main() {
         'author': 'Zako',
         'description': 'Article feed',
         'contentType': 'article',
-        'apiVersion': 1,
+        'apiVersion': 2,
         'allowedDomains': ['news.example.com.'],
         'permissions': <String>[],
       });

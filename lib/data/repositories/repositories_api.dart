@@ -6,7 +6,6 @@ export 'src/catalog_repository.dart'
         catalogVideosProvider,
         relatedVideosProvider,
         remoteVideosCacheProvider,
-        trendingVideosProvider,
         videosByIdProvider;
 export 'src/download_keep_alive_coordinator.dart'
     show

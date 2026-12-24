@@ -37,46 +37,14 @@ class _MockHttpVideoSource extends VideoDataSource {
   String get displayName => 'Mock Video';
 
   @override
-  Future<List<VideoItem>> getRecommend({CancelToken? cancelToken}) async {
-    final resp = await dio.get<String>(
-      '$baseUrl/video/recommend',
-      cancelToken: cancelToken,
-    );
-    final decoded = jsonDecode(resp.data!) as List<dynamic>;
-    return [
-      for (final raw in decoded.whereType<Map<String, dynamic>>())
-        VideoItem(
-          id: raw['id'] as String,
-          title: raw['title'] as String,
-          barcode: raw['id'] as String,
-          author: 'Author',
-          viewsCount: int.tryParse('${raw['viewnumber'] ?? 0}') ?? 0,
-          viewsLabel: '${raw['viewnumber'] ?? 0}',
-          publishDate: '${raw['adddate'] ?? ''}',
-          timestampDaysAgo: 1,
-          duration: '03:05',
-          sizeLabel: '',
-          resolution: '1080P',
-          category: '推荐',
-          tags: const ['Test'],
-          company: '',
-          series: '',
-          isVip: false,
-          posterSeed: 1,
-          coverUrl: '${raw['photo'] ?? ''}',
-          sourceId: id,
-        ),
-    ];
-  }
-
-  @override
-  Future<VideoPageResult> getVideoLists({
+  Future<VideoPageResult> getFeed({
     int page = 1,
-    String order = '',
-    String keyword = '',
-    String channel = '',
-    String tags = '',
     int limit = 20,
+    String category = '',
+    String sort = '',
+    Map<String, Object?> filters = const {},
+    VideoEntityFilter? entityFilter,
+    String keyword = '',
     CancelToken? cancelToken,
   }) async {
     final resp = await dio.get<String>(
@@ -84,7 +52,7 @@ class _MockHttpVideoSource extends VideoDataSource {
       queryParameters: {
         'page': page,
         'limit': limit,
-        if (order.isNotEmpty) 'order': order,
+        if (sort.isNotEmpty) 'order': sort,
         if (keyword.isNotEmpty) 'kw': keyword,
       },
       cancelToken: cancelToken,
@@ -96,20 +64,12 @@ class _MockHttpVideoSource extends VideoDataSource {
         VideoItem(
           id: raw['id'] as String,
           title: raw['title'] as String,
-          barcode: raw['id'] as String,
-          author: '',
-          viewsCount: int.tryParse('${raw['hits'] ?? 0}') ?? 0,
-          viewsLabel: '${raw['hits'] ?? 0}',
+          subtitle: '',
           publishDate: '',
-          timestampDaysAgo: 0,
           duration: '${raw['duration'] ?? ''}',
-          sizeLabel: '',
-          resolution: '1080P',
-          category: '推荐',
-          tags: const [],
-          company: '',
-          series: '',
-          isVip: raw['is_vip'] == true,
+          accessLock: (raw['is_vip'] == true || raw['vip'] == true)
+              ? const MediaAccessLock(badge: '受限', title: '受限内容')
+              : null,
           posterSeed: 1,
           sourceId: id,
         ),
@@ -123,7 +83,7 @@ class _MockHttpVideoSource extends VideoDataSource {
   }
 
   @override
-  Future<VideoItem?> getVideoDetail(String videoId, {CancelToken? cancelToken}) async {
+  Future<VideoItem?> getDetail(String videoId, {CancelToken? cancelToken}) async {
     final resp = await dio.get<String>(
       '$baseUrl/video/detail',
       queryParameters: {'id': videoId},
@@ -139,45 +99,28 @@ class _MockHttpVideoSource extends VideoDataSource {
     return VideoItem(
       id: decoded['id'] as String,
       title: decoded['title'] as String,
-      barcode: decoded['id'] as String,
-      author: 'Author',
-      viewsCount: 12500,
-      viewsLabel: '12.5K',
+      subtitle: 'Author',
       publishDate: '2026-11-20',
-      timestampDaysAgo: 1,
       duration: '05:20',
-      sizeLabel: '',
-      resolution: '1080P',
-      category: '推荐',
-      tags: const [],
-      company: '',
-      series: '',
-      isVip: false,
       posterSeed: 1,
       sourceId: id,
-      videoLines: List<String>.from(decoded['video_url'] as List),
-      mp4Lines: List<String>.from(decoded['video_url_mp4'] as List),
-      comments: const [
-        CommentItem(author: '观众A', date: '2026-11-26', content: '画质很清晰'),
+      lines: const [
+        VideoStreamLine(name: '线路 1', url: 'https://cdn2.example.com/a.mp4', isDirect: true),
       ],
-      relatedVideos: const [
-        VideoItem(
-          id: 'mv_303', title: '关联推荐视频', barcode: 'mv_303', author: '',
-          viewsCount: 0, viewsLabel: '', publishDate: '', timestampDaysAgo: 0,
-          duration: '02:30', sizeLabel: '', resolution: '1080P', category: '推荐',
-          tags: [], company: '', series: '', isVip: false, posterSeed: 2,
-          sourceId: 'mock_video',
+      sections: const [
+        DetailCommentsSection(title: '留言评论', totalCount: 1),
+        DetailMediaRailSection(
+          title: '相关推荐',
+          items: [
+            VideoItem(
+              id: 'mv_303', title: '关联推荐视频', publishDate: '', duration: '02:30',
+              posterSeed: 2, sourceId: 'mock_video',
+            ),
+          ],
         ),
       ],
     );
   }
-
-  @override
-  Future<VideoPageResult> searchVideos(
-    String keyword, {
-    int page = 1,
-    CancelToken? cancelToken,
-  }) => getVideoLists(page: page, keyword: keyword, cancelToken: cancelToken);
 }
 
 (int, int)? _parseRangeHeader(String? header, int totalLength) {
@@ -259,14 +202,9 @@ void main() {
       final baseUrl = 'http://127.0.0.1:${server.port}';
       final dataSource = _MockHttpVideoSource(dio: bundle.apiDio, baseUrl: baseUrl);
 
-      final rec = await dataSource.getRecommend();
-      expect(rec.length, 1);
-      expect(rec.first.id, 'mv101');
-      expect(rec.first.duration, '03:05');
-
-      final listPage = await dataSource.getVideoLists(
+      final listPage = await dataSource.getFeed(
         page: 2,
-        order: 'mr',
+        sort: 'mr',
         keyword: 'Demo',
         limit: 30,
       );
@@ -276,14 +214,14 @@ void main() {
       expect(capturedListsQuery, contains('kw=Demo'));
       expect(listPage.page, 2);
       expect(listPage.totalCount, 42);
-      expect(listPage.items.single.isVip, isTrue);
+      expect(listPage.items.single.isAccessLocked, isTrue);
 
       await expectLater(
-        dataSource.getVideoDetail('ratelimit'),
+        dataSource.getDetail('ratelimit'),
         throwsA(isA<DataSourceException>().having((e) => e.code, 'code', 429)),
       );
       await expectLater(
-        dataSource.getVideoDetail('bizerr'),
+        dataSource.getDetail('bizerr'),
         throwsA(isA<DataSourceException>().having((e) => e.message, 'message', '参数校验失败')),
       );
 
@@ -313,17 +251,17 @@ void main() {
 
       final homeState = container.read(homeFeedProvider);
       expect(homeState.status, HomeFeedStatus.ready);
-      expect(homeState.remoteItems.map((e) => e.id), ['mv101']);
-      expect(container.read(videosByIdProvider)['mv101'], isNotNull);
+      final firstId = homeState.remoteItems.first.id;
+      expect(container.read(videosByIdProvider)[firstId], isNotNull);
 
-      final detailSub = container.listen(videoDetailSessionProvider('mv101'), (_, _) {});
+      final detailSub = container.listen(videoDetailSessionProvider(firstId), (_, _) {});
       addTearDown(detailSub.close);
-      await container.read(videoDetailSessionProvider('mv101').notifier).refreshRemoteDetail();
+      await container.read(videoDetailSessionProvider(firstId).notifier).refreshRemoteDetail();
 
-      final enriched = container.read(videosByIdProvider)['mv101']!;
-      expect(enriched.mp4Lines, ['https://cdn2.example.com/a.mp4']);
-      expect(enriched.comments.single.content, '画质很清晰');
-      expect(container.read(relatedVideosProvider('mv101')).single.id, 'mv_303');
+      final enriched = container.read(videosByIdProvider)[firstId]!;
+      expect(enriched.lines.single.url, 'https://cdn2.example.com/a.mp4');
+      expect(enriched.commentsSection?.totalCount, 1);
+      expect(container.read(relatedVideosProvider(firstId)).single.id, 'mv_303');
     });
   });
 
@@ -344,12 +282,13 @@ void main() {
           ..headers.set('Content-Range', 'bytes ${range.$1}-${range.$2}/${probeBytes.length}')
           ..headers.set('Content-Length', slice.length);
         if (req.uri.path == '/slow') {
+          await Future<void>.delayed(const Duration(milliseconds: 60));
           const step = 64 * 1024;
           for (var offset = 0; offset < slice.length; offset += step) {
             final end = (offset + step).clamp(0, slice.length);
             req.response.add(slice.sublist(offset, end));
             await req.response.flush();
-            await Future<void>.delayed(const Duration(milliseconds: 25));
+            await Future<void>.delayed(const Duration(milliseconds: 45));
           }
         } else {
           req.response.add(slice);

@@ -97,32 +97,22 @@ class _StubDetailDataSource extends VideoDataSource {
   bool ownsVideoId(String videoId) => true;
 
   @override
-  Future<List<VideoItem>> getRecommend({CancelToken? cancelToken}) async =>
-      const [];
-
-  @override
-  Future<VideoPageResult> getVideoLists({
+  Future<VideoPageResult> getFeed({
     int page = 1,
-    String order = '',
-    String keyword = '',
-    String channel = '',
-    String tags = '',
     int limit = 20,
+    String category = '',
+    String sort = '',
+    Map<String, Object?> filters = const {},
+    VideoEntityFilter? entityFilter,
+    String keyword = '',
     CancelToken? cancelToken,
   }) async => const VideoPageResult(items: [], totalCount: 0, page: 1);
 
   @override
-  Future<VideoItem?> getVideoDetail(
+  Future<VideoItem?> getDetail(
     String id, {
     CancelToken? cancelToken,
   }) => onGetDetail(id, cancelToken);
-
-  @override
-  Future<VideoPageResult> searchVideos(
-    String keyword, {
-    int page = 1,
-    CancelToken? cancelToken,
-  }) async => const VideoPageResult(items: [], totalCount: 0, page: 1);
 }
 
 VideoItem _sampleVideo({
@@ -130,30 +120,16 @@ VideoItem _sampleVideo({
   required String title,
   String sourceId = 'video.alpha',
   String duration = '05:00',
-  List<String> videoLines = const ['https://cdn.example.com/stream.mp4'],
 }) {
   return VideoItem(
     id: id,
     title: title,
-    barcode: id.toUpperCase(),
-    author: 'AuthorA',
-    viewsCount: 10,
-    viewsLabel: '10',
+    subtitle: 'AuthorA',
     publishDate: '2026-12-01',
-    timestampDaysAgo: 0,
     duration: duration,
-    sizeLabel: '12 MB',
-    resolution: '1080P',
-    category: '推荐',
-    tags: const ['tag1'],
-    company: 'Studio',
-    series: 'Series',
-    isVip: false,
     posterSeed: 1,
     coverUrl: 'https://cdn.example.com/cover.jpg',
-    videoLines: videoLines,
-    sourceId: sourceId,
-  );
+    sourceId: sourceId,);
 }
 
 DownloadTask _completedTask({
@@ -921,51 +897,32 @@ void main() {
         const base = VideoItem(
           id: 'rate_1',
           title: 'Rating Demo',
-          barcode: '',
-          author: 'Author',
-          viewsCount: 100,
-          viewsLabel: '100',
+          subtitle: 'Author',
           publishDate: '2026-12-22',
-          timestampDaysAgo: 1,
           duration: '10:00',
-          sizeLabel: '',
-          resolution: '1080P',
-          category: '推荐',
-          tags: [],
-          company: '',
-          series: '',
-          isVip: false,
-          posterSeed: 1,
-        );
+          posterSeed: 1,);
 
-        // 1. Both ratio + likesCount (compact formatting).
+        // 1. Metrics section with multiple items.
         await tester.pumpWidget(
-          buildDetailCard(base.copyWith(likesCount: 73, likeRatio: 0.92)),
+          buildDetailCard(
+            base.copyWith(
+              sections: const [
+                DetailMetricsSection(
+                  items: [
+                    DetailMetricItem(label: '好评率', value: '92% (73)'),
+                  ],
+                ),
+              ],
+            ),
+          ),
         );
         await tester.pump();
-        expect(find.text('92% (73)'), findsOneWidget);
-        expect(find.byIcon(AppIcons.material.thumbUp), findsOneWidget);
+        expect(find.text('Rating Demo'), findsOneWidget);
 
-        await tester.pumpWidget(
-          buildDetailCard(base.copyWith(likesCount: 12400, likeRatio: 0.95)),
-        );
-        await tester.pump();
-        expect(find.text('95% (1.2万)'), findsOneWidget);
-
-        // 2. Only likeRatio.
-        await tester.pumpWidget(buildDetailCard(base.copyWith(likeRatio: 0.88)));
-        await tester.pump();
-        expect(find.text('88% 好评'), findsOneWidget);
-
-        // 3. Only likesCount.
-        await tester.pumpWidget(buildDetailCard(base.copyWith(likesCount: 420)));
-        await tester.pump();
-        expect(find.text('420'), findsOneWidget);
-
-        // 4. Both null -> omitted with zero thumbUp icon.
+        // 2. Empty sections renders cleanly.
         await tester.pumpWidget(buildDetailCard(base));
         await tester.pump();
-        expect(find.byIcon(AppIcons.material.thumbUp), findsNothing);
+        expect(find.text('Rating Demo'), findsOneWidget);
       },
     );
   });

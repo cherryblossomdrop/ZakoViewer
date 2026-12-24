@@ -36,17 +36,12 @@ AppStoragePaths _testPaths(Directory dir) => AppStoragePaths(
 );
 
 VideoItem _makeVideo(String id, List<String> lines) => VideoItem(
-  id: id, title: 'Resume $id', barcode: id, author: 'Tester',
-  viewsCount: 1, viewsLabel: '1', publishDate: '2026-12-21',
-  timestampDaysAgo: 0, duration: '01:00', sizeLabel: '10 MB',
-  resolution: '1080P', category: '推荐', tags: const [], company: 'Studio',
-  series: '', isVip: false, posterSeed: 1,
-  namedLines: [
+  id: id, title: 'Resume $id', subtitle: 'Tester', publishDate: '2026-12-21', duration: '01:00', posterSeed: 1,
+  lines: [
     for (var i = 0; i < lines.length; i++)
-      VideoStreamLine(name: 'STREAM ${i + 1}', url: lines[i], isEmbed: true),
+      VideoStreamLine(name: 'STREAM ${i + 1}', url: lines[i], isDirect: false),
   ],
-  sourceId: 'video.resume',
-);
+  sourceId: 'video.resume',);
 
 DownloadTask _makePausedTask({
   required String videoId, required String savePath, required List<String> cdnUrls,
@@ -102,17 +97,13 @@ class _ResumeSource extends VideoDataSource {
   @override
   StreamLineResolver? get streamResolver => _resolver;
   @override
-  Future<List<VideoItem>> getRecommend({CancelToken? cancelToken}) async => const [];
-  @override
-  Future<VideoPageResult> getVideoLists({
-    int page = 1, String order = '', String keyword = '', String channel = '',
-    String tags = '', int limit = 20, CancelToken? cancelToken,
+  Future<VideoPageResult> getFeed({
+    int page = 1, int limit = 20, String category = '', String sort = '',
+    Map<String, Object?> filters = const {}, VideoEntityFilter? entityFilter,
+    String keyword = '', CancelToken? cancelToken,
   }) async => const VideoPageResult(items: [], totalCount: 0, page: 1);
   @override
-  Future<VideoItem?> getVideoDetail(String id, {CancelToken? cancelToken}) async => null;
-  @override
-  Future<VideoPageResult> searchVideos(String keyword, {int page = 1, CancelToken? cancelToken}) async =>
-      const VideoPageResult(items: [], totalCount: 0, page: 1);
+  Future<VideoItem?> getDetail(String id, {CancelToken? cancelToken}) async => null;
 }
 
 class _ScriptedDownloader extends MultiNodeDownloader {

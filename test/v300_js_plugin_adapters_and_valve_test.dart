@@ -16,11 +16,11 @@ Uint8List _videoPluginBytes({
   final manifest = <String, Object?>{
     'id': id,
     'name': 'Plugin $id',
-    'version': '1.0.0',
+    'version': '2.0.0',
     'author': 'ZakoTest',
     'description': 'Adapter valve test plugin',
     'contentType': 'video',
-    'apiVersion': 1,
+    'apiVersion': 2,
     'videoIdPattern': ?videoIdPattern,
     'allowedDomains': const ['example.com'],
     'permissions': const ['network'],
@@ -49,15 +49,14 @@ class _FakeValveExecutor implements JsEngineExecutor {
     required String methodName,
     required String argsJson,
     required Duration timeout,
-  }) =>
-      onInvoke(methodName, argsJson);
+  }) => onInvoke(methodName, argsJson);
 
   @override
   Future<void> dispose() async {}
 }
 
 void main() {
-  group('JsPayloadValve, JsVideoDataSource, Registry & Filter Catalog', () {
+  group('JsPayloadValve, JsVideoDataSource, Registry & Filter Catalog (v4 apiVersion 2)', () {
     test('clamps over-limit payloads, strips unsafe URLs/CRLF/BiDi, preserves Challenge, resolves dynamic videoIdPattern', () async {
       final logged = <String>[];
       final rawBytes = _videoPluginBytes(
@@ -69,7 +68,17 @@ void main() {
       final runtime = JsSandboxRuntime(
         onLog: (_, tag, msg) => logged.add('$tag:$msg'),
         executorFactory: () => _FakeValveExecutor((method, argsJson) async {
-          if (method == 'getVideoLists') {
+          if (method == 'getFeed') {
+            final parsedArgs = jsonDecode(argsJson) as List<Object?>;
+            final q = parsedArgs.isNotEmpty && parsedArgs.first is Map
+                ? Map<String, Object?>.from(parsedArgs.first! as Map)
+                : const <String, Object?>{};
+            if (q['keyword'] == 'challenge_trigger') {
+              throw const CloudflareChallengeException(
+                sourceId: 'dy_plugin',
+                targetUrl: 'https://example.com/cf',
+              );
+            }
             return jsonEncode({
               'page': 1,
               'totalCount': 200,
@@ -81,18 +90,21 @@ void main() {
                     'coverUrl': i == 0
                         ? 'file:///etc/passwd'
                         : 'https://cdn.example.com/c$i.jpg',
-                    'tags': [for (var t = 0; t < 40; t++) 'tag_$t'],
-                    'namedLines': [
+                    'badges': [for (var b = 0; b < 10; b++) 'badge_$b'],
+                    'lines': [
                       {
+                        'id': 'bad',
                         'name': 'Bad',
                         'url': 'https://cdn.example.com/v.mp4\r\n--demuxer=lavf',
                       },
                       {
+                        'id': 'js',
                         'name': 'JavaScript',
                         'url': 'javascript:alert(1)',
                       },
                       for (var l = 0; l < 15; l++)
                         {
+                          'id': 'l$l',
                           'name': 'L$l',
                           'url': 'https://cdn.example.com/v$l.m3u8',
                           'headers': {
@@ -106,16 +118,36 @@ void main() {
               ],
             });
           }
-          if (method == 'getVideoDetail') {
+          if (method == 'getDetail') {
             return jsonEncode({
               'id': 'dy_1',
               'title': 'Detail',
-              'comments': [
-                for (var c = 0; c < 120; c++)
-                  {'author': 'u$c', 'date': '2026-12-01', 'content': 'c' * 1200},
+              'lines': [
+                for (var l = 0; l < 15; l++)
+                  {
+                    'id': 'l$l',
+                    'name': 'L$l',
+                    'url': 'https://cdn.example.com/v$l.m3u8',
+                    'headers': {
+                      'Referer': 'https://example.com/',
+                      'X-Evil': 'ok\r\nInjected: 1',
+                      'Host': 'spoof.test',
+                    },
+                  },
               ],
-              'relatedVideos': [
-                for (var r = 0; r < 65; r++) {'id': 'dy_$r', 'title': 'Rel $r'},
+              'sections': [
+                {
+                  'type': 'text',
+                  'title': '简介',
+                  'content': 'c' * 5000,
+                },
+                {
+                  'type': 'media_rail',
+                  'title': '相关推荐',
+                  'items': [
+                    for (var r = 0; r < 65; r++) {'id': 'dy_$r', 'title': 'Rel $r'},
+                  ],
+                },
               ],
             });
           }
@@ -136,23 +168,13 @@ void main() {
           }
           if (method == 'getFilterCatalog') {
             return jsonEncode({
-              'supportsVipFilter': true,
               'categories': [
-                {'label': '精选', 'channelId': 'featured'},
-              ],
-              'tags': [
-                {'label': '4K', 'queryValue': '4k'},
+                {'label': '精选', 'value': 'featured'},
               ],
               'sortOptions': [
-                {'label': '最新上架', 'orderValue': 'latest'},
+                {'label': '最新上架', 'value': 'latest'},
               ],
             });
-          }
-          if (method == 'searchVideos') {
-            throw const CloudflareChallengeException(
-              sourceId: 'dy_plugin',
-              targetUrl: 'https://example.com/cf',
-            );
           }
           return 'null';
         }),
@@ -168,21 +190,23 @@ void main() {
         supportsQualitySelection: true,
       );
 
-      final page = await source.getVideoLists();
+      final page = await source.getFeed();
       expect(page.items.length, JsPayloadValve.kMaxVideosPerPage);
       final first = page.items.first;
       expect(first.title.length, JsPayloadValve.kMaxTitleChars);
       expect(first.title, isNot(contains('\u202E')));
       expect(first.coverUrl, '');
-      expect(first.tags.length, JsPayloadValve.kMaxTags);
-      expect(first.namedLines.length, JsPayloadValve.kMaxStreamLines);
-      expect(first.namedLines.first.headers, {'Referer': 'https://example.com/'});
+      expect(first.badges.length, JsPayloadValve.kMaxBadges);
+      expect(first.lines, isEmpty);
       expect(logged, isNotEmpty);
 
-      final detail = await source.getVideoDetail('dy_1');
-      expect(detail!.comments.length, JsPayloadValve.kMaxComments);
-      expect(detail.comments.first.content.length, JsPayloadValve.kMaxCommentChars);
-      expect(detail.relatedVideos.length, JsPayloadValve.kMaxRelatedVideos);
+      final detail = await source.getDetail('dy_1');
+      expect(detail!.lines.length, JsPayloadValve.kMaxStreamLines);
+      expect(detail.lines.first.headers, {'Referer': 'https://example.com/'});
+      final textSection = detail.sections.whereType<DetailTextSection>().single;
+      expect(textSection.content.length, 4000);
+      final railSection = detail.sections.whereType<DetailMediaRailSection>().single;
+      expect(railSection.items.length, 50);
 
       final StreamLineResolver? resolver = source.streamResolver;
       expect(resolver, isA<JsStreamLineResolver>());
@@ -193,7 +217,7 @@ void main() {
       expect(resolved.headers, {'Referer': 'https://example.com/'});
 
       await expectLater(
-        source.searchVideos('test'),
+        source.getFeed(keyword: 'challenge_trigger'),
         throwsA(isA<CloudflareChallengeException>()),
       );
 
@@ -213,7 +237,7 @@ void main() {
             .read(sourceFilterCatalogStoreProvider)['dy_plugin']
             ?.sortOptions
             .single
-            .orderValue,
+            .value,
         'latest',
       );
       container
@@ -248,10 +272,10 @@ void main() {
       );
     });
 
-    test('v3.2.0-sdk.1 valve sanitizes filterGroups, defaultOrder, metadataLinks, description, galleryUrls, coverHeaders & query pass-through', () async {
+    test('v4.0.0-sdk.1 valve sanitizes filterGroups, defaultOrder, detail sections, coverHeaders & query pass-through', () async {
       Map<String, Object?>? lastListQuery;
       final logged = <String>[];
-      final rawBytes = _videoPluginBytes(id: 'v32_plugin', videoIdPattern: r'^v32_\d+$');
+      final rawBytes = _videoPluginBytes(id: 'v40_plugin', videoIdPattern: r'^v40_\d+$');
       final manifest = JsPluginManifestParser.parseFromBytes(rawBytes);
 
       final runtime = JsSandboxRuntime(
@@ -272,11 +296,10 @@ void main() {
           }
           if (method == 'getFilterCatalog') {
             return jsonEncode({
-              'supportsVipFilter': false,
               'supportsTimeRangeFilter': false,
               'categories': [
-                {'label': '最新', 'defaultOrder': 'latest', 'channelId': 'new'},
-                {'label': '热门', 'order': 'hot_locked', 'channelId': 'hot'},
+                {'label': '最新', 'value': 'new', 'defaultOrder': 'latest'},
+                {'label': '热门', 'value': 'hot'},
               ],
               'filterGroups': [
                 for (var g = 0; g < 10; g++)
@@ -294,7 +317,7 @@ void main() {
               ],
             });
           }
-          if (method == 'getVideoLists') {
+          if (method == 'getFeed') {
             final parsedArgs = jsonDecode(argsJson) as List<Object?>;
             lastListQuery = Map<String, Object?>.from(parsedArgs.first! as Map);
             return jsonEncode({
@@ -302,28 +325,50 @@ void main() {
               'totalCount': 1,
               'items': [
                 {
-                  'id': 'v32_1',
+                  'id': 'v40_1',
                   'title': 'Item 1',
-                  'description': 'A&amp;B\r\nLine2\u202E${'x' * 4200}',
-                  'galleryUrls': [
-                    'http://cdn.example.com/insecure.jpg',
-                    'file:///etc/passwd',
-                    'javascript:alert(1)',
-                    for (var i = 0; i < 30; i++) 'https://cdn.example.com/g_$i.jpg',
-                    'https://cdn.example.com/g_0.jpg',
-                  ],
-                  'metadataLinks': [
-                    {'kind': 'invalid', 'label': 'Bad', 'queryValue': 'bad'},
-                    {'kind': 'actor', 'label': '人物甲', 'queryValue': 'actor_a'},
-                    {'kind': 'actor', 'label': '重复', 'queryValue': 'ACTOR_A'},
-                    for (var i = 0; i < 70; i++)
-                      {'kind': 'tag', 'label': 'T$i', 'queryValue': 't_$i'},
-                  ],
+                  'subtitle': 'Creator A',
                   'coverHeaders': {
                     'Referer': 'https://img.example.com/',
                     'Cookie': 'steal=1',
                     'Authorization': 'Bearer nope',
                   },
+                },
+              ],
+            });
+          }
+          if (method == 'getDetail') {
+            return jsonEncode({
+              'id': 'v40_1',
+              'title': 'Item 1',
+              'sections': [
+                {
+                  'type': 'text',
+                  'title': '简介',
+                  'content': 'A&amp;B\r\nLine2\u202E${'x' * 4200}',
+                },
+                {
+                  'type': 'gallery',
+                  'title': '剧照',
+                  'items': [
+                    {'url': 'http://cdn.example.com/insecure.jpg'},
+                    {'url': 'file:///etc/passwd'},
+                    {'url': 'javascript:alert(1)'},
+                    for (var i = 0; i < 35; i++)
+                      {'url': 'https://cdn.example.com/g_$i.jpg'},
+                    {'url': 'https://cdn.example.com/g_0.jpg'},
+                  ],
+                },
+                {
+                  'type': 'chips',
+                  'title': '人物与标签',
+                  'items': [
+                    {'kind': '', 'label': 'Bad', 'value': ''},
+                    {'kind': 'actor', 'label': '人物甲', 'value': 'actor_a'},
+                    {'kind': 'actor', 'label': '重复', 'value': 'ACTOR_A'},
+                    for (var i = 0; i < 50; i++)
+                      {'kind': 'tag', 'label': 'T$i', 'value': 't_$i'},
+                  ],
                 },
               ],
             });
@@ -356,14 +401,14 @@ void main() {
       final catalog = await source.fetchFilterCatalog();
       expect(catalog.supportsTimeRangeFilter, isFalse);
       expect(catalog.categories.first.defaultOrder, 'latest');
-      expect(catalog.categories[1].order, 'hot_locked');
+      expect(catalog.categories[1].value, 'hot');
       expect(catalog.filterGroups.length, 10);
       expect(catalog.filterGroups.first.options.length, 45);
       expect(catalog.filterGroups[1].multiSelect, isTrue);
 
-      final page = await source.queryVideoLists(
+      final page = await source.getFeed(
         page: 2,
-        order: 'views',
+        sort: 'views',
         keyword: 'kw',
         filters: {
           'g_0': 'v_1',
@@ -371,7 +416,7 @@ void main() {
           'empty': '',
         },
         entityFilter: const VideoEntityFilter(
-          kind: VideoMetadataLinkKind.actor,
+          kind: 'actor',
           value: 'actor_a',
           label: '人物甲',
         ),
@@ -386,42 +431,29 @@ void main() {
         'value': 'actor_a',
         'label': '人物甲',
       });
+      expect(page.items.single.coverHeaders, {'Referer': 'https://img.example.com/'});
 
-      final item = page.items.single;
-      expect(item.description.length, JsPayloadValve.kMaxDescriptionChars);
-      expect(item.description, startsWith('A&B\nLine2'));
-      expect(item.description, isNot(contains('\u202E')));
-      expect(item.galleryUrls.length, JsPayloadValve.kMaxGalleryUrls);
-      expect(item.galleryUrls.every((u) => u.startsWith('https://')), isTrue);
-      expect(item.metadataLinks.length, JsPayloadValve.kMaxMetadataLinks);
-      expect(item.metadataLinks.first, const VideoMetadataLink(
-        kind: VideoMetadataLinkKind.actor,
-        label: '人物甲',
-        queryValue: 'actor_a',
-      ));
-      expect(item.coverHeaders, {'Referer': 'https://img.example.com/'});
+      final detail = await source.getDetail('v40_1');
+      final textSec = detail!.sections.whereType<DetailTextSection>().single;
+      expect(textSec.content.length, 4000);
+      expect(textSec.content, startsWith('A&B\nLine2'));
+      expect(textSec.content, isNot(contains('\u202E')));
 
-      // Legacy plugin missing all v3.2.0 fields stays 100% compatible.
-      final valve = JsPayloadValve();
-      final legacyCat = valve.sanitizeFilterCatalog({
-        'categories': ['推荐'],
-      }, sourceId: 'legacy');
-      expect(legacyCat.supportsTimeRangeFilter, isTrue);
-      expect(legacyCat.filterGroups, isEmpty);
-      final legacyItem = valve.sanitizeVideoItem({
-        'id': 'leg_1',
-        'title': 'Legacy',
-      }, sourceId: 'legacy')!;
-      expect(legacyItem.description, isEmpty);
-      expect(legacyItem.galleryUrls, isEmpty);
-      expect(legacyItem.metadataLinks, isEmpty);
-      expect(legacyItem.coverHeaders, isEmpty);
+      final gallerySec = detail.sections.whereType<DetailGallerySection>().single;
+      expect(gallerySec.items.length, 30);
+      expect(gallerySec.items.every((g) => g.url.startsWith('https://')), isTrue);
+
+      final chipsSec = detail.sections.whereType<DetailChipsSection>().single;
+      expect(chipsSec.items.length, 40);
+      expect(
+        chipsSec.items.first,
+        const DetailChipItem(kind: 'actor', label: '人物甲', value: 'actor_a'),
+      );
     });
 
     test('filterGroups caps (16 groups / 120 per group / 500 total) and toggle controlType sanitization', () {
       final valve = JsPayloadValve();
 
-      // 1. 20 groups x 150 options each -> capped at 16 groups, 120/group, 500 total.
       final rawGroups = <Map<String, Object?>>[
         for (var g = 0; g < 20; g++)
           {
@@ -438,7 +470,6 @@ void main() {
         {'filterGroups': rawGroups},
         sourceId: 'cap_src',
       );
-      // 120 + 120 + 120 + 120 + 20 = 500 total options -> 5 non-empty chips groups.
       expect(capped.filterGroups, hasLength(5));
       expect(capped.filterGroups[0].options, hasLength(120));
       expect(capped.filterGroups[4].options, hasLength(20));
@@ -448,7 +479,6 @@ void main() {
       );
       expect(totalOptions, JsPayloadValve.kMaxTotalFilterGroupOptions);
 
-      // 2. 18 small groups (20 options each) -> capped at 16 groups (320 total <= 500).
       final sixteenGroups = valve.sanitizeFilterCatalog(
         {
           'filterGroups': [
@@ -466,7 +496,6 @@ void main() {
       );
       expect(sixteenGroups.filterGroups, hasLength(16));
 
-      // 3. Toggle groups: empty options allowed, fallback onValue, optional offValue, 64-char truncation.
       final toggles = valve.sanitizeFilterCatalog(
         {
           'filterGroups': [
@@ -517,71 +546,50 @@ void main() {
       expect(toggles.filterGroups[3].effectiveOffValue.length, 64);
     });
 
-    test('VideoItem likesCount and likeRatio strict valve sanitization', () {
+    test('DetailMetricsSection and MediaAccessLock strict valve sanitization', () {
       final valve = JsPayloadValve();
-      VideoItem? parse(Map<String, Object?> extra) => valve.sanitizeVideoItem(
-        {'id': 'vid_1', 'title': 'Sample', ...extra},
-        sourceId: 'rating_src',
-      );
-
-      // Valid integer / numeric string / boundary values.
-      final valid = parse({'likesCount': 73, 'likeRatio': 0.92})!;
-      expect(valid.likesCount, 73);
-      expect(valid.likeRatio, closeTo(0.92, 1e-9));
-
-      final fromStrings = parse({'likesCount': ' 12500 ', 'likeRatio': '0.85'})!;
-      expect(fromStrings.likesCount, 12500);
-      expect(fromStrings.likeRatio, closeTo(0.85, 1e-9));
-
-      final zeroAndOne = parse({'likesCount': 0, 'likeRatio': 0.0})!;
-      expect(zeroAndOne.likesCount, 0);
-      expect(zeroAndOne.likeRatio, 0.0);
-
-      final maxBounds = parse({
-        'likesCount': JsPayloadValve.kMaxLikesCount,
-        'likeRatio': 1.0,
-      })!;
-      expect(maxBounds.likesCount, JsPayloadValve.kMaxLikesCount);
-      expect(maxBounds.likeRatio, 1.0);
-
-      // Missing -> null (100% backward compatible).
-      final missing = parse({})!;
-      expect(missing.likesCount, isNull);
-      expect(missing.likeRatio, isNull);
-
-      // Invalid values rejected -> null.
-      expect(parse({'likesCount': -1, 'likeRatio': -0.1})!.likesCount, isNull);
-      expect(parse({'likesCount': -1, 'likeRatio': -0.1})!.likeRatio, isNull);
-      expect(
-        parse({'likesCount': JsPayloadValve.kMaxLikesCount + 1})!.likesCount,
-        isNull,
-      );
-      expect(parse({'likesCount': 12.5, 'likeRatio': 1.5})!.likesCount, isNull);
-      expect(parse({'likesCount': 12.5, 'likeRatio': 1.5})!.likeRatio, isNull);
-      expect(
-        parse({'likesCount': double.nan, 'likeRatio': double.nan})!.likesCount,
-        isNull,
-      );
-      expect(
-        parse({'likesCount': double.nan, 'likeRatio': double.nan})!.likeRatio,
-        isNull,
-      );
-      expect(parse({'likesCount': 'abc', 'likeRatio': '92%'})!.likesCount, isNull);
-      expect(parse({'likesCount': 'abc', 'likeRatio': '92%'})!.likeRatio, isNull);
+      final item = valve.sanitizeVideoItem(
+        {
+          'id': 'vid_1',
+          'title': 'Sample',
+          'accessLock': {
+            'badge': '锁定',
+            'title': '需要会员权限',
+            'subtitle': '请登录后重试',
+          },
+          'sections': [
+            {
+              'type': 'metrics',
+              'items': [
+                {'icon': 'thumb_up', 'label': '好评率', 'value': '92%'},
+                {'icon': 'eye', 'label': '观看', 'value': '12.5万'},
+                {'icon': 'tag', 'label': '空值会被跳过', 'value': ''},
+              ],
+            },
+          ],
+        },
+        sourceId: 'metrics_src',
+      )!;
+      expect(item.accessLock?.badge, '锁定');
+      expect(item.accessLock?.title, '需要会员权限');
+      final metrics = item.sections.whereType<DetailMetricsSection>().single;
+      expect(metrics.items, hasLength(2));
+      expect(metrics.items.first.value, '92%');
+      expect(metrics.items[1].label, '观看');
     });
   });
 
   final realDllPath = Platform.environment['LIBQUICKJSC_TEST_PATH'] ?? '';
-  group('Real QuickJS-NG DLL v3.2.0-sdk.1 Integration', skip: realDllPath.isEmpty, () {
-    test('exposes new host.capabilities flags and round-trips v3.2.0 plugin contract', () async {
+  group('Real QuickJS-NG DLL v4.0.0-sdk.1 Integration', skip: realDllPath.isEmpty, () {
+    test('exposes v4 host.capabilities flags and round-trips apiVersion 2 plugin contract', () async {
       final manifest = jsonEncode({
-        'id': 'demo.sdk320',
-        'name': 'Demo SDK 3.2',
-        'version': '1.0.0',
+        'id': 'demo.sdk400',
+        'name': 'Demo SDK 4.0',
+        'version': '2.0.0',
         'author': 'ZakoTest',
-        'description': 'Real QuickJS v3.2.0 integration plugin',
+        'description': 'Real QuickJS v4.0.0 integration plugin',
         'contentType': 'video',
-        'apiVersion': 1,
+        'apiVersion': 2,
         'allowedDomains': ['example.com'],
         'permissions': ['network'],
       });
@@ -597,47 +605,66 @@ void main() {
           Cookie: "blocked=1"
         },
         hostCaps: {
-          supportsFilterGroups: host.capabilities.supportsFilterGroups,
-          supportsEntityFilter: host.capabilities.supportsEntityFilter,
-          supportsDetailGallery: host.capabilities.supportsDetailGallery,
-          supportsCoverHeaders: host.capabilities.supportsCoverHeaders,
-          supportsContentRating: host.capabilities.supportsContentRating
+          sdkVersion: host.capabilities.sdkVersion,
+          apiVersion: host.capabilities.apiVersion,
+          homeSections: host.capabilities.homeSections,
+          detailSections: host.capabilities.detailSections,
+          unifiedStreams: host.capabilities.unifiedStreams,
+          accessLock: host.capabilities.accessLock,
+          playlistBatchDownload: host.capabilities.playlistBatchDownload
         }
       };
     },
     getFilterCatalog() {
       return {
         supportsTimeRangeFilter: false,
-        categories: [{ label: "最新", defaultOrder: "latest", channelId: "new" }],
-        sortOptions: [{ label: "最新", orderValue: "latest" }, { label: "热门", orderValue: "views" }],
+        categories: [{ label: "最新", value: "new", defaultOrder: "latest" }],
+        sortOptions: [{ label: "最新", value: "latest" }, { label: "热门", value: "views" }],
         filterGroups: [{ id: "region", label: "地区", multiSelect: false, options: [{ label: "华语", value: "zh" }] }]
       };
     },
-    getRecommend() { return []; },
-    getVideoLists(q) {
+    getHomeSections() {
+      return [
+        {
+          type: "horizontal_rail",
+          id: "featured",
+          title: "精选横滑",
+          cardAspect: "portrait",
+          items: [{ id: "sdk40_h1", title: "Home 1" }]
+        }
+      ];
+    },
+    getFeed(q) {
       return {
         page: q.page,
         totalCount: 1,
         items: [{
-          id: "sdk32_1",
+          id: "sdk40_1",
           title: "Echo " + (q.filters && q.filters.region ? q.filters.region : "all"),
-          description: "Desc &amp; <b>Clean</b>",
-          galleryUrls: ["https://cdn.example.com/1.jpg", "http://insecure.example.com/2.jpg"],
-          metadataLinks: [{ kind: "series", label: "系列X", queryValue: q.entityFilter ? q.entityFilter.value : "sx" }],
+          subtitle: q.entityFilter ? q.entityFilter.value : "none",
           coverHeaders: { Origin: "https://example.com", Authorization: "Bearer drop" }
         }]
       };
     },
-    getVideoDetail(id) {
+    getDetail(id) {
       return {
         id: id,
         title: "Detail " + id,
-        description: "Full&nbsp;Info",
-        galleryUrls: ["https://cdn.example.com/d1.jpg", "https://cdn.example.com/d2.jpg"],
-        metadataLinks: [{ kind: "actor", label: "Actor One", queryValue: "a1" }]
+        sections: [
+          { type: "text", title: "简介", content: "Full&nbsp;Info" },
+          {
+            type: "gallery",
+            title: "剧照",
+            items: [{ url: "https://cdn.example.com/d1.jpg" }, { url: "https://cdn.example.com/d2.jpg" }]
+          },
+          {
+            type: "chips",
+            title: "人物",
+            items: [{ kind: "actor", label: "Actor One", value: "a1" }]
+          }
+        ]
       };
-    },
-    searchVideos(q) { return { page: q.page, totalCount: 0, items: [] }; }
+    }
   };
 })();
 '''));
@@ -646,13 +673,15 @@ void main() {
       addTearDown(runtime.disposeAll);
       await runtime.loadPlugin(bytes);
 
-      final rawCaps = await runtime.invoke('demo.sdk320', 'getCapabilities') as Map<String, Object?>;
+      final rawCaps = await runtime.invoke('demo.sdk400', 'getCapabilities') as Map<String, Object?>;
       expect(rawCaps['hostCaps'], {
-        'supportsFilterGroups': true,
-        'supportsEntityFilter': true,
-        'supportsDetailGallery': true,
-        'supportsCoverHeaders': true,
-        'supportsContentRating': true,
+        'sdkVersion': 'v4.0.0-sdk.1',
+        'apiVersion': 2,
+        'homeSections': true,
+        'detailSections': true,
+        'unifiedStreams': true,
+        'accessLock': true,
+        'playlistBatchDownload': true,
       });
 
       final parsedManifest = JsPluginManifestParser.parseFromBytes(bytes);
@@ -664,29 +693,34 @@ void main() {
       final caps = await source.fetchCapabilities();
       expect(caps.defaultCoverHeaders, {'Referer': 'https://example.com/'});
 
+      final homeSections = await source.getHomeSections();
+      expect(homeSections.single, isA<HomeHorizontalRailSection>());
+      final rail = homeSections.single as HomeHorizontalRailSection;
+      expect(rail.cardAspect, MediaCardAspect.portrait);
+      expect(rail.items.single.id, 'sdk40_h1');
+
       final catalog = await source.fetchFilterCatalog();
       expect(catalog.supportsTimeRangeFilter, isFalse);
       expect(catalog.categories.single.defaultOrder, 'latest');
       expect(catalog.filterGroups.single.id, 'region');
 
-      final page = await source.queryVideoLists(
+      final page = await source.getFeed(
         page: 1,
         filters: const {'region': 'zh'},
         entityFilter: const VideoEntityFilter(
-          kind: VideoMetadataLinkKind.series,
+          kind: 'series',
           value: 'series_99',
           label: '系列99',
         ),
       );
       expect(page.items.single.title, 'Echo zh');
-      expect(page.items.single.galleryUrls, ['https://cdn.example.com/1.jpg']);
-      expect(page.items.single.metadataLinks.single.queryValue, 'series_99');
+      expect(page.items.single.subtitle, 'series_99');
       expect(page.items.single.coverHeaders, {'Origin': 'https://example.com'});
 
-      final detail = await source.getVideoDetail('sdk32_1');
-      expect(detail?.galleryUrls.length, 2);
-      expect(detail?.description, 'Full\u00A0Info');
-      expect(detail?.metadataLinks.single.kind, VideoMetadataLinkKind.actor);
+      final detail = await source.getDetail('sdk40_1');
+      expect(detail?.sections.whereType<DetailGallerySection>().single.items.length, 2);
+      expect(detail?.sections.whereType<DetailTextSection>().single.content, 'Full\u00A0Info');
+      expect(detail?.sections.whereType<DetailChipsSection>().single.items.single.kind, 'actor');
     });
 
     test('contentRating parses Fail-Closed and JsPayloadValve blocks NSFW spoofing', () {
@@ -702,12 +736,12 @@ void main() {
 /* @zako-manifest {
   "id": "sfw_demo",
   "name": "SFW Demo",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "QA",
   "description": "Explicit SFW",
   "contentType": "video",
   "contentRating": "SFW",
-  "apiVersion": 1,
+  "apiVersion": 2,
   "allowedDomains": ["example.com"],
   "permissions": []
 } */
@@ -721,11 +755,11 @@ void main() {
 /* @zako-manifest {
   "id": "omitted_demo",
   "name": "Omitted Demo",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "QA",
   "description": "No contentRating",
   "contentType": "video",
-  "apiVersion": 1,
+  "apiVersion": 2,
   "allowedDomains": ["example.com"],
   "permissions": []
 } */
@@ -735,16 +769,17 @@ void main() {
         JsPluginContentRating.nsfw,
       );
 
-      // NSFW source forces isNsfw=true even if item attempts to spoof isNsfw=false.
       final valve = JsPayloadValve();
-      final nsfwPage = valve.sanitizeVideoPage(
+      final nsfwDetail = valve.sanitizeVideoItem(
         {
-          'items': [
+          'id': 'n_1',
+          'title': 'Spoof Attempt',
+          'isNsfw': false,
+          'sections': [
             {
-              'id': 'n_1',
-              'title': 'Spoof Attempt',
-              'isNsfw': false,
-              'relatedVideos': [
+              'type': 'media_rail',
+              'title': 'Related',
+              'items': [
                 {'id': 'n_rel', 'title': 'Related Spoof', 'isNsfw': false},
               ],
             },
@@ -752,13 +787,14 @@ void main() {
         },
         sourceId: 'nsfw_src',
         sourceIsNsfw: true,
-        fallbackPage: 1,
-        fallbackPageSize: 20,
-      );
-      expect(nsfwPage.items.single.isNsfw, isTrue);
-      expect(nsfwPage.items.single.relatedVideos.single.isNsfw, isTrue);
+        allowNested: true,
+      )!;
+      expect(nsfwDetail.isNsfw, isTrue);
+      final relRail = nsfwDetail.sections
+          .whereType<DetailMediaRailSection>()
+          .single;
+      expect(relRail.items.single.isNsfw, isTrue);
 
-      // SFW source defaults isNsfw=false and honors per-item isNsfw=true.
       final sfwPage = valve.sanitizeVideoPage(
         {
           'items': [

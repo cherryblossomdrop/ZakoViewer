@@ -65,7 +65,7 @@ VideoDataSource? resolveDownloadVideoSource(
       ? (initialTotalBytes > 0
             ? '0 B / ${StorageByteFormatter.formatBytes(initialTotalBytes)}'
             : '0 B')
-      : '0 MB / ${video.sizeLabel}';
+      : '0 MB';
   final needsResolve =
       liveDownload &&
       !(selectedQualityUrl != null && isHttpUrl(selectedQualityUrl)) &&
@@ -94,8 +94,8 @@ VideoDataSource? resolveDownloadVideoSource(
     isPaused: false,
     posterSeed: video.posterSeed,
     coverUrl: video.coverUrl,
-    author: video.author,
-    viewsLabel: video.viewsLabel,
+    author: video.subtitle,
+    viewsLabel: video.badges.join(' · '),
     totalBytes: initialTotalBytes,
     status: liveDownload ? 'DOWNLOADING' : 'PENDING',
     cdnUrls: cdnUrls,
@@ -123,6 +123,7 @@ class FastWinResolvedStream {
     required this.line,
     required this.resolved,
     required this.selectedUrl,
+    this.selectedHeaders = const {},
     required this.matchedQuality,
     required this.isDirectMp4,
     required this.elapsedMs,
@@ -131,6 +132,7 @@ class FastWinResolvedStream {
   final VideoStreamLine line;
   final ResolvedStreamResult resolved;
   final String selectedUrl;
+  final Map<String, String> selectedHeaders;
   final bool matchedQuality;
   final bool isDirectMp4;
   final int elapsedMs;
@@ -297,7 +299,7 @@ List<VideoStreamLine> buildOrderedCandidateLines(
       VideoStreamLine(
         name: 'STREAM ${i + 1}',
         url: url,
-        isEmbed: !isDirectMediaUrl(url),
+        isDirect: isDirectMediaUrl(url),
       ),
     );
   }
@@ -380,25 +382,6 @@ Future<FastWinResolveOutcome> resolveStreamLineFastWin({
         errors: const [],
       ),
     );
-  }
-
-  for (final line in lines) {
-    final isDirectMp4 =
-        !line.isEmbed &&
-        isDirectMediaUrl(line.url) &&
-        !line.url.toLowerCase().contains('.m3u8');
-    if (isDirectMp4 && isHttpUrl(line.url)) {
-      return FastWinResolveOutcome(
-        stream: FastWinResolvedStream(
-          line: line,
-          resolved: ResolvedStreamResult(url: line.url, headers: line.headers),
-          selectedUrl: line.url,
-          matchedQuality: false,
-          isDirectMp4: true,
-          elapsedMs: watch.elapsedMilliseconds,
-        ),
-      );
-    }
   }
 
   final effectiveWaveSize = waveSize.clamp(1, lines.length);
@@ -491,18 +474,24 @@ Future<FastWinResolveOutcome> resolveStreamLineFastWin({
             if (res != null &&
                 !winner.isCompleted &&
                 cancelToken?.isCancelled != true) {
-              final qualityUrl = targetQuality.trim().isNotEmpty
-                  ? selectQualityUrlFromResolved(res, targetQuality)
+              final qualityOpt = targetQuality.trim().isNotEmpty
+                  ? selectQualityOptionFromResolved(res, targetQuality)
                   : null;
+              final qualityUrl = qualityOpt?.url;
               final chosenUrl =
                   (qualityUrl != null && isHttpUrl(qualityUrl))
                   ? qualityUrl
                   : res.url;
+              final mergedHeaders = Map<String, String>.unmodifiable({
+                ...res.headers,
+                if (qualityOpt != null) ...qualityOpt.headers,
+              });
               if (isHttpUrl(chosenUrl)) {
                 candidate = FastWinResolvedStream(
                   line: line,
                   resolved: res,
                   selectedUrl: chosenUrl,
+                  selectedHeaders: mergedHeaders,
                   matchedQuality: qualityUrl != null,
                   isDirectMp4: !chosenUrl.toLowerCase().contains('.m3u8'),
                   elapsedMs: watch.elapsedMilliseconds,

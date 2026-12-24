@@ -30,7 +30,7 @@ Uint8List _pluginBytes(String body, {String id = 'quota.test'}) =>
     Uint8List.fromList(utf8.encode('/* @zako-manifest ${jsonEncode({
       'id': id, 'name': 'Quota Test', 'version': '1.0.0', 'author': 'Zako',
       'description': 'Concurrent quota regression plugin', 'contentType': 'video',
-      'apiVersion': 1, 'videoIdPattern': r'^qt_[a-z0-9_]+$',
+      'apiVersion': 2, 'videoIdPattern': r'^qt_[a-z0-9_]+$',
       'allowedDomains': ['example.com'], 'permissions': ['network'],
     })} */\n$body'));
 
@@ -111,20 +111,16 @@ class _QuarantineVideoSource extends VideoDataSource {
   @override
   bool ownsVideoId(String videoId) => videoId.startsWith('qt_');
   @override
-  Future<List<VideoItem>> getRecommend({CancelToken? cancelToken}) async => const [];
-  @override
-  Future<VideoPageResult> getVideoLists({
-    int page = 1, String order = '', String keyword = '',
-    String channel = '', String tags = '', int limit = 20, CancelToken? cancelToken,
+  Future<VideoPageResult> getFeed({
+    int page = 1, int limit = 20, String category = '', String sort = '',
+    Map<String, Object?> filters = const {}, VideoEntityFilter? entityFilter,
+    String keyword = '', CancelToken? cancelToken,
   }) async => const VideoPageResult(items: [], totalCount: 0, page: 1);
   @override
-  Future<VideoItem?> getVideoDetail(String id, {CancelToken? cancelToken}) async {
+  Future<VideoItem?> getDetail(String id, {CancelToken? cancelToken}) async {
     detailCallCount++;
     return null;
   }
-  @override
-  Future<VideoPageResult> searchVideos(String keyword, {int page = 1, CancelToken? cancelToken}) async =>
-      const VideoPageResult(items: [], totalCount: 0, page: 1);
 }
 
 class _NoopDownloader extends MultiNodeDownloader {
@@ -302,7 +298,7 @@ void main() {
       final called = <String>[];
       final lines = [
         for (var i = 1; i <= 6; i++)
-          VideoStreamLine(name: '线路 $i', url: 'https://example.com/embed/$i', isEmbed: true),
+          VideoStreamLine(name: '线路 $i', url: 'https://example.com/embed/$i', isDirect: false),
       ];
       final resolver = _CallbackResolver((line, _) async {
         called.add(line.name);
@@ -363,7 +359,7 @@ void main() {
         manifest: JsPluginManifestParser.parseFromBytes(bytes),
         runtime: runtime, ensureLoaded: () async {});
       await expectLater(
-        ds.getVideoDetail('qt_1'),
+        ds.getDetail('qt_1'),
         throwsA(isA<JsSandboxException>().having((e) => e.code, 'code', 'EXECUTOR_QUARANTINED')),
       );
     });

@@ -8,24 +8,20 @@ import '../video_data_source.dart';
 import 'js_payload_valve_extra.dart';
 
 /// Zero-trust egress payload sanitizer and hard quota valve sitting between
-/// sandboxed JS return payloads and all Dart models / players / downloaders.
+/// sandboxed JS (`apiVersion: 2`) return payloads and Dart models / players / downloaders.
 class JsPayloadValve {
   JsPayloadValve({this.onLog});
 
   static const int kMaxVideosPerPage = 100;
-  static const int kMaxRelatedVideos = 50;
-  static const int kMaxComments = 100;
   static const int kMaxStreamLines = 12;
   static const int kMaxQualityOptions = 8;
-  static const int kMaxTags = 30;
+  static const int kMaxBadges = 4;
+  static const int kMaxAliasIds = 16;
   static const int kMaxCategories = 24;
   static const int kMaxSortOptions = 12;
   static const int kMaxFilterGroups = 16;
   static const int kMaxFilterOptionsPerGroup = 120;
   static const int kMaxTotalFilterGroupOptions = 500;
-  static const int kMaxMetadataLinks = 60;
-  static const int kMaxGalleryUrls = 24;
-  static const int kMaxLikesCount = 1000000000;
 
   static const Map<String, String> _kAllowedCoverHeaderNames = {
     'referer': 'Referer',
@@ -35,9 +31,9 @@ class JsPayloadValve {
   };
 
   static const int kMaxTitleChars = 300;
-  static const int kMaxDescriptionChars = 4000;
-  static const int kMaxCommentChars = 1000;
-  static const int kMaxTagChars = 64;
+  static const int kMaxDescriptionChars = 2000;
+  static const int kMaxSubtitleChars = 128;
+  static const int kMaxBadgeChars = 32;
 
   final JsPluginLogCallback? onLog;
 
@@ -131,12 +127,39 @@ class JsPayloadValve {
     }
   }
 
+  /// Sanitizes controlled Home sections returned by `getHomeSections()`.
+  List<HomeSection> sanitizeHomeSections(
+    Object? raw, {
+    required String sourceId,
+    bool sourceIsNsfw = true,
+  }) {
+    return sanitizeHomeSectionsPayload(
+      raw,
+      sourceId: sourceId,
+      sourceIsNsfw: sourceIsNsfw,
+      sanitizeVideoList:
+          (
+            listRaw, {
+            required String sourceId,
+            required bool sourceIsNsfw,
+            required int maxItems,
+            required bool allowNested,
+          }) => sanitizeVideoList(
+            listRaw,
+            sourceId: sourceId,
+            sourceIsNsfw: sourceIsNsfw,
+            maxItems: maxItems,
+            allowNested: allowNested,
+          ),
+    );
+  }
+
   List<VideoItem> sanitizeVideoList(
     Object? raw, {
     required String sourceId,
     bool sourceIsNsfw = true,
     int maxItems = kMaxVideosPerPage,
-    bool allowNested = true,
+    bool allowNested = false,
   }) {
     final List<Object?> rawList;
     if (raw is List) {
@@ -198,11 +221,13 @@ class JsPayloadValve {
     final rawTotal = _asInt(map['totalCount'], fallback: items.length);
     final page = _asInt(map['page'], fallback: fallbackPage);
     final pageSize = _asInt(map['pageSize'], fallback: fallbackPageSize);
+    final hasMore = map['hasMore'] is bool ? map['hasMore']! as bool : null;
     return VideoPageResult(
       items: items,
       totalCount: rawTotal < items.length ? items.length : rawTotal,
       page: page < 1 ? fallbackPage : page,
       pageSize: pageSize.clamp(1, kMaxVideosPerPage),
+      hasMore: hasMore,
     );
   }
 
@@ -218,107 +243,63 @@ class JsPayloadValve {
     final title = _cleanText(map['title'], maxLength: kMaxTitleChars);
     if (id == null || title.isEmpty) return null;
 
+    final canonicalId = _safeIdOrNull(map['canonicalId'], sourceId: sourceId);
+    final aliasIds = _sanitizeAliasIds(map['aliasIds'], sourceId: sourceId, primaryId: id);
     final coverUrl =
         sanitizeUrlOrNull(map['coverUrl'], sourceId: sourceId, field: 'cover') ??
         '';
-    final tags = _sanitizeTags(map['tags']);
-    final videoLines = _sanitizeRawLineUrls(map['videoLines'], sourceId: sourceId);
-    final mp4Lines = _sanitizeRawLineUrls(map['mp4Lines'], sourceId: sourceId);
-    final namedLines = _sanitizeNamedLines(map['namedLines'], sourceId: sourceId);
-    final comments = sanitizeRichComments(
-      map['comments'],
-      sourceId: sourceId,
-      sanitizeUrlOrNull: sanitizeUrlOrNull,
-    );
-    final commentsCount = sanitizeBoundedNonNegativeInt(
-      map['commentsCount'],
-      max: kMaxLikesCount,
-    );
-    final playlist = allowNested
-        ? sanitizeVideoPlaylist(
-            map['playlist'],
-            sourceId: sourceId,
-            currentVideoId: id,
-            sanitizeUrlOrNull: sanitizeUrlOrNull,
-            safeIdOrNull: _safeIdOrNull,
-          )
-        : null;
-    final related = allowNested
-        ? sanitizeVideoList(
-            map['relatedVideos'],
-            sourceId: sourceId,
-            sourceIsNsfw: sourceIsNsfw,
-            maxItems: kMaxRelatedVideos,
-            allowNested: false,
-          )
-        : const <VideoItem>[];
-    final trending = allowNested
-        ? sanitizeVideoList(
-            map['trendingVideos'],
-            sourceId: sourceId,
-            sourceIsNsfw: sourceIsNsfw,
-            maxItems: kMaxRelatedVideos,
-            allowNested: false,
-          )
-        : const <VideoItem>[];
-
-    final vipMsgRaw = map['vipUnlockMessage'];
-    final vipMsg = vipMsgRaw == null
-        ? null
-        : _cleanText(vipMsgRaw, maxLength: kMaxDescriptionChars);
-    final description = _sanitizeDescription(map['description']);
-    final galleryUrls = _sanitizeGalleryUrls(
-      map['galleryUrls'],
-      sourceId: sourceId,
-    );
-    final metadataLinks = _sanitizeMetadataLinks(map['metadataLinks']);
     final coverHeaders = sanitizeCoverHeadersMap(
       map['coverHeaders'],
       sourceId: sourceId,
     );
     final itemIsNsfw = sourceIsNsfw ? true : (map['isNsfw'] == true);
-    final likesCount = _sanitizeLikesCount(map['likesCount']);
-    final likeRatio = _sanitizeLikeRatio(map['likeRatio']);
+    final badges = _sanitizeBadges(map['badges']);
+    final accessLock = _sanitizeAccessLock(map['accessLock']);
+    final lines = allowNested
+        ? _sanitizeLines(map['lines'], sourceId: sourceId)
+        : const <VideoStreamLine>[];
+    final sections = allowNested
+        ? sanitizeDetailSectionsPayload(
+            map['sections'],
+            sourceId: sourceId,
+            sourceIsNsfw: sourceIsNsfw,
+            currentVideoId: id,
+            sanitizeUrlOrNull: sanitizeUrlOrNull,
+            safeIdOrNull: _safeIdOrNull,
+            sanitizeVideoList:
+                (
+                  listRaw, {
+                  required String sourceId,
+                  required bool sourceIsNsfw,
+                  required int maxItems,
+                  required bool allowNested,
+                }) => sanitizeVideoList(
+                  listRaw,
+                  sourceId: sourceId,
+                  sourceIsNsfw: sourceIsNsfw,
+                  maxItems: maxItems,
+                  allowNested: allowNested,
+                ),
+          )
+        : const <DetailSection>[];
 
     return VideoItem(
       id: id,
-      title: title,
-      barcode: _cleanText(map['barcode'], maxLength: 64),
-      author: _cleanText(map['author'], maxLength: 128),
-      viewsCount: _asInt(map['viewsCount']),
-      viewsLabel: _cleanText(map['viewsLabel'], maxLength: 64),
-      publishDate: _cleanText(map['publishDate'], maxLength: 32),
-      timestampDaysAgo: _asInt(map['timestampDaysAgo']),
-      duration: _cleanText(map['duration'], maxLength: 32),
-      sizeLabel: _cleanText(map['sizeLabel'], maxLength: 64),
-      resolution: _cleanText(map['resolution'], maxLength: 32),
-      category: _cleanText(map['category'], maxLength: 64),
-      tags: tags,
-      company: _cleanText(map['company'], maxLength: 128),
-      series: _cleanText(map['series'], maxLength: 128),
-      isVip: map['isVip'] == true,
-      posterSeed: _asInt(map['posterSeed'], fallback: id.hashCode.abs()),
-      vipUnlockDays: map['vipUnlockDays'] is num
-          ? (map['vipUnlockDays']! as num).toInt()
-          : null,
-      vipUnlockMessage: (vipMsg != null && vipMsg.isNotEmpty) ? vipMsg : null,
-      comments: comments,
-      coverUrl: coverUrl,
-      videoLines: videoLines,
-      mp4Lines: mp4Lines,
-      namedLines: namedLines,
-      relatedVideos: related,
-      trendingVideos: trending,
+      canonicalId: canonicalId,
+      aliasIds: aliasIds,
       sourceId: sourceId,
-      description: description,
-      galleryUrls: galleryUrls,
-      metadataLinks: metadataLinks,
+      title: title,
+      coverUrl: coverUrl,
       coverHeaders: coverHeaders,
+      duration: _cleanText(map['duration'], maxLength: 32),
+      publishDate: _cleanText(map['publishDate'], maxLength: 32),
       isNsfw: itemIsNsfw,
-      likesCount: likesCount,
-      likeRatio: likeRatio,
-      playlist: playlist,
-      commentsCount: commentsCount,
+      posterSeed: _asInt(map['posterSeed'], fallback: id.hashCode.abs()),
+      subtitle: _cleanText(map['subtitle'], maxLength: kMaxSubtitleChars),
+      badges: badges,
+      accessLock: accessLock,
+      lines: lines,
+      sections: sections,
     );
   }
 
@@ -328,9 +309,6 @@ class JsPayloadValve {
   }) {
     if (raw is! Map) return null;
     final map = Map<String, Object?>.from(raw);
-    final url = sanitizeUrlOrNull(map['url'], sourceId: sourceId, field: 'stream');
-    if (url == null) return null;
-
     final headers = sanitizeHeadersMap(map['headers'], sourceId: sourceId);
     final qualities = <StreamQualityOption>[];
     final rawQualities = map['qualities'];
@@ -349,11 +327,16 @@ class JsPayloadValve {
             _safeIdOrNull(qMap['id'], sourceId: sourceId) ??
             'q_${qualities.length}';
         final qLabel = _cleanText(qMap['label'], maxLength: 64);
+        final qHeaders = sanitizeHeadersMap(
+          qMap['headers'],
+          sourceId: sourceId,
+        );
         qualities.add(
           StreamQualityOption(
             id: qId,
             label: qLabel.isEmpty ? qId : qLabel,
             url: qUrl,
+            headers: qHeaders,
             height: qMap['height'] is num ? (qMap['height']! as num).toInt() : null,
             bandwidth: qMap['bandwidth'] is num
                 ? (qMap['bandwidth']! as num).toInt()
@@ -366,6 +349,11 @@ class JsPayloadValve {
         );
       }
     }
+
+    final url =
+        sanitizeUrlOrNull(map['url'], sourceId: sourceId, field: 'stream') ??
+        (qualities.isNotEmpty ? qualities.first.url : null);
+    if (url == null) return null;
 
     final capRaw = map['capabilities'] is Map
         ? Map<String, Object?>.from(map['capabilities']! as Map)
@@ -393,12 +381,7 @@ class JsPayloadValve {
     required String sourceId,
   }) {
     if (raw is! Map) {
-      return SourceFilterCatalog(
-        sourceId: sourceId,
-        categories: const [SourceCategoryOption(label: '推荐')],
-        tags: const [],
-        supportsVipFilter: false,
-      );
+      return defaultFilterCatalogForSource(sourceId);
     }
     final map = Map<String, Object?>.from(raw);
     final categories = <SourceCategoryOption>[];
@@ -417,10 +400,11 @@ class JsPayloadValve {
           categories.add(
             SourceCategoryOption(
               label: label,
-              order: _cleanText(cMap['order'], maxLength: 64),
+              value: _cleanText(
+                cMap['value'] ?? cMap['id'] ?? cMap['channelId'],
+                maxLength: 64,
+              ),
               defaultOrder: _cleanText(cMap['defaultOrder'], maxLength: 64),
-              channelId: _cleanText(cMap['channelId'], maxLength: 64),
-              tagQuery: _cleanText(cMap['tagQuery'], maxLength: 64),
             ),
           );
         }
@@ -430,27 +414,6 @@ class JsPayloadValve {
       categories.add(const SourceCategoryOption(label: '推荐'));
     }
 
-    final tags = <SourceTagOption>[];
-    if (map['tags'] is List) {
-      for (final entry in map['tags']! as List) {
-        if (tags.length >= kMaxTags) break;
-        if (entry is String) {
-          final t = _cleanText(entry, maxLength: kMaxTagChars);
-          if (t.isNotEmpty) tags.add(SourceTagOption(label: t, queryValue: t));
-        } else if (entry is Map) {
-          final tMap = Map<String, Object?>.from(entry);
-          final label = _cleanText(tMap['label'], maxLength: kMaxTagChars);
-          final qv = _cleanText(
-            tMap['queryValue'] ?? label,
-            maxLength: kMaxTagChars,
-          );
-          if (label.isNotEmpty && qv.isNotEmpty) {
-            tags.add(SourceTagOption(label: label, queryValue: qv));
-          }
-        }
-      }
-    }
-
     final sorts = <SourceSortOption>[];
     if (map['sortOptions'] is List) {
       for (final entry in map['sortOptions']! as List) {
@@ -458,9 +421,12 @@ class JsPayloadValve {
         if (entry is Map) {
           final sMap = Map<String, Object?>.from(entry);
           final label = _cleanText(sMap['label'], maxLength: 64);
-          final value = _cleanText(sMap['orderValue'], maxLength: 64);
+          final value = _cleanText(
+            sMap['value'] ?? sMap['orderValue'],
+            maxLength: 64,
+          );
           if (label.isNotEmpty) {
-            sorts.add(SourceSortOption(label: label, orderValue: value));
+            sorts.add(SourceSortOption(label: label, value: value));
           }
         }
       }
@@ -474,62 +440,10 @@ class JsPayloadValve {
     return SourceFilterCatalog(
       sourceId: sourceId,
       categories: List<SourceCategoryOption>.unmodifiable(categories),
-      tags: List<SourceTagOption>.unmodifiable(tags),
       sortOptions: List<SourceSortOption>.unmodifiable(sorts),
-      supportsVipFilter: map['supportsVipFilter'] == true,
       filterGroups: filterGroups,
       supportsTimeRangeFilter: supportsTimeRangeFilter,
     );
-  }
-
-  String _sanitizeDescription(Object? raw) {
-    if (raw == null) return '';
-    var text = raw.toString();
-    const preCap = kMaxDescriptionChars * 4;
-    if (text.length > preCap) text = text.substring(0, preCap);
-    text = JsHostCodec.decodeHtmlEntities(text);
-    text = text.replaceAll('\r\n', '\n').replaceAll('\r', '\n').trim();
-    if (text.isEmpty) return '';
-    return sanitizeDisplayText(text, maxLength: kMaxDescriptionChars).trim();
-  }
-
-  List<String> _sanitizeGalleryUrls(Object? raw, {required String sourceId}) {
-    if (raw is! List) return const [];
-    final out = <String>[];
-    final seen = <String>{};
-    for (final entry in raw) {
-      if (out.length >= kMaxGalleryUrls) break;
-      final url = sanitizeUrlOrNull(entry, sourceId: sourceId, field: 'gallery');
-      if (url == null) continue;
-      if (!url.toLowerCase().startsWith('https://')) {
-        _warn(sourceId, '拦截非 HTTPS 预览图 URL');
-        continue;
-      }
-      if (seen.add(url)) out.add(url);
-    }
-    return out.isEmpty ? const [] : List<String>.unmodifiable(out);
-  }
-
-  List<VideoMetadataLink> _sanitizeMetadataLinks(Object? raw) {
-    if (raw is! List) return const [];
-    final out = <VideoMetadataLink>[];
-    final seen = <String>{};
-    for (final entry in raw) {
-      if (out.length >= kMaxMetadataLinks) break;
-      if (entry is! Map) continue;
-      final map = Map<String, Object?>.from(entry);
-      final kind = VideoMetadataLinkKind.fromWire(map['kind']?.toString());
-      if (kind == null) continue;
-      final label = _cleanText(map['label'], maxLength: kMaxTagChars);
-      final queryValue = _cleanText(map['queryValue'], maxLength: 128);
-      if (label.isEmpty || queryValue.isEmpty) continue;
-      if (seen.add('${kind.wireValue}|${queryValue.toLowerCase()}')) {
-        out.add(
-          VideoMetadataLink(kind: kind, label: label, queryValue: queryValue),
-        );
-      }
-    }
-    return out.isEmpty ? const [] : List<VideoMetadataLink>.unmodifiable(out);
   }
 
   List<SourceFilterGroup> _sanitizeFilterGroups(Object? raw) {
@@ -602,65 +516,49 @@ class JsPayloadValve {
     return out.isEmpty ? const [] : List<SourceFilterGroup>.unmodifiable(out);
   }
 
-  int? _sanitizeLikesCount(Object? raw) {
-    if (raw == null || raw is bool) return null;
-    int? value;
-    if (raw is int) {
-      value = raw;
-    } else if (raw is double) {
-      if (!raw.isFinite || raw != raw.truncateToDouble()) return null;
-      value = raw.toInt();
-    } else if (raw is String) {
-      final trimmed = raw.trim();
-      if (trimmed.isEmpty) return null;
-      value = int.tryParse(trimmed);
+  List<String> _sanitizeAliasIds(
+    Object? raw, {
+    required String sourceId,
+    required String primaryId,
+  }) {
+    if (raw is! List) return const [];
+    final out = <String>[];
+    final seen = <String>{primaryId};
+    for (final entry in raw) {
+      if (out.length >= kMaxAliasIds) break;
+      final safe = _safeIdOrNull(entry, sourceId: sourceId);
+      if (safe != null && seen.add(safe)) out.add(safe);
     }
-    if (value == null || value < 0 || value > kMaxLikesCount) return null;
-    return value;
+    return out.isEmpty ? const [] : List<String>.unmodifiable(out);
   }
 
-  double? _sanitizeLikeRatio(Object? raw) {
-    if (raw == null || raw is bool) return null;
-    double? value;
-    if (raw is num) {
-      value = raw.toDouble();
-    } else if (raw is String) {
-      final trimmed = raw.trim();
-      if (trimmed.isEmpty) return null;
-      value = double.tryParse(trimmed);
-    }
-    if (value == null || !value.isFinite || value < 0.0 || value > 1.0) {
-      return null;
-    }
-    return value;
-  }
-
-  List<String> _sanitizeTags(Object? raw) {
+  List<String> _sanitizeBadges(Object? raw) {
     if (raw is! List) return const [];
     final out = <String>[];
     final seen = <String>{};
-    for (final t in raw) {
-      if (out.length >= kMaxTags) break;
-      final cleaned = _cleanText(t, maxLength: kMaxTagChars);
+    for (final entry in raw) {
+      if (out.length >= kMaxBadges) break;
+      final cleaned = _cleanText(entry, maxLength: kMaxBadgeChars);
       if (cleaned.isNotEmpty && seen.add(cleaned.toLowerCase())) {
         out.add(cleaned);
       }
     }
-    return List<String>.unmodifiable(out);
+    return out.isEmpty ? const [] : List<String>.unmodifiable(out);
   }
 
-  List<String> _sanitizeRawLineUrls(Object? raw, {required String sourceId}) {
-    if (raw is! List) return const [];
-    final out = <String>[];
-    for (final entry in raw) {
-      if (out.length >= kMaxStreamLines) break;
-      final url = sanitizeUrlOrNull(entry, sourceId: sourceId, field: 'lineUrl');
-      if (url != null) out.add(url);
+  MediaAccessLock? _sanitizeAccessLock(Object? raw) {
+    if (raw is! Map) return null;
+    final map = Map<String, Object?>.from(raw);
+    final badge = _cleanText(map['badge'], maxLength: 32);
+    final title = _cleanText(map['title'], maxLength: 128);
+    final subtitle = _cleanText(map['subtitle'], maxLength: 256);
+    if (badge.isEmpty && title.isEmpty && subtitle.isEmpty) {
+      return const MediaAccessLock();
     }
-    return List<String>.unmodifiable(out);
+    return MediaAccessLock(badge: badge, title: title, subtitle: subtitle);
   }
 
-  List<VideoStreamLine> _sanitizeNamedLines(
+  List<VideoStreamLine> _sanitizeLines(
     Object? raw, {
     required String sourceId,
   }) {
@@ -673,24 +571,28 @@ class JsPayloadValve {
       final url = sanitizeUrlOrNull(
         map['url'],
         sourceId: sourceId,
-        field: 'namedLine',
+        field: 'line',
       );
       if (url == null) continue;
+      final id =
+          _safeIdOrNull(map['id'], sourceId: sourceId) ??
+          'line_${out.length + 1}';
       final name = _cleanText(map['name'], maxLength: 64);
       final headers = sanitizeHeadersMap(map['headers'], sourceId: sourceId);
       out.add(
         VideoStreamLine(
+          id: id,
           name: name.isEmpty ? '线路 ${out.length + 1}' : name,
           url: url,
           headers: headers,
-          isEmbed: map['isEmbed'] == true,
+          isDirect: map['isDirect'] == true,
         ),
       );
     }
-    return List<VideoStreamLine>.unmodifiable(out);
+    return out.isEmpty ? const [] : List<VideoStreamLine>.unmodifiable(out);
   }
 
-  /// Sanitizes a paginated comments payload returned by `getVideoComments`.
+  /// Sanitizes a paginated comments payload returned by `getComments`.
   VideoCommentsPage sanitizeCommentsPage(
     Object? raw, {
     required String sourceId,

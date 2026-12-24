@@ -138,24 +138,14 @@ VideoItem _makeVideo(
 }) => VideoItem(
   id: id,
   title: 'Test Video $id',
-  barcode: 'ZK-$id',
-  author: 'Author $id',
-  viewsCount: 100,
-  viewsLabel: '100',
+  subtitle: 'Author $id',
   publishDate: '2026-12-01',
-  timestampDaysAgo: 0,
   duration: duration,
-  sizeLabel: '100 MB',
-  resolution: '1080P',
-  category: '精选',
-  tags: const ['Tag'],
-  company: 'Zako',
-  series: 'Batch2',
-  isVip: false,
   posterSeed: 1,
-  mp4Lines: ['https://cdn.example.com/$id.mp4'],
-  relatedVideos: relatedVideos,
-);
+  sections: relatedVideos.isEmpty
+      ? const []
+      : [DetailMediaRailSection(title: '相关推荐', items: relatedVideos)],
+  lines: [VideoStreamLine(name: '线路 1', url: 'https://cdn.example.com/$id.mp4')],);
 
 ProviderContainer _makeContainer({
   required List<VideoItem> seed,

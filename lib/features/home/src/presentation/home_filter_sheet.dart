@@ -14,15 +14,11 @@ import 'home_filter_groups_section.dart';
 class HomeFilterResult {
   const HomeFilterResult({
     required this.selectedCategory,
-    required this.selectedTag,
-    required this.includeVip,
     required this.timeRange,
     this.selectedFilters = const {},
   });
 
   final String selectedCategory;
-  final String selectedTag;
-  final bool includeVip;
   final HomeTimeRange timeRange;
   final Map<String, List<String>> selectedFilters;
 }
@@ -32,8 +28,6 @@ Future<HomeFilterResult?> showHomeFilterDialog({
   required BuildContext context,
   required SourceFilterCatalog catalog,
   required String initialCategory,
-  required String initialTag,
-  required bool initialIncludeVip,
   required HomeTimeRange initialTimeRange,
   Map<String, List<String>> initialFilters = const {},
 }) {
@@ -45,8 +39,6 @@ Future<HomeFilterResult?> showHomeFilterDialog({
       builder: (_) => _HomeFilterOverlay(
         catalog: catalog,
         initialCategory: initialCategory,
-        initialTag: initialTag,
-        initialIncludeVip: initialIncludeVip,
         initialTimeRange: initialTimeRange,
         initialFilters: initialFilters,
         isSheet: true,
@@ -59,8 +51,6 @@ Future<HomeFilterResult?> showHomeFilterDialog({
     builder: (_) => _HomeFilterOverlay(
       catalog: catalog,
       initialCategory: initialCategory,
-      initialTag: initialTag,
-      initialIncludeVip: initialIncludeVip,
       initialTimeRange: initialTimeRange,
       initialFilters: initialFilters,
       isSheet: false,
@@ -72,8 +62,6 @@ class _HomeFilterOverlay extends StatefulWidget {
   const _HomeFilterOverlay({
     required this.catalog,
     required this.initialCategory,
-    required this.initialTag,
-    required this.initialIncludeVip,
     required this.initialTimeRange,
     required this.initialFilters,
     required this.isSheet,
@@ -81,8 +69,6 @@ class _HomeFilterOverlay extends StatefulWidget {
 
   final SourceFilterCatalog catalog;
   final String initialCategory;
-  final String initialTag;
-  final bool initialIncludeVip;
   final HomeTimeRange initialTimeRange;
   final Map<String, List<String>> initialFilters;
   final bool isSheet;
@@ -95,9 +81,6 @@ class _HomeFilterOverlayState extends State<_HomeFilterOverlay> {
   late String _category = widget.catalog.containsCategory(widget.initialCategory)
       ? widget.initialCategory
       : widget.catalog.defaultCategory;
-  late String _tag = widget.catalog.findTag(widget.initialTag)?.label ?? '';
-  late bool _includeVip =
-      widget.catalog.supportsVipFilter ? widget.initialIncludeVip : true;
   late HomeTimeRange _timeRange = widget.catalog.supportsTimeRangeFilter
       ? widget.initialTimeRange
       : HomeTimeRange.all;
@@ -110,7 +93,6 @@ class _HomeFilterOverlayState extends State<_HomeFilterOverlay> {
 
   int get _draftSelectionCount {
     var count = 0;
-    if (_tag.isNotEmpty) count++;
     for (final values in _selectedFilters.values) {
       count += values.length;
     }
@@ -118,16 +100,13 @@ class _HomeFilterOverlayState extends State<_HomeFilterOverlay> {
         _timeRange != HomeTimeRange.all) {
       count++;
     }
-    if (widget.catalog.supportsVipFilter && !_includeVip) count++;
     return count;
   }
 
   void _resetDraft() {
     setState(() {
       _category = widget.catalog.defaultCategory;
-      _tag = '';
       _timeRange = HomeTimeRange.all;
-      _includeVip = true;
       _selectedFilters = {};
     });
   }
@@ -170,8 +149,6 @@ class _HomeFilterOverlayState extends State<_HomeFilterOverlay> {
     Navigator.of(context).pop(
       HomeFilterResult(
         selectedCategory: _category,
-        selectedTag: _tag,
-        includeVip: widget.catalog.supportsVipFilter ? _includeVip : true,
         timeRange: widget.catalog.supportsTimeRangeFilter
             ? _timeRange
             : HomeTimeRange.all,
@@ -195,7 +172,6 @@ class _HomeFilterOverlayState extends State<_HomeFilterOverlay> {
 
   Widget _buildFilterSections(BuildContext context) {
     final tokens = AppTokens.of(context);
-    final icons = AppIcons.of(context);
     final catalog = widget.catalog;
 
     return Column(
@@ -216,30 +192,6 @@ class _HomeFilterOverlayState extends State<_HomeFilterOverlay> {
               ),
           ],
         ),
-        if (catalog.tags.isNotEmpty) ...[
-          SizedBox(height: tokens.md),
-          _buildSectionTitle(context, '标签'),
-          SizedBox(height: tokens.sm),
-          Wrap(
-            spacing: tokens.sm,
-            runSpacing: tokens.xs,
-            children: [
-              ZakoChip(
-                label: '全部',
-                selected: _tag.isEmpty,
-                onTap: () => setState(() => _tag = ''),
-              ),
-              for (final tag in catalog.tags)
-                ZakoChip(
-                  label: tag.label,
-                  selected: _tag == tag.label,
-                  onTap: () => setState(
-                    () => _tag = _tag == tag.label ? '' : tag.label,
-                  ),
-                ),
-            ],
-          ),
-        ],
         if (catalog.filterGroups.isNotEmpty)
           HomeFilterGroupsSection(
             groups: catalog.filterGroups,
@@ -262,17 +214,6 @@ class _HomeFilterOverlayState extends State<_HomeFilterOverlay> {
                   onTap: () => setState(() => _timeRange = range),
                 ),
             ],
-          ),
-        ],
-        if (catalog.supportsVipFilter) ...[
-          SizedBox(height: tokens.md),
-          _buildSectionTitle(context, '包含'),
-          SizedBox(height: tokens.sm),
-          ZakoChip(
-            label: 'VIP抢先看视频',
-            avatarIcon: _includeVip ? icons.check : null,
-            selected: _includeVip,
-            onTap: () => setState(() => _includeVip = !_includeVip),
           ),
         ],
       ],

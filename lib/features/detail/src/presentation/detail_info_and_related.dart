@@ -1,9 +1,9 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:zako_viewer/core/config/config_api.dart';
+import 'package:zako_viewer/core/cover/cover_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
 import '../../../../core/player/player_api.dart';
 import 'package:zako_viewer/core/share/share_api.dart';
@@ -19,10 +19,9 @@ import '../../../../shared/widgets/zako_card.dart';
 import '../../../../shared/widgets/zako_controls.dart';
 import '../../../../shared/widgets/zako_glass_surface.dart';
 import '../../../../shared/widgets/zako_toast.dart';
-import 'detail_description_and_links.dart';
-import 'detail_gallery_section.dart';
 
-/// Video title, VIP badge, 4-column core actions, and clickable metadata tags.
+/// Fixed upper detail section: access-lock badge, title, core metadata strip,
+/// 4-column core actions, and unified stream quality/size card.
 class DetailInfoAndActionsSection extends ConsumerWidget {
   const DetailInfoAndActionsSection({
     super.key,
@@ -38,20 +37,6 @@ class DetailInfoAndActionsSection extends ConsumerWidget {
   String get _sessionId {
     final trimmed = sessionVideoId?.trim() ?? '';
     return trimmed.isNotEmpty ? trimmed : video.id;
-  }
-
-  void _searchTag(BuildContext context, String tag) {
-    context.go('/home?q=${Uri.encodeComponent(tag)}');
-  }
-
-  void _openEntityFilter(BuildContext context, VideoMetadataLink link) {
-    final params = <String, String>{
-      'entityKind': link.kind.wireValue,
-      'entityValue': link.queryValue,
-      'entityLabel': link.label,
-    };
-    final query = Uri(queryParameters: params).query;
-    context.go('/home?$query');
   }
 
   Future<void> _launchExternalPlayer(
@@ -167,20 +152,33 @@ class DetailInfoAndActionsSection extends ConsumerWidget {
       ),
     );
 
+    final (availableQualities, selectedQualityId, activeNodeLabel) = ref.watch(
+      playerSessionProvider(PlayerSessionArgs(videoId: sid)).select(
+        (s) => (s.availableQualities, s.selectedQualityId, s.activeNodeLabel),
+      ),
+    );
+    final selectedQuality = availableQualities
+            .where((q) => q.id == selectedQualityId)
+            .firstOrNull ??
+        availableQualities.where((q) => !q.isAuto).firstOrNull;
     final resolvedSize = VideoMetadataResolver.resolveVideoSizeLabel(
       completedTask: downloadTask?.isCompleted == true ? downloadTask : null,
-      catalogSizeLabel: video.sizeLabel,
+      catalogSizeLabel: selectedQuality?.estimatedBytes != null &&
+              selectedQuality!.estimatedBytes! > 0
+          ? '约 ${StorageByteFormatter.formatBytes(selectedQuality.estimatedBytes!)}'
+          : '',
     );
+    final selectedLabel = selectedQuality?.label.trim() ?? '';
+    final nodeLabel = activeNodeLabel?.trim() ?? '';
     final qualitySummary = [
-      if (video.resolution.trim().isNotEmpty) video.resolution.trim(),
+      if (selectedLabel.isNotEmpty) selectedLabel,
       if (resolvedSize.isNotEmpty) resolvedSize,
-      if (video.resolution.trim().isEmpty && resolvedSize.isEmpty) '在线流媒体',
+      if (nodeLabel.isNotEmpty) nodeLabel,
+      if (selectedQuality == null && resolvedSize.isEmpty) '在线流媒体',
     ].join(' · ');
 
-    final ratingMetricText = _formatVideoRatingMetric(
-      likesCount: video.likesCount,
-      likeRatio: video.likeRatio,
-    );
+    final lockBadge = video.accessLock?.effectiveBadge;
+    final cleanSubtitle = VideoMetadataResolver.sanitizeSubtitle(video.subtitle);
 
     return Padding(
       padding: EdgeInsets.all(tokens.lg),
@@ -222,7 +220,7 @@ class DetailInfoAndActionsSection extends ConsumerWidget {
             ),
             SizedBox(height: tokens.sm),
           ],
-          if (video.isVip) ...[
+          if (lockBadge != null && lockBadge.trim().isNotEmpty) ...[
             DecoratedBox(
               decoration: BoxDecoration(
                 color: tokens.vipBadgeBg,
@@ -239,7 +237,7 @@ class DetailInfoAndActionsSection extends ConsumerWidget {
                     Icon(icons.vip, size: tokens.iconXs, color: tokens.vipBadgeFg),
                     SizedBox(width: tokens.xs),
                     Text(
-                      'VIP抢先看',
+                      lockBadge.trim(),
                       style: theme.textTheme.labelSmall?.copyWith(
                         color: tokens.vipBadgeFg,
                         fontWeight: FontWeight.w700,
@@ -263,9 +261,9 @@ class DetailInfoAndActionsSection extends ConsumerWidget {
             runSpacing: tokens.xs,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              if (video.viewsLabel.trim().isNotEmpty)
+              if (cleanSubtitle.isNotEmpty)
                 Text(
-                  '播放 ${video.viewsLabel}',
+                  cleanSubtitle,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colorScheme.onSurfaceVariant,
                   ),
@@ -277,35 +275,26 @@ class DetailInfoAndActionsSection extends ConsumerWidget {
                     color: colorScheme.onSurfaceVariant,
                   ),
                 ),
-              if (ratingMetricText != null)
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      icons.thumbUp,
-                      size: tokens.iconXs,
-                      color: colorScheme.onSurfaceVariant,
+              for (final badge in video.badges.take(4))
+                if (badge.trim().isNotEmpty)
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: tokens.controlFillColor,
+                      borderRadius: BorderRadius.circular(tokens.pillRadius),
                     ),
-                    SizedBox(width: tokens.xxs),
-                    Text(
-                      ratingMetricText,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: tokens.sm,
+                        vertical: tokens.xxs,
+                      ),
+                      child: Text(
+                        badge.trim(),
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                        ),
                       ),
                     ),
-                  ],
-                ),
-              if (video.barcode.trim().isNotEmpty)
-                ZakoChip(
-                  avatarIcon: icons.copy,
-                  label: '编号 ${video.barcode}',
-                  onTap: () async {
-                    await Clipboard.setData(ClipboardData(text: video.barcode));
-                    if (context.mounted) {
-                      ZakoToast.show(context, '已复制编号 ${video.barcode}');
-                    }
-                  },
-                ),
+                  ),
               ZakoChip(
                 avatarIcon: icons.externalApp,
                 label: '外部播放',
@@ -411,71 +400,18 @@ class DetailInfoAndActionsSection extends ConsumerWidget {
             child: ZakoGlassSurface(
               padding: EdgeInsets.all(tokens.md),
               borderRadius: BorderRadius.circular(tokens.cardRadius),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '画质与体积: $qualitySummary',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                  SizedBox(height: tokens.sm),
-                  DetailMetadataLinksSection(
-                    video: video,
-                    onSelectEntity: (link) => _openEntityFilter(context, link),
-                    onLegacySearchTag: (tag) => _searchTag(context, tag),
-                  ),
-                ],
+              child: Text(
+                '画质与体积: $qualitySummary',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                ),
               ),
             ),
           ),
-          if (video.description.trim().isNotEmpty) ...[
-            SizedBox(height: tokens.md),
-            DetailDescriptionCard(description: video.description),
-          ],
-          if (video.galleryUrls.isNotEmpty) ...[
-            SizedBox(height: tokens.md),
-            DetailGalleryStrip(
-              galleryUrls: video.galleryUrls,
-              sourceId: video.sourceId,
-              coverHeaders: video.coverHeaders,
-            ),
-          ],
         ],
       ),
     );
   }
-}
-
-String? _formatVideoRatingMetric({
-  int? likesCount,
-  double? likeRatio,
-}) {
-  final hasRatio =
-      likeRatio != null && likeRatio.isFinite && likeRatio >= 0.0 && likeRatio <= 1.0;
-  final hasLikes = likesCount != null && likesCount >= 0;
-  if (!hasRatio && !hasLikes) return null;
-  final ratioText = hasRatio ? '${(likeRatio * 100).round()}%' : null;
-  final likesText = hasLikes ? _formatCompactLikesCount(likesCount) : null;
-  if (ratioText != null && likesText != null) {
-    return '$ratioText ($likesText)';
-  }
-  if (ratioText != null) return '$ratioText 好评';
-  return likesText;
-}
-
-String _formatCompactLikesCount(int count) {
-  if (count >= 100000) {
-    return '${(count / 10000).round()}万';
-  }
-  if (count >= 10000) {
-    final value = (count / 10000).toStringAsFixed(1);
-    return value.endsWith('.0')
-        ? '${value.substring(0, value.length - 2)}万'
-        : '$value万';
-  }
-  return '$count';
 }
 
 class _CoreActionButton extends StatelessWidget {

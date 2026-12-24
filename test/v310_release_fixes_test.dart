@@ -64,14 +64,14 @@ Uint8List _buildPluginBytes({
     'author': 'Tester',
     'description': 'Test plugin for minHostVersion',
     'contentType': contentType,
-    'apiVersion': 1,
+    'apiVersion': 2,
     if (includeMinHostField && minHostVersion != null)
       'minHostVersion': minHostVersion,
     'allowedDomains': ['example.com'],
     'permissions': ['network'],
   };
   final exports = contentType == 'video'
-      ? '{ getRecommend: async () => [], getVideoLists: async () => [], getVideoDetail: async () => null, searchVideos: async () => [] }'
+      ? '{ getFeed: async () => ({ items: [] }), getDetail: async () => null }'
       : '{ getCategories: async () => [], getArticles: async () => [], getArticleDetail: async () => null }';
   return Uint8List.fromList(
     utf8.encode(
@@ -99,10 +99,8 @@ class _StubJsExecutor implements JsEngineExecutor {
   }) async {
     if (methodName == '__zakoInspectExports') {
       return jsonEncode(const [
-        'getRecommend',
-        'getVideoLists',
-        'getVideoDetail',
-        'searchVideos',
+        'getFeed',
+        'getDetail',
       ]);
     }
     return 'null';
@@ -526,12 +524,12 @@ void main() {
       // 5) Higher minHostVersion on fresh install -> rejected with HOST_VERSION_TOO_LOW.
       await expectLater(
         manager.prepareInstall(
-          _buildPluginBytes(id: 'demo_future', version: '1.0.0', minHostVersion: '4.0.0'),
+          _buildPluginBytes(id: 'demo_future', version: '1.0.0', minHostVersion: '5.0.0'),
         ),
         throwsA(
           isA<JsSecurityViolationException>()
               .having((e) => e.code, 'code', 'HOST_VERSION_TOO_LOW')
-              .having((e) => e.message, 'message', contains('v4.0.0')),
+              .having((e) => e.message, 'message', contains('v5.0.0')),
         ),
       );
     });

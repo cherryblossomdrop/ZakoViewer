@@ -49,46 +49,21 @@ class _RecordingDataSource extends VideoDataSource {
       idPrefix != null && videoId.startsWith(idPrefix!);
 
   @override
-  Future<List<VideoItem>> getRecommend({CancelToken? cancelToken}) async => items;
-
-  @override
-  Future<VideoPageResult> getVideoLists({
+  Future<VideoPageResult> getFeed({
     int page = 1,
-    String order = '',
-    String keyword = '',
-    String channel = '',
-    String tags = '',
     int limit = 20,
-    CancelToken? cancelToken,
-  }) async {
-    listQueries.add({
-      'page': '$page',
-      'order': order,
-      'keyword': keyword,
-      'channel': channel,
-      'tags': tags,
-    });
-    return VideoPageResult(items: items, totalCount: items.length, page: page);
-  }
-
-  @override
-  Future<VideoPageResult> queryVideoLists({
-    int page = 1,
-    String order = '',
-    String keyword = '',
-    String channel = '',
-    String tags = '',
-    int limit = 20,
+    String category = '',
+    String sort = '',
     Map<String, Object?> filters = const {},
     VideoEntityFilter? entityFilter,
+    String keyword = '',
     CancelToken? cancelToken,
   }) async {
     listQueries.add({
       'page': '$page',
-      'order': order,
+      'category': category,
+      'sort': sort,
       'keyword': keyword,
-      'channel': channel,
-      'tags': tags,
       if (filters.isNotEmpty) 'filters': filters,
       if (entityFilter != null) 'entityFilter': entityFilter.toQueryMap(),
     });
@@ -96,15 +71,8 @@ class _RecordingDataSource extends VideoDataSource {
   }
 
   @override
-  Future<VideoItem?> getVideoDetail(String id, {CancelToken? cancelToken}) async =>
+  Future<VideoItem?> getDetail(String id, {CancelToken? cancelToken}) async =>
       null;
-
-  @override
-  Future<VideoPageResult> searchVideos(
-    String keyword, {
-    int page = 1,
-    CancelToken? cancelToken,
-  }) => getVideoLists(page: page, keyword: keyword, cancelToken: cancelToken);
 }
 
 class _StubResolver implements StreamLineResolver {
@@ -122,33 +90,52 @@ class _StubResolver implements StreamLineResolver {
 
 const _alphaCatalog = SourceFilterCatalog(
   sourceId: 'mock_alpha',
-  supportsVipFilter: true,
   categories: [
     SourceCategoryOption(label: '推荐'),
-    SourceCategoryOption(label: '原创', tagQuery: '原创'),
-    SourceCategoryOption(label: '科技', channelId: '5'),
-    SourceCategoryOption(label: '纪录片', tagQuery: '纪录片'),
+    SourceCategoryOption(label: '原创', value: 'original'),
+    SourceCategoryOption(label: '科技', value: '5'),
+    SourceCategoryOption(label: '纪录片', value: 'doc'),
   ],
-  tags: [
-    SourceTagOption(label: '原创', queryValue: '原创'),
-    SourceTagOption(label: '开源短片', queryValue: '开源短片'),
-    SourceTagOption(label: '精选标签', queryValue: '精选标签'),
-    SourceTagOption(label: '标签A', queryValue: '标签A'),
+  sortOptions: [
+    SourceSortOption(label: '最新', value: 'latest'),
+    SourceSortOption(label: '热门', value: 'views'),
+  ],
+  filterGroups: [
+    SourceFilterGroup(
+      id: 'tag',
+      label: '标签',
+      multiSelect: false,
+      options: [
+        SourceFilterOption(label: '精选标签', value: 'featured_tag'),
+        SourceFilterOption(label: '标签A', value: 'tag_a'),
+      ],
+    ),
+    SourceFilterGroup(
+      id: 'exclude_locked',
+      label: '排除锁定内容',
+      controlType: SourceFilterControlType.toggle,
+      onValue: '1',
+    ),
   ],
 );
 
 const _betaCatalog = SourceFilterCatalog(
   sourceId: 'mock_beta',
-  supportsVipFilter: false,
+  supportsTimeRangeFilter: false,
   categories: [
     SourceCategoryOption(label: '推荐'),
-    SourceCategoryOption(label: '双语字幕', channelId: 'bilingual-sub'),
-    SourceCategoryOption(label: 'Standard', channelId: 'standard'),
+    SourceCategoryOption(label: '双语字幕', value: 'bilingual-sub'),
+    SourceCategoryOption(label: 'Standard', value: 'standard'),
   ],
-  tags: [
-    SourceTagOption(label: 'HD', queryValue: 'hd'),
-    SourceTagOption(label: '4K', queryValue: '4k'),
-    SourceTagOption(label: 'Drama', queryValue: 'drama'),
+  filterGroups: [
+    SourceFilterGroup(
+      id: 'quality',
+      label: '清晰度',
+      options: [
+        SourceFilterOption(label: 'HD', value: 'hd'),
+        SourceFilterOption(label: '4K', value: '4k'),
+      ],
+    ),
   ],
 );
 
@@ -156,27 +143,14 @@ VideoItem _video({
   required String id,
   required String sourceId,
   String publishDate = '2026-12-07',
-  int timestampDaysAgo = 0,
-  bool isVip = false,
 }) {
   return VideoItem(
     id: id,
     sourceId: sourceId,
     title: 'Sample $id',
-    barcode: 'DEMO-001',
-    author: 'Demo Creator',
-    viewsCount: 100,
-    viewsLabel: '100',
+    subtitle: 'Demo Creator',
     publishDate: publishDate,
-    timestampDaysAgo: timestampDaysAgo,
     duration: '12:00',
-    sizeLabel: '',
-    resolution: '1080P',
-    category: '科技',
-    tags: const ['开源短片', '精选标签'],
-    company: '',
-    series: '',
-    isVip: isVip,
     posterSeed: 1,
   );
 }
@@ -194,55 +168,40 @@ Widget _wrapApp(Widget child) {
 }
 
 void main() {
-  group('Dynamic source filter catalogs & query composition', () {
-    test('source catalogs isolate per-plugin options and enrich categories/tags independently', () {
+  group('Dynamic source filter catalogs & query composition (v4 apiVersion 2)', () {
+    test('source catalogs isolate per-plugin categories and filterGroups independently', () {
       final container = ProviderContainer();
       addTearDown(container.dispose);
 
       final storeNotifier = container.read(sourceFilterCatalogStoreProvider.notifier);
       storeNotifier
         ..registerPluginCatalog(_alphaCatalog)
-        ..registerPluginCatalog(_betaCatalog)
-        ..mergeRemoteCategories('mock_alpha', [
-          (chid: '7', name: '科普'),
-        ])
-        ..recordObservedTags('mock_alpha', [
-          _video(id: 'a1', sourceId: 'mock_alpha'),
-        ])
-        ..mergeRemoteCategories('mock_beta', [
-          (chid: 'director-cut', name: 'Director Cut'),
-        ]);
+        ..registerPluginCatalog(_betaCatalog);
 
       final store = container.read(sourceFilterCatalogStoreProvider);
       final alphaCatalog = store['mock_alpha']!;
       final betaCatalog = store['mock_beta']!;
 
-      expect(alphaCatalog.supportsVipFilter, isTrue);
-      expect(alphaCatalog.findCategory('科技')?.channelId, '5');
-      expect(alphaCatalog.findCategory('科普')?.channelId, '7');
+      expect(alphaCatalog.findCategory('科技')?.value, '5');
+      expect(alphaCatalog.findFilterGroup('exclude_locked')?.isToggle, isTrue);
 
-      expect(betaCatalog.supportsVipFilter, isFalse);
+      expect(betaCatalog.supportsTimeRangeFilter, isFalse);
       expect(betaCatalog.containsCategory('纪录片'), isFalse);
-      expect(betaCatalog.containsTag('标签A'), isFalse);
-      expect(betaCatalog.findTag('Drama')?.queryValue, 'drama');
-      expect(betaCatalog.findCategory('Standard')?.channelId, 'standard');
-      expect(betaCatalog.findCategory('Director Cut')?.channelId, 'director-cut');
+      expect(betaCatalog.findFilterGroup('quality')?.findOption('4k')?.label, '4K');
+      expect(betaCatalog.findCategory('Standard')?.value, 'standard');
     });
 
-    test('simultaneous Category + Tag preserve both parameters in query composition', () {
-      final channelAndTag = resolveRemoteFeedQueryParams(
-        const HomeFeedState(selectedCategory: '科技', selectedTag: '精选标签'),
+    test('simultaneous category + filterGroup preserve both parameters in getFeed query', () {
+      final resolved = resolveRemoteFeedQueryParams(
+        const HomeFeedState(
+          selectedCategory: '科技',
+          selectedFilters: {'tag': ['featured_tag']},
+        ),
         _alphaCatalog,
       );
-      expect(channelAndTag.channel, '5');
-      expect(channelAndTag.tags, '精选标签');
-
-      final tagCatAndTag = resolveRemoteFeedQueryParams(
-        const HomeFeedState(selectedCategory: '原创', selectedTag: '精选标签'),
-        _alphaCatalog,
-      );
-      expect(tagCatAndTag.tags, '原创,精选标签');
-      expect(tagCatAndTag.keyword, '');
+      expect(resolved.category, '5');
+      expect(resolved.filters, {'tag': 'featured_tag'});
+      expect(resolved.keyword, '');
     });
 
     test('switching data source sanitizes incompatible filters & restores per-source snapshots', () async {
@@ -288,54 +247,32 @@ void main() {
 
       feed.applyFilter(
         category: '纪录片',
-        tag: '标签A',
-        includeVip: false,
         timeRange: HomeTimeRange.today,
+        filters: const {'tag': ['tag_a']},
       );
       await Future<void>.delayed(const Duration(milliseconds: 20));
-      expect(alphaSource.listQueries.last['tags'], '纪录片,标签A');
+      expect(alphaSource.listQueries.last['category'], 'doc');
+      expect(alphaSource.listQueries.last['filters'], {'tag': 'tag_a'});
       expect(alphaSource.listQueries.last['keyword'], '');
-      expect(alphaSource.listQueries.last['order'], 'mr');
 
       container.read(settingsProvider.notifier).setActiveSourceId('mock_beta');
       await Future<void>.delayed(const Duration(milliseconds: 20));
       final onBeta = container.read(homeFeedProvider);
       expect(onBeta.selectedCategory, '推荐');
-      expect(onBeta.selectedTag, '');
-      expect(onBeta.includeVip, isTrue);
+      expect(onBeta.selectedFilters, isEmpty);
 
       feed.selectCategory('双语字幕');
       await Future<void>.delayed(const Duration(milliseconds: 20));
-      expect(betaSource.listQueries.last['channel'], 'bilingual-sub');
+      expect(betaSource.listQueries.last['category'], 'bilingual-sub');
 
       container.read(settingsProvider.notifier).setActiveSourceId('mock_alpha');
       await Future<void>.delayed(const Duration(milliseconds: 20));
       final backOnAlpha = container.read(homeFeedProvider);
       expect(backOnAlpha.selectedCategory, '纪录片');
-      expect(backOnAlpha.selectedTag, '标签A');
-      expect(backOnAlpha.includeVip, isFalse);
+      expect(backOnAlpha.selectedFilters, {'tag': ['tag_a']});
     });
 
-    test('timeRange filter excludes empty publishDate items in remote mode', () {
-      final filtered = filterAndSortRemoteHomeVideos(
-        remoteItems: [
-          _video(id: 'dated_today', sourceId: 'mock_alpha', publishDate: '2026-12-07', timestampDaysAgo: 0),
-          _video(id: 'undated', sourceId: 'mock_alpha', publishDate: '', timestampDaysAgo: 0),
-          _video(id: 'old', sourceId: 'mock_alpha', publishDate: '2025-01-01', timestampDaysAgo: 400),
-        ],
-        searchQuery: '',
-        sourceId: 'mock_alpha',
-        includeVip: true,
-        supportsVipFilter: true,
-        timeRange: HomeTimeRange.today,
-        sortDimension: HomeSortDimension.publishDate,
-        sortDirection: HomeSortDirection.desc,
-        applyClientSort: false,
-      );
-      expect(filtered.map((v) => v.id).toList(), ['dated_today']);
-    });
-
-    testWidgets('filter overlay isolates plugin UI capabilities and edits tag as draft', (tester) async {
+    testWidgets('filter overlay isolates plugin UI capabilities and edits filters as draft', (tester) async {
       await tester.binding.setSurfaceSize(const Size(1000, 760));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
@@ -349,8 +286,6 @@ void main() {
                   context: context,
                   catalog: _alphaCatalog,
                   initialCategory: '推荐',
-                  initialTag: '',
-                  initialIncludeVip: true,
                   initialTimeRange: HomeTimeRange.all,
                 );
               },
@@ -367,14 +302,13 @@ void main() {
       expect(find.text('精选标签'), findsOneWidget);
       expect(find.text('半年内'), findsOneWidget);
       expect(find.text('一年内'), findsOneWidget);
-      expect(find.text('VIP抢先看视频'), findsOneWidget);
+      expect(find.text('排除锁定内容'), findsOneWidget);
 
       await tester.tap(find.text('精选标签'));
       await tester.pump();
       expect(find.text('视频综合筛选'), findsOneWidget);
       await tester.tap(find.text('纪录片'));
       await tester.tap(find.text('本周'));
-      await tester.tap(find.text('VIP抢先看视频'));
       await tester.pump();
 
       await tester.tap(find.text('重置筛选'));
@@ -384,9 +318,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(alphaResult?.selectedCategory, '推荐');
-      expect(alphaResult?.selectedTag, '精选标签');
+      expect(alphaResult?.selectedFilters, {'tag': ['featured_tag']});
       expect(alphaResult?.timeRange, HomeTimeRange.all);
-      expect(alphaResult?.includeVip, isTrue);
 
       await tester.pumpWidget(
         _wrapApp(
@@ -397,8 +330,6 @@ void main() {
                   context: context,
                   catalog: _betaCatalog,
                   initialCategory: '推荐',
-                  initialTag: '',
-                  initialIncludeVip: true,
                   initialTimeRange: HomeTimeRange.all,
                 );
               },
@@ -411,9 +342,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('双语字幕'), findsOneWidget);
-      expect(find.text('Drama'), findsOneWidget);
+      expect(find.text('4K'), findsOneWidget);
       expect(find.text('纪录片'), findsNothing);
-      expect(find.text('VIP抢先看视频'), findsNothing);
+      expect(find.text('排除锁定内容'), findsNothing);
     });
   });
 
@@ -447,20 +378,18 @@ void main() {
     });
   });
 
-  group('v3.2.0 orthogonal filterGroups, defaultOrder, entityFilter & overflow', () {
+  group('v4.0.0 orthogonal filterGroups, defaultOrder, entityFilter & overflow', () {
     const richCatalog = SourceFilterCatalog(
       sourceId: 'mock_rich',
-      supportsVipFilter: false,
       supportsTimeRangeFilter: false,
-      tags: [],
       categories: [
         SourceCategoryOption(label: '推荐'),
-        SourceCategoryOption(label: '最新', defaultOrder: 'latest', channelId: 'new'),
-        SourceCategoryOption(label: '锁定', order: 'locked_hot', channelId: 'hot'),
+        SourceCategoryOption(label: '最新', value: 'new', defaultOrder: 'latest'),
+        SourceCategoryOption(label: '热门', value: 'hot'),
       ],
       sortOptions: [
-        SourceSortOption(label: '最新', orderValue: 'latest'),
-        SourceSortOption(label: '热门', orderValue: 'views'),
+        SourceSortOption(label: '最新', value: 'latest'),
+        SourceSortOption(label: '热门', value: 'views'),
       ],
       filterGroups: [
         SourceFilterGroup(
@@ -519,12 +448,12 @@ void main() {
       notifier.selectCategory('最新');
       await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(container.read(homeFeedProvider).selectedRemoteOrder, 'latest');
-      expect(source.listQueries.last['order'], 'latest');
+      expect(source.listQueries.last['sort'], 'latest');
 
       notifier.applyRemoteSort('views');
       await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(container.read(homeFeedProvider).selectedRemoteOrder, 'views');
-      expect(source.listQueries.last['order'], 'views');
+      expect(source.listQueries.last['sort'], 'views');
 
       notifier.selectCategory('推荐');
       await Future<void>.delayed(const Duration(milliseconds: 20));
@@ -537,14 +466,8 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(container.read(homeFeedProvider).selectedRemoteOrder, isNull);
 
-      notifier.selectCategory('锁定');
-      notifier.applyRemoteSort('views');
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-      expect(source.listQueries.last['order'], 'locked_hot');
-
       notifier.applyFilter(
         category: '推荐',
-        includeVip: true,
         timeRange: HomeTimeRange.today,
         filters: const {
           'region': ['zh'],
@@ -560,9 +483,10 @@ void main() {
       });
 
       notifier.applyEntityFilter(const VideoEntityFilter(
-        kind: VideoMetadataLinkKind.actor,
+        kind: 'actor',
         value: 'actor_01',
         label: '人物一',
+        title: '人物',
       ));
       await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(source.listQueries.last['keyword'], '');
@@ -570,6 +494,7 @@ void main() {
         'kind': 'actor',
         'value': 'actor_01',
         'label': '人物一',
+        'title': '人物',
       });
 
       notifier.clearEntityFilter();
@@ -597,8 +522,6 @@ void main() {
                     context: context,
                     catalog: richCatalog,
                     initialCategory: '推荐',
-                    initialTag: '',
-                    initialIncludeVip: true,
                     initialTimeRange: HomeTimeRange.all,
                   );
                 },
@@ -636,10 +559,8 @@ void main() {
         sourceId: 'toggle_src',
         categories: const [
           SourceCategoryOption(label: '推荐'),
-          SourceCategoryOption(label: '最新', channelId: 'new'),
+          SourceCategoryOption(label: '最新', value: 'new'),
         ],
-        tags: const [],
-        supportsVipFilter: false,
         supportsTimeRangeFilter: false,
         filterGroups: const [
           SourceFilterGroup(
@@ -687,20 +608,16 @@ void main() {
       addTearDown(container.dispose);
 
       final notifier = container.read(homeFeedProvider.notifier);
-      // Default OFF on a list category: hd_only omitted, sub_flag sends offValue '0'.
       notifier.applyFilter(
         category: '最新',
-        includeVip: true,
         timeRange: HomeTimeRange.all,
         filters: const {},
       );
       await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(source.listQueries.last['filters'], {'sub_flag': '0'});
 
-      // Toggle hd_only ON: both send their respective values.
       notifier.applyFilter(
         category: '推荐',
-        includeVip: true,
         timeRange: HomeTimeRange.all,
         filters: const {'hd_only': ['hd']},
       );
@@ -718,8 +635,6 @@ void main() {
         final advancedCatalog = SourceFilterCatalog(
           sourceId: 'adv_src',
           categories: const [SourceCategoryOption(label: '推荐')],
-          tags: const [],
-          supportsVipFilter: false,
           supportsTimeRangeFilter: false,
           filterGroups: [
             const SourceFilterGroup(
@@ -761,8 +676,6 @@ void main() {
                       context: context,
                       catalog: advancedCatalog,
                       initialCategory: '推荐',
-                      initialTag: '',
-                      initialIncludeVip: true,
                       initialTimeRange: HomeTimeRange.all,
                     );
                   },
@@ -775,24 +688,20 @@ void main() {
           await tester.tap(find.text('open-adv'));
           await tester.pumpAndSettle();
 
-          // 1. Toggle group renders ZakoSwitch; >16-option group defaults collapsed.
           expect(find.byType(ZakoSwitch), findsOneWidget);
           expect(find.text('高维标签'), findsOneWidget);
           expect(find.text('多选 · 24 项'), findsOneWidget);
           expect(find.text('赛博朋克'), findsNothing);
 
-          // 2. Toggle switch ON -> updates draft count badge.
           await tester.tap(find.byType(ZakoSwitch));
           await tester.pump();
           expect(find.text('已选 1'), findsOneWidget);
 
-          // 3. Expand collapsed long group -> shows ZakoTextField local search.
           await tester.ensureVisible(find.text('高维标签'));
           await tester.tap(find.text('高维标签'));
           await tester.pumpAndSettle();
           expect(find.byType(ZakoTextField), findsOneWidget);
 
-          // 4. Local keyword search filters options without network calls.
           await tester.enterText(find.byType(ZakoTextField), '赛博');
           await tester.pump();
           expect(find.text('赛博朋克'), findsOneWidget);
@@ -802,19 +711,16 @@ void main() {
           await tester.pump();
           expect(find.text('已选 2'), findsOneWidget);
 
-          // 5. Empty search query shows gentle hint while keeping selected chip visible.
           await tester.enterText(find.byType(ZakoTextField), '不存在的词');
           await tester.pump();
           expect(find.text('未找到匹配「不存在的词」的选项'), findsOneWidget);
           expect(find.text('赛博朋克'), findsOneWidget);
 
-          // 6. Reset clears toggle + long group selections.
           await tester.tap(find.text('重置筛选'));
           await tester.pump();
           expect(find.text('已选 2'), findsNothing);
           expect(find.text('已选 1'), findsNothing);
 
-          // 7. Re-enable toggle and submit.
           await tester.ensureVisible(find.byType(ZakoSwitch));
           await tester.pumpAndSettle();
           await tester.tap(find.byType(ZakoSwitch));

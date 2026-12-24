@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+part 'section_models.dart';
+
 /// Time window filter options shared across Home feed queries and dialogs.
 enum HomeTimeRange {
   all('全部', null),
@@ -14,7 +16,7 @@ enum HomeTimeRange {
   final int? maxDays;
 }
 
-/// Sort dimension options shared across Home feed queries and dialogs.
+/// Sort dimension options shared across offline Home feed queries and dialogs.
 enum HomeSortDimension {
   views('按观看量'),
   publishDate('按发布日'),
@@ -24,7 +26,7 @@ enum HomeSortDimension {
   final String label;
 }
 
-/// Sort direction options shared across Home feed queries and dialogs.
+/// Sort direction options shared across offline Home feed queries and dialogs.
 enum HomeSortDirection {
   desc('降序排列'),
   asc('升序排列');
@@ -33,7 +35,69 @@ enum HomeSortDirection {
   final String label;
 }
 
-/// Comment attached to a [VideoItem] or returned by paginated `getVideoComments`.
+/// Aspect ratio preset for media cards rendered in Home & Detail sections.
+enum MediaCardAspect {
+  landscape('landscape', 16 / 9),
+  portrait('portrait', 2 / 3);
+
+  const MediaCardAspect(this.wireValue, this.ratio);
+
+  final String wireValue;
+  final double ratio;
+
+  double get aspectRatio => ratio;
+
+  static MediaCardAspect fromWire(String? raw) {
+    final normalized = raw?.trim().toLowerCase() ?? '';
+    return normalized == 'portrait'
+        ? MediaCardAspect.portrait
+        : MediaCardAspect.landscape;
+  }
+}
+
+/// Generic media access lock state (replaces site-specific VIP hardcoding).
+@immutable
+class MediaAccessLock {
+  const MediaAccessLock({
+    this.badge = '',
+    this.title = '',
+    this.subtitle = '',
+  });
+
+  final String badge;
+  final String title;
+  final String subtitle;
+
+  String get effectiveBadge => badge.trim().isNotEmpty ? badge.trim() : '受限';
+
+  String get effectiveTitle =>
+      title.trim().isNotEmpty ? title.trim() : '当前内容受限，暂不可播放';
+
+  MediaAccessLock copyWith({
+    String? badge,
+    String? title,
+    String? subtitle,
+  }) {
+    return MediaAccessLock(
+      badge: badge ?? this.badge,
+      title: title ?? this.title,
+      subtitle: subtitle ?? this.subtitle,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is MediaAccessLock &&
+          other.badge == badge &&
+          other.title == title &&
+          other.subtitle == subtitle);
+
+  @override
+  int get hashCode => Object.hash(badge, title, subtitle);
+}
+
+/// Comment returned by on-demand paginated `getComments`.
 @immutable
 class CommentItem {
   const CommentItem({
@@ -57,7 +121,7 @@ class CommentItem {
   final String? avatarUrl;
 }
 
-/// Paginated comment slice returned by optional plugin export `getVideoComments`.
+/// Paginated comment slice returned by optional plugin export `getComments`.
 @immutable
 class VideoCommentsPage {
   const VideoCommentsPage({
@@ -111,7 +175,7 @@ class VideoPlaylistEntry {
       Object.hash(id, title, label, coverUrl, duration, isCurrent);
 }
 
-/// Ordered playlist / episode collection attached to a [VideoItem].
+/// Ordered playlist / episode collection attached via [DetailPlaylistSection].
 @immutable
 class VideoPlaylist {
   const VideoPlaylist({
@@ -155,89 +219,70 @@ class VideoPlaylist {
   }
 }
 
-/// Named stream endpoint (direct media URL or embed/redirect page) for a [VideoItem].
+/// Unified stream line model for [VideoItem] (`apiVersion: 2`).
 @immutable
 class VideoStreamLine {
   const VideoStreamLine({
+    this.id = '',
     required this.name,
     required this.url,
     this.headers = const {},
-    this.isEmbed = false,
+    this.isDirect = false,
   });
 
+  final String id;
   final String name;
   final String url;
   final Map<String, String> headers;
-  final bool isEmbed;
-}
+  final bool isDirect;
 
-/// Semantic category for structured metadata entity chips on detail and home screens.
-enum VideoMetadataLinkKind {
-  actor('actor', '人物'),
-  studio('studio', '机构'),
-  series('series', '系列'),
-  tag('tag', '标签');
-
-  const VideoMetadataLinkKind(this.wireValue, this.displayLabel);
-
-  final String wireValue;
-  final String displayLabel;
-
-  static VideoMetadataLinkKind? fromWire(String? raw) {
-    final normalized = raw?.trim().toLowerCase() ?? '';
-    for (final kind in values) {
-      if (kind.wireValue == normalized) return kind;
-    }
-    return null;
-  }
-}
-
-/// Structured clickable entity chip attached to a [VideoItem].
-@immutable
-class VideoMetadataLink {
-  const VideoMetadataLink({
-    required this.kind,
-    required this.label,
-    required this.queryValue,
-  });
-
-  final VideoMetadataLinkKind kind;
-  final String label;
-  final String queryValue;
+  String get effectiveId => id.trim().isNotEmpty ? id.trim() : url;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      (other is VideoMetadataLink &&
-          other.kind == kind &&
-          other.label == label &&
-          other.queryValue == queryValue);
+      (other is VideoStreamLine &&
+          other.id == id &&
+          other.name == name &&
+          other.url == url &&
+          other.isDirect == isDirect &&
+          mapEquals(other.headers, headers));
 
   @override
-  int get hashCode => Object.hash(kind, label, queryValue);
+  int get hashCode =>
+      Object.hash(id, name, url, isDirect, Object.hashAllUnordered(headers.entries));
 }
 
-/// Structured entity aggregation filter sent from detail chips to home feed.
+/// Generic entity aggregation filter sent from detail `chips` to home `getFeed`.
 @immutable
 class VideoEntityFilter {
   const VideoEntityFilter({
     required this.kind,
     required this.value,
     this.label = '',
+    this.title = '',
   });
 
-  final VideoMetadataLinkKind kind;
+  final String kind;
   final String value;
   final String label;
+  final String title;
 
-  String get effectiveLabel => label.trim().isNotEmpty ? label.trim() : value.trim();
+  String get effectiveLabel =>
+      label.trim().isNotEmpty ? label.trim() : value.trim();
 
-  String get bannerText => '${kind.displayLabel} · $effectiveLabel';
+  String get effectiveTitle =>
+      title.trim().isNotEmpty ? title.trim() : kind.trim();
+
+  String get bannerText => effectiveTitle.isNotEmpty
+      ? '$effectiveTitle · $effectiveLabel'
+      : effectiveLabel;
 
   Map<String, String> toQueryMap() => {
-    'kind': kind.wireValue,
+    'kind': kind.trim(),
     'value': value.trim(),
     if (label.trim().isNotEmpty) 'label': label.trim(),
+    if (title.trim().isNotEmpty) 'title': title.trim(),
   };
 
   @override
@@ -246,178 +291,166 @@ class VideoEntityFilter {
       (other is VideoEntityFilter &&
           other.kind == kind &&
           other.value == value &&
-          other.label == label);
+          other.label == label &&
+          other.title == title);
 
   @override
-  int get hashCode => Object.hash(kind, value, label);
+  int get hashCode => Object.hash(kind, value, label, title);
 }
 
-/// Canonical domain video item used across catalog, detail, player, and lists.
+/// Structured query descriptor used by `HomeHorizontalRailSection.moreQuery`
+/// and `getFeed`.
+@immutable
+class FeedQuery {
+  const FeedQuery({
+    this.category = '',
+    this.sort = '',
+    this.keyword = '',
+    this.filters = const {},
+    this.entityFilter,
+  });
+
+  final String category;
+  final String sort;
+  final String keyword;
+  final Map<String, Object?> filters;
+  final VideoEntityFilter? entityFilter;
+
+  bool get isEmpty =>
+      category.trim().isEmpty &&
+      sort.trim().isEmpty &&
+      keyword.trim().isEmpty &&
+      filters.isEmpty &&
+      entityFilter == null;
+}
+
+/// Slim strongly-typed domain media item (`apiVersion: 2`).
 @immutable
 class VideoItem {
   const VideoItem({
     required this.id,
-    required this.title,
-    required this.barcode,
-    required this.author,
-    required this.viewsCount,
-    required this.viewsLabel,
-    required this.publishDate,
-    required this.timestampDaysAgo,
-    required this.duration,
-    required this.sizeLabel,
-    required this.resolution,
-    required this.category,
-    required this.tags,
-    required this.company,
-    required this.series,
-    required this.isVip,
-    required this.posterSeed,
-    this.vipUnlockDays,
-    this.vipUnlockMessage,
-    this.comments = const [],
-    this.coverUrl = '',
-    this.videoLines = const [],
-    this.mp4Lines = const [],
-    this.namedLines = const [],
-    this.relatedVideos = const [],
-    this.trendingVideos = const [],
+    this.canonicalId,
+    this.aliasIds = const [],
     this.sourceId = '',
-    this.description = '',
-    this.galleryUrls = const [],
-    this.metadataLinks = const [],
+    required this.title,
+    this.coverUrl = '',
     this.coverHeaders = const {},
+    this.duration = '',
+    this.publishDate = '',
     this.isNsfw = false,
-    this.likesCount,
-    this.likeRatio,
-    this.playlist,
-    this.commentsCount,
+    this.posterSeed = 0,
+    this.subtitle = '',
+    this.badges = const [],
+    this.accessLock,
+    this.lines = const [],
+    this.sections = const [],
   });
 
   final String id;
-  final String title;
-  final String barcode;
-  final String author;
-  final int viewsCount;
-  final String viewsLabel;
-  final String publishDate;
-  final int timestampDaysAgo;
-  final String duration;
-  final String sizeLabel;
-  final String resolution;
-  final String category;
-  final List<String> tags;
-  final String company;
-  final String series;
-  final bool isVip;
-  final int posterSeed;
-  final int? vipUnlockDays;
-  final String? vipUnlockMessage;
-  final List<CommentItem> comments;
-  final String coverUrl;
-  final List<String> videoLines;
-  final List<String> mp4Lines;
-  final List<VideoStreamLine> namedLines;
-  final List<VideoItem> relatedVideos;
-  final List<VideoItem> trendingVideos;
+  final String? canonicalId;
+  final List<String> aliasIds;
   final String sourceId;
-  final String description;
-  final List<String> galleryUrls;
-  final List<VideoMetadataLink> metadataLinks;
+  final String title;
+  final String coverUrl;
   final Map<String, String> coverHeaders;
+  final String duration;
+  final String publishDate;
   final bool isNsfw;
-  final int? likesCount;
-  final double? likeRatio;
-  final VideoPlaylist? playlist;
-  final int? commentsCount;
+  final int posterSeed;
+  final String subtitle;
+  final List<String> badges;
+  final MediaAccessLock? accessLock;
+  final List<VideoStreamLine> lines;
+  final List<DetailSection> sections;
+
+  bool get isAccessLocked => accessLock != null;
+
+  /// Effective canonical identifier when declared, else [id].
+  String get effectiveCanonicalId {
+    final c = canonicalId?.trim() ?? '';
+    return c.isNotEmpty ? c : id;
+  }
+
+  /// First [DetailPlaylistSection] inside [sections], if any.
+  VideoPlaylist? get playlist {
+    for (final section in sections) {
+      if (section is DetailPlaylistSection) return section.playlist;
+    }
+    return null;
+  }
+
+  /// First [DetailCommentsSection] inside [sections], if any.
+  DetailCommentsSection? get commentsSection {
+    for (final section in sections) {
+      if (section is DetailCommentsSection) return section;
+    }
+    return null;
+  }
+
+  /// Media items extracted from [DetailMediaRailSection] / [DetailMediaGridSection]
+  /// for playback neighbor fallback.
+  List<VideoItem> get relatedMediaItems {
+    final out = <VideoItem>[];
+    final seen = <String>{id};
+    for (final section in sections) {
+      final items = switch (section) {
+        DetailMediaRailSection(:final items) => items,
+        DetailMediaGridSection(:final items) => items,
+        _ => const <VideoItem>[],
+      };
+      for (final item in items) {
+        if (seen.add(item.id)) out.add(item);
+      }
+    }
+    return out;
+  }
+
+  /// Ordered searchable text fields inspected by local search query matching.
+  List<String> get searchableFields => [
+    id,
+    if (canonicalId != null && canonicalId!.isNotEmpty) canonicalId!,
+    title,
+    subtitle,
+    ...badges,
+  ];
 
   VideoItem copyWith({
     String? id,
-    String? title,
-    String? barcode,
-    String? author,
-    int? viewsCount,
-    String? viewsLabel,
-    String? publishDate,
-    int? timestampDaysAgo,
-    String? duration,
-    String? sizeLabel,
-    String? resolution,
-    String? category,
-    List<String>? tags,
-    String? company,
-    String? series,
-    bool? isVip,
-    int? posterSeed,
-    int? vipUnlockDays,
-    String? vipUnlockMessage,
-    List<CommentItem>? comments,
-    String? coverUrl,
-    List<String>? videoLines,
-    List<String>? mp4Lines,
-    List<VideoStreamLine>? namedLines,
-    List<VideoItem>? relatedVideos,
-    List<VideoItem>? trendingVideos,
+    String? canonicalId,
+    bool clearCanonicalId = false,
+    List<String>? aliasIds,
     String? sourceId,
-    String? description,
-    List<String>? galleryUrls,
-    List<VideoMetadataLink>? metadataLinks,
+    String? title,
+    String? coverUrl,
     Map<String, String>? coverHeaders,
+    String? duration,
+    String? publishDate,
     bool? isNsfw,
-    int? likesCount,
-    double? likeRatio,
-    VideoPlaylist? playlist,
-    int? commentsCount,
+    int? posterSeed,
+    String? subtitle,
+    List<String>? badges,
+    MediaAccessLock? accessLock,
+    bool clearAccessLock = false,
+    List<VideoStreamLine>? lines,
+    List<DetailSection>? sections,
   }) {
     return VideoItem(
       id: id ?? this.id,
-      title: title ?? this.title,
-      barcode: barcode ?? this.barcode,
-      author: author ?? this.author,
-      viewsCount: viewsCount ?? this.viewsCount,
-      viewsLabel: viewsLabel ?? this.viewsLabel,
-      publishDate: publishDate ?? this.publishDate,
-      timestampDaysAgo: timestampDaysAgo ?? this.timestampDaysAgo,
-      duration: duration ?? this.duration,
-      sizeLabel: sizeLabel ?? this.sizeLabel,
-      resolution: resolution ?? this.resolution,
-      category: category ?? this.category,
-      tags: tags ?? this.tags,
-      company: company ?? this.company,
-      series: series ?? this.series,
-      isVip: isVip ?? this.isVip,
-      posterSeed: posterSeed ?? this.posterSeed,
-      vipUnlockDays: vipUnlockDays ?? this.vipUnlockDays,
-      vipUnlockMessage: vipUnlockMessage ?? this.vipUnlockMessage,
-      comments: comments ?? this.comments,
-      coverUrl: coverUrl ?? this.coverUrl,
-      videoLines: videoLines ?? this.videoLines,
-      mp4Lines: mp4Lines ?? this.mp4Lines,
-      namedLines: namedLines ?? this.namedLines,
-      relatedVideos: relatedVideos ?? this.relatedVideos,
-      trendingVideos: trendingVideos ?? this.trendingVideos,
+      canonicalId: clearCanonicalId ? null : (canonicalId ?? this.canonicalId),
+      aliasIds: aliasIds ?? this.aliasIds,
       sourceId: sourceId ?? this.sourceId,
-      description: description ?? this.description,
-      galleryUrls: galleryUrls ?? this.galleryUrls,
-      metadataLinks: metadataLinks ?? this.metadataLinks,
+      title: title ?? this.title,
+      coverUrl: coverUrl ?? this.coverUrl,
       coverHeaders: coverHeaders ?? this.coverHeaders,
+      duration: duration ?? this.duration,
+      publishDate: publishDate ?? this.publishDate,
       isNsfw: isNsfw ?? this.isNsfw,
-      likesCount: likesCount ?? this.likesCount,
-      likeRatio: likeRatio ?? this.likeRatio,
-      playlist: playlist ?? this.playlist,
-      commentsCount: commentsCount ?? this.commentsCount,
+      posterSeed: posterSeed ?? this.posterSeed,
+      subtitle: subtitle ?? this.subtitle,
+      badges: badges ?? this.badges,
+      accessLock: clearAccessLock ? null : (accessLock ?? this.accessLock),
+      lines: lines ?? this.lines,
+      sections: sections ?? this.sections,
     );
   }
-
-  /// Ordered searchable text fields inspected by search query matching.
-  List<String> get searchableFields => [
-    id,
-    title,
-    author,
-    barcode,
-    company,
-    series,
-    category,
-    ...tags,
-  ];
 }

@@ -10,23 +10,11 @@ import 'package:zako_viewer/data/models/models_api.dart';
 import '../../../../shared/widgets/zako_button.dart';
 import 'player_buffering_pill.dart';
 
-/// Returns `true` when [video] is marked VIP early-access and exposes no playable lines.
-bool isVideoVipEarlyAccessLocked(VideoItem? video) =>
+/// Returns `true` when [video] declares an [accessLock] and exposes no playable lines.
+bool isVideoAccessLocked(VideoItem? video) =>
     video != null &&
-    video.isVip &&
+    video.accessLock != null &&
     PlaybackSourceCoordinator.collectCandidateLines(video).isEmpty;
-
-/// Formats the secondary unlock hint for a VIP early-access locked video.
-String formatVipEarlyAccessSubtitle(int? unlockDays) =>
-    (unlockDays != null && unlockDays > 0)
-        ? '$unlockDays 天后解锁观看'
-        : '暂未开放免费观看';
-
-/// Formats a single-line summary for VIP early-access locked state.
-String formatVipEarlyAccessSummary(int? unlockDays) =>
-    (unlockDays != null && unlockDays > 0)
-        ? 'VIP 抢先看视频，$unlockDays 天后解锁观看'
-        : 'VIP 抢先看视频，暂未开放免费观看';
 
 /// Unified video surface canvas shared by inline detail & fullscreen players.
 class PlayerViewportCanvas extends StatelessWidget {
@@ -47,8 +35,7 @@ class PlayerViewportCanvas extends StatelessWidget {
     this.bufferingSpeedBytesPerSec,
     this.coverUrl = '',
     this.coverBlurEnabled = false,
-    this.isVipLocked = false,
-    this.vipUnlockDays,
+    this.accessLock,
     this.playbackError,
     this.onRetry,
     this.fillViewport = false,
@@ -71,8 +58,7 @@ class PlayerViewportCanvas extends StatelessWidget {
   final int? bufferingSpeedBytesPerSec;
   final String coverUrl;
   final bool coverBlurEnabled;
-  final bool isVipLocked;
-  final int? vipUnlockDays;
+  final MediaAccessLock? accessLock;
   final String? playbackError;
   final VoidCallback? onRetry;
   final bool fillViewport;
@@ -114,7 +100,7 @@ class PlayerViewportCanvas extends StatelessWidget {
                   ),
                   SizedBox(height: tokens.sm),
                   Text(
-                    video?.barcode.isNotEmpty == true ? video!.barcode : videoId,
+                    videoId,
                     style: theme.textTheme.labelLarge?.copyWith(
                       color: tokens.badgeFgColor.withValues(alpha: 0.55),
                     ),
@@ -157,7 +143,7 @@ class PlayerViewportCanvas extends StatelessWidget {
     ThemeData theme,
   ) {
     final icons = AppIcons.of(context);
-    final effectiveUnlockDays = vipUnlockDays ?? video?.vipUnlockDays;
+    final effectiveLock = accessLock ?? video?.accessLock;
     final useAcrylic = tokens.usesAcrylicBlur && tokens.blurSigma > 0.15;
 
     final scrimDecoration = BoxDecoration(
@@ -173,10 +159,11 @@ class PlayerViewportCanvas extends StatelessWidget {
     );
 
     final Widget statusColumn;
-    if (isVipLocked) {
-      final subtitle = formatVipEarlyAccessSubtitle(effectiveUnlockDays);
+    if (accessLock != null && effectiveLock != null) {
+      final titleText = effectiveLock.effectiveTitle;
+      final subtitleText = effectiveLock.subtitle.trim();
       statusColumn = Semantics(
-        label: formatVipEarlyAccessSummary(effectiveUnlockDays),
+        label: subtitleText.isNotEmpty ? '$titleText，$subtitleText' : titleText,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -188,7 +175,7 @@ class PlayerViewportCanvas extends StatelessWidget {
               child: Padding(
                 padding: EdgeInsets.all(tokens.sm),
                 child: Icon(
-                  icons.vip,
+                  icons.lock,
                   size: tokens.iconLg,
                   color: tokens.vipBadgeBg,
                 ),
@@ -196,21 +183,23 @@ class PlayerViewportCanvas extends StatelessWidget {
             ),
             SizedBox(height: tokens.xs),
             Text(
-              'VIP 抢先看视频',
+              titleText,
               textAlign: TextAlign.center,
               style: theme.textTheme.titleSmall?.copyWith(
                 color: tokens.badgeFgColor,
                 fontWeight: tokens.headingWeight,
               ),
             ),
-            SizedBox(height: tokens.xxs),
-            Text(
-              subtitle,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: tokens.badgeFgColor.withValues(alpha: 0.84),
+            if (subtitleText.isNotEmpty) ...[
+              SizedBox(height: tokens.xxs),
+              Text(
+                subtitleText,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: tokens.badgeFgColor.withValues(alpha: 0.84),
+                ),
               ),
-            ),
+            ],
             if (onRetry != null) ...[
               SizedBox(height: tokens.sm),
               ZakoButton(
@@ -322,7 +311,7 @@ class PlayerViewportCanvas extends StatelessWidget {
     final tokens = AppTokens.of(context);
     final theme = Theme.of(context);
     final controller = videoController;
-    final showStatusOverlay = isVipLocked || playbackError != null;
+    final showStatusOverlay = accessLock != null || playbackError != null;
     final showCoverLayer = controller == null || showStatusOverlay;
 
     Widget rawSurface;

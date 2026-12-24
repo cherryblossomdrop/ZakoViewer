@@ -97,32 +97,22 @@ class _StubMultiQualitySource extends VideoDataSource {
   StreamLineResolver? get streamResolver => _resolver;
 
   @override
-  Future<List<VideoItem>> getRecommend({CancelToken? cancelToken}) async =>
-      const [];
-
-  @override
-  Future<VideoPageResult> getVideoLists({
+  Future<VideoPageResult> getFeed({
     int page = 1,
-    String order = '',
-    String keyword = '',
-    String channel = '',
-    String tags = '',
     int limit = 20,
+    String category = '',
+    String sort = '',
+    Map<String, Object?> filters = const {},
+    VideoEntityFilter? entityFilter,
+    String keyword = '',
     CancelToken? cancelToken,
   }) async => const VideoPageResult(items: [], totalCount: 0, page: 1);
 
   @override
-  Future<VideoItem?> getVideoDetail(
+  Future<VideoItem?> getDetail(
     String id, {
     CancelToken? cancelToken,
   }) async => null;
-
-  @override
-  Future<VideoPageResult> searchVideos(
-    String keyword, {
-    int page = 1,
-    CancelToken? cancelToken,
-  }) async => const VideoPageResult(items: [], totalCount: 0, page: 1);
 }
 
 VideoItem _makeVideo({
@@ -132,24 +122,12 @@ VideoItem _makeVideo({
 }) => VideoItem(
   id: id,
   title: 'Downloader Polish Test $id',
-  barcode: id,
-  author: 'Tester',
-  viewsCount: 100,
-  viewsLabel: '100',
+  subtitle: 'Tester',
   publishDate: '2026-12-14',
-  timestampDaysAgo: 0,
   duration: '05:00',
-  sizeLabel: '120 MB',
-  resolution: '1080P',
-  category: '推荐',
-  tags: const [],
-  company: 'Studio',
-  series: '',
-  isVip: false,
   posterSeed: 1,
-  namedLines: lines,
-  sourceId: sourceId,
-);
+  lines: lines,
+  sourceId: sourceId,);
 
 void main() {
   group('1. Drift overlay protection & UI anti-flicker', () {
@@ -465,7 +443,7 @@ void main() {
             VideoStreamLine(
               name: 'STREAM $i',
               url: 'https://embed.example/$i',
-              isEmbed: true,
+              isDirect: false,
             ),
         ];
         final video = _makeVideo(
@@ -621,7 +599,7 @@ void main() {
               const VideoStreamLine(
                 name: 'STREAM 1',
                 url: 'https://beta.example.com/embed/403',
-                isEmbed: true,
+                isDirect: false,
               ),
             ],
           ),
@@ -656,7 +634,7 @@ void main() {
               const VideoStreamLine(
                 name: 'STREAM 1',
                 url: 'https://beta.example.com/embed/403perm',
-                isEmbed: true,
+                isDirect: false,
               ),
             ],
           ),

@@ -44,7 +44,6 @@ export 'src/source_filter_catalog.dart'
         SourceFilterGroup,
         SourceFilterOption,
         SourceSortOption,
-        SourceTagOption,
         buildOfflineFilterCatalog,
         defaultFilterCatalogForSource,
         sourceFilterCatalogStoreProvider;

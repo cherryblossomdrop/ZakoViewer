@@ -233,7 +233,7 @@ class JsPluginManifest {
 class JsPluginManifestParser {
   JsPluginManifestParser._();
 
-  static const int kSupportedApiVersion = 1;
+  static const int kSupportedApiVersion = 2;
   static const int kMaxManifestJsonBytes = 32 * 1024;
   static const int kMaxVideoIdPatternLength = 128;
 
@@ -324,8 +324,12 @@ class JsPluginManifestParser {
 
     final apiVersion = decoded['apiVersion'];
     if (apiVersion is! int || apiVersion != kSupportedApiVersion) {
+      final msg = apiVersion == 1
+          ? '该插件为旧版 v1 契约，请升级至适配 ZakoViewer v4 的 apiVersion: 2 插件'
+          : '不支持的 apiVersion=$apiVersion，当前仅支持 apiVersion: $kSupportedApiVersion（请升级至适配 ZakoViewer v4 的插件）';
       throw JsManifestException(
-        '不支持的 apiVersion=$apiVersion，当前仅支持 $kSupportedApiVersion',
+        msg,
+        code: 'UNSUPPORTED_API_VERSION',
         pluginId: id,
       );
     }

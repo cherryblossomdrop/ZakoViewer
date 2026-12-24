@@ -414,10 +414,8 @@ Future<void> deletePluginFiles(String targetPath) async {
 }
 
 const Set<String> _kRequiredVideoExports = {
-  'getRecommend',
-  'getVideoLists',
-  'getVideoDetail',
-  'searchVideos',
+  'getFeed',
+  'getDetail',
 };
 
 const Set<String> _kRequiredArticleExports = {
@@ -499,7 +497,9 @@ Future<JsPluginRecord?> upgradeBundledPluginRecordIfNeeded({
   final hashChanged = manifest.sha256 != existing.sha256;
   final ratingChanged =
       manifest.contentRating != existing.manifest.contentRating;
-  if (!isNewerVersion && !hashChanged && !ratingChanged) {
+  final apiVersionChanged =
+      manifest.apiVersion != existing.manifest.apiVersion;
+  if (!isNewerVersion && !hashChanged && !ratingChanged && !apiVersionChanged) {
     return null;
   }
   final targetPath = existing.filePath.trim().isNotEmpty

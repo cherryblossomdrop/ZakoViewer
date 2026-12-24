@@ -132,51 +132,29 @@ class RemoteVideosCacheNotifier extends Notifier<Map<String, VideoItem>> {
       if (video.id.isEmpty) continue;
       final existing = next[video.id];
       if (existing != null &&
-          video.videoLines.isEmpty &&
-          video.mp4Lines.isEmpty &&
-          video.namedLines.isEmpty &&
-          video.comments.isEmpty &&
-          video.relatedVideos.isEmpty) {
+          video.lines.isEmpty &&
+          video.sections.isEmpty) {
         next[video.id] = video.copyWith(
-          videoLines: existing.videoLines,
-          mp4Lines: existing.mp4Lines,
-          namedLines: video.namedLines.isNotEmpty
-              ? video.namedLines
-              : existing.namedLines,
-          comments: existing.comments,
-          relatedVideos: existing.relatedVideos,
-          trendingVideos: video.trendingVideos.isNotEmpty
-              ? video.trendingVideos
-              : existing.trendingVideos,
-          isVip: video.isVip || existing.isVip,
-          vipUnlockDays: video.vipUnlockDays ?? existing.vipUnlockDays,
-          vipUnlockMessage: video.vipUnlockMessage ?? existing.vipUnlockMessage,
-          viewsCount: video.viewsCount > 0
-              ? video.viewsCount
-              : existing.viewsCount,
-          viewsLabel: video.viewsLabel.isNotEmpty
-              ? video.viewsLabel
-              : existing.viewsLabel,
-          author: video.author.isNotEmpty ? video.author : existing.author,
+          canonicalId: video.canonicalId ?? existing.canonicalId,
+          aliasIds: video.aliasIds.isNotEmpty
+              ? video.aliasIds
+              : existing.aliasIds,
+          lines: existing.lines,
+          sections: existing.sections,
+          accessLock: video.accessLock ?? existing.accessLock,
+          subtitle: video.subtitle.isNotEmpty
+              ? video.subtitle
+              : existing.subtitle,
+          badges: video.badges.isNotEmpty ? video.badges : existing.badges,
           duration: video.duration.isNotEmpty
               ? video.duration
               : existing.duration,
-          description: video.description.isNotEmpty
-              ? video.description
-              : existing.description,
-          galleryUrls: video.galleryUrls.isNotEmpty
-              ? video.galleryUrls
-              : existing.galleryUrls,
-          metadataLinks: video.metadataLinks.isNotEmpty
-              ? video.metadataLinks
-              : existing.metadataLinks,
+          publishDate: video.publishDate.isNotEmpty
+              ? video.publishDate
+              : existing.publishDate,
           coverHeaders: video.coverHeaders.isNotEmpty
               ? video.coverHeaders
               : existing.coverHeaders,
-          likesCount: video.likesCount ?? existing.likesCount,
-          likeRatio: video.likeRatio ?? existing.likeRatio,
-          playlist: video.playlist ?? existing.playlist,
-          commentsCount: video.commentsCount ?? existing.commentsCount,
         );
       } else {
         next[video.id] = video;
@@ -216,9 +194,10 @@ final relatedVideosProvider =
   final catalog = ref.watch(catalogVideosProvider);
   final current = ref.watch(videosByIdProvider)[videoId];
   if (current == null) return const [];
-  if (current.relatedVideos.isNotEmpty) {
+  final sectionRelated = current.relatedMediaItems;
+  if (sectionRelated.isNotEmpty) {
     return List.unmodifiable([
-      for (final v in current.relatedVideos)
+      for (final v in sectionRelated)
         if (!sfwOnly || !v.isNsfw) v,
     ].take(12));
   }
@@ -228,23 +207,19 @@ final relatedVideosProvider =
   final others = catalog
       .where((v) => v.id != current.id && (!sfwOnly || !v.isNsfw))
       .toList();
-  others.sort((a, b) {
-    final aMatch = a.category == current.category ? 0 : 1;
-    final bMatch = b.category == current.category ? 0 : 1;
-    if (aMatch != bMatch) return aMatch.compareTo(bMatch);
-    return b.viewsCount.compareTo(a.viewsCount);
-  });
   return List.unmodifiable(others.take(6));
 });
 
-/// Lazily exposed trending videos attached to a cached [VideoItem].
+/// Lazily exposed secondary media-rail items attached to a cached [VideoItem].
 final trendingVideosProvider =
     Provider.family<List<VideoItem>, String>((ref, videoId) {
   final sfwOnly = ref.watch(sfwOnlyEnabledProvider);
   final current = ref.watch(videosByIdProvider)[videoId];
-  if (current == null || current.trendingVideos.isEmpty) return const [];
+  if (current == null) return const [];
+  final rails = current.sections.whereType<DetailMediaRailSection>().toList();
+  if (rails.length < 2) return const [];
   return List.unmodifiable([
-    for (final v in current.trendingVideos)
+    for (final v in rails[1].items)
       if (!sfwOnly || !v.isNsfw) v,
   ]);
 });

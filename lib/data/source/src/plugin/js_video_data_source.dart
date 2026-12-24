@@ -27,8 +27,9 @@ RequestCancelToken? _bridgeDioCancelToken(CancelToken? cancelToken) {
   return bridged;
 }
 
-/// Stream line resolver backed by a sandboxed JS plugin's `resolveStream` export
-/// and gated by [JsPayloadValve].
+/// Unified stream line resolver backed by a sandboxed JS plugin's `resolveStream`
+/// export (falling back to direct URL pass-through when `line.isDirect == true`
+/// and `resolveStream` is not exported) and gated by [JsPayloadValve].
 class JsStreamLineResolver implements StreamLineResolver {
   JsStreamLineResolver({
     required this.pluginId,
@@ -75,10 +76,11 @@ class JsStreamLineResolver implements StreamLineResolver {
         'resolveStream',
         args: [
           {
+            'id': line.effectiveId,
             'name': line.name,
             'url': safeLineUrl,
             'headers': line.headers,
-            'isEmbed': line.isEmbed,
+            'isDirect': line.isDirect,
             'forceRefresh': forceRefresh,
             'durationSeconds': ?durationSeconds,
           },
@@ -93,6 +95,9 @@ class JsStreamLineResolver implements StreamLineResolver {
       );
       rethrow;
     } on JsSandboxException catch (e) {
+      if (line.isDirect && e.message.contains('Exported method not found')) {
+        return _directFallback(safeLineUrl, line.headers);
+      }
       if (isJsPluginQuarantineError(e)) {
         onLog?.call(
           ZakoLogLevel.warn,
@@ -124,6 +129,9 @@ class JsStreamLineResolver implements StreamLineResolver {
     }
     final sanitized = valve.sanitizeResolvedStream(raw, sourceId: pluginId);
     if (sanitized == null) {
+      if (line.isDirect) {
+        return _directFallback(safeLineUrl, line.headers);
+      }
       onLog?.call(
         ZakoLogLevel.debug,
         '[JsStreamResolver:$pluginId]',
@@ -133,13 +141,28 @@ class JsStreamLineResolver implements StreamLineResolver {
     return sanitized;
   }
 
+  ResolvedStreamResult _directFallback(
+    String safeUrl,
+    Map<String, String> rawHeaders,
+  ) {
+    final headers = valve.sanitizeHeadersMap(rawHeaders, sourceId: pluginId);
+    return ResolvedStreamResult(
+      url: safeUrl,
+      headers: headers,
+      capabilities: StreamLineCapabilities(
+        isHls: safeUrl.toLowerCase().contains('.m3u8'),
+        supportsSizeEstimate: true,
+      ),
+    );
+  }
+
   @override
   double? lookupCachedDurationSeconds(String rawLineUrl) =>
       _durationCache[rawLineUrl];
 }
 
-/// Generic [VideoDataSource] adapter executing a sandboxed JS plugin and passing
-/// every response through [JsPayloadValve].
+/// Generic [VideoDataSource] adapter executing a sandboxed `apiVersion: 2` JS
+/// plugin and passing every response through [JsPayloadValve].
 class JsVideoDataSource extends VideoDataSource {
   JsVideoDataSource({
     required this.manifest,
@@ -147,7 +170,8 @@ class JsVideoDataSource extends VideoDataSource {
     required this.ensureLoaded,
     this.probeDio,
     JsPluginLogCallback? onLog,
-    this.supportsQualitySelection = false,
+    this.supportsHomeSections = false,
+    this.supportsQualitySelection = true,
     this.supportsPaginatedComments = false,
     Map<String, String> defaultStreamHeaders = const {},
     Map<String, String> defaultCoverHeaders = const {},
@@ -217,6 +241,9 @@ class JsVideoDataSource extends VideoDataSource {
       List<String>.unmodifiable(manifest.allowedDomains.toList()..sort());
 
   @override
+  final bool supportsHomeSections;
+
+  @override
   final bool supportsQualitySelection;
 
   @override
@@ -248,28 +275,6 @@ class JsVideoDataSource extends VideoDataSource {
       field: 'estimateStreamBytes',
     );
     if (safeUrl == null) return null;
-
-    try {
-      await ensureLoaded();
-      final raw = await runtime.invoke(
-        id,
-        'estimateDownloadBytes',
-        args: [
-          {
-            'url': safeUrl,
-            'headers': _valve.sanitizeHeadersMap(headers, sourceId: id),
-            'durationSeconds': ?durationSeconds,
-            'bandwidth': ?bandwidth,
-          },
-        ],
-        cancelToken: _bridgeDioCancelToken(cancelToken),
-      );
-      if (raw is num && raw > 0) return raw.toInt();
-    } on CloudflareChallengeException {
-      rethrow;
-    } catch (_) {
-      // Optional plugin hook; fall back cleanly to standard HTTP HEAD/Range probe.
-    }
 
     return super.estimateStreamBytes(
       url: safeUrl,
@@ -324,46 +329,42 @@ class JsVideoDataSource extends VideoDataSource {
   }
 
   @override
-  Future<List<({String chid, String name})>> fetchRemoteCategories({
-    CancelToken? cancelToken,
-  }) async {
+  Future<List<HomeSection>> getHomeSections({CancelToken? cancelToken}) async {
     try {
-      final catalog = await fetchFilterCatalog(cancelToken: cancelToken);
-      return [
-        for (final cat in catalog.categories)
-          if (cat.channelId.isNotEmpty) (chid: cat.channelId, name: cat.label),
-      ];
+      await ensureLoaded();
+      final raw = await runtime.invoke(
+        id,
+        'getHomeSections',
+        cancelToken: _bridgeDioCancelToken(cancelToken),
+      );
+      return _valve.sanitizeHomeSections(
+        raw,
+        sourceId: id,
+        sourceIsNsfw: isNsfw,
+      );
     } on CloudflareChallengeException {
       rethrow;
-    } catch (_) {
-      return const [];
+    } on JsSandboxException catch (e) {
+      if (isJsPluginQuarantineError(e)) rethrow;
+      if (e.message.contains('Exported method not found')) {
+        return const [];
+      }
+      if (e.message.contains('429')) {
+        throw DataSourceException(429, e.message);
+      }
+      throw DataSourceException(500, e.message);
     }
   }
 
   @override
-  Future<List<VideoItem>> getRecommend({CancelToken? cancelToken}) async {
-    await ensureLoaded();
-    final raw = await _invokeOrThrowDataSource(
-      'getRecommend',
-      cancelToken: cancelToken,
-    );
-    return _valve.sanitizeVideoList(
-      raw,
-      sourceId: id,
-      sourceIsNsfw: isNsfw,
-    );
-  }
-
-  @override
-  Future<VideoPageResult> getVideoLists({
+  Future<VideoPageResult> getFeed({
     int page = 1,
-    String order = '',
+    String category = '',
+    String sort = '',
     String keyword = '',
-    String channel = '',
-    String tags = '',
-    int limit = 20,
     Map<String, Object?> filters = const {},
     VideoEntityFilter? entityFilter,
+    int limit = 20,
     CancelToken? cancelToken,
   }) async {
     await ensureLoaded();
@@ -386,17 +387,16 @@ class JsVideoDataSource extends VideoDataSource {
     }
     final query = <String, Object?>{
       'page': page < 1 ? 1 : page,
-      'order': order,
+      'category': category,
+      'sort': sort,
       'keyword': keyword,
-      'channel': channel,
-      'tags': tags,
       'limit': limit.clamp(1, JsPayloadValve.kMaxVideosPerPage),
       if (cleanFilters.isNotEmpty) 'filters': cleanFilters,
       if (entityFilter != null && entityFilter.value.trim().isNotEmpty)
         'entityFilter': entityFilter.toQueryMap(),
     };
     final raw = await _invokeOrThrowDataSource(
-      'getVideoLists',
+      'getFeed',
       args: [query],
       cancelToken: cancelToken,
     );
@@ -410,38 +410,13 @@ class JsVideoDataSource extends VideoDataSource {
   }
 
   @override
-  Future<VideoPageResult> queryVideoLists({
-    int page = 1,
-    String order = '',
-    String keyword = '',
-    String channel = '',
-    String tags = '',
-    int limit = 20,
-    Map<String, Object?> filters = const {},
-    VideoEntityFilter? entityFilter,
-    CancelToken? cancelToken,
-  }) {
-    return getVideoLists(
-      page: page,
-      order: order,
-      keyword: keyword,
-      channel: channel,
-      tags: tags,
-      limit: limit,
-      filters: filters,
-      entityFilter: entityFilter,
-      cancelToken: cancelToken,
-    );
-  }
-
-  @override
-  Future<VideoItem?> getVideoDetail(
+  Future<VideoItem?> getDetail(
     String id, {
     CancelToken? cancelToken,
   }) async {
     await ensureLoaded();
     final raw = await _invokeOrThrowDataSource(
-      'getVideoDetail',
+      'getDetail',
       args: [id],
       cancelToken: cancelToken,
     );
@@ -453,8 +428,8 @@ class JsVideoDataSource extends VideoDataSource {
   }
 
   @override
-  Future<VideoCommentsPage> getVideoComments(
-    String videoId, {
+  Future<VideoCommentsPage> getComments(
+    String id, {
     int page = 1,
     String? cursor,
     CancelToken? cancelToken,
@@ -462,42 +437,17 @@ class JsVideoDataSource extends VideoDataSource {
     await ensureLoaded();
     final trimmedCursor = cursor?.trim();
     final query = <String, Object?>{
-      'videoId': videoId,
+      'id': id,
       'page': page < 1 ? 1 : page,
       if (trimmedCursor != null && trimmedCursor.isNotEmpty)
         'cursor': trimmedCursor,
     };
     final raw = await _invokeOrThrowDataSource(
-      'getVideoComments',
+      'getComments',
       args: [query],
       cancelToken: cancelToken,
     );
-    return _valve.sanitizeCommentsPage(raw, sourceId: id);
-  }
-
-  @override
-  Future<VideoPageResult> searchVideos(
-    String keyword, {
-    int page = 1,
-    CancelToken? cancelToken,
-  }) async {
-    await ensureLoaded();
-    final raw = await _invokeOrThrowDataSource(
-      'searchVideos',
-      args: [
-        {
-          'keyword': keyword,
-          'page': page < 1 ? 1 : page,
-        },
-      ],
-      cancelToken: cancelToken,
-    );
-    return _valve.sanitizeVideoPage(
-      raw,
-      sourceId: id,
-      sourceIsNsfw: isNsfw,
-      fallbackPage: page < 1 ? 1 : page,
-    );
+    return _valve.sanitizeCommentsPage(raw, sourceId: this.id);
   }
 
   Future<Object?> _invokeOrThrowDataSource(

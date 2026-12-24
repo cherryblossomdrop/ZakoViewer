@@ -185,7 +185,7 @@ class _DetailInlinePlayerSectionState
           currentLabel: session.formattedCurrent,
           durationLabel: session.formattedDurationLabel(widget.video.duration),
           hud: session.hud,
-          isVipLocked: session.isVipLocked,
+          accessLock: session.accessLock,
           playbackError: session.playbackError,
           availableQualities: session.availableQualities,
           selectedQualityId: session.selectedQualityId,

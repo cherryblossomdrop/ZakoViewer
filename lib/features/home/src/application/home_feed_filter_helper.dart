@@ -32,8 +32,6 @@ class HomeFeedQuery {
   const HomeFeedQuery({
     required this.searchQuery,
     required this.selectedCategory,
-    this.selectedTag = '',
-    required this.includeVip,
     required this.timeRange,
     required this.sortDimension,
     required this.sortDirection,
@@ -42,8 +40,6 @@ class HomeFeedQuery {
 
   final String searchQuery;
   final String selectedCategory;
-  final String selectedTag;
-  final bool includeVip;
   final HomeTimeRange timeRange;
   final HomeSortDimension sortDimension;
   final HomeSortDirection sortDirection;
@@ -55,8 +51,6 @@ class HomeFeedQuery {
       (other is HomeFeedQuery &&
           other.searchQuery == searchQuery &&
           other.selectedCategory == selectedCategory &&
-          other.selectedTag == selectedTag &&
-          other.includeVip == includeVip &&
           other.timeRange == timeRange &&
           other.sortDimension == sortDimension &&
           other.sortDirection == sortDirection &&
@@ -66,8 +60,6 @@ class HomeFeedQuery {
   int get hashCode => Object.hash(
     searchQuery,
     selectedCategory,
-    selectedTag,
-    includeVip,
     timeRange,
     sortDimension,
     sortDirection,
@@ -98,10 +90,7 @@ Map<String, List<String>> sanitizeSelectedFilterGroups(
   return out.isEmpty ? const {} : Map<String, List<String>>.unmodifiable(out);
 }
 
-/// Converts validated filter-group selections into wire format for `getVideoLists`.
-/// Single-select and toggle groups serialize as `String`; multi-select groups as
-/// `List<String>`. Toggle groups in OFF state omit the key unless `offValue` is
-/// explicitly declared.
+/// Converts validated filter-group selections into wire format for `getFeed`.
 Map<String, Object?> buildRemoteFiltersPayload(
   Map<String, List<String>> selected,
   SourceFilterCatalog catalog,
@@ -144,8 +133,6 @@ bool filterSelectionsEqual(
 class SourceScopedFilterSnapshot {
   const SourceScopedFilterSnapshot({
     this.category = '推荐',
-    this.tag = '',
-    this.includeVip = true,
     this.timeRange = HomeTimeRange.all,
     this.remoteOrder,
     this.selectedFilters = const {},
@@ -154,8 +141,6 @@ class SourceScopedFilterSnapshot {
   factory SourceScopedFilterSnapshot.fromState(HomeFeedState state) {
     return SourceScopedFilterSnapshot(
       category: state.selectedCategory,
-      tag: state.selectedTag,
-      includeVip: state.includeVip,
       timeRange: state.timeRange,
       remoteOrder: state.selectedRemoteOrder,
       selectedFilters: state.selectedFilters,
@@ -163,8 +148,6 @@ class SourceScopedFilterSnapshot {
   }
 
   final String category;
-  final String tag;
-  final bool includeVip;
   final HomeTimeRange timeRange;
   final String? remoteOrder;
   final Map<String, List<String>> selectedFilters;
@@ -174,11 +157,8 @@ class SourceScopedFilterSnapshot {
     final safeCategory = catalog.containsCategory(category)
         ? category
         : catalog.defaultCategory;
-    final matchedTag = tag.isEmpty ? null : catalog.findTag(tag);
     return SourceScopedFilterSnapshot(
       category: safeCategory,
-      tag: matchedTag?.label ?? '',
-      includeVip: catalog.supportsVipFilter ? includeVip : true,
       timeRange: catalog.supportsTimeRangeFilter ? timeRange : HomeTimeRange.all,
       remoteOrder: sanitizeRemoteSortOrder(remoteOrder, catalog),
       selectedFilters: sanitizeSelectedFilterGroups(selectedFilters, catalog),
@@ -190,7 +170,7 @@ class SourceScopedFilterSnapshot {
 bool isValidRemoteSortOrder(String? orderValue, SourceFilterCatalog catalog) {
   final trimmed = orderValue?.trim() ?? '';
   if (trimmed.isEmpty || catalog.sortOptions.isEmpty) return false;
-  return catalog.sortOptions.any((opt) => opt.orderValue.trim() == trimmed);
+  return catalog.sortOptions.any((opt) => opt.value.trim() == trimmed);
 }
 
 /// Returns the trimmed [orderValue] if valid for [catalog], otherwise `null`.
@@ -210,16 +190,25 @@ bool hasActiveRemoteSort(HomeFeedState state, SourceFilterCatalog catalog) {
       : state.hasUserAppliedSort;
 }
 
+/// Returns `true` when [state] is on the unfiltered default Home page (eligible for `getHomeSections`).
+bool isPureHomeDefault(HomeFeedState state, SourceFilterCatalog catalog) {
+  return state.selectedCategory == catalog.defaultCategory &&
+      state.selectedFilters.isEmpty &&
+      state.entityFilter == null &&
+      state.timeRange == HomeTimeRange.all &&
+      state.searchQuery.trim().isEmpty &&
+      !hasActiveRemoteSort(state, catalog) &&
+      state.currentPage == 1;
+}
+
 /// Immutable state machine payload for the Home feed screen.
 @immutable
 class HomeFeedState {
   const HomeFeedState({
     this.searchQuery = '',
     this.selectedCategory = '推荐',
-    this.selectedTag = '',
     this.selectedFilters = const {},
     this.entityFilter,
-    this.includeVip = true,
     this.timeRange = HomeTimeRange.all,
     this.sortDimension = HomeSortDimension.views,
     this.sortDirection = HomeSortDirection.desc,
@@ -234,6 +223,7 @@ class HomeFeedState {
     this.challengeSourceId,
     this.challengeUrl,
     this.challengeAllowedDomains = const [],
+    this.homeSections = const [],
     this.remoteItems = const [],
     this.remoteTotalCount = 0,
     this.remotePageSize = 20,
@@ -243,17 +233,14 @@ class HomeFeedState {
     this.loadingMoreHint,
     this.canContinueProbeForward = false,
     this.probeLastPage = 0,
-    this.lastProbeWasVipOnly = false,
     this.skipNoticeMessage,
     this.skipNoticeSeq = 0,
   });
 
   final String searchQuery;
   final String selectedCategory;
-  final String selectedTag;
   final Map<String, List<String>> selectedFilters;
   final VideoEntityFilter? entityFilter;
-  final bool includeVip;
   final HomeTimeRange timeRange;
   final HomeSortDimension sortDimension;
   final HomeSortDirection sortDirection;
@@ -268,6 +255,7 @@ class HomeFeedState {
   final String? challengeSourceId;
   final String? challengeUrl;
   final List<String> challengeAllowedDomains;
+  final List<HomeSection> homeSections;
   final List<VideoItem> remoteItems;
   final int remoteTotalCount;
   final int remotePageSize;
@@ -277,15 +265,14 @@ class HomeFeedState {
   final String? loadingMoreHint;
   final bool canContinueProbeForward;
   final int probeLastPage;
-  final bool lastProbeWasVipOnly;
   final String? skipNoticeMessage;
   final int skipNoticeSeq;
+
+  bool get isShowingHomeSections => homeSections.isNotEmpty;
 
   HomeFeedQuery get query => HomeFeedQuery(
     searchQuery: searchQuery,
     selectedCategory: selectedCategory,
-    selectedTag: selectedTag,
-    includeVip: includeVip,
     timeRange: timeRange,
     sortDimension: sortDimension,
     sortDirection: sortDirection,
@@ -294,29 +281,22 @@ class HomeFeedState {
 
   bool get hasNonDefaultFilter =>
       selectedCategory != '推荐' ||
-      selectedTag.isNotEmpty ||
       selectedFilters.isNotEmpty ||
-      !includeVip ||
       timeRange != HomeTimeRange.all;
 
   bool hasActiveFilter({
-    required bool supportsVipFilter,
     bool supportsTimeRangeFilter = true,
   }) =>
       selectedCategory != '推荐' ||
-      selectedTag.isNotEmpty ||
       selectedFilters.isNotEmpty ||
-      (supportsTimeRangeFilter && timeRange != HomeTimeRange.all) ||
-      (supportsVipFilter && !includeVip);
+      (supportsTimeRangeFilter && timeRange != HomeTimeRange.all);
 
   int activeFilterCountFor(SourceFilterCatalog catalog) {
     var count = 0;
-    if (selectedTag.isNotEmpty) count++;
     for (final values in sanitizeSelectedFilterGroups(selectedFilters, catalog).values) {
       count += values.length;
     }
     if (catalog.supportsTimeRangeFilter && timeRange != HomeTimeRange.all) count++;
-    if (catalog.supportsVipFilter && !includeVip) count++;
     return count;
   }
 
@@ -329,11 +309,9 @@ class HomeFeedState {
   HomeFeedState copyWith({
     String? searchQuery,
     String? selectedCategory,
-    String? selectedTag,
     Map<String, List<String>>? selectedFilters,
     VideoEntityFilter? entityFilter,
     bool clearEntityFilter = false,
-    bool? includeVip,
     HomeTimeRange? timeRange,
     HomeSortDimension? sortDimension,
     HomeSortDirection? sortDirection,
@@ -350,6 +328,7 @@ class HomeFeedState {
     String? challengeSourceId,
     String? challengeUrl,
     List<String>? challengeAllowedDomains,
+    List<HomeSection>? homeSections,
     List<VideoItem>? remoteItems,
     int? remoteTotalCount,
     int? remotePageSize,
@@ -361,7 +340,6 @@ class HomeFeedState {
     bool clearLoadingMoreHint = false,
     bool? canContinueProbeForward,
     int? probeLastPage,
-    bool? lastProbeWasVipOnly,
     String? skipNoticeMessage,
     bool clearSkipNotice = false,
     int? skipNoticeSeq,
@@ -369,10 +347,8 @@ class HomeFeedState {
     return HomeFeedState(
       searchQuery: searchQuery ?? this.searchQuery,
       selectedCategory: selectedCategory ?? this.selectedCategory,
-      selectedTag: selectedTag ?? this.selectedTag,
       selectedFilters: selectedFilters ?? this.selectedFilters,
       entityFilter: clearEntityFilter ? null : (entityFilter ?? this.entityFilter),
-      includeVip: includeVip ?? this.includeVip,
       timeRange: timeRange ?? this.timeRange,
       sortDimension: sortDimension ?? this.sortDimension,
       sortDirection: sortDirection ?? this.sortDirection,
@@ -400,6 +376,7 @@ class HomeFeedState {
       challengeAllowedDomains: clearErrorMessage
           ? const []
           : (challengeAllowedDomains ?? this.challengeAllowedDomains),
+      homeSections: homeSections ?? this.homeSections,
       remoteItems: remoteItems ?? this.remoteItems,
       remoteTotalCount: remoteTotalCount ?? this.remoteTotalCount,
       remotePageSize: remotePageSize ?? this.remotePageSize,
@@ -412,7 +389,6 @@ class HomeFeedState {
       canContinueProbeForward:
           canContinueProbeForward ?? this.canContinueProbeForward,
       probeLastPage: probeLastPage ?? this.probeLastPage,
-      lastProbeWasVipOnly: lastProbeWasVipOnly ?? this.lastProbeWasVipOnly,
       skipNoticeMessage: clearSkipNotice
           ? null
           : (skipNoticeMessage ?? this.skipNoticeMessage),
@@ -421,13 +397,11 @@ class HomeFeedState {
   }
 }
 
-/// Resolves remote API `keyword`, `order`, `channel`, `tags`, `filters`, and
-/// `entityFilter` parameters without polluting `keyword` with tags or filters.
+/// Resolves clean v2 `getFeed` query parameters.
 ({
   String keyword,
-  String order,
-  String channel,
-  String tags,
+  String category,
+  String sort,
   Map<String, Object?> filters,
   VideoEntityFilter? entityFilter,
 })
@@ -444,47 +418,18 @@ resolveRemoteFeedQueryParams(
             : trimmed);
 
   final catOption = catalog.findCategory(state.selectedCategory);
-  final tagOption = state.selectedTag.isEmpty
-      ? null
-      : catalog.findTag(state.selectedTag);
-  final rawTagQuery = state.selectedTag.isEmpty
-      ? ''
-      : (tagOption?.queryValue ?? state.selectedTag);
-  final channel = catOption?.channelId ?? '';
-  final catTag = catOption?.tagQuery ?? '';
-
-  final String tags;
-  if (rawTagQuery.isNotEmpty &&
-      catTag.isNotEmpty &&
-      rawTagQuery.toLowerCase() != catTag.toLowerCase()) {
-    tags = '$catTag,$rawTagQuery';
-  } else {
-    tags = rawTagQuery.isNotEmpty ? rawTagQuery : catTag;
-  }
-
-  final dynamicOrder = sanitizeRemoteSortOrder(
+  final category = catOption?.value.trim() ?? '';
+  final dynamicSort = sanitizeRemoteSortOrder(
     state.selectedRemoteOrder,
     catalog,
   );
-  final defaultCatOrder = catOption?.defaultOrder.trim() ?? '';
-  final effectiveTimeActive =
-      catalog.supportsTimeRangeFilter && state.timeRange != HomeTimeRange.all;
-  final order = (catOption != null && catOption.order.isNotEmpty)
-      ? catOption.order
-      : dynamicOrder ??
-            (defaultCatOrder.isNotEmpty
-                ? defaultCatOrder
-                : ((catalog.sortOptions.isEmpty && state.hasUserAppliedSort)
-                    ? (state.sortDimension == HomeSortDimension.publishDate
-                          ? 'mr'
-                          : 'mv')
-                    : (effectiveTimeActive ? 'mr' : '')));
+  final defaultCatSort = catOption?.defaultOrder.trim() ?? '';
+  final sort = dynamicSort ?? defaultCatSort;
 
   return (
     keyword: keyword,
-    order: order,
-    channel: channel,
-    tags: tags,
+    category: category,
+    sort: sort,
     filters: buildRemoteFiltersPayload(state.selectedFilters, catalog),
     entityFilter: state.entityFilter,
   );
@@ -495,48 +440,30 @@ List<VideoItem> filterAndSortHomeVideos({
   required List<VideoItem> catalog,
   required String searchQuery,
   required String selectedCategory,
-  String selectedTag = '',
-  required bool includeVip,
   required HomeTimeRange timeRange,
   required HomeSortDimension sortDimension,
   required HomeSortDirection sortDirection,
   VideoEntityFilter? entityFilter,
 }) {
   final parsed = SearchQueryParser.parse(searchQuery);
-  final lowerTag = selectedTag.trim().toLowerCase();
-  final maxDays = timeRange.maxDays;
   final entityValueLower = entityFilter?.value.trim().toLowerCase() ?? '';
   final filtered = catalog.where((item) {
-    if (!includeVip && item.isVip) return false;
-    if (selectedCategory != '推荐' && item.category != selectedCategory) {
-      return false;
-    }
-    if (lowerTag.isNotEmpty &&
-        !item.tags.any((t) => t.trim().toLowerCase() == lowerTag)) {
-      return false;
-    }
     if (entityFilter != null && entityValueLower.isNotEmpty) {
-      final matchedLink = item.metadataLinks.any(
-        (l) =>
-            l.kind == entityFilter.kind &&
-            (l.queryValue.trim().toLowerCase() == entityValueLower ||
-                l.label.trim().toLowerCase() == entityValueLower),
-      );
-      final matchedField = switch (entityFilter.kind) {
-        VideoMetadataLinkKind.actor =>
-          item.author.trim().toLowerCase().contains(entityValueLower),
-        VideoMetadataLinkKind.studio =>
-          item.company.trim().toLowerCase().contains(entityValueLower),
-        VideoMetadataLinkKind.series =>
-          item.series.trim().toLowerCase().contains(entityValueLower),
-        VideoMetadataLinkKind.tag => item.tags.any(
-          (t) => t.trim().toLowerCase() == entityValueLower,
-        ),
-      };
-      if (!matchedLink && !matchedField) return false;
-    }
-    if (maxDays != null && item.timestampDaysAgo > maxDays) {
-      return false;
+      final matchedChip = item.sections
+          .whereType<DetailChipsSection>()
+          .expand((s) => s.items)
+          .any(
+            (c) =>
+                (c.kind.trim().toLowerCase() ==
+                        entityFilter.kind.trim().toLowerCase() ||
+                    entityFilter.kind.trim().isEmpty) &&
+                (c.value.trim().toLowerCase() == entityValueLower ||
+                    c.label.trim().toLowerCase() == entityValueLower),
+          );
+      final matchedText =
+          item.subtitle.toLowerCase().contains(entityValueLower) ||
+          item.badges.any((b) => b.toLowerCase().contains(entityValueLower));
+      if (!matchedChip && !matchedText) return false;
     }
     return parsed.matchesFields(item.searchableFields);
   }).toList();
@@ -545,15 +472,11 @@ List<VideoItem> filterAndSortHomeVideos({
   return filtered;
 }
 
-/// Applies local UI filters (`includeVip`, `timeRange`, and optional client sort)
-/// to remote server results without discarding server-matched items whose
-/// indexed fields (barcode/tags/creator/metadata) are omitted in list DTOs.
+/// Applies local UI filters (search NOT terms and optional client sort) to remote items.
 List<VideoItem> filterAndSortRemoteHomeVideos({
   required List<VideoItem> remoteItems,
   required String searchQuery,
   required String sourceId,
-  required bool includeVip,
-  bool supportsVipFilter = true,
   required HomeTimeRange timeRange,
   required HomeSortDimension sortDimension,
   required HomeSortDirection sortDirection,
@@ -561,15 +484,8 @@ List<VideoItem> filterAndSortRemoteHomeVideos({
 }) {
   final parsed = SearchQueryParser.parse(searchQuery);
   final checkClientNotTerms = parsed.notTerms.isNotEmpty;
-  final maxDays = timeRange.maxDays;
 
   final filtered = remoteItems.where((item) {
-    if (supportsVipFilter && !includeVip && item.isVip) return false;
-    if (maxDays != null) {
-      if (item.publishDate.trim().isEmpty || item.timestampDaysAgo > maxDays) {
-        return false;
-      }
-    }
     if (checkClientNotTerms) {
       final hay = item.searchableFields.join(' ').toLowerCase();
       for (final term in parsed.notTerms) {
@@ -592,7 +508,7 @@ void sortHomeVideoItems(
 ) {
   items.sort((a, b) {
     final cmp = switch (sortDimension) {
-      HomeSortDimension.views => a.viewsCount.compareTo(b.viewsCount),
+      HomeSortDimension.views => a.title.compareTo(b.title),
       HomeSortDimension.publishDate => a.publishDate.compareTo(b.publishDate),
       HomeSortDimension.duration =>
         parsePlaybackDurationSeconds(
@@ -617,12 +533,12 @@ String formatHomeFeedLoadSummary({
   required String action,
   required String sourceId,
   required String category,
-  required String order,
+  required String sort,
   required int page,
   required int items,
   required int elapsedMs,
 }) =>
-    '$action: ${formatLogFields({'sourceId': sourceId, 'category': category, 'order': order, 'page': page, 'items': items, 'elapsedMs': elapsedMs})}';
+    '$action: ${formatLogFields({'sourceId': sourceId, 'category': category, 'sort': sort, 'page': page, 'items': items, 'elapsedMs': elapsedMs})}';
 
 /// Lazily filters, sorts, and caches home feed videos per [HomeFeedQuery].
 final homeFilteredVideosProvider =
@@ -637,8 +553,6 @@ final homeFilteredVideosProvider =
           catalog: eligible,
           searchQuery: query.searchQuery,
           selectedCategory: query.selectedCategory,
-          selectedTag: query.selectedTag,
-          includeVip: query.includeVip,
           timeRange: query.timeRange,
           sortDimension: query.sortDimension,
           sortDirection: query.sortDirection,

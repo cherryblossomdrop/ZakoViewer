@@ -375,9 +375,19 @@ class FavoritesStoreNotifier extends Notifier<FavoritesStoreState> {
       addedAt: '2026-11-26',
       coverUrl: pick([video?.coverUrl, dl?.coverUrl, hist?.coverUrl, later?.coverUrl]),
       duration: pick([video?.duration, dl?.duration, hist?.duration, later?.duration]),
-      author: pick([video?.author, dl?.author, hist?.author, later?.author]),
-      viewsLabel: pick([video?.viewsLabel, dl?.viewsLabel, hist?.viewsLabel, later?.viewsLabel]),
-      isVip: video?.isVip ?? hist?.isVip ?? later?.isVip ?? false,
+      author: pick([video?.subtitle, dl?.author, hist?.author, later?.subtitle]),
+      viewsLabel: pick([
+        if (video != null && video.badges.isNotEmpty)
+          video.badges.join(' · '),
+        dl?.viewsLabel,
+        hist?.viewsLabel,
+        if (later != null && later.badges.isNotEmpty)
+          later.badges.join(' · '),
+      ]),
+      isVip:
+          (video?.isAccessLocked ?? false) ||
+          (hist?.isVip ?? false) ||
+          (later?.isAccessLocked ?? false),
       isNsfw:
           video?.isNsfw ??
           dl?.isNsfw ??
@@ -510,9 +520,11 @@ class WatchHistoryStoreNotifier extends Notifier<List<WatchHistoryEntry>> {
       watchedAt: '刚刚',
       posterSeed: video.posterSeed,
       coverUrl: video.coverUrl.isNotEmpty ? video.coverUrl : (prev?.coverUrl ?? ''),
-      author: video.author.isNotEmpty ? video.author : (prev?.author ?? ''),
-      viewsLabel: video.viewsLabel.isNotEmpty ? video.viewsLabel : (prev?.viewsLabel ?? ''),
-      isVip: video.isVip || (prev?.isVip ?? false),
+      author: video.subtitle.isNotEmpty ? video.subtitle : (prev?.author ?? ''),
+      viewsLabel: video.badges.isNotEmpty
+          ? video.badges.join(' · ')
+          : (prev?.viewsLabel ?? ''),
+      isVip: video.isAccessLocked || (prev?.isVip ?? false),
       isNsfw: video.isNsfw || (prev?.isNsfw ?? false),
       playbackPositionMs: resolvedPosMs,
       totalDurationMs: resolvedTotalMs,
@@ -581,102 +593,75 @@ VideoItem? resolveVideoForWatchHistory(
   }
   final dl = ref.read(downloadsStoreProvider).tasks.where((t) => equivalentIds.contains(t.videoId.trim())).firstOrNull;
   if (dl != null) {
+    final trimmedAuthor = dl.author.trim();
+    final trimmedViews = dl.viewsLabel.trim();
     return VideoItem(
       id: dl.videoId,
+      sourceId: dl.sourceId.isNotEmpty ? dl.sourceId : sourceId,
       title: dl.title.isNotEmpty ? dl.title : dl.videoId,
-      barcode: dl.videoId,
-      author: dl.author,
-      viewsCount: 0,
-      viewsLabel: dl.viewsLabel,
-      publishDate: '',
-      timestampDaysAgo: 0,
+      coverUrl: dl.coverUrl,
       duration: dl.duration,
-      sizeLabel: dl.sizeLabel,
-      resolution: dl.resolution,
-      category: '离线缓存',
-      tags: const [],
-      company: '',
-      series: '',
-      isVip: false,
       isNsfw: dl.isNsfw,
       posterSeed: dl.posterSeed,
-      coverUrl: dl.coverUrl,
-      sourceId: dl.sourceId.isNotEmpty ? dl.sourceId : sourceId,
+      subtitle: trimmedAuthor.isNotEmpty ? trimmedAuthor : trimmedViews,
+      badges: [
+        if (dl.resolution.trim().isNotEmpty) dl.resolution.trim(),
+        if (dl.sizeLabel.trim().isNotEmpty) dl.sizeLabel.trim(),
+      ],
     );
   }
   final fav = ref.read(favoritesStoreProvider).items.where((f) => equivalentIds.contains(f.videoId.trim())).firstOrNull;
   if (fav != null) {
+    final trimmedAuthor = fav.author.trim();
+    final trimmedViews = fav.viewsLabel.trim();
     return VideoItem(
       id: fav.videoId,
+      sourceId: sourceId,
       title: fav.customTitle.isNotEmpty ? fav.customTitle : fav.videoId,
-      barcode: fav.videoId,
-      author: fav.author,
-      viewsCount: 0,
-      viewsLabel: fav.viewsLabel,
-      publishDate: fav.addedAt,
-      timestampDaysAgo: 0,
+      coverUrl: fav.coverUrl,
       duration: fav.duration,
-      sizeLabel: '',
-      resolution: '1080P',
-      category: '收藏',
-      tags: const [],
-      company: '',
-      series: '',
-      isVip: fav.isVip,
+      publishDate: fav.addedAt,
       isNsfw: fav.isNsfw,
       posterSeed: fav.videoId.hashCode.abs() % 5,
-      coverUrl: fav.coverUrl,
-      sourceId: sourceId,
+      subtitle: trimmedAuthor.isNotEmpty ? trimmedAuthor : trimmedViews,
+      badges: trimmedAuthor.isNotEmpty && trimmedViews.isNotEmpty
+          ? [trimmedViews]
+          : const [],
+      accessLock: fav.isVip
+          ? const MediaAccessLock(badge: '受限', title: '当前内容受限，暂不可播放')
+          : null,
     );
   }
   final later = ref.read(watchLaterStoreProvider).where((v) => equivalentIds.contains(v.id.trim())).firstOrNull;
   if (later != null) return later;
   final hist = ref.read(watchHistoryStoreProvider).where((h) => equivalentIds.contains(h.videoId.trim())).firstOrNull;
   if (hist != null) {
+    final trimmedAuthor = hist.author.trim();
+    final trimmedViews = hist.viewsLabel.trim();
     return VideoItem(
       id: hist.videoId,
+      sourceId: sourceId,
       title: hist.title.isNotEmpty ? hist.title : hist.videoId,
-      barcode: hist.videoId,
-      author: hist.author,
-      viewsCount: 0,
-      viewsLabel: hist.viewsLabel,
-      publishDate: '',
-      timestampDaysAgo: 0,
+      coverUrl: hist.coverUrl,
       duration: hist.duration,
-      sizeLabel: '',
-      resolution: '1080P',
-      category: '历史',
-      tags: const [],
-      company: '',
-      series: '',
-      isVip: hist.isVip,
       isNsfw: hist.isNsfw,
       posterSeed: hist.posterSeed,
-      coverUrl: hist.coverUrl,
-      sourceId: sourceId,
+      subtitle: trimmedAuthor.isNotEmpty ? trimmedAuthor : trimmedViews,
+      badges: trimmedAuthor.isNotEmpty && trimmedViews.isNotEmpty
+          ? [trimmedViews]
+          : const [],
+      accessLock: hist.isVip
+          ? const MediaAccessLock(badge: '受限', title: '当前内容受限，暂不可播放')
+          : null,
     );
   }
   if (localPath.trim().isNotEmpty) {
     return VideoItem(
       id: videoId,
+      sourceId: sourceId,
       title: videoId,
-      barcode: videoId,
-      author: '',
-      viewsCount: 0,
-      viewsLabel: '',
-      publishDate: '',
-      timestampDaysAgo: 0,
-      duration: '',
-      sizeLabel: '',
-      resolution: '1080P',
-      category: '离线缓存',
-      tags: const [],
-      company: '',
-      series: '',
-      isVip: false,
       isNsfw: true,
       posterSeed: videoId.hashCode.abs() % 5,
-      sourceId: sourceId,
     );
   }
   return null;
@@ -702,10 +687,16 @@ class WatchLaterStoreNotifier extends Notifier<List<VideoItem>> {
           for (final e in entities)
             if (lookup[e.videoId] case final catalogVideo?)
               catalogVideo.copyWith(
-                author: catalogVideo.author.isNotEmpty ? catalogVideo.author : e.author,
-                viewsLabel: catalogVideo.viewsLabel.isNotEmpty
-                    ? catalogVideo.viewsLabel
-                    : e.viewsLabel,
+                subtitle: catalogVideo.subtitle.isNotEmpty
+                    ? catalogVideo.subtitle
+                    : (e.author.trim().isNotEmpty
+                          ? e.author.trim()
+                          : e.viewsLabel.trim()),
+                badges: catalogVideo.badges.isNotEmpty
+                    ? catalogVideo.badges
+                    : (e.viewsLabel.trim().isNotEmpty
+                          ? [e.viewsLabel.trim()]
+                          : const []),
                 duration: catalogVideo.duration.isNotEmpty
                     ? catalogVideo.duration
                     : e.duration,

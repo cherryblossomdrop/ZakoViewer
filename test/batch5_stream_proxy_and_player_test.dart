@@ -131,28 +131,18 @@ class _SpyMediaControlBridge implements PlatformMediaControlBridge {
 VideoItem _sampleVideo({
   String id = 'vid_stream_1',
   List<String> mp4Lines = const [],
-  List<String> videoLines = const [],
 }) {
   return VideoItem(
     id: id,
     title: 'Stream Proxy Test Video',
-    barcode: 'ZK-STREAM-01',
-    author: 'Tester',
-    viewsCount: 1000,
-    viewsLabel: '1.0K',
+    subtitle: 'Tester',
     publishDate: '2026-11-27',
-    timestampDaysAgo: 0,
     duration: '05:00',
-    sizeLabel: '120 MB',
-    resolution: '1080P',
-    category: '精选',
-    tags: const ['Test'],
-    company: 'Zako',
-    series: 'Test',
-    isVip: true,
     posterSeed: 1,
-    mp4Lines: mp4Lines,
-    videoLines: videoLines,
+    lines: [
+      for (var i = 0; i < mp4Lines.length; i++)
+        VideoStreamLine(name: '线路 ${i + 1}', url: mp4Lines[i], isDirect: true),
+    ],
   );
 }
 
@@ -405,7 +395,7 @@ void main() {
       final video = _sampleVideo(
         id: 'v_kernel',
         mp4Lines: const ['https://cdn.example.com/v_kernel.mp4'],
-      );
+      ).copyWith(accessLock: const MediaAccessLock(badge: '锁定'));
 
       final container = ProviderContainer(
         overrides: [

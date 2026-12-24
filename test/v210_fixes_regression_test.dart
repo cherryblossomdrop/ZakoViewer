@@ -45,32 +45,23 @@ class _StubVideoDataSource extends VideoDataSource {
   String? get webChallengeEntryUrl => challengeUrl;
 
   @override
-  Future<List<VideoItem>> getRecommend({CancelToken? cancelToken}) async {
+  Future<VideoPageResult> getFeed({
+    int page = 1,
+    int limit = 20,
+    String category = '',
+    String sort = '',
+    Map<String, Object?> filters = const {},
+    VideoEntityFilter? entityFilter,
+    String keyword = '',
+    CancelToken? cancelToken,
+  }) async {
     recommendCalls++;
-    return sampleItems;
+    return VideoPageResult(items: sampleItems, totalCount: sampleItems.length, page: page);
   }
 
   @override
-  Future<VideoPageResult> getVideoLists({
-    int page = 1,
-    String order = '',
-    String keyword = '',
-    String channel = '',
-    String tags = '',
-    int limit = 20,
-    CancelToken? cancelToken,
-  }) async => VideoPageResult(items: sampleItems, totalCount: sampleItems.length, page: page);
-
-  @override
-  Future<VideoItem?> getVideoDetail(String id, {CancelToken? cancelToken}) async =>
+  Future<VideoItem?> getDetail(String id, {CancelToken? cancelToken}) async =>
       sampleItems.where((v) => v.id == id).firstOrNull;
-
-  @override
-  Future<VideoPageResult> searchVideos(
-    String keyword, {
-    int page = 1,
-    CancelToken? cancelToken,
-  }) async => VideoPageResult(items: sampleItems, totalCount: sampleItems.length, page: page);
 }
 
 Widget _wrapApp(Widget child, {ProviderContainer? container}) {
@@ -109,16 +100,13 @@ void main() {
       displayName: 'Mock Beta',
       sampleItems: const [
         VideoItem(
-          id: 'mb_101', sourceId: 'mock_beta', title: 'Beta Sample', barcode: 'DEMO-101',
-          author: 'Author', viewsCount: 100, viewsLabel: '100', publishDate: '2026-12-01',
-          timestampDaysAgo: 1, duration: '12:00', sizeLabel: '500 MB', resolution: '1080P',
-          category: '推荐', tags: ['Tag'], company: 'Studio', series: 'Series', isVip: false,
+          id: 'mb_101', sourceId: 'mock_beta', title: 'Beta Sample',
+          subtitle: 'Author', publishDate: '2026-12-01', duration: '12:00',
           posterSeed: 1,
-          namedLines: [
-            VideoStreamLine(name: 'STREAM A', url: 'https://beta.example.com/1', isEmbed: true),
-            VideoStreamLine(name: 'STREAM B', url: 'https://beta.example.com/2', isEmbed: true),
-          ],
-        ),
+          lines: [
+            VideoStreamLine(name: 'STREAM A', url: 'https://beta.example.com/1', isDirect: false),
+            VideoStreamLine(name: 'STREAM B', url: 'https://beta.example.com/2', isDirect: false),
+          ],),
       ],
     );
 

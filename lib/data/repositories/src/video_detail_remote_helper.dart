@@ -98,27 +98,24 @@ VideoItem buildVideoItemFromDownloadTask(
   final sourceId = task.sourceId.trim().isNotEmpty
       ? task.sourceId.trim()
       : (fallbackSourceId?.trim() ?? '');
+  final subtitle = VideoMetadataResolver.firstValid([
+    task.author,
+    task.viewsLabel,
+  ]);
+  final badges = <String>[
+    if (resolution.isNotEmpty) resolution,
+    if (sizeLabel.isNotEmpty) sizeLabel,
+  ];
   return VideoItem(
     id: task.videoId,
-    title: task.title.trim().isNotEmpty ? task.title.trim() : task.videoId,
-    barcode: task.videoId,
-    author: task.author,
-    viewsCount: 0,
-    viewsLabel: task.viewsLabel,
-    publishDate: '',
-    timestampDaysAgo: 0,
-    duration: normalizedDuration.isNotEmpty ? normalizedDuration : task.duration,
-    sizeLabel: sizeLabel,
-    resolution: resolution,
-    category: '离线缓存',
-    tags: const [],
-    company: '',
-    series: '',
-    isVip: false,
-    posterSeed: task.posterSeed,
-    coverUrl: task.coverUrl,
     sourceId: sourceId,
+    title: task.title.trim().isNotEmpty ? task.title.trim() : task.videoId,
+    coverUrl: task.coverUrl,
+    duration: normalizedDuration.isNotEmpty ? normalizedDuration : task.duration,
     isNsfw: task.isNsfw,
+    posterSeed: task.posterSeed,
+    subtitle: subtitle,
+    badges: badges,
   );
 }
 
@@ -191,7 +188,7 @@ Future<RemoteDetailFetchResult> fetchNormalizedRemoteVideoDetail({
 }) async {
   try {
     final detail =
-        await dataSource.getVideoDetail(videoId, cancelToken: cancelToken);
+        await dataSource.getDetail(videoId, cancelToken: cancelToken);
     if (cancelToken.isCancelled) return const RemoteDetailFetchResult();
     if (detail == null) {
       return RemoteDetailFetchResult(
@@ -234,7 +231,7 @@ Future<RemoteDetailFetchResult> fetchNormalizedRemoteVideoDetail({
   }
 }
 
-/// Caches [video] (and optional [requestedVideoId] alias) along with its related & trending lists.
+/// Caches [video] (and optional [requestedVideoId] alias) along with its section media items.
 void cacheNormalizedVideoWithCollections(
   Ref ref,
   VideoItem video, {
@@ -242,8 +239,17 @@ void cacheNormalizedVideoWithCollections(
 }) {
   final cache = ref.read(remoteVideosCacheProvider.notifier)
     ..put(video, aliasId: requestedVideoId);
-  if (video.relatedVideos.isNotEmpty) cache.putAll(video.relatedVideos);
-  if (video.trendingVideos.isNotEmpty) cache.putAll(video.trendingVideos);
+  for (final alias in video.aliasIds) {
+    if (alias.trim().isNotEmpty && alias.trim() != video.id) {
+      ref.read(videoIdAliasIndexProvider.notifier).registerAlias(
+            requestedId: alias.trim(),
+            canonicalId: video.effectiveCanonicalId,
+            sourceId: video.sourceId,
+          );
+    }
+  }
+  final related = video.relatedMediaItems;
+  if (related.isNotEmpty) cache.putAll(related);
 }
 
 /// Fetches, normalizes, caches, and updates observed CDN line names for [videoId].
@@ -297,8 +303,8 @@ fetchAndCacheRemoteVideoDetail({
       unawaited(
         db.backfillVideoMetadata(
           videoId: targetId,
-          author: normalized.author,
-          viewsLabel: normalized.viewsLabel,
+          author: normalized.subtitle,
+          viewsLabel: normalized.badges.join(' · '),
           coverUrl: normalized.coverUrl,
         ),
       );

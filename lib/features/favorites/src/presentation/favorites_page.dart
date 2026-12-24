@@ -92,20 +92,18 @@ class FavoritesPage extends ConsumerWidget {
           title: favItem.customTitle.isNotEmpty
               ? favItem.customTitle
               : favItem.videoId,
-          barcode: favItem.videoId,
-          author: favItem.author,
-          viewsCount: 0,
-          viewsLabel: favItem.viewsLabel,
+          subtitle: favItem.author,
+          badges: favItem.viewsLabel.isNotEmpty
+              ? [favItem.viewsLabel]
+              : const [],
           publishDate: favItem.addedAt,
-          timestampDaysAgo: 0,
           duration: favItem.duration,
-          sizeLabel: '',
-          resolution: '1080P',
-          category: '收藏',
-          tags: const [],
-          company: '',
-          series: '',
-          isVip: favItem.isVip,
+          accessLock: favItem.isVip
+              ? const MediaAccessLock(
+                  badge: '受限',
+                  title: '当前内容受限，暂不可播放',
+                )
+              : null,
           posterSeed: favItem.videoId.hashCode.abs() % 5,
           coverUrl: favItem.coverUrl,
           sourceId:
@@ -404,9 +402,11 @@ class FavoritesPage extends ConsumerWidget {
                                 ? favItem.duration
                                 : (video?.duration ?? ''),
                             sizeLabel: meta.sizeLabel,
-                            category: video?.category ?? '收藏',
+                            category: '收藏',
                             isLocalCached: completedTask != null,
-                            isVipEarlyAccess: video?.isVip ?? favItem.isVip,
+                            accessLockBadge:
+                                video?.accessLock?.effectiveBadge ??
+                                (favItem.isVip ? '受限' : null),
                             posterSeed: video?.posterSeed ?? 0,
                             coverUrl: meta.coverUrl,
                             localCoverPath: meta.localCoverPath,

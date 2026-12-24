@@ -15,8 +15,8 @@ import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
-import 'package:zako_viewer/features/detail/src/presentation/detail_comments_section.dart';
-import 'package:zako_viewer/features/detail/src/presentation/detail_playlist_section.dart';
+import 'package:zako_viewer/features/detail/src/presentation/detail_comments_section.dart' as comments_ui;
+import 'package:zako_viewer/features/detail/src/presentation/detail_playlist_section.dart' as playlist_ui;
 import 'package:zako_viewer/features/player/player_api.dart';
 import 'package:zako_viewer/features/settings/settings_api.dart';
 
@@ -29,7 +29,7 @@ Uint8List _buildPluginBytes(String id, String body) {
     'description': 'Generic test plugin',
     'contentType': 'video',
     'contentRating': 'sfw',
-    'apiVersion': 1,
+    'apiVersion': 2,
     'videoIdPattern': '^${id}_[0-9]+\$',
     'allowedDomains': ['example.com', 'cdn.example.com'],
     'permissions': ['network'],
@@ -40,33 +40,23 @@ Uint8List _buildPluginBytes(String id, String body) {
 VideoItem _makeVideo(
   String id, {
   VideoPlaylist? playlist,
-  List<CommentItem> comments = const [],
   int? commentsCount,
   String sourceId = 'demo_src',
 }) {
   return VideoItem(
     id: id,
     title: 'Title $id',
-    barcode: '',
-    author: 'Author',
-    viewsCount: 100,
-    viewsLabel: '100',
+    subtitle: 'Author',
     publishDate: '2026-12-01',
-    timestampDaysAgo: 1,
     duration: '12:00',
-    sizeLabel: '100 MB',
-    resolution: '1080P',
-    category: 'Anime',
-    tags: const ['tag1'],
-    company: 'Studio',
-    series: 'Series',
-    isVip: false,
     posterSeed: 1,
-    comments: comments,
     sourceId: sourceId,
     isNsfw: false,
-    playlist: playlist,
-    commentsCount: commentsCount,
+    sections: [
+      if (playlist != null) DetailPlaylistSection(playlist: playlist),
+      if (commentsCount != null)
+        DetailCommentsSection(title: '留言评论', totalCount: commentsCount),
+    ],
   );
 }
 
@@ -99,35 +89,25 @@ class _FakePaginatedCommentsSource extends VideoDataSource {
   bool ownsVideoId(String videoId) => true;
 
   @override
-  Future<List<VideoItem>> getRecommend({CancelToken? cancelToken}) async =>
-      const [];
-
-  @override
-  Future<VideoPageResult> getVideoLists({
+  Future<VideoPageResult> getFeed({
     int page = 1,
-    String order = '',
-    String keyword = '',
-    String channel = '',
-    String tags = '',
     int limit = 20,
+    String category = '',
+    String sort = '',
+    Map<String, Object?> filters = const {},
+    VideoEntityFilter? entityFilter,
+    String keyword = '',
     CancelToken? cancelToken,
   }) async => const VideoPageResult(items: [], totalCount: 0, page: 1);
 
   @override
-  Future<VideoItem?> getVideoDetail(
+  Future<VideoItem?> getDetail(
     String id, {
     CancelToken? cancelToken,
   }) async => null;
 
   @override
-  Future<VideoPageResult> searchVideos(
-    String keyword, {
-    int page = 1,
-    CancelToken? cancelToken,
-  }) async => const VideoPageResult(items: [], totalCount: 0, page: 1);
-
-  @override
-  Future<VideoCommentsPage> getVideoComments(
+  Future<VideoCommentsPage> getComments(
     String videoId, {
     int page = 1,
     String? cursor,
@@ -174,11 +154,14 @@ void main() {
         {
           'id': 'ep_2',
           'title': 'Main Video',
-          'playlist': {
-            'title': 'P' * 200,
-            'currentIndex': 999,
-            'items': rawItems,
-          },
+          'sections': [
+            {
+              'type': 'playlist',
+              'title': 'P' * 200,
+              'currentIndex': 999,
+              'items': rawItems,
+            },
+          ],
         },
         sourceId: 'demo',
         sourceIsNsfw: false,
@@ -207,13 +190,16 @@ void main() {
         {
           'id': 'v_3',
           'title': 'Ep 3',
-          'playlist': {
-            'items': [
-              {'id': 'v_1', 'title': 'Ep 1'},
-              {'id': 'v_2', 'title': 'Ep 2'},
-              {'id': 'v_3', 'title': 'Ep 3'},
-            ],
-          },
+          'sections': [
+            {
+              'type': 'playlist',
+              'items': [
+                {'id': 'v_1', 'title': 'Ep 1'},
+                {'id': 'v_2', 'title': 'Ep 2'},
+                {'id': 'v_3', 'title': 'Ep 3'},
+              ],
+            },
+          ],
         },
         sourceId: 'demo',
         sourceIsNsfw: false,
@@ -230,7 +216,7 @@ void main() {
         sourceIsNsfw: false,
       );
       expect(item!.playlist, isNull);
-      expect(item.commentsCount, isNull);
+      expect(item.commentsSection, isNull);
     });
 
     test('sanitizes rich CommentItem & VideoCommentsPage with strict 1-level nesting and https avatars', () {
@@ -353,7 +339,7 @@ void main() {
         ),
       );
       await tester.pumpWidget(
-        _wrapWithTheme(DetailPlaylistSection(video: singleVideo, sessionVideoId: 'v1')),
+        _wrapWithTheme(playlist_ui.DetailPlaylistSection(video: singleVideo, sessionVideoId: 'v1')),
       );
       expect(find.text('选集列表'), findsNothing);
 
@@ -369,7 +355,7 @@ void main() {
         ),
       );
       await tester.pumpWidget(
-        _wrapWithTheme(DetailPlaylistSection(video: multiVideo, sessionVideoId: 'ep_2')),
+        _wrapWithTheme(playlist_ui.DetailPlaylistSection(video: multiVideo, sessionVideoId: 'ep_2')),
       );
       expect(find.text('剧集选集'), findsOneWidget);
       expect(find.text('2 / 6'), findsOneWidget);
@@ -514,7 +500,11 @@ void main() {
       await tester.pumpWidget(
         _wrapWithTheme(
           SingleChildScrollView(
-            child: DetailCommentsSection(videoId: 'vid_100', video: video),
+            child: comments_ui.DetailCommentsSection(
+              videoId: 'vid_100',
+              video: video,
+              initialCount: video.commentsSection?.totalCount,
+            ),
           ),
           overrides: [
             liveNetworkModeProvider.overrideWithValue(true),
@@ -576,25 +566,30 @@ void main() {
 
       final pluginBytes = _buildPluginBytes('sdk2_demo', '''
         globalThis.plugin = {
-          async getRecommend() { return []; },
-          async getVideoLists() { return { items: [], totalCount: 0, page: 1 }; },
-          async searchVideos() { return { items: [], totalCount: 0, page: 1 }; },
-          async getVideoDetail(id) {
+          async getFeed() { return { items: [], totalCount: 0, page: 1 }; },
+          async getDetail(id) {
             const caps = host.capabilities || {};
             return {
               id,
-              title: 'Caps:' + caps.supportsPlaylist + ':' + caps.supportsPaginatedComments,
-              commentsCount: 2,
-              playlist: {
-                title: 'Real Series',
-                items: [
-                  { id: 'sdk2_demo_1', title: 'Ep 1', label: '01' },
-                  { id: 'sdk2_demo_2', title: 'Ep 2', label: '02', isCurrent: true }
-                ]
-              }
+              title: 'Caps:' + caps.detailSections + ':' + caps.playlistBatchDownload,
+              sections: [
+                {
+                  type: 'playlist',
+                  title: 'Real Series',
+                  items: [
+                    { id: 'sdk2_demo_1', title: 'Ep 1', label: '01' },
+                    { id: 'sdk2_demo_2', title: 'Ep 2', label: '02', isCurrent: true }
+                  ]
+                },
+                {
+                  type: 'comments',
+                  title: '留言评论',
+                  totalCount: 2
+                }
+              ]
             };
           },
-          async getVideoComments(q) {
+          async getComments(q) {
             return {
               totalCount: 2,
               hasMore: q.page === 1,
@@ -603,7 +598,7 @@ void main() {
                 {
                   author: 'RealUser',
                   date: '2026-12-22',
-                  content: 'Page ' + q.page + ' for ' + q.videoId,
+                  content: 'Page ' + q.page + ' for ' + q.id,
                   likesCount: 7,
                   isSpoiler: true,
                   avatarUrl: 'https://cdn.example.com/u.png',
@@ -625,7 +620,7 @@ void main() {
       final manifest = await runtime.loadPlugin(pluginBytes);
       final rawExports = await runtime.invoke(manifest.id, '__zakoInspectExports');
       expect(rawExports, isA<List>());
-      expect((rawExports! as List).contains('getVideoComments'), isTrue);
+      expect((rawExports! as List).contains('getComments'), isTrue);
 
       final ds = JsVideoDataSource(
         manifest: manifest,
@@ -634,15 +629,15 @@ void main() {
         supportsPaginatedComments: true,
       );
 
-      final detail = await ds.getVideoDetail('sdk2_demo_2');
+      final detail = await ds.getDetail('sdk2_demo_2');
       expect(detail, isNotNull);
       expect(detail!.title, 'Caps:true:true');
-      expect(detail.commentsCount, 2);
+      expect(detail.commentsSection?.totalCount, 2);
       expect(detail.playlist, isNotNull);
       expect(detail.playlist!.items.length, 2);
       expect(detail.playlist!.currentIndex, 1);
 
-      final page1 = await ds.getVideoComments('sdk2_demo_2', page: 1);
+      final page1 = await ds.getComments('sdk2_demo_2', page: 1);
       expect(page1.totalCount, 2);
       expect(page1.hasMore, isTrue);
       expect(page1.nextCursor, 'cur_next');

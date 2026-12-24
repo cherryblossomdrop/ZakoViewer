@@ -11,17 +11,21 @@ import '../../../../shared/widgets/zako_video_cover.dart';
 import '../application/detail_comments_notifier.dart';
 import '../application/video_detail_notifier.dart';
 
-/// Strictly lazy collapsible comments section supporting both legacy inline
-/// `video.comments` and on-demand paginated rich `getVideoComments`.
+/// Strictly lazy collapsible comments section backed by on-demand paginated
+/// `getComments` via [detailCommentsProvider].
 class DetailCommentsSection extends ConsumerWidget {
   const DetailCommentsSection({
     super.key,
     required this.videoId,
     required this.video,
+    this.title = '留言评论',
+    this.initialCount,
   });
 
   final String videoId;
   final VideoItem video;
+  final String title;
+  final int? initialCount;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -34,12 +38,13 @@ class DetailCommentsSection extends ConsumerWidget {
     );
     final commentsState = ref.watch(detailCommentsProvider(videoId));
 
-    final effectiveComments = commentsState.hasLoadedRemote
-        ? commentsState.items
-        : video.comments;
+    final effectiveComments = commentsState.items;
     final badgeCount = commentsState.hasLoadedRemote
         ? (commentsState.totalCount ?? commentsState.items.length)
-        : (video.commentsCount ?? video.comments.length);
+        : initialCount;
+    final headerTitle = title.trim().isNotEmpty ? title.trim() : '留言评论';
+    final headerLabel =
+        badgeCount != null ? '$headerTitle ($badgeCount)' : headerTitle;
 
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: tokens.lg),
@@ -69,7 +74,7 @@ class DetailCommentsSection extends ConsumerWidget {
                   SizedBox(width: tokens.sm),
                   Expanded(
                     child: Text(
-                      '留言评论 ($badgeCount)',
+                      headerLabel,
                       style: theme.textTheme.titleSmall?.copyWith(
                         fontWeight: FontWeight.w600,
                       ),

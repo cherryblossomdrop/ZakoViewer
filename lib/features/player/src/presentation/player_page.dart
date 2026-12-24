@@ -438,7 +438,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
             currentLabel: session.formattedCurrent,
             durationLabel: session.formattedDurationLabel(video?.duration ?? ''),
             hud: session.hud,
-            isVipLocked: session.isVipLocked,
+            accessLock: session.accessLock,
             playbackError: session.playbackError,
             availableQualities: session.availableQualities,
             selectedQualityId: session.selectedQualityId,

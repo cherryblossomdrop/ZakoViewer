@@ -16,11 +16,13 @@ class DetailGalleryStrip extends StatelessWidget {
     required this.galleryUrls,
     required this.sourceId,
     this.coverHeaders = const {},
+    this.title = '预览图集',
   });
 
   final List<String> galleryUrls;
   final String sourceId;
   final Map<String, String> coverHeaders;
+  final String title;
 
   @override
   Widget build(BuildContext context) {
@@ -42,7 +44,7 @@ class DetailGalleryStrip extends StatelessWidget {
             Row(
               children: [
                 Text(
-                  '预览图集',
+                  title.trim().isNotEmpty ? title.trim() : '预览图集',
                   style: theme.textTheme.titleSmall?.copyWith(
                     fontWeight: tokens.headingWeight,
                   ),

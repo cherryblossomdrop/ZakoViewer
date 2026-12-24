@@ -3,36 +3,30 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:zako_viewer/data/models/models_api.dart';
 
-/// Category option exposed by a specific [VideoDataSource] filter catalog.
+/// Category option exposed by a [VideoDataSource] filter catalog (`apiVersion: 2`).
 @immutable
 class SourceCategoryOption {
   const SourceCategoryOption({
     required this.label,
-    this.order = '',
+    this.value = '',
     this.defaultOrder = '',
-    this.channelId = '',
-    this.tagQuery = '',
   });
 
   final String label;
-  final String order;
+  final String value;
   final String defaultOrder;
-  final String channelId;
-  final String tagQuery;
+
+  String get effectiveValue => value.trim().isNotEmpty ? value.trim() : label;
 
   SourceCategoryOption copyWith({
     String? label,
-    String? order,
+    String? value,
     String? defaultOrder,
-    String? channelId,
-    String? tagQuery,
   }) {
     return SourceCategoryOption(
       label: label ?? this.label,
-      order: order ?? this.order,
+      value: value ?? this.value,
       defaultOrder: defaultOrder ?? this.defaultOrder,
-      channelId: channelId ?? this.channelId,
-      tagQuery: tagQuery ?? this.tagQuery,
     );
   }
 }
@@ -120,38 +114,24 @@ class SourceFilterGroup {
   }
 }
 
-/// Tag option exposed by a specific [VideoDataSource] filter catalog.
-@immutable
-class SourceTagOption {
-  const SourceTagOption({
-    required this.label,
-    required this.queryValue,
-  });
-
-  final String label;
-  final String queryValue;
-}
-
 /// Sort option exposed by a dynamic [VideoDataSource] filter catalog.
 @immutable
 class SourceSortOption {
   const SourceSortOption({
     required this.label,
-    required this.orderValue,
+    required this.value,
   });
 
   final String label;
-  final String orderValue;
+  final String value;
 }
 
-/// Source-scoped catalog of supported categories, tags, sorts, filter groups, and capabilities.
+/// Source-scoped catalog of categories, sorts, filter groups, and capabilities.
 @immutable
 class SourceFilterCatalog {
   const SourceFilterCatalog({
     required this.sourceId,
     required this.categories,
-    required this.tags,
-    required this.supportsVipFilter,
     this.sortOptions = const [],
     this.filterGroups = const [],
     this.supportsTimeRangeFilter = true,
@@ -159,9 +139,7 @@ class SourceFilterCatalog {
 
   final String sourceId;
   final List<SourceCategoryOption> categories;
-  final List<SourceTagOption> tags;
   final List<SourceSortOption> sortOptions;
-  final bool supportsVipFilter;
   final List<SourceFilterGroup> filterGroups;
   final bool supportsTimeRangeFilter;
 
@@ -177,50 +155,28 @@ class SourceFilterCatalog {
     return null;
   }
 
-  SourceCategoryOption? findCategory(String label) {
-    final trimmed = label.trim();
+  SourceCategoryOption? findCategory(String labelOrValue) {
+    final trimmed = labelOrValue.trim();
     if (trimmed.isEmpty) return null;
     for (final option in categories) {
-      if (option.label == trimmed) return option;
+      if (option.label == trimmed || option.value == trimmed) return option;
     }
     return null;
   }
 
-  SourceTagOption? findTag(String label) {
-    final trimmed = label.trim();
-    if (trimmed.isEmpty) return null;
-    for (final option in tags) {
-      if (option.label == trimmed) return option;
-    }
-    final lower = trimmed.toLowerCase();
-    for (final option in tags) {
-      if (option.label.toLowerCase() == lower ||
-          option.queryValue.toLowerCase() == lower) {
-        return option;
-      }
-    }
-    return null;
-  }
-
-  bool containsCategory(String label) => findCategory(label) != null;
-
-  bool containsTag(String label) =>
-      label.trim().isEmpty || findTag(label) != null;
+  bool containsCategory(String labelOrValue) =>
+      findCategory(labelOrValue) != null;
 
   SourceFilterCatalog copyWith({
     List<SourceCategoryOption>? categories,
-    List<SourceTagOption>? tags,
     List<SourceSortOption>? sortOptions,
-    bool? supportsVipFilter,
     List<SourceFilterGroup>? filterGroups,
     bool? supportsTimeRangeFilter,
   }) {
     return SourceFilterCatalog(
       sourceId: sourceId,
       categories: categories ?? this.categories,
-      tags: tags ?? this.tags,
       sortOptions: sortOptions ?? this.sortOptions,
-      supportsVipFilter: supportsVipFilter ?? this.supportsVipFilter,
       filterGroups: filterGroups ?? this.filterGroups,
       supportsTimeRangeFilter:
           supportsTimeRangeFilter ?? this.supportsTimeRangeFilter,
@@ -234,48 +190,23 @@ SourceFilterCatalog defaultFilterCatalogForSource(String sourceId) {
   return SourceFilterCatalog(
     sourceId: normalized,
     categories: const [SourceCategoryOption(label: '推荐')],
-    tags: const [],
-    supportsVipFilter: false,
   );
 }
 
-/// Builds the dynamic offline seed filter catalog from [catalogVideos].
+/// Builds the offline seed filter catalog from [catalogVideos].
 SourceFilterCatalog buildOfflineFilterCatalog(List<VideoItem> catalogVideos) {
   const baseCategories = <String>['推荐', '最新', '热门', '精选'];
-  final seenCategories = <String>{...baseCategories};
-  final categories = <SourceCategoryOption>[
-    for (final label in baseCategories) SourceCategoryOption(label: label),
-  ];
-  final seenTags = <String>{};
-  final tags = <SourceTagOption>[];
-
-  for (final item in catalogVideos) {
-    final category = item.category.trim();
-    if (category.isNotEmpty && seenCategories.add(category)) {
-      categories.add(SourceCategoryOption(label: category));
-    }
-    for (final rawTag in item.tags) {
-      final tag = rawTag.trim();
-      if (tag.isNotEmpty && seenTags.add(tag.toLowerCase())) {
-        tags.add(SourceTagOption(label: tag, queryValue: tag));
-        if (tags.length >= 24) break;
-      }
-    }
-  }
-
   return SourceFilterCatalog(
     sourceId: 'offline',
-    categories: List.unmodifiable(categories),
-    tags: List.unmodifiable(tags),
-    supportsVipFilter: true,
+    categories: [
+      for (final label in baseCategories) SourceCategoryOption(label: label),
+    ],
   );
 }
 
-/// Manages runtime-enriched per-source categories and tags.
-class SourceFilterCatalogNotifier extends Notifier<Map<String, SourceFilterCatalog>> {
-  static final RegExp _digitsOnlyRe = RegExp(r'^\d+$');
-  static final RegExp _barcodeRe = RegExp(r'^[A-Za-z]{2,6}-\d+$');
-
+/// Manages runtime-registered per-source filter catalogs.
+class SourceFilterCatalogNotifier
+    extends Notifier<Map<String, SourceFilterCatalog>> {
   @override
   Map<String, SourceFilterCatalog> build() => const {};
 
@@ -283,10 +214,7 @@ class SourceFilterCatalogNotifier extends Notifier<Map<String, SourceFilterCatal
   void registerPluginCatalog(SourceFilterCatalog catalog) {
     final key = catalog.sourceId.trim();
     if (key.isEmpty) return;
-    state = {
-      ...state,
-      key: catalog,
-    };
+    state = {...state, key: catalog};
   }
 
   /// Removes a dynamic plugin's filter catalog when disabled or uninstalled.
@@ -295,79 +223,6 @@ class SourceFilterCatalogNotifier extends Notifier<Map<String, SourceFilterCatal
     if (key.isEmpty || !state.containsKey(key)) return;
     final next = Map<String, SourceFilterCatalog>.of(state)..remove(key);
     state = next;
-  }
-
-  /// Dispatches remote category enrichment for the matching [sourceId].
-  void mergeRemoteCategories(
-    String sourceId,
-    List<({String chid, String name})> remote, {
-    SourceFilterCatalog? baseCatalog,
-  }) {
-    final normalized = sourceId.trim();
-    if (normalized.isEmpty || remote.isEmpty) return;
-    final current =
-        state[normalized] ??
-        baseCatalog ??
-        defaultFilterCatalogForSource(normalized);
-    final updated = List<SourceCategoryOption>.of(current.categories);
-    var changed = false;
-    for (final entry in remote) {
-      final chid = entry.chid.trim();
-      final name = entry.name.trim();
-      if (chid.isEmpty || name.isEmpty || updated.length >= 24) continue;
-      if (!updated.any((c) => c.label == name || c.channelId == chid)) {
-        updated.add(SourceCategoryOption(label: name, channelId: chid));
-        changed = true;
-      }
-    }
-    if (changed) {
-      state = {
-        ...state,
-        normalized: current.copyWith(categories: List.unmodifiable(updated)),
-      };
-    }
-  }
-
-  /// Records observed item tags for the matching [sourceId].
-  void recordObservedTags(
-    String sourceId,
-    Iterable<VideoItem> items, {
-    SourceFilterCatalog? baseCatalog,
-  }) {
-    final normalized = sourceId.trim();
-    if (normalized.isEmpty) return;
-    final current =
-        state[normalized] ??
-        baseCatalog ??
-        defaultFilterCatalogForSource(normalized);
-    if (current.tags.length >= 30) return;
-    final updated = List<SourceTagOption>.of(current.tags);
-    final seenLower = {for (final t in updated) t.label.toLowerCase()};
-    var changed = false;
-    for (final item in items) {
-      if (item.sourceId != normalized) continue;
-      for (final raw in item.tags) {
-        final trimmed = raw.trim();
-        if (trimmed.isEmpty ||
-            trimmed.length > 24 ||
-            _digitsOnlyRe.hasMatch(trimmed) ||
-            _barcodeRe.hasMatch(trimmed)) {
-          continue;
-        }
-        if (seenLower.add(trimmed.toLowerCase())) {
-          updated.add(SourceTagOption(label: trimmed, queryValue: trimmed));
-          changed = true;
-          if (updated.length >= 30) break;
-        }
-      }
-      if (updated.length >= 30) break;
-    }
-    if (changed) {
-      state = {
-        ...state,
-        normalized: current.copyWith(tags: List.unmodifiable(updated)),
-      };
-    }
   }
 }
 

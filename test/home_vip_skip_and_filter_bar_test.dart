@@ -14,32 +14,24 @@ import 'package:zako_viewer/features/home/home_api.dart';
 import 'package:zako_viewer/shared/widgets/zako_filter_bar.dart';
 import 'package:zako_viewer/shared/widgets/zako_toast.dart';
 
-VideoItem _makeVideo(String id, {bool isVip = false, String category = '原创'}) {
+VideoItem _makeVideo(String id, {bool locked = false}) {
   return VideoItem(
     id: id,
     sourceId: 'mock_video',
     title: 'Video $id',
-    barcode: 'CODE-$id',
-    author: 'Creator',
-    viewsCount: 100,
-    viewsLabel: '100',
+    subtitle: locked ? 'locked' : 'Creator',
     publishDate: '2026-12-10',
-    timestampDaysAgo: 1,
     duration: '10:00',
-    sizeLabel: '在线流媒体',
-    resolution: '1080P',
-    category: category,
-    tags: const ['原创', '科技'],
-    company: '',
-    series: '',
-    isVip: isVip,
+    accessLock: locked
+        ? const MediaAccessLock(badge: '受限', title: '受限内容')
+        : null,
     posterSeed: 1,
   );
 }
 
 typedef _PageBuilder = Future<VideoPageResult> Function(
   int page,
-  String tags,
+  String category,
   String keyword,
   CancelToken? cancelToken,
 );
@@ -60,44 +52,32 @@ class _ProbeMockDataSource extends VideoDataSource {
   @override
   SourceFilterCatalog get defaultFilterCatalog => const SourceFilterCatalog(
     sourceId: 'mock_video',
-    supportsVipFilter: true,
     categories: [
       SourceCategoryOption(label: '推荐'),
-      SourceCategoryOption(label: '原创', tagQuery: '原创'),
+      SourceCategoryOption(label: '原创', value: 'original'),
+      SourceCategoryOption(label: '科普', value: 'science'),
     ],
-    tags: [SourceTagOption(label: '原创', queryValue: '原创')],
   );
 
   @override
-  Future<List<VideoItem>> getRecommend({CancelToken? cancelToken}) async => [
-        for (var i = 0; i < 10; i++) _makeVideo('rec_$i', isVip: true),
-      ];
-
-  @override
-  Future<VideoPageResult> getVideoLists({
+  Future<VideoPageResult> getFeed({
     int page = 1,
-    String order = '',
-    String keyword = '',
-    String channel = '',
-    String tags = '',
     int limit = 20,
+    String category = '',
+    String sort = '',
+    Map<String, Object?> filters = const {},
+    VideoEntityFilter? entityFilter,
+    String keyword = '',
     CancelToken? cancelToken,
   }) async {
     requestedPages.add(page);
     tokens.add(cancelToken);
-    return onPage(page, tags, keyword, cancelToken);
+    return onPage(page, category, keyword, cancelToken);
   }
 
   @override
-  Future<VideoItem?> getVideoDetail(String id, {CancelToken? cancelToken}) async =>
+  Future<VideoItem?> getDetail(String id, {CancelToken? cancelToken}) async =>
       null;
-
-  @override
-  Future<VideoPageResult> searchVideos(
-    String keyword, {
-    int page = 1,
-    CancelToken? cancelToken,
-  }) => getVideoLists(page: page, keyword: keyword, cancelToken: cancelToken);
 }
 
 Future<void> _waitUntilIdle(ProviderContainer container) async {
@@ -158,7 +138,7 @@ void main() {
         return VideoPageResult(
           items: [
             for (var i = 0; i < pageSize; i++)
-              _makeVideo('p${page}_$i', isVip: vipOnly),
+              _makeVideo('p${page}_$i', locked: vipOnly),
           ],
           totalCount: totalPages * pageSize,
           page: page,
@@ -175,34 +155,29 @@ void main() {
       await _waitUntilIdle(container);
       ds.requestedPages.clear();
 
-      notifier.applyFilter(
-        category: '原创',
-        tag: '',
-        includeVip: false,
-        timeRange: HomeTimeRange.all,
-      );
+      notifier.submitSearch('-locked');
       await _waitUntilIdle(container);
 
       final state = container.read(homeFeedProvider);
       expect(state.status, HomeFeedStatus.ready);
       expect(state.currentPage, 25);
       expect(state.remoteItems.length, pageSize);
-      expect(state.remoteItems.every((v) => !v.isVip), isTrue);
-      expect(state.skipNoticeMessage, '已自动跳过前 24 页 VIP 抢先看内容');
+      expect(state.remoteItems.every((v) => !v.isAccessLocked), isTrue);
+      expect(state.skipNoticeMessage, contains('24 页'));
       // Exponential + binary jump hits page 25 in ~10 requests instead of crawling 24 pages.
       expect(ds.requestedPages.length, lessThanOrEqualTo(12));
     });
 
-    test('paginated navigation preserves boundary when going back into leading VIP pages & skips middle VIP gap', () async {
+    test('paginated navigation preserves boundary when going back into leading locked pages & skips middle gap', () async {
       const totalPages = 50;
       const pageSize = 20;
-      final ds = _ProbeMockDataSource((page, tags, keyword, _) async {
-        // Pages 1..24 leading VIP-only; pages 29..31 middle VIP-only gap.
-        final isVip = page <= 24 || (page >= 29 && page <= 31);
+      final ds = _ProbeMockDataSource((page, category, keyword, _) async {
+        // Pages 1..24 leading locked-only; pages 29..31 middle locked-only gap.
+        final locked = page <= 24 || (page >= 29 && page <= 31);
         return VideoPageResult(
           items: [
             for (var i = 0; i < pageSize; i++)
-              _makeVideo('p${page}_$i', isVip: isVip),
+              _makeVideo('p${page}_$i', locked: locked),
           ],
           totalCount: totalPages * pageSize,
           page: page,
@@ -216,23 +191,18 @@ void main() {
       await _waitUntilIdle(container);
 
       notifier.toggleLayoutMode();
-      notifier.applyFilter(
-        category: '原创',
-        tag: '',
-        includeVip: false,
-        timeRange: HomeTimeRange.all,
-      );
+      notifier.submitSearch('-locked');
       await _waitUntilIdle(container);
       expect(container.read(homeFeedProvider).currentPage, 25);
 
-      // Going back from page 25 into 1..24 (all VIP) restores page 25 instead of dead-end empty.
+      // Going back from page 25 into 1..24 (all locked) restores page 25 instead of dead-end empty.
       notifier.goToPage(24, totalPages: totalPages, direction: -1);
       await _waitUntilIdle(container);
       expect(container.read(homeFeedProvider).currentPage, 25);
       expect(container.read(homeFeedProvider).remoteItems, isNotEmpty);
       expect(container.read(homeFeedProvider).skipNoticeMessage, contains('首个可看页'));
 
-      // Navigate to page 28, then go forward to 29 -> skips VIP gap 29..31 and lands on page 32.
+      // Navigate to page 28, then go forward to 29 -> skips gap 29..31 and lands on page 32.
       notifier.goToPage(28, totalPages: totalPages, direction: 1);
       await _waitUntilIdle(container);
       expect(container.read(homeFeedProvider).currentPage, 28);
@@ -251,16 +221,16 @@ void main() {
       const totalPages = 100;
       const pageSize = 20;
       var retried429Once = false;
-      final ds = _ProbeMockDataSource((page, tags, keyword, _) async {
+      final ds = _ProbeMockDataSource((page, category, keyword, _) async {
         if (page == 19 && !retried429Once) {
           retried429Once = true;
           throw const DataSourceException(429, 'Too many requests');
         }
-        final isVip = page <= 18;
+        final locked = page <= 18;
         return VideoPageResult(
           items: [
             for (var i = 0; i < pageSize; i++)
-              _makeVideo('p${page}_$i', isVip: isVip),
+              _makeVideo('p${page}_$i', locked: locked),
           ],
           totalCount: totalPages * pageSize,
           page: page,
@@ -281,12 +251,7 @@ void main() {
       await _waitUntilIdle(container);
 
       notifier.toggleLayoutMode();
-      notifier.applyFilter(
-        category: '原创',
-        tag: '',
-        includeVip: false,
-        timeRange: HomeTimeRange.all,
-      );
+      notifier.submitSearch('-locked');
       await _waitUntilIdle(container);
 
       final cappedState = container.read(homeFeedProvider);
@@ -304,16 +269,16 @@ void main() {
       expect(resumed.remoteItems.length, pageSize);
     });
 
-    test('waterfall mode auto-skips leading VIP pages, backfills sparse first batch, and skips VIP gaps on loadMore', () async {
+    test('waterfall mode auto-skips leading empty pages, backfills sparse first batch, and skips gaps on loadMore', () async {
       const totalPages = 60;
       const pageSize = 20;
-      final ds = _ProbeMockDataSource((page, tags, keyword, _) async {
-        // Pages 1..24 are leading VIP-only pages; pages 33..35 form a later VIP-only gap.
+      final ds = _ProbeMockDataSource((page, category, keyword, _) async {
+        // Pages 1..24 are leading locked-only pages; pages 33..35 form a later gap.
         if (page <= 24 || (page >= 33 && page <= 35)) {
           return VideoPageResult(
             items: [
               for (var i = 0; i < pageSize; i++)
-                _makeVideo('p${page}_$i', isVip: true),
+                _makeVideo('p${page}_$i', locked: true),
             ],
             totalCount: totalPages * pageSize,
             page: page,
@@ -321,11 +286,11 @@ void main() {
           );
         }
         if (page == 25) {
-          // Sparse page: 4 free + 16 VIP -> triggers waterfall backfill from page 26.
+          // Sparse page: 4 open + 16 locked -> triggers waterfall backfill from page 26.
           return VideoPageResult(
             items: [
-              for (var i = 0; i < 4; i++) _makeVideo('p25_free_$i', isVip: false),
-              for (var i = 0; i < 16; i++) _makeVideo('p25_vip_$i', isVip: true),
+              for (var i = 0; i < 4; i++) _makeVideo('p25_free_$i', locked: false),
+              for (var i = 0; i < 16; i++) _makeVideo('p25_vip_$i', locked: true),
             ],
             totalCount: totalPages * pageSize,
             page: page,
@@ -334,7 +299,7 @@ void main() {
         }
         return VideoPageResult(
           items: [
-            for (var i = 0; i < 15; i++) _makeVideo('p${page}_free_$i', isVip: false),
+            for (var i = 0; i < 15; i++) _makeVideo('p${page}_free_$i', locked: false),
           ],
           totalCount: totalPages * pageSize,
           page: page,
@@ -347,20 +312,15 @@ void main() {
       final notifier = container.read(homeFeedProvider.notifier);
       await _waitUntilIdle(container);
 
-      notifier.applyFilter(
-        category: '原创',
-        tag: '',
-        includeVip: false,
-        timeRange: HomeTimeRange.all,
-      );
+      notifier.submitSearch('-locked');
       await _waitUntilIdle(container);
 
       final firstBatch = container.read(homeFeedProvider);
       expect(firstBatch.currentPage, 26);
       expect(firstBatch.remoteItems.length, 19);
-      expect(firstBatch.remoteItems.every((v) => !v.isVip), isTrue);
+      expect(firstBatch.remoteItems.every((v) => !v.isAccessLocked), isTrue);
 
-      // Advance through non-VIP pages 27..32 and verify loadMore skips VIP gap 33..35 -> 36.
+      // Advance through open pages 27..32 and verify loadMore skips gap 33..35 -> 36.
       for (var expected = 27; expected <= 32; expected++) {
         await notifier.loadMore();
         expect(container.read(homeFeedProvider).currentPage, expected);
@@ -371,15 +331,15 @@ void main() {
       expect(afterLoadMore.remoteItems.length, 19 + 6 * 15 + 15);
     });
 
-    test('toggling includeVip off while already on page 1 of Exclusive immediately triggers smart jump', () async {
+    test('applying client exclusion filter while already on page 1 immediately triggers smart jump', () async {
       const totalPages = 40;
       const pageSize = 20;
-      final ds = _ProbeMockDataSource((page, tags, keyword, _) async {
-        final isVip = page <= 24;
+      final ds = _ProbeMockDataSource((page, category, keyword, _) async {
+        final locked = page <= 24;
         return VideoPageResult(
           items: [
             for (var i = 0; i < pageSize; i++)
-              _makeVideo('p${page}_$i', isVip: isVip),
+              _makeVideo('p${page}_$i', locked: locked),
           ],
           totalCount: totalPages * pageSize,
           page: page,
@@ -396,36 +356,31 @@ void main() {
       await _waitUntilIdle(container);
       expect(container.read(homeFeedProvider).currentPage, 1);
 
-      // Now turn off VIP without changing category/tag/timeRange.
-      notifier.applyFilter(
-        category: '原创',
-        tag: '',
-        includeVip: false,
-        timeRange: HomeTimeRange.all,
-      );
+      // Apply NOT filter without changing category.
+      notifier.submitSearch('-locked');
       await _waitUntilIdle(container);
       expect(container.read(homeFeedProvider).currentPage, 25);
-      expect(container.read(homeFeedProvider).remoteItems.every((v) => !v.isVip), isTrue);
+      expect(container.read(homeFeedProvider).remoteItems.every((v) => !v.isAccessLocked), isTrue);
     });
 
     test('switching category mid-probe cancels in-flight CancelToken immediately', () async {
       final stalledCompleter = Completer<VideoPageResult>();
       CancelToken? exclusiveToken;
-      final ds = _ProbeMockDataSource((page, tags, keyword, cancelToken) async {
-        if (tags == '原创' && page == 2) {
+      final ds = _ProbeMockDataSource((page, category, keyword, cancelToken) async {
+        if (category == 'original' && page == 2) {
           exclusiveToken = cancelToken;
           return stalledCompleter.future;
         }
-        if (tags == '原创' && page == 1) {
+        if (category == 'original' && page == 1) {
           return VideoPageResult(
-            items: [_makeVideo('vip1', isVip: true)],
+            items: [_makeVideo('vip1', locked: true)],
             totalCount: 200,
             page: 1,
             pageSize: 20,
           );
         }
         return VideoPageResult(
-          items: [_makeVideo('cn1', isVip: false, category: '科普')],
+          items: [_makeVideo('cn1', locked: false)],
           totalCount: 20,
           page: 1,
           pageSize: 20,
@@ -437,12 +392,9 @@ void main() {
       final notifier = container.read(homeFeedProvider.notifier);
       await _waitUntilIdle(container);
 
-      notifier.applyFilter(
-        category: '原创',
-        tag: '',
-        includeVip: false,
-        timeRange: HomeTimeRange.all,
-      );
+      notifier.selectCategory('原创');
+      await _waitUntilIdle(container);
+      notifier.submitSearch('-locked');
       await Future<void>.delayed(const Duration(milliseconds: 10));
       expect(exclusiveToken, isNotNull);
       expect(exclusiveToken!.isCancelled, isFalse);
@@ -512,12 +464,12 @@ void main() {
       addTearDown(ZakoToast.dismiss);
       const totalPages = 60;
       const pageSize = 20;
-      final ds = _ProbeMockDataSource((page, tags, keyword, _) async {
-        final isVip = page <= 18;
+      final ds = _ProbeMockDataSource((page, category, keyword, _) async {
+        final locked = page <= 18;
         return VideoPageResult(
           items: [
             for (var i = 0; i < pageSize; i++)
-              _makeVideo('p${page}_$i', isVip: isVip),
+              _makeVideo('p${page}_$i', locked: locked),
           ],
           totalCount: totalPages * pageSize,
           page: page,
@@ -547,21 +499,8 @@ void main() {
       expect(find.text('原创'), findsOneWidget);
       expect(find.text('科技'), findsNothing);
 
-      // Select tag via state -> single active tag chip appears and clears on tap.
-      container.read(homeFeedProvider.notifier).selectTag('科技');
-      await tester.pumpAndSettle();
-      expect(find.text('科技'), findsOneWidget);
-      await tester.tap(find.text('科技'));
-      await tester.pumpAndSettle();
-      expect(find.text('科技'), findsNothing);
-
-      // Trigger capped VIP probe -> shows continue button; tapping continues to page 19.
-      container.read(homeFeedProvider.notifier).applyFilter(
-        category: '原创',
-        tag: '',
-        includeVip: false,
-        timeRange: HomeTimeRange.all,
-      );
+      // Trigger capped empty-page probe -> shows continue button; tapping continues to page 19.
+      container.read(homeFeedProvider.notifier).submitSearch('-locked');
       await tester.pumpAndSettle();
       expect(find.text('继续向后查找'), findsOneWidget);
 

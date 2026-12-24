@@ -315,6 +315,7 @@ class JsPluginManager extends Notifier<JsPluginManagerState> {
         _runtime.resetPluginCircuit(manifest.id);
         final health = await _verifyColdStartHealth(manifest, preview.rawBytes);
         final verifiedRecord = newRecord.copyWith(
+          supportsHomeSections: health.supportsHomeSections,
           supportsPaginatedComments: health.supportsPaginatedComments,
         );
         final nextRecords = [
@@ -366,17 +367,24 @@ class JsPluginManager extends Notifier<JsPluginManagerState> {
     });
   }
 
-  Future<({bool supportsPaginatedComments})> _verifyColdStartHealth(
+  Future<({bool supportsHomeSections, bool supportsPaginatedComments})>
+  _verifyColdStartHealth(
     JsPluginManifest manifest,
     Uint8List rawBytes,
   ) async {
     await _runtime.loadPlugin(rawBytes, expectedSha256: manifest.sha256);
     final rawExports = await _runtime.invoke(manifest.id, '__zakoInspectExports');
     validatePluginExports(rawExports, manifest);
+    final hasHomeSections =
+        rawExports is List &&
+        rawExports.any((e) => e?.toString() == 'getHomeSections');
     final hasComments =
         rawExports is List &&
-        rawExports.any((e) => e?.toString() == 'getVideoComments');
-    return (supportsPaginatedComments: hasComments);
+        rawExports.any((e) => e?.toString() == 'getComments');
+    return (
+      supportsHomeSections: hasHomeSections,
+      supportsPaginatedComments: hasComments,
+    );
   }
 
   /// Lazily loads [pluginId] into [JsSandboxRuntime] verifying SHA-256 first.
@@ -393,6 +401,19 @@ class JsPluginManager extends Notifier<JsPluginManagerState> {
       if (record.quarantined) {
         throw JsSandboxException(code: 'PLUGIN_QUARANTINED', pluginId: pluginId, message: '插件 "$pluginId" 已被安全隔离');
       }
+      if (record.manifest.apiVersion !=
+          JsPluginManifestParser.kSupportedApiVersion) {
+        const msg = '该插件为旧版 v1 契约，请升级至适配 ZakoViewer v4 的 apiVersion: 2 插件';
+        await _updateRecord(
+          record.copyWith(lastError: msg),
+          bumpRevision: true,
+        );
+        throw JsSandboxException(
+          code: 'UNSUPPORTED_API_VERSION',
+          pluginId: pluginId,
+          message: msg,
+        );
+      }
       final loaded = _runtime.loadedManifest(pluginId);
       if (loaded != null && loaded.sha256 == record.sha256) {
         return;
@@ -402,6 +423,7 @@ class JsPluginManager extends Notifier<JsPluginManagerState> {
         final bytes = await _readPluginBytes(record);
         await _runtime.loadPlugin(bytes, expectedSha256: record.sha256);
         _applyPersistedClearance(record.id, record.manifest);
+        var detectedHomeSections = record.supportsHomeSections;
         var detectedPaginatedComments = record.supportsPaginatedComments;
         try {
           final rawExports = await _runtime.invoke(
@@ -409,22 +431,27 @@ class JsPluginManager extends Notifier<JsPluginManagerState> {
             '__zakoInspectExports',
           );
           if (rawExports is List) {
+            detectedHomeSections = rawExports.any(
+              (e) => e?.toString() == 'getHomeSections',
+            );
             detectedPaginatedComments = rawExports.any(
-              (e) => e?.toString() == 'getVideoComments',
+              (e) => e?.toString() == 'getComments',
             );
           }
         } catch (_) {
           // Optional export inspection on cold load; keep persisted capability flag.
         }
-        if (record.lastError != null ||
-            detectedPaginatedComments != record.supportsPaginatedComments) {
+        final capsChanged =
+            detectedHomeSections != record.supportsHomeSections ||
+            detectedPaginatedComments != record.supportsPaginatedComments;
+        if (record.lastError != null || capsChanged) {
           await _updateRecord(
             record.copyWith(
               clearLastError: true,
+              supportsHomeSections: detectedHomeSections,
               supportsPaginatedComments: detectedPaginatedComments,
             ),
-            bumpRevision:
-                detectedPaginatedComments != record.supportsPaginatedComments,
+            bumpRevision: capsChanged,
           );
         }
       } catch (e) {

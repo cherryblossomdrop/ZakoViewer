@@ -14,7 +14,6 @@ import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart'
     show StreamQualityOption, dataSourceRegistryProvider;
-import '../presentation/player_viewport.dart' show isVideoVipEarlyAccessLocked;
 
 part 'player_session_controls.dart';
 
@@ -362,7 +361,7 @@ class PlayerSessionNotifier extends Notifier<PlayerSessionState>
     if (_isDisposed || !ref.mounted || errorMessage == null) return;
     if ((_kernelController?.hasOpened ?? false) || _isOpeningSource) return;
     if (hasPlayablePlayerStreams(_activeVideo)) return;
-    state = state.copyWith(isBuffering: false, isVipLocked: false, playbackError: errorMessage);
+    state = state.copyWith(isBuffering: false, clearAccessLock: true, playbackError: errorMessage);
   }
 
   void _pauseAndRecordPlayback() {
@@ -468,7 +467,7 @@ class PlayerSessionNotifier extends Notifier<PlayerSessionState>
 
     try {
       final isLive = ref.read(liveNetworkModeProvider);
-      state = state.copyWith(isBuffering: isLive, isVipLocked: false, clearPlaybackError: true);
+      state = state.copyWith(isBuffering: isLive, clearAccessLock: true, clearPlaybackError: true);
       final resolvedVideo = resolveVideoForWatchHistory(
         ref, args.videoId, primary: _activeVideo, localPath: args.localPath,
       );
@@ -490,10 +489,19 @@ class PlayerSessionNotifier extends Notifier<PlayerSessionState>
         return;
       }
       if (source == null) {
-        final vipLocked = isVideoVipEarlyAccessLocked(_activeVideo);
-        state = vipLocked
-            ? state.copyWith(isBuffering: false, isPlaying: false, isVipLocked: true, clearPlaybackError: true)
-            : state.copyWith(isBuffering: false, isVipLocked: false, playbackError: '当前线路解析失败，请切换节点或重试');
+        final locked = _activeVideo?.isAccessLocked ?? false;
+        state = locked
+            ? state.copyWith(
+                isBuffering: false,
+                isPlaying: false,
+                accessLock: _activeVideo!.accessLock,
+                clearPlaybackError: true,
+              )
+            : state.copyWith(
+                isBuffering: false,
+                clearAccessLock: true,
+                playbackError: '当前线路解析失败，请切换节点或重试',
+              );
         return;
       }
       final resolvedDur = source.resolvedDurationSeconds;
@@ -507,7 +515,7 @@ class PlayerSessionNotifier extends Notifier<PlayerSessionState>
       _activeResolvedSource = source;
       final effectiveQualities = source.isLocalFile ? const <StreamQualityOption>[] : source.qualities;
       state = state.copyWith(
-        hasKernel: true, isBuffering: false, isVipLocked: false,
+        hasKernel: true, isBuffering: false, clearAccessLock: true,
         clearPlaybackError: true, clearBufferingSpeed: true,
         currentSeconds: targetSeconds, isLocalFileOverride: source.isLocalFile,
         activeNodeLabel: source.selectedNode?.name, clearActiveNodeLabel: source.selectedNode == null,
@@ -548,7 +556,7 @@ class PlayerSessionNotifier extends Notifier<PlayerSessionState>
   @override
   void _onPlaybackCompleted() {
     if (_isDisposed || !ref.mounted) return;
-    if (state.playbackError != null || state.isVipLocked) return;
+    if (state.playbackError != null || state.isAccessLocked) return;
     if (state.hasKernel && !state.isPrepared) return;
     state = state.copyWith(playbackCompletedSeq: state.playbackCompletedSeq + 1);
   }

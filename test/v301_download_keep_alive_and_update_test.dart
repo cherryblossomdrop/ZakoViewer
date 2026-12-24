@@ -588,16 +588,16 @@ void main() {
     testWidgets('AboutPage switch defaults off, toggles setting, and manual check ignores ignore-list', (tester) async {
       final prefsStore = InMemoryAppPreferencesStore(
         const AppPreferencesSnapshot(
-          settings: AppSettingsState(ignoredUpdateVersion: '3.5.0'),
+          settings: AppSettingsState(ignoredUpdateVersion: '4.5.0'),
         ),
       );
       final adapter = _MockHttpAdapter(
         (_) async => _jsonBody({
-          'tag_name': 'v3.5.0',
+          'tag_name': 'v4.5.0',
           'draft': false,
           'prerelease': false,
           'body': '重要更新内容',
-          'html_url': 'https://github.com/cherryblossomdrop/ZakoViewer/releases/tag/v3.5.0',
+          'html_url': 'https://github.com/cherryblossomdrop/ZakoViewer/releases/tag/v4.5.0',
         }),
       );
       final container = ProviderContainer(
@@ -629,7 +629,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
 
-      expect(find.text('发现新版本 v3.5.0'), findsOneWidget);
+      expect(find.text('发现新版本 v4.5.0'), findsOneWidget);
       await tester.tap(find.text('稍后再说'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));

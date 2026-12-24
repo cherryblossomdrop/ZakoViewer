@@ -336,27 +336,25 @@ class WatchLaterEntity {
     'addedAt': addedAt,
   };
 
-  VideoItem toVideoItem() => VideoItem(
-    id: videoId,
-    title: title,
-    barcode: videoId,
-    author: author,
-    viewsCount: 0,
-    viewsLabel: viewsLabel,
-    publishDate: '',
-    timestampDaysAgo: 0,
-    duration: duration,
-    sizeLabel: '',
-    resolution: '1080P',
-    category: '',
-    tags: const [],
-    company: '',
-    series: '',
-    isVip: isVip,
-    isNsfw: isNsfw,
-    posterSeed: videoId.hashCode.abs() % 5,
-    coverUrl: coverUrl,
-  );
+  VideoItem toVideoItem() {
+    final trimmedAuthor = author.trim();
+    final trimmedViews = viewsLabel.trim();
+    return VideoItem(
+      id: videoId,
+      title: title,
+      coverUrl: coverUrl,
+      duration: duration,
+      isNsfw: isNsfw,
+      posterSeed: videoId.hashCode.abs() % 5,
+      subtitle: trimmedAuthor.isNotEmpty ? trimmedAuthor : trimmedViews,
+      badges: trimmedAuthor.isNotEmpty && trimmedViews.isNotEmpty
+          ? [trimmedViews]
+          : const [],
+      accessLock: isVip
+          ? const MediaAccessLock(badge: '受限', title: '当前内容受限，暂不可播放')
+          : null,
+    );
+  }
 
   WatchLaterEntity copyWith({
     String? coverUrl,

@@ -107,13 +107,8 @@ void main() {
         videoId: 'v_evil',
         forceOnline: true,
         video: const VideoItem(
-          id: 'v_evil', title: 'Evil', barcode: 'E', author: 'A',
-          viewsCount: 1, viewsLabel: '1', publishDate: '2026-01-01',
-          timestampDaysAgo: 0, duration: '01:00', sizeLabel: '1 MB',
-          resolution: '1080P', category: '推荐', tags: [], company: '',
-          series: '', isVip: false, posterSeed: 1,
-          videoLines: ['file:///etc/passwd', 'http://192.168.1.1/a.mp4', 'concat:x'],
-        ),
+          id: 'v_evil', title: 'Evil', subtitle: 'A', publishDate: '2026-01-01', duration: '01:00', posterSeed: 1,
+          lines: [VideoStreamLine(name: '线路 1', url: 'file:///etc/passwd'), VideoStreamLine(name: '线路 2', url: 'http://192.168.1.1/a.mp4'), VideoStreamLine(name: '线路 3', url: 'concat:x')],),
       );
       expect(evilResolved, isNull);
     });
@@ -451,7 +446,7 @@ void main() {
           'version': '1.0.0',
           'author': 'TestAuthor',
           'description': 'Challenge test plugin',
-          'apiVersion': 1,
+          'apiVersion': 2,
           'contentType': 'video',
           'permissions': ['webviewChallenge'],
           'allowedDomains': ['target.example.com', 'cdn.target.example.com'],

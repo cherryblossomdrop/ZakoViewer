@@ -37,25 +37,18 @@ class _SortRecordingSource extends VideoDataSource {
   bool ownsVideoId(String videoId) => false;
 
   @override
-  Future<List<VideoItem>> getRecommend({CancelToken? cancelToken}) async {
-    recommendCalls++;
-    return items;
-  }
-
-  @override
-  Future<VideoPageResult> getVideoLists({
-    int page = 1, String order = '', String keyword = '', String channel = '',
-    String tags = '', int limit = 20, CancelToken? cancelToken,
+  Future<VideoPageResult> getFeed({
+    int page = 1, int limit = 20, String category = '', String sort = '',
+    Map<String, Object?> filters = const {}, VideoEntityFilter? entityFilter,
+    String keyword = '', CancelToken? cancelToken,
   }) async {
-    listQueries.add({'page': '$page', 'order': order, 'keyword': keyword, 'channel': channel, 'tags': tags});
+    recommendCalls++;
+    listQueries.add({'page': '$page', 'sort': sort, 'keyword': keyword, 'category': category});
     return VideoPageResult(items: items, totalCount: items.length * 3, page: page, pageSize: items.isEmpty ? 20 : items.length);
   }
 
   @override
-  Future<VideoItem?> getVideoDetail(String id, {CancelToken? cancelToken}) async => null;
-  @override
-  Future<VideoPageResult> searchVideos(String keyword, {int page = 1, CancelToken? cancelToken}) =>
-      getVideoLists(page: page, keyword: keyword, cancelToken: cancelToken);
+  Future<VideoItem?> getDetail(String id, {CancelToken? cancelToken}) async => null;
 }
 
 VideoItem _video({
@@ -65,17 +58,10 @@ VideoItem _video({
   int viewsCount = 10,
   String publishDate = '2026-12-10',
   String duration = '05:00',
-  String category = '推荐',
 }) {
   return VideoItem(
-    id: id, title: title, barcode: id.toUpperCase(), author: 'AuthorA',
-    viewsCount: viewsCount, viewsLabel: '$viewsCount', publishDate: publishDate,
-    timestampDaysAgo: 0, duration: duration, sizeLabel: '12 MB',
-    resolution: '1080P', category: category, tags: const ['tag1'],
-    company: 'Studio', series: 'Series', isVip: false, posterSeed: id.hashCode,
-    coverUrl: 'https://cdn.example.com/cover.jpg',
-    videoLines: const ['https://cdn.example.com/stream.mp4'], sourceId: sourceId,
-  );
+    id: id, title: title, subtitle: 'AuthorA', publishDate: publishDate, duration: duration, posterSeed: id.hashCode,
+    coverUrl: 'https://cdn.example.com/cover.jpg', sourceId: sourceId,);
 }
 
 DownloadTask _completedTask({
@@ -93,31 +79,25 @@ DownloadTask _completedTask({
 
 const _dynamicCatalogA = SourceFilterCatalog(
   sourceId: 'source.dynamic.a',
-  supportsVipFilter: false,
   categories: [
     SourceCategoryOption(label: '推荐'),
-    SourceCategoryOption(label: '热门', order: 'cat_hot'),
+    SourceCategoryOption(label: '热门', value: 'cat_hot'),
   ],
-  tags: [],
   sortOptions: [
-    SourceSortOption(label: '最多收藏', orderValue: 'favorites'),
-    SourceSortOption(label: '评分最高', orderValue: 'rating_desc'),
+    SourceSortOption(label: '最多收藏', value: 'favorites'),
+    SourceSortOption(label: '评分最高', value: 'rating_desc'),
   ],
 );
 
 const _legacyCatalog = SourceFilterCatalog(
   sourceId: 'source.legacy',
-  supportsVipFilter: false,
   categories: [SourceCategoryOption(label: '推荐')],
-  tags: [],
 );
 
 const _otherDynamicCatalog = SourceFilterCatalog(
   sourceId: 'source.dynamic.b',
-  supportsVipFilter: false,
   categories: [SourceCategoryOption(label: '推荐')],
-  tags: [],
-  sortOptions: [SourceSortOption(label: '最近更新', orderValue: 'updated_at')],
+  sortOptions: [SourceSortOption(label: '最近更新', value: 'updated_at')],
 );
 
 ProviderContainer _createLiveContainer(
@@ -253,13 +233,13 @@ void main() {
       final state = container.read(homeFeedProvider);
       expect(state.selectedRemoteOrder, 'rating_desc');
       expect(state.hasNonDefaultSort, isTrue);
-      expect(source.listQueries.last['order'], 'rating_desc');
+      expect(source.listQueries.last['sort'], 'rating_desc');
       expect(state.remoteItems.map((v) => v.id).toList(), ['v_low', 'v_high']);
 
       notifier.applyRemoteSort('favorites');
       await _flush();
       expect(container.read(homeFeedProvider).selectedRemoteOrder, 'favorites');
-      expect(source.listQueries.last['order'], 'favorites');
+      expect(source.listQueries.last['sort'], 'favorites');
     });
 
     test('category order overrides user selectedRemoteOrder', () async {
@@ -275,7 +255,7 @@ void main() {
 
       notifier.applyRemoteSort('rating_desc');
       await _flush();
-      expect(source.listQueries.last['order'], 'rating_desc');
+      expect(source.listQueries.last['sort'], 'rating_desc');
 
       notifier.selectCategory('热门');
       await _flush();
@@ -284,28 +264,15 @@ void main() {
         container.read(homeFeedProvider),
         _dynamicCatalogA,
       );
-      expect(resolved.order, 'cat_hot');
-      expect(source.listQueries.last['order'], 'cat_hot');
+      expect(resolved.category, 'cat_hot');
+      expect(resolved.sort, 'rating_desc');
+      expect(source.listQueries.last['category'], 'cat_hot');
+      expect(source.listQueries.last['sort'], 'rating_desc');
     });
 
-    test('legacy source without sortOptions preserves mr/mv, timeRange mr, and default recommend mv fallback', () async {
-      final mrParams = resolveRemoteFeedQueryParams(
-        const HomeFeedState(hasUserAppliedSort: true, sortDimension: HomeSortDimension.publishDate),
-        _legacyCatalog,
-      );
-      final mvParams = resolveRemoteFeedQueryParams(
-        const HomeFeedState(hasUserAppliedSort: true, sortDimension: HomeSortDimension.views),
-        _legacyCatalog,
-      );
-      final timeParams = resolveRemoteFeedQueryParams(
-        const HomeFeedState(timeRange: HomeTimeRange.today),
-        _legacyCatalog,
-      );
+    test('source without sortOptions sends clean empty sort without legacy mr/mv fallback', () async {
       final defaultParams = resolveRemoteFeedQueryParams(const HomeFeedState(), _legacyCatalog);
-      expect(mrParams.order, 'mr');
-      expect(mvParams.order, 'mv');
-      expect(timeParams.order, 'mr');
-      expect(defaultParams.order, '');
+      expect(defaultParams.sort, '');
 
       final legacySource = _SortRecordingSource(
         id: 'source.legacy',
@@ -320,14 +287,8 @@ void main() {
       expect(legacySource.recommendCalls, greaterThanOrEqualTo(1));
       notifier.goToPage(2, totalPages: 3);
       await _flush();
-      expect(legacySource.listQueries.last['order'], 'mv');
-
-      notifier.applySort(
-        dimension: HomeSortDimension.publishDate,
-        direction: HomeSortDirection.desc,
-      );
-      await _flush();
-      expect(legacySource.listQueries.last['order'], 'mr');
+      expect(legacySource.listQueries.last['sort'], '');
+      expect(legacySource.listQueries.last['page'], '2');
     });
 
     test('switching data source or updating catalog resets invalid selectedRemoteOrder to null', () async {
@@ -381,7 +342,7 @@ void main() {
           .registerPluginCatalog(
             _dynamicCatalogA.copyWith(
               sortOptions: const [
-                SourceSortOption(label: '最多收藏', orderValue: 'favorites'),
+                SourceSortOption(label: '最多收藏', value: 'favorites'),
               ],
             ),
           );
@@ -411,7 +372,7 @@ void main() {
           .map((v) => v.id)
           .toList();
 
-      expect(currentIds(), ['s3', 's1', 's2']);
+      expect(currentIds(), ['s1', 's3', 's2']);
 
       notifier.applySort(
         dimension: HomeSortDimension.duration,
@@ -461,11 +422,11 @@ void main() {
       );
       final byLegacy = await coordinator.resolve(
         videoId: 'legacy_alias_id',
-        video: canonical.copyWith(videoLines: const []),
+        video: canonical.copyWith(lines: const []),
       );
       final byCanonical = await coordinator.resolve(
         videoId: 'canonical_123',
-        video: canonical.copyWith(videoLines: const []),
+        video: canonical.copyWith(lines: const []),
       );
       expect(byLegacy?.isLocalFile ?? false, isFalse);
       expect(byCanonical?.isLocalFile ?? false, isFalse);

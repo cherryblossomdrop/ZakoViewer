@@ -15,6 +15,7 @@ import 'player_gesture_hud.dart';
 import 'player_more_menu.dart';
 import 'player_playlist_sheet.dart';
 import 'player_viewport.dart';
+import 'playlist_batch_download_dialog.dart';
 
 /// Immutable presentation snapshot consumed by [ZakoPlayerStage].
 @immutable
@@ -43,7 +44,7 @@ class ZakoPlayerStageData {
     required this.currentLabel,
     required this.durationLabel,
     this.hud,
-    this.isVipLocked = false,
+    this.accessLock,
     this.playbackError,
     this.availableQualities = const [],
     this.selectedQualityId,
@@ -74,7 +75,7 @@ class ZakoPlayerStageData {
   final String currentLabel;
   final String durationLabel;
   final PlayerHudState? hud;
-  final bool isVipLocked;
+  final MediaAccessLock? accessLock;
   final String? playbackError;
   final List<StreamQualityOption> availableQualities;
   final String? selectedQualityId;
@@ -210,16 +211,30 @@ class ZakoPlayerStage extends ConsumerWidget {
 
   Future<void> _openPlaylistSheet(
     BuildContext context,
+    WidgetRef ref,
     VideoPlaylist playlist,
   ) async {
     if (!playlist.hasMultiple || callbacks.onSelectPlaylistEntry == null) {
       return;
     }
     callbacks.onCancelAutoHide();
+    final parentVideo = data.video;
     final chosen = await showPlayerPlaylistSheet(
       context: context,
       playlist: playlist,
       currentVideoId: data.videoId,
+      onBatchDownload: parentVideo == null
+          ? null
+          : () => showPlaylistBatchDownloadDialog(
+              context: context,
+              ref: ref,
+              playlist: playlist,
+              parentVideo: parentVideo,
+              qualityLabels: [
+                for (final q in data.availableQualities)
+                  if (!q.isAuto) q.label,
+              ],
+            ),
     );
     if (!context.mounted) return;
     if (chosen != null) {
@@ -295,7 +310,8 @@ class ZakoPlayerStage extends ConsumerWidget {
 
     final effectiveUseSafeArea = useSafeArea ?? isFullscreen;
     final effectiveAutofocus = autofocus ?? isFullscreen;
-    final showStatusOverlay = data.isVipLocked || data.playbackError != null;
+    final showStatusOverlay =
+        data.accessLock != null || data.playbackError != null;
     final showTopBar = showStatusOverlay || (data.showControls && !data.isLocked);
     final showBottomControls =
         !showStatusOverlay && data.showControls && !data.isLocked;
@@ -347,8 +363,7 @@ class ZakoPlayerStage extends ConsumerWidget {
               bufferingSpeedBytesPerSec: data.bufferingSpeedBytesPerSec,
               coverUrl: data.video?.coverUrl ?? '',
               coverBlurEnabled: coverBlur,
-              isVipLocked: data.isVipLocked,
-              vipUnlockDays: data.video?.vipUnlockDays,
+              accessLock: data.accessLock,
               playbackError: data.playbackError,
               onRetry: callbacks.onRetry,
               reserveTopBarSpace: true,
@@ -435,7 +450,7 @@ class ZakoPlayerStage extends ConsumerWidget {
                               ? () => _openQualityDialog(context)
                               : null,
                           onOpenPlaylist: hasPlaylist
-                              ? () => _openPlaylistSheet(context, playlist)
+                              ? () => _openPlaylistSheet(context, ref, playlist)
                               : null,
                           isFullscreen: isFullscreen,
                           useSafeArea: effectiveUseSafeArea,

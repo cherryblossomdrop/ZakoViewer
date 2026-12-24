@@ -33,6 +33,9 @@ abstract final class VideoMetadataResolver {
     return '';
   }
 
+  /// Strips blank or synthetic placeholder subtitle values (`ZakoViewer`, `--`, etc.).
+  static String sanitizeSubtitle(String? raw) => sanitizeAuthor(raw);
+
   /// Strips blank or synthetic placeholder author values (`ZakoViewer`, `--`, etc.).
   static String sanitizeAuthor(String? raw) {
     final trimmed = raw?.trim() ?? '';
@@ -151,17 +154,22 @@ abstract final class VideoMetadataResolver {
     bool fallbackToCatalogSize = true,
   }) {
     final author = firstValid(
-      [catalogVideo?.author, primaryAuthor, completedTask?.author],
+      [catalogVideo?.subtitle, primaryAuthor, completedTask?.author],
       sanitizer: sanitizeAuthor,
     );
     final viewsLabel = firstValid(
-      [catalogVideo?.viewsLabel, primaryViewsLabel, completedTask?.viewsLabel],
+      [
+        if (catalogVideo != null && catalogVideo.badges.isNotEmpty)
+          catalogVideo.badges.join(' · '),
+        primaryViewsLabel,
+        completedTask?.viewsLabel,
+      ],
       sanitizer: sanitizeViews,
     );
     final sizeLabel = fallbackToCatalogSize
         ? resolveVideoSizeLabel(
             completedTask: completedTask,
-            catalogSizeLabel: catalogVideo?.sizeLabel ?? primarySizeLabel,
+            catalogSizeLabel: primarySizeLabel,
           )
         : resolveCompletedDownloadSize(completedTask);
     final cover = resolveCoverSource(

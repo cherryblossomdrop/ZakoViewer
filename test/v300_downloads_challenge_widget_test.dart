@@ -51,32 +51,22 @@ class _StubSource extends VideoDataSource {
   StreamLineResolver? get streamResolver => _resolver;
 
   @override
-  Future<List<VideoItem>> getRecommend({CancelToken? cancelToken}) async =>
-      const [];
-
-  @override
-  Future<VideoPageResult> getVideoLists({
+  Future<VideoPageResult> getFeed({
     int page = 1,
-    String order = '',
-    String keyword = '',
-    String channel = '',
-    String tags = '',
     int limit = 20,
+    String category = '',
+    String sort = '',
+    Map<String, Object?> filters = const {},
+    VideoEntityFilter? entityFilter,
+    String keyword = '',
     CancelToken? cancelToken,
   }) async => const VideoPageResult(items: [], totalCount: 0, page: 1);
 
   @override
-  Future<VideoItem?> getVideoDetail(
+  Future<VideoItem?> getDetail(
     String id, {
     CancelToken? cancelToken,
   }) async => null;
-
-  @override
-  Future<VideoPageResult> searchVideos(
-    String keyword, {
-    int page = 1,
-    CancelToken? cancelToken,
-  }) async => const VideoPageResult(items: [], totalCount: 0, page: 1);
 }
 
 class _RecordingDownloader extends MultiNodeDownloader {
@@ -205,30 +195,18 @@ void main() {
           const VideoItem(
             id: 'hf_99',
             title: 'Challenge Retry Video',
-            barcode: 'hf_99',
-            author: 'Tester',
-            viewsCount: 1,
-            viewsLabel: '1',
+            subtitle: 'Tester',
             publishDate: '2026-12-15',
-            timestampDaysAgo: 0,
             duration: '01:00',
-            sizeLabel: '10 MB',
-            resolution: '1080P',
-            category: '推荐',
-            tags: [],
-            company: 'Studio',
-            series: '',
-            isVip: false,
             posterSeed: 1,
-            namedLines: [
+            lines: [
               VideoStreamLine(
                 name: 'LINE 1',
                 url: 'https://example.com/embed/99',
-                isEmbed: true,
+                isDirect: false,
               ),
             ],
-            sourceId: 'video.alpha',
-          ),
+            sourceId: 'video.alpha',),
         );
         final deadline = DateTime.now().add(const Duration(seconds: 5));
         while (container.read(downloadsStoreProvider).pendingChallenge == null &&

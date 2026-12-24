@@ -190,27 +190,33 @@ Set<String> discoverOfflineAliasIdsForVideo({
   Iterable<WatchHistoryEntry> historyEntries = const [],
 }) {
   final id = video.id.trim();
-  final barcode = video.barcode.trim();
+  final knownAliases = <String>{
+    if (video.canonicalId != null && video.canonicalId!.trim().isNotEmpty)
+      video.canonicalId!.trim(),
+    for (final a in video.aliasIds)
+      if (a.trim().isNotEmpty) a.trim(),
+  }..remove(id);
   final sourceId = video.sourceId.trim();
   final normTitle = video.title.trim().toLowerCase();
   final coverUrl = video.coverUrl.trim();
-  final discovered = <String>{};
+  final discovered = <String>{...knownAliases};
 
-  // Rule 1: Exact barcode match across local library records.
-  if (barcode.isNotEmpty && barcode != id) {
+  // Rule 1: Exact canonical/alias ID match across local library records.
+  if (knownAliases.isNotEmpty) {
     for (final task in downloadTasks) {
       final tid = task.videoId.trim();
-      if (tid == barcode && _isSourceCompatible(sourceId, task.sourceId)) {
+      if (knownAliases.contains(tid) &&
+          _isSourceCompatible(sourceId, task.sourceId)) {
         discovered.add(tid);
       }
     }
     for (final fav in favorites) {
       final fid = fav.videoId.trim();
-      if (fid == barcode) discovered.add(fid);
+      if (knownAliases.contains(fid)) discovered.add(fid);
     }
     for (final hist in historyEntries) {
       final hid = hist.videoId.trim();
-      if (hid == barcode) discovered.add(hid);
+      if (knownAliases.contains(hid)) discovered.add(hid);
     }
   }
 

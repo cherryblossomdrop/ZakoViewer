@@ -352,11 +352,10 @@ void main() {
         videoId: 'hls_vid_1',
         forceOnline: true,
         video: VideoItem(
-          id: 'hls_vid_1', title: 'HLS', barcode: 'H', author: 'A', viewsCount: 1, viewsLabel: '1',
-          publishDate: '2026-01-01', timestampDaysAgo: 0, duration: '00:10', sizeLabel: '1 MB',
-          resolution: '1080P', category: '推荐', tags: const [], company: '', series: '', isVip: false,
-          posterSeed: 1, videoLines: ['http://127.0.0.1:${server.port}/hls/master.m3u8'],
-        ),
+          id: 'hls_vid_1', title: 'HLS', subtitle: 'A',
+          publishDate: '2026-01-01', duration: '00:10',
+          posterSeed: 1,
+          lines: [VideoStreamLine(name: '线路 1', url: 'http://127.0.0.1:${server.port}/hls/master.m3u8')],),
       );
       expect(resolved, isNotNull);
       expect(resolved!.usesProxy, isTrue);
@@ -388,15 +387,13 @@ void main() {
         dio.close(force: true);
       });
       final video = VideoItem(
-        id: 'failover_v1', title: 'Failover Test', barcode: 'F', author: 'A', viewsCount: 1, viewsLabel: '1',
-        publishDate: '2026-01-01', timestampDaysAgo: 0, duration: '01:00', sizeLabel: '1 MB',
-        resolution: '720P', category: '推荐', tags: const [], company: '', series: '', isVip: false,
+        id: 'failover_v1', title: 'Failover Test', subtitle: 'A',
+        publishDate: '2026-01-01', duration: '01:00',
         posterSeed: 1,
-        namedLines: const [
+        lines: const [
           VideoStreamLine(name: '线路 1', url: 'https://line1.example.com/a.m3u8'),
           VideoStreamLine(name: '线路 2', url: 'https://line2.example.com/b.m3u8'),
-        ],
-      );
+        ],);
       final container = ProviderContainer(
         overrides: [
           zakoLogSinkProvider.overrideWithValue(InMemoryLogSink(initial: const [])),

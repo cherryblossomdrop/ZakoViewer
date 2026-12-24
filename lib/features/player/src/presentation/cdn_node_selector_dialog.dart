@@ -96,7 +96,7 @@ class CdnProbeNotifier extends Notifier<CdnProbeState> {
         final u = l.url.trim();
         if (isHttpUrl(u) && seen.add(u)) {
           final name = l.name.trim().isNotEmpty ? l.name.trim() : '线路 ${result.length + 1}';
-          result.add(VideoStreamLine(name: name, url: u, headers: l.headers, isEmbed: l.isEmbed));
+          result.add(VideoStreamLine(id: l.id, name: name, url: u, headers: l.headers, isDirect: l.isDirect));
         }
       }
       return result;
@@ -104,7 +104,7 @@ class CdnProbeNotifier extends Notifier<CdnProbeState> {
     for (final raw in urls) {
       final u = raw.trim();
       if (isHttpUrl(u) && seen.add(u)) {
-        result.add(VideoStreamLine(name: '线路 ${result.length + 1}', url: u));
+        result.add(VideoStreamLine(name: '线路 ${result.length + 1}', url: u, isDirect: true));
       }
     }
     return result;
@@ -218,8 +218,12 @@ class CdnProbeNotifier extends Notifier<CdnProbeState> {
     try {
       final router = ref.read(cdnSmartRouterProvider);
       _activeRouter = router;
-      final hasEmbed = effectiveLines.any((l) => l.isEmbed);
-      final best = hasEmbed
+      final hasResolver = ref
+              .read(playbackSourceCoordinatorProvider)
+              .resolverForSource(targetSource) !=
+          null;
+      final needsResolve = hasResolver && effectiveLines.any((l) => !l.isDirect);
+      final best = needsResolve
           ? await _runEmbedSpeedTest(router, effectiveLines)
           : await router.autoSelectFastestNode(
               [for (final l in effectiveLines) l.url],
@@ -230,7 +234,7 @@ class CdnProbeNotifier extends Notifier<CdnProbeState> {
               },
             );
       if (!ref.mounted) return null;
-      if (!hasEmbed) {
+      if (!needsResolve) {
         state = CdnProbeState(isTesting: false, nodes: _mapNodes(router.nodes, forceHasTested: true));
       }
       if (!isLocalPlayback) {
@@ -270,7 +274,7 @@ class CdnProbeNotifier extends Notifier<CdnProbeState> {
       final line = lines[idx];
       var targetUrl = line.url;
       var targetHeaders = line.headers;
-      if (line.isEmbed) {
+      if (!line.isDirect) {
         try {
           final resolved = await resolver?.resolve(line, cancelToken: token);
           if (resolved == null) {

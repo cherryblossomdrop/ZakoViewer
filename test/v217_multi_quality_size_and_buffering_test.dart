@@ -127,17 +127,13 @@ class _StubDirectProbeSource extends VideoDataSource {
   @override
   Map<String, String> get defaultStreamHeaders => const {'Referer': 'https://alpha.example/'};
   @override
-  Future<VideoItem?> getVideoDetail(String id, {CancelToken? cancelToken}) async => null;
+  Future<VideoItem?> getDetail(String id, {CancelToken? cancelToken}) async => null;
   @override
-  Future<List<VideoItem>> getRecommend({CancelToken? cancelToken}) async => const [];
-  @override
-  Future<VideoPageResult> getVideoLists({
-    int page = 1, String order = '', String keyword = '', String channel = '',
-    String tags = '', int limit = 20, CancelToken? cancelToken,
+  Future<VideoPageResult> getFeed({
+    int page = 1, int limit = 20, String category = '', String sort = '',
+    Map<String, Object?> filters = const {}, VideoEntityFilter? entityFilter,
+    String keyword = '', CancelToken? cancelToken,
   }) async => const VideoPageResult(items: [], totalCount: 0, page: 1);
-  @override
-  Future<VideoPageResult> searchVideos(String keyword, {int page = 1, CancelToken? cancelToken}) async =>
-      const VideoPageResult(items: [], totalCount: 0, page: 1);
 }
 
 class _StubMultiQualitySource extends VideoDataSource {
@@ -156,17 +152,13 @@ class _StubMultiQualitySource extends VideoDataSource {
   StreamLineResolver? get streamResolver => resolver;
 
   @override
-  Future<VideoItem?> getVideoDetail(String id, {CancelToken? cancelToken}) async => null;
+  Future<VideoItem?> getDetail(String id, {CancelToken? cancelToken}) async => null;
   @override
-  Future<List<VideoItem>> getRecommend({CancelToken? cancelToken}) async => const [];
-  @override
-  Future<VideoPageResult> getVideoLists({
-    int page = 1, String order = '', String keyword = '', String channel = '',
-    String tags = '', int limit = 20, CancelToken? cancelToken,
+  Future<VideoPageResult> getFeed({
+    int page = 1, int limit = 20, String category = '', String sort = '',
+    Map<String, Object?> filters = const {}, VideoEntityFilter? entityFilter,
+    String keyword = '', CancelToken? cancelToken,
   }) async => const VideoPageResult(items: [], totalCount: 0, page: 1);
-  @override
-  Future<VideoPageResult> searchVideos(String keyword, {int page = 1, CancelToken? cancelToken}) async =>
-      const VideoPageResult(items: [], totalCount: 0, page: 1);
 }
 
 VideoItem _makeVideo({
@@ -176,13 +168,7 @@ VideoItem _makeVideo({
   List<String> videoLines = const [],
   List<VideoStreamLine> namedLines = const [],
 }) => VideoItem(
-  id: id, title: title, barcode: 'ZAKO-$id', author: 'Tester',
-  viewsCount: 100, viewsLabel: '100', publishDate: '2026-12-01',
-  timestampDaysAgo: 0, duration: '05:00', sizeLabel: '', resolution: '1080P',
-  category: '测试', tags: const ['Test'], company: 'Zako', series: 'Test',
-  isVip: false, posterSeed: 1, sourceId: sourceId,
-  videoLines: videoLines, namedLines: namedLines,
-);
+  id: id, title: title, subtitle: 'Tester', publishDate: '2026-12-01', duration: '05:00', posterSeed: 1, sourceId: sourceId, lines: namedLines,);
 
 const _kPaths = AppStoragePaths(
   rootDir: '/tmp/zako/data', dbDir: '/tmp/zako/data/db',
@@ -321,7 +307,7 @@ void main() {
             VideoStreamLine(
               name: 'STREAM 2',
               url: 'https://cdn.beta.test/direct.mp4',
-              isEmbed: true,
+              isDirect: false,
             ),
           ],
         ),
@@ -572,7 +558,7 @@ void main() {
       container.read(downloadsStoreProvider.notifier).addDownload(
         _makeVideo(
           id: 'mb_dl', sourceId: 'mock_beta',
-          namedLines: const [VideoStreamLine(name: 'STREAM 1', url: 'https://beta.example.com/embed/dl', isEmbed: true)],
+          namedLines: const [VideoStreamLine(name: 'STREAM 1', url: 'https://beta.example.com/embed/dl', isDirect: false)],
         ),
         qualityLabel: confirmed!.qualityLabel,
         selectedQualityUrl: confirmed!.selectedUrl,

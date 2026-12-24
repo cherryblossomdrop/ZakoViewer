@@ -98,7 +98,7 @@ Uint8List _buildBatchTestPluginBytes({
     'description': 'Batch test plugin $id',
     'contentType': 'video',
     'contentRating': contentRating,
-    'apiVersion': 1,
+    'apiVersion': 2,
     'videoIdPattern': r'^bp_[a-z0-9]{2,12}$',
     'allowedDomains': allowedDomains,
     'permissions': permissions,
@@ -140,10 +140,8 @@ class _BatchFakePluginExecutor implements JsEngineExecutor {
   }) async {
     if (methodName == '__zakoInspectExports') {
       return jsonEncode(const [
-        'getRecommend',
-        'getVideoLists',
-        'getVideoDetail',
-        'searchVideos',
+        'getFeed',
+        'getDetail',
       ]);
     }
     return '[]';

@@ -343,9 +343,11 @@ class WatchHistoryPage extends ConsumerWidget {
                         dateLabel: entry.dayBucket,
                         duration: entry.duration,
                         sizeLabel: meta.sizeLabel,
-                        category: video?.category ?? '历史',
+                        category: '历史',
                         isLocalCached: completedTask != null,
-                        isVipEarlyAccess: video?.isVip ?? entry.isVip,
+                        accessLockBadge:
+                            video?.accessLock?.effectiveBadge ??
+                            (entry.isVip ? '受限' : null),
                         posterSeed: entry.posterSeed,
                         coverUrl: meta.coverUrl,
                         localCoverPath: meta.localCoverPath,

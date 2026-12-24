@@ -33,7 +33,7 @@ Uint8List _buildPluginBytes({
     'author': 'ZakoTest',
     'description': 'Plugin $id v$version',
     'contentType': contentType,
-    'apiVersion': 1,
+    'apiVersion': 2,
     'videoIdPattern': contentType == 'video' ? r'^pl_[a-z0-9]{2,12}$' : null,
     'allowedDomains': allowedDomains,
     'permissions': permissions,
@@ -540,10 +540,8 @@ function searchVideos() { return { items: [], totalCount: 0, page: 1 }; }
               exportsByPlugin: (_, src) => src.contains('BROKEN_EXPORTS')
                   ? const ['brokenOnly']
                   : const [
-                      'getRecommend',
-                      'getVideoLists',
-                      'getVideoDetail',
-                      'searchVideos',
+                      'getFeed',
+                      'getDetail',
                     ],
             );
           }),
@@ -734,10 +732,8 @@ function getArticleDetail() { return null; }
               exportsByPlugin: (id, _) => id == 'demo.beta'
                   ? const ['getCategories', 'getArticles', 'getArticleDetail']
                   : const [
-                      'getRecommend',
-                      'getVideoLists',
-                      'getVideoDetail',
-                      'searchVideos',
+                      'getFeed',
+                      'getDetail',
                     ],
             ),
           ),

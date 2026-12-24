@@ -34,14 +34,17 @@ class ZakoVideoCardData {
   const ZakoVideoCardData({
     required this.id,
     required this.title,
-    required this.author,
-    required this.viewsLabel,
-    required this.dateLabel,
-    required this.duration,
-    required this.sizeLabel,
-    required this.category,
-    required this.isLocalCached,
-    this.isVipEarlyAccess = false,
+    this.subtitle = '',
+    this.badges = const [],
+    this.accessLockBadge,
+    this.aspectRatioOverride,
+    this.author = '',
+    this.viewsLabel = '',
+    this.dateLabel = '',
+    this.duration = '',
+    this.sizeLabel = '',
+    this.category = '',
+    this.isLocalCached = false,
     this.posterSeed = 0,
     this.coverUrl = '',
     this.sourceId = '',
@@ -52,6 +55,10 @@ class ZakoVideoCardData {
 
   final String id;
   final String title;
+  final String subtitle;
+  final List<String> badges;
+  final String? accessLockBadge;
+  final double? aspectRatioOverride;
   final String author;
   final String viewsLabel;
   final String dateLabel;
@@ -59,7 +66,6 @@ class ZakoVideoCardData {
   final String sizeLabel;
   final String category;
   final bool isLocalCached;
-  final bool isVipEarlyAccess;
   final int posterSeed;
   final String coverUrl;
   final String sourceId;
@@ -157,15 +163,18 @@ class ZakoVideoCard extends StatelessWidget {
     ThemeData theme,
     ColorScheme colorScheme,
   ) {
+    final subtitleText = data.subtitle.trim();
     final views = _cleanViews(data.viewsLabel);
-    final leftLabel = views.isEmpty ? data.category.trim() : '播放: $views';
+    final leftLabel = subtitleText.isNotEmpty
+        ? subtitleText
+        : (views.isEmpty ? data.category.trim() : views);
     final dateLabel = data.dateLabel.trim();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         AspectRatio(
-          aspectRatio: tokens.cardThumbAspectRatio,
+          aspectRatio: data.aspectRatioOverride ?? tokens.cardThumbAspectRatio,
           child: ClipRRect(
             borderRadius: BorderRadius.vertical(
               top: Radius.circular(
@@ -180,7 +189,8 @@ class ZakoVideoCard extends StatelessWidget {
               localCoverPath: data.localCoverPath,
               posterSeed: data.posterSeed,
               duration: data.duration,
-              isVipEarlyAccess: data.isVipEarlyAccess,
+              accessLockBadge: data.accessLockBadge,
+              badges: data.badges,
               fallbackIcon: fallbackCoverIcon,
             ),
           ),
@@ -247,9 +257,11 @@ class ZakoVideoCard extends StatelessWidget {
     ThemeData theme,
     ColorScheme colorScheme,
   ) {
+    final primarySub = data.subtitle.trim().isNotEmpty
+        ? data.subtitle.trim()
+        : _cleanAuthor(data.author);
     final segments = <String>[
-      if (listConfig.showAuthor && _cleanAuthor(data.author).isNotEmpty)
-        _cleanAuthor(data.author),
+      if (listConfig.showAuthor && primarySub.isNotEmpty) primarySub,
       if (listConfig.showViews && _cleanViews(data.viewsLabel).isNotEmpty)
         _cleanViews(data.viewsLabel),
       if (listConfig.showSize && _cleanSize(data.sizeLabel).isNotEmpty)
@@ -292,7 +304,7 @@ class ZakoVideoCard extends StatelessWidget {
                       localCoverPath: data.localCoverPath,
                       posterSeed: data.posterSeed,
                       duration: data.duration,
-                      isVipEarlyAccess: data.isVipEarlyAccess,
+                      accessLockBadge: data.accessLockBadge,
                       fallbackIcon: fallbackCoverIcon,
                     ),
                   ),

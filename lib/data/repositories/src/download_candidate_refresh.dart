@@ -13,17 +13,15 @@ import 'download_line_backoff.dart';
 import 'download_resolve_diagnostics.dart';
 import 'download_runtime_helpers.dart';
 
-/// Extracts trimmed, deduplicated candidate stream URLs from [video].
+/// Extracts trimmed, deduplicated candidate stream URLs from [video.lines].
 List<String> extractVideoCandidateUrls(
   VideoItem video, {
   bool httpOnly = false,
 }) {
-  final raw = video.mp4Lines.isNotEmpty
-      ? video.mp4Lines
-      : (video.videoLines.isNotEmpty
-            ? video.videoLines
-            : [for (final l in video.namedLines) l.url]);
-  return _normalizeCandidateUrls(raw, httpOnly: httpOnly);
+  return _normalizeCandidateUrls(
+    [for (final l in video.lines) l.url],
+    httpOnly: httpOnly,
+  );
 }
 
 List<String> _normalizeCandidateUrls(
@@ -99,7 +97,7 @@ Future<CandidateDetailRefreshOutcome> refreshDownloadCandidateUrlsFromDetail({
 
   VideoItem? detail;
   try {
-    detail = await source.getVideoDetail(videoId, cancelToken: cancelToken);
+    detail = await source.getDetail(videoId, cancelToken: cancelToken);
   } on CloudflareChallengeException catch (e) {
     return CandidateDetailRefreshOutcome(
       terminalFailure: classifyStreamResolveFailure(

@@ -8,16 +8,15 @@ import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
 import '../../../../core/player/player_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
+import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import '../../../player/player_api.dart' show playerSessionProvider;
 import '../../../../shared/widgets/zako_button.dart';
 import '../../../../shared/widgets/zako_page_topbar.dart';
 import '../application/video_detail_notifier.dart';
-import 'detail_comments_section.dart';
 import 'detail_info_and_related.dart';
 import 'detail_inline_player.dart';
-import 'detail_playlist_section.dart';
-import 'detail_related_and_comments.dart';
+import 'detail_section_renderer.dart';
 
 /// Responsive video detail screen:
 /// - `< 840dp`: inline 16:9 player scrolling naturally inside single-column scroll
@@ -157,8 +156,8 @@ class _VideoDetailPageState extends ConsumerState<VideoDetailPage>
       );
     }
 
-    final relatedVideos = ref.watch(relatedVideosProvider(widget.videoId));
-    final trendingVideos = ref.watch(trendingVideosProvider(widget.videoId));
+    final completedDownloads = ref.watch(completedDownloadsProvider);
+    final sections = video.sections;
 
     return Scaffold(
       backgroundColor: tokens.surfaceColor,
@@ -206,32 +205,36 @@ class _VideoDetailPageState extends ConsumerState<VideoDetailPage>
                       offlineNotice: offlineNotice,
                     ),
                   ),
-                  SliverToBoxAdapter(
-                    child: DetailPlaylistSection(
-                      video: video,
-                      sessionVideoId: widget.videoId,
-                    ),
+                  ...buildDetailSectionSlivers(
+                    context: context,
+                    ref: ref,
+                    video: video,
+                    sessionVideoId: widget.videoId,
+                    sections: sections,
+                    availableWidth: constraints.maxWidth,
+                    completedDownloads: completedDownloads,
                   ),
-                  SliverToBoxAdapter(
-                    child: DetailCommentsSection(
-                      videoId: widget.videoId,
-                      video: video,
-                    ),
-                  ),
-                  DetailRelatedSliverSection(
-                    currentVideoId: widget.videoId,
-                    relatedVideos: relatedVideos,
-                    isLoading: isLoadingDetail,
-                  ),
-                  if (trendingVideos.isNotEmpty)
-                    DetailTrendingSliverSection(
-                      currentVideoId: widget.videoId,
-                      trendingVideos: trendingVideos,
-                    ),
                   SliverPadding(padding: EdgeInsets.only(bottom: tokens.xl)),
                 ],
               );
             }
+
+            final leftSections = <DetailSection>[
+              for (final s in sections)
+                if (s is DetailMetricsSection ||
+                    s is DetailTextSection ||
+                    s is DetailChipsSection ||
+                    s is DetailGallerySection)
+                  s,
+            ];
+            final rightSections = <DetailSection>[
+              for (final s in sections)
+                if (s is DetailPlaylistSection ||
+                    s is DetailCommentsSection ||
+                    s is DetailMediaRailSection ||
+                    s is DetailMediaGridSection)
+                  s,
+            ];
 
             final leftInfoScroll = CustomScrollView(
               scrollCacheExtent: ScrollCacheExtent.pixels(
@@ -250,6 +253,15 @@ class _VideoDetailPageState extends ConsumerState<VideoDetailPage>
                     sessionVideoId: widget.videoId,
                     offlineNotice: offlineNotice,
                   ),
+                ),
+                ...buildDetailSectionSlivers(
+                  context: context,
+                  ref: ref,
+                  video: video,
+                  sessionVideoId: widget.videoId,
+                  sections: leftSections,
+                  availableWidth: constraints.maxWidth * 0.6,
+                  completedDownloads: completedDownloads,
                 ),
                 SliverPadding(
                   padding: EdgeInsets.only(bottom: tokens.xl),
@@ -278,29 +290,16 @@ class _VideoDetailPageState extends ConsumerState<VideoDetailPage>
                     slivers: [
                       SliverPadding(
                         padding: EdgeInsets.only(top: tokens.lg),
-                        sliver: SliverToBoxAdapter(
-                          child: DetailPlaylistSection(
-                            video: video,
-                            sessionVideoId: widget.videoId,
-                          ),
-                        ),
                       ),
-                      SliverToBoxAdapter(
-                        child: DetailCommentsSection(
-                          videoId: widget.videoId,
-                          video: video,
-                        ),
+                      ...buildDetailSectionSlivers(
+                        context: context,
+                        ref: ref,
+                        video: video,
+                        sessionVideoId: widget.videoId,
+                        sections: rightSections,
+                        availableWidth: constraints.maxWidth * 0.4,
+                        completedDownloads: completedDownloads,
                       ),
-                      DetailRelatedSliverSection(
-                        currentVideoId: widget.videoId,
-                        relatedVideos: relatedVideos,
-                        isLoading: isLoadingDetail,
-                      ),
-                      if (trendingVideos.isNotEmpty)
-                        DetailTrendingSliverSection(
-                          currentVideoId: widget.videoId,
-                          trendingVideos: trendingVideos,
-                        ),
                       SliverPadding(
                         padding: EdgeInsets.only(bottom: tokens.xl),
                       ),

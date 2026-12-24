@@ -19,7 +19,7 @@ class HomeRemoteFetchResult {
     required this.totalCount,
     required this.pageSize,
     required this.hasMore,
-    required this.fromRecommend,
+    this.homeSections = const [],
   });
 
   final int page;
@@ -27,7 +27,9 @@ class HomeRemoteFetchResult {
   final int totalCount;
   final int pageSize;
   final bool hasMore;
-  final bool fromRecommend;
+  final List<HomeSection> homeSections;
+
+  bool get fromSections => homeSections.isNotEmpty;
 }
 
 /// High-level result produced by [executeSmartHomeFeedFetch].
@@ -39,10 +41,9 @@ class HomeSmartFeedFetchOutcome {
     required this.totalCount,
     required this.pageSize,
     required this.hasMore,
-    required this.fromRecommend,
+    this.homeSections = const [],
     this.canContinueProbeForward = false,
     this.probeLastPage = 0,
-    this.lastProbeWasVipOnly = false,
     this.skipNoticeMessage,
     this.warmLines = true,
   });
@@ -53,10 +54,9 @@ class HomeSmartFeedFetchOutcome {
   final int totalCount;
   final int pageSize;
   final bool hasMore;
-  final bool fromRecommend;
+  final List<HomeSection> homeSections;
   final bool canContinueProbeForward;
   final int probeLastPage;
-  final bool lastProbeWasVipOnly;
   final String? skipNoticeMessage;
   final bool warmLines;
 }
@@ -82,26 +82,7 @@ class HomeSmartLoadMoreOutcome {
   final bool hasMore;
 }
 
-/// Resolves the effective `order` string sent to `/video/lists` for [state].
-String resolveEffectiveListOrder(
-  HomeFeedState state,
-  SourceFilterCatalog catalog,
-) {
-  final params = resolveRemoteFeedQueryParams(state, catalog);
-  final trimmedQuery = state.searchQuery.trim();
-  if (params.order.isEmpty &&
-      state.selectedCategory == '推荐' &&
-      state.selectedTag.isEmpty &&
-      state.selectedFilters.isEmpty &&
-      state.entityFilter == null &&
-      state.timeRange == HomeTimeRange.all &&
-      trimmedQuery.isEmpty) {
-    return 'mv';
-  }
-  return params.order;
-}
-
-/// Fetches a specific 1-based [page] from `/video/lists`.
+/// Fetches a specific 1-based [page] from `getFeed`.
 Future<HomeRemoteFetchResult> fetchHomeRemotePageByNumber({
   required VideoDataSource dataSource,
   required HomeFeedState state,
@@ -112,13 +93,11 @@ Future<HomeRemoteFetchResult> fetchHomeRemotePageByNumber({
 }) async {
   final safePage = page < 1 ? 1 : page;
   final params = resolveRemoteFeedQueryParams(state, catalog);
-  final effectiveOrder = resolveEffectiveListOrder(state, catalog);
-  final result = await dataSource.queryVideoLists(
+  final result = await dataSource.getFeed(
     page: safePage,
-    order: effectiveOrder,
+    category: params.category,
+    sort: params.sort,
     keyword: params.keyword,
-    channel: params.channel,
-    tags: params.tags,
     filters: params.filters,
     entityFilter: params.entityFilter,
     cancelToken: cancelToken,
@@ -132,99 +111,64 @@ Future<HomeRemoteFetchResult> fetchHomeRemotePageByNumber({
     totalCount: result.totalCount,
     pageSize: pageSize,
     hasMore: result.items.isNotEmpty && safePage * pageSize < result.totalCount,
-    fromRecommend: false,
   );
 }
 
-/// Fetches the active page (or initial recommend feed) from [dataSource].
-Future<HomeRemoteFetchResult> fetchHomeRemoteFeed({
-  required VideoDataSource dataSource,
-  required HomeFeedState state,
-  required SourceFilterCatalog catalog,
-  required RequestCancelToken cancelToken,
-}) async {
-  final trimmedQuery = state.searchQuery.trim();
-  final useRecommend =
-      state.selectedCategory == '推荐' &&
-      state.selectedTag.isEmpty &&
-      state.selectedFilters.isEmpty &&
-      state.entityFilter == null &&
-      state.timeRange == HomeTimeRange.all &&
-      trimmedQuery.isEmpty &&
-      !hasActiveRemoteSort(state, catalog) &&
-      state.currentPage == 1;
-
-  if (useRecommend) {
-    final fetched = await dataSource.getRecommend(cancelToken: cancelToken);
-    return HomeRemoteFetchResult(
-      page: 1,
-      items: fetched,
-      totalCount: fetched.length,
-      pageSize: fetched.isNotEmpty ? fetched.length : 20,
-      hasMore: fetched.isNotEmpty,
-      fromRecommend: true,
-    );
-  }
-
-  return fetchHomeRemotePageByNumber(
-    dataSource: dataSource,
-    state: state,
-    catalog: catalog,
-    page: state.currentPage,
-    cancelToken: cancelToken,
-  );
-}
-
-/// Fetches and prepares page `nextPage` items for waterfall load-more.
-Future<HomeRemoteFetchResult> fetchNextHomeRemotePage({
-  required VideoDataSource dataSource,
-  required HomeFeedState state,
-  required SourceFilterCatalog catalog,
-  required List<VideoItem> existingRawItems,
-  required int nextPage,
-  required RequestCancelToken cancelToken,
-}) async {
-  final trimmedQuery = state.searchQuery.trim();
-  final isPureRecommend =
-      state.selectedCategory == '推荐' &&
-      state.selectedTag.isEmpty &&
-      state.selectedFilters.isEmpty &&
-      state.entityFilter == null &&
-      state.timeRange == HomeTimeRange.all &&
-      trimmedQuery.isEmpty &&
-      !hasActiveRemoteSort(state, catalog);
-
-  if (isPureRecommend) {
-    final moreRecs = await dataSource.getRecommend(cancelToken: cancelToken);
-    final existingIds = {for (final v in existingRawItems) v.id};
-    final nextItems = [
-      for (final v in moreRecs)
-        if (!existingIds.contains(v.id)) v,
-    ];
-    if (nextItems.isNotEmpty) {
-      return HomeRemoteFetchResult(
-        page: nextPage,
-        items: nextItems,
-        totalCount: existingRawItems.length + nextItems.length,
-        pageSize: state.remotePageSize,
-        hasMore: true,
-        fromRecommend: true,
-      );
+/// Filters items inside each [HomeSection], dropping empty sections.
+List<HomeSection> filterHomeSections(
+  List<HomeSection> sections,
+  List<VideoItem> Function(List<VideoItem>) filterItems,
+) {
+  final out = <HomeSection>[];
+  for (final section in sections) {
+    final kept = filterItems(section.items);
+    if (kept.isEmpty) continue;
+    switch (section) {
+      case HomeCarouselSection():
+        out.add(HomeCarouselSection(items: kept));
+      case HomeHorizontalRailSection():
+        out.add(HomeHorizontalRailSection(
+          id: section.id,
+          title: section.title,
+          cardAspect: section.cardAspect,
+          items: kept,
+          moreQuery: section.moreQuery,
+        ));
+      case HomeGridSection():
+        out.add(HomeGridSection(
+          title: section.title,
+          cardAspect: section.cardAspect,
+          items: kept,
+          hasMore: section.hasMore,
+        ));
     }
   }
-
-  return fetchHomeRemotePageByNumber(
-    dataSource: dataSource,
-    state: state,
-    catalog: catalog,
-    page: nextPage,
-    cancelToken: cancelToken,
-    fallbackPageSize: state.remotePageSize,
-  );
+  return List<HomeSection>.unmodifiable(out);
 }
 
-/// Coordinates initial fetch, smart VIP page skipping, backward restore, and
-/// sparse waterfall backfill.
+/// Appends [newItems] into the trailing [HomeGridSection] of [sections].
+List<HomeSection> appendItemsToTrailingGridSection(
+  List<HomeSection> sections,
+  List<VideoItem> newItems, {
+  required bool hasMore,
+}) {
+  if (sections.isEmpty || newItems.isEmpty) return sections;
+  final last = sections.last;
+  if (last is! HomeGridSection) return sections;
+  final seen = {for (final item in last.items) item.id};
+  final merged = <VideoItem>[
+    ...last.items,
+    for (final item in newItems)
+      if (seen.add(item.id)) item,
+  ];
+  return List<HomeSection>.unmodifiable([
+    ...sections.sublist(0, sections.length - 1),
+    last.copyWith(items: merged, hasMore: hasMore),
+  ]);
+}
+
+/// Coordinates initial fetch (`getHomeSections` when default, else `getFeed`),
+/// generic empty-page penetration, backward restore, and sparse waterfall backfill.
 Future<HomeSmartFeedFetchOutcome> executeSmartHomeFeedFetch({
   required VideoDataSource dataSource,
   required HomeFeedState state,
@@ -237,44 +181,52 @@ Future<HomeSmartFeedFetchOutcome> executeSmartHomeFeedFetch({
   int? restorePageOnBackwardEmpty,
   List<VideoItem>? restoreRawOnBackwardEmpty,
 }) async {
-  var fetched = await fetchHomeRemoteFeed(
+  if (!state.isPaginatedMode &&
+      isPureHomeDefault(state, catalog) &&
+      dataSource.supportsHomeSections) {
+    final rawSections = await dataSource.getHomeSections(
+      cancelToken: cancelToken,
+    );
+    if (rawSections.isNotEmpty) {
+      final filteredSections = filterHomeSections(rawSections, filterItems);
+      if (filteredSections.isNotEmpty) {
+        final allRaw = <VideoItem>[
+          for (final s in rawSections) ...s.items,
+        ];
+        final allFiltered = <VideoItem>[
+          for (final s in filteredSections) ...s.items,
+        ];
+        final trailingGrid = filteredSections.last is HomeGridSection
+            ? filteredSections.last as HomeGridSection
+            : null;
+        return HomeSmartFeedFetchOutcome(
+          homeSections: filteredSections,
+          rawItems: allRaw,
+          filteredItems: allFiltered,
+          landedPage: 1,
+          totalCount: allFiltered.length,
+          pageSize: allFiltered.isNotEmpty ? allFiltered.length : 20,
+          hasMore: trailingGrid?.hasMore ?? false,
+        );
+      }
+    }
+  }
+
+  final fetched = await fetchHomeRemotePageByNumber(
     dataSource: dataSource,
     state: state,
     catalog: catalog,
+    page: state.currentPage,
     cancelToken: cancelToken,
   );
-  var initialFiltered = filterItems(fetched.items);
-  if (fetched.fromRecommend &&
-      shouldAutoSkipFilteredEmptyPage(
-        rawItems: fetched.items,
-        filteredItems: initialFiltered,
-        state: state,
-        catalog: catalog,
-      )) {
-    fetched = await fetchHomeRemotePageByNumber(
-      dataSource: dataSource,
-      state: state,
-      catalog: catalog,
-      page: 1,
-      cancelToken: cancelToken,
-    );
-    initialFiltered = filterItems(fetched.items);
-  }
+  final initialFiltered = filterItems(fetched.items);
 
-  final vipOnly = isVipOnlyFilteredEmpty(
-    rawItems: fetched.items,
-    filteredItems: initialFiltered,
-    includeVip: state.includeVip,
-    supportsVipFilter: catalog.supportsVipFilter,
-  );
   final canProbe = direction >= 0 ? fetched.hasMore : fetched.page > 1;
   final needsProbe =
       canProbe &&
       shouldAutoSkipFilteredEmptyPage(
         rawItems: fetched.items,
         filteredItems: initialFiltered,
-        state: state,
-        catalog: catalog,
       );
 
   if (needsProbe) {
@@ -292,7 +244,7 @@ Future<HomeSmartFeedFetchOutcome> executeSmartHomeFeedFetch({
       totalPages: totalPages,
       direction: direction,
       filterItems: filterItems,
-      onProbeProgress: (p) => onHintChanged(formatProbeLoadingHint(p, vipOnly)),
+      onProbeProgress: (p) => onHintChanged(formatProbeLoadingHint(p)),
     );
 
     final hit = probe.hit;
@@ -306,7 +258,6 @@ Future<HomeSmartFeedFetchOutcome> executeSmartHomeFeedFetch({
         startPage: fetched.page,
         landedPage: hit.fetchResult.page,
         direction: direction,
-        vipOnly: vipOnly,
       );
 
       if (!state.isPaginatedMode &&
@@ -324,7 +275,7 @@ Future<HomeSmartFeedFetchOutcome> executeSmartHomeFeedFetch({
           pageSize: finalPageSize,
           hasMore: finalHasMore,
           filterItems: filterItems,
-          onPageProgress: (p) => onHintChanged('正在补齐第 $p 页可看视频...'),
+          onPageProgress: (p) => onHintChanged('正在补齐第 $p 页内容...'),
         );
         finalRaw = filled.rawItems;
         finalPage = filled.landedPage;
@@ -340,7 +291,6 @@ Future<HomeSmartFeedFetchOutcome> executeSmartHomeFeedFetch({
         totalCount: finalTotal,
         pageSize: finalPageSize,
         hasMore: finalHasMore,
-        fromRecommend: false,
         skipNoticeMessage: notice,
       );
     }
@@ -355,10 +305,7 @@ Future<HomeSmartFeedFetchOutcome> executeSmartHomeFeedFetch({
         totalCount: fetched.totalCount,
         pageSize: fetched.pageSize,
         hasMore: true,
-        fromRecommend: false,
-        skipNoticeMessage: vipOnly
-            ? '前 ${fetched.page} 页均为 VIP 抢先看内容，当前已是首个可看页'
-            : '前 ${fetched.page} 页暂无匹配内容，当前已是首个可看页',
+        skipNoticeMessage: '前 ${fetched.page} 页暂无匹配内容，当前已是首个可看页',
         warmLines: false,
       );
     }
@@ -372,10 +319,8 @@ Future<HomeSmartFeedFetchOutcome> executeSmartHomeFeedFetch({
       totalCount: fetched.totalCount,
       pageSize: fetched.pageSize,
       hasMore: canContinue,
-      fromRecommend: false,
       canContinueProbeForward: canContinue,
       probeLastPage: probe.lastProbedPage,
-      lastProbeWasVipOnly: vipOnly,
       skipNoticeMessage: probe.rateLimited ? '请求频率受限，可点击继续向后查找' : null,
       warmLines: false,
     );
@@ -388,12 +333,10 @@ Future<HomeSmartFeedFetchOutcome> executeSmartHomeFeedFetch({
   var finalHasMore = fetched.hasMore;
 
   if (!state.isPaginatedMode &&
-      !fetched.fromRecommend &&
       initialFiltered.isNotEmpty &&
+      initialFiltered.length < fetched.items.length &&
       initialFiltered.length < config.minWaterfallFillCount &&
-      finalHasMore &&
-      catalog.supportsVipFilter &&
-      !state.includeVip) {
+      finalHasMore) {
     final filled = await fillWaterfallPagesSequentially(
       dataSource: dataSource,
       state: state,
@@ -406,7 +349,7 @@ Future<HomeSmartFeedFetchOutcome> executeSmartHomeFeedFetch({
       pageSize: finalPageSize,
       hasMore: finalHasMore,
       filterItems: filterItems,
-      onPageProgress: (p) => onHintChanged('正在补齐第 $p 页可看视频...'),
+      onPageProgress: (p) => onHintChanged('正在补齐第 $p 页内容...'),
     );
     finalRaw = filled.rawItems;
     finalPage = filled.landedPage;
@@ -422,11 +365,10 @@ Future<HomeSmartFeedFetchOutcome> executeSmartHomeFeedFetch({
     totalCount: finalTotal,
     pageSize: finalPageSize,
     hasMore: finalHasMore,
-    fromRecommend: fetched.fromRecommend,
   );
 }
 
-/// Coordinates waterfall load-more and skips VIP-only empty page gaps.
+/// Coordinates waterfall load-more and skips filtered empty page gaps.
 Future<HomeSmartLoadMoreOutcome> executeSmartHomeLoadMore({
   required VideoDataSource dataSource,
   required HomeFeedState state,
@@ -438,13 +380,13 @@ Future<HomeSmartLoadMoreOutcome> executeSmartHomeLoadMore({
   required List<VideoItem> Function(List<VideoItem>) filterItems,
   required void Function(String hint) onHintChanged,
 }) async {
-  final fetched = await fetchNextHomeRemotePage(
+  final fetched = await fetchHomeRemotePageByNumber(
     dataSource: dataSource,
     state: state,
     catalog: catalog,
-    existingRawItems: existingRawItems,
-    nextPage: nextPage,
+    page: nextPage,
     cancelToken: cancelToken,
+    fallbackPageSize: state.remotePageSize,
   );
 
   var landedPage = nextPage;
@@ -463,15 +405,7 @@ Future<HomeSmartLoadMoreOutcome> executeSmartHomeLoadMore({
       shouldAutoSkipFilteredEmptyPage(
         rawItems: fetched.items,
         filteredItems: newVisible,
-        state: state,
-        catalog: catalog,
       )) {
-    final vipOnly = isVipOnlyFilteredEmpty(
-      rawItems: fetched.items,
-      filteredItems: newVisible,
-      includeVip: state.includeVip,
-      supportsVipFilter: catalog.supportsVipFilter,
-    );
     final totalPages = math.max(
       nextPage,
       (fetched.totalCount / math.max(1, fetched.pageSize)).ceil(),
@@ -486,7 +420,7 @@ Future<HomeSmartLoadMoreOutcome> executeSmartHomeLoadMore({
       totalPages: totalPages,
       direction: 1,
       filterItems: filterItems,
-      onProbeProgress: (p) => onHintChanged(formatProbeLoadingHint(p, vipOnly)),
+      onProbeProgress: (p) => onHintChanged(formatProbeLoadingHint(p)),
     );
     final hit = probe.hit;
     if (hit != null) {
@@ -518,22 +452,13 @@ Future<HomeSmartLoadMoreOutcome> executeSmartHomeLoadMore({
   );
 }
 
-/// Records observed tags and warms per-source stream line cache lazily.
+/// Warms per-source stream line cache lazily from discovered items.
 void recordHomeSourceMetadata(
   Ref ref,
   VideoDataSource dataSource,
   List<VideoItem> items, {
   bool warmLinesIfMissing = true,
 }) {
-  if (items.isNotEmpty) {
-    ref
-        .read(sourceFilterCatalogStoreProvider.notifier)
-        .recordObservedTags(
-          dataSource.id,
-          items,
-          baseCatalog: dataSource.defaultFilterCatalog,
-        );
-  }
   if (!warmLinesIfMissing) return;
 
   for (final item in items) {

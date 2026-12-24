@@ -363,22 +363,10 @@ void main() {
       const v99 = VideoItem(
         id: 'v99',
         title: '无痕测试视频',
-        barcode: 'ZK-999',
-        author: 'Tester',
-        viewsCount: 10,
-        viewsLabel: '10',
+        subtitle: 'Tester',
         publishDate: '2026-11-27',
-        timestampDaysAgo: 0,
         duration: '01:00',
-        sizeLabel: '10 MB',
-        resolution: '1080P',
-        category: '推荐',
-        tags: ['test'],
-        company: 'Zako',
-        series: 'Test',
-        isVip: false,
-        posterSeed: 0,
-      );
+        posterSeed: 0,);
       historyNotifier.recordWatch(v99, progressLabel: '00:45');
       expect(repo.loadEntries().length, initialCount);
       expect(repo.loadEntries().any((e) => e.videoId == 'v99'), isFalse);

@@ -19,12 +19,15 @@ import 'home_feed_remote_helper.dart';
 
 export 'home_feed_filter_helper.dart';
 
-/// Manages Home feed query filters, pagination, ciphers, and live/offline load status.
-class HomeFeedNotifier extends Notifier<HomeFeedState> {
+part 'home_feed_controls.dart';
+
+/// Manages Home feed query filters, controlled sections, pagination, ciphers,
+/// and live/offline load status.
+class HomeFeedNotifier extends Notifier<HomeFeedState> with _HomeFeedControls {
   RequestCancelToken? _activeCancelToken;
+  @override
   List<VideoItem> _rawRemoteItems = const [];
   String _rawSourceId = '';
-  bool _rawFromRecommend = false;
   final Set<String> _warmedCategorySources = {};
   final Map<String, SourceScopedFilterSnapshot> _perSourceFilters = {};
 
@@ -40,10 +43,16 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> {
         if (next != ActiveContentSourceKind.video) {
           _cancelActiveRequest();
           if (ref.read(catalogRepositoryProvider).requiresActivation) {
-            state = state.copyWith(status: HomeFeedStatus.dataSourceDisabled, clearErrorMessage: true);
+            state = state.copyWith(
+              status: HomeFeedStatus.dataSourceDisabled,
+              clearErrorMessage: true,
+            );
           }
         } else {
-          state = state.copyWith(status: HomeFeedStatus.ready, clearErrorMessage: true);
+          state = state.copyWith(
+            status: HomeFeedStatus.ready,
+            clearErrorMessage: true,
+          );
         }
       });
     } else {
@@ -79,14 +88,18 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> {
           final restored = (_perSourceFilters[next.id] ?? const SourceScopedFilterSnapshot())
               .sanitizeFor(_catalogFor(next));
           state = state.copyWith(
-            selectedCategory: restored.category, selectedTag: restored.tag,
+            selectedCategory: restored.category,
             selectedFilters: restored.selectedFilters,
             clearEntityFilter: true,
-            includeVip: restored.includeVip, timeRange: restored.timeRange,
+            timeRange: restored.timeRange,
             selectedRemoteOrder: restored.remoteOrder,
             clearSelectedRemoteOrder: restored.remoteOrder == null,
             isRemoteOrderFromCategoryDefault: false,
-            currentPage: 1, isLoadingMore: false, canContinueProbeForward: false, probeLastPage: 0,
+            homeSections: const [],
+            currentPage: 1,
+            isLoadingMore: false,
+            canContinueProbeForward: false,
+            probeLastPage: 0,
           );
           unawaited(refreshLiveFeed());
         } else if (!identical(prev, next)) {
@@ -99,8 +112,12 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> {
             _rawRemoteItems = const [];
             state = state.copyWith(
               clearSelectedRemoteOrder: !isValidRemoteSortOrder(state.selectedRemoteOrder, _catalogFor(next)),
-              currentPage: 1, isLoadingMore: false, canContinueProbeForward: false,
-              probeLastPage: 0, clearErrorMessage: true,
+              homeSections: const [],
+              currentPage: 1,
+              isLoadingMore: false,
+              canContinueProbeForward: false,
+              probeLastPage: 0,
+              clearErrorMessage: true,
             );
             unawaited(refreshLiveFeed());
           }
@@ -116,7 +133,13 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> {
             if (!item.isNsfw) item,
         ];
         _rawRemoteItems = sfwRaw;
-        state = state.copyWith(remoteItems: _filterRemoteItems(sfwRaw));
+        final nextSections = state.homeSections.isNotEmpty
+            ? filterHomeSections(state.homeSections, _filterRemoteItems)
+            : const <HomeSection>[];
+        state = state.copyWith(
+          homeSections: nextSections,
+          remoteItems: _filterRemoteItems(sfwRaw),
+        );
       } else if (ref.read(liveNetworkModeProvider) &&
           ref.read(activeDataSourceProvider) != null) {
         unawaited(refreshLiveFeed());
@@ -149,8 +172,12 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> {
 
   void _setSourceDisabled() {
     state = state.copyWith(
-      status: HomeFeedStatus.dataSourceDisabled, clearSelectedRemoteOrder: true,
-      isLoadingMore: false, clearLoadingHint: true, clearLoadingMoreHint: true,
+      status: HomeFeedStatus.dataSourceDisabled,
+      clearSelectedRemoteOrder: true,
+      homeSections: const [],
+      isLoadingMore: false,
+      clearLoadingHint: true,
+      clearLoadingMoreHint: true,
       clearErrorMessage: true,
     );
   }
@@ -160,6 +187,7 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> {
     _activeCancelToken = null;
   }
 
+  @override
   List<VideoItem> _filterRemoteItems(
     List<VideoItem> raw, {
     String? sourceIdOverride,
@@ -174,8 +202,6 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> {
         remoteItems: eligible,
         searchQuery: state.searchQuery,
         sourceId: sourceIdOverride ?? _rawSourceId,
-        includeVip: state.includeVip,
-        supportsVipFilter: catalog.supportsVipFilter,
         timeRange: state.timeRange,
         sortDimension: state.sortDimension,
         sortDirection: state.sortDirection,
@@ -187,41 +213,24 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> {
   bool _hasCustomFilterCatalog(SourceFilterCatalog catalog) {
     if (catalog.filterGroups.isNotEmpty ||
         catalog.sortOptions.isNotEmpty ||
-        catalog.tags.isNotEmpty ||
-        catalog.supportsVipFilter ||
         !catalog.supportsTimeRangeFilter) {
       return true;
     }
     if (catalog.categories.length != 1) return catalog.categories.isNotEmpty;
     final only = catalog.categories.single;
     return only.label != '推荐' ||
-        only.order.isNotEmpty ||
-        only.defaultOrder.isNotEmpty ||
-        only.channelId.isNotEmpty ||
-        only.tagQuery.isNotEmpty;
+        only.value.isNotEmpty ||
+        only.defaultOrder.isNotEmpty;
   }
 
   Future<void> _warmRemoteCategories(VideoDataSource dataSource) async {
     try {
       final fullCatalog = await dataSource.fetchFilterCatalog();
       if (!ref.mounted) return;
-      if (fullCatalog != null) {
-        if (_hasCustomFilterCatalog(fullCatalog)) {
-          ref
-              .read(sourceFilterCatalogStoreProvider.notifier)
-              .registerPluginCatalog(fullCatalog);
-        }
-      } else {
-        final cats = await dataSource.fetchRemoteCategories();
-        if (ref.mounted && cats.isNotEmpty) {
-          ref
-              .read(sourceFilterCatalogStoreProvider.notifier)
-              .mergeRemoteCategories(
-                dataSource.id,
-                cats,
-                baseCatalog: dataSource.defaultFilterCatalog,
-              );
-        }
+      if (fullCatalog != null && _hasCustomFilterCatalog(fullCatalog)) {
+        ref
+            .read(sourceFilterCatalogStoreProvider.notifier)
+            .registerPluginCatalog(fullCatalog);
       }
       final caps = await dataSource.fetchCapabilities();
       if (ref.mounted && caps.defaultCoverHeaders.isNotEmpty) {
@@ -231,12 +240,16 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> {
       }
     } catch (e) {
       if (ref.mounted) {
-        ref.read(logsProvider.notifier).warn('HomeFeed', 'warmCategories failed: ${formatLogFields({'sourceId': dataSource.id, 'errorType': e.runtimeType, 'error': e})}');
+        ref.read(logsProvider.notifier).warn(
+          'HomeFeed',
+          'warmCategories failed: ${formatLogFields({'sourceId': dataSource.id, 'errorType': e.runtimeType, 'error': e})}',
+        );
       }
     }
   }
 
   /// Fetches live feed from [activeDataSourceProvider] when live mode is active.
+  @override
   Future<void> refreshLiveFeed({
     int direction = 1,
     int? restorePageOnBackwardEmpty,
@@ -244,7 +257,10 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> {
   }) async {
     if (!ref.mounted || !ref.read(liveNetworkModeProvider)) return;
     final dataSource = ref.read(activeDataSourceProvider);
-    if (dataSource == null) { _setSourceDisabled(); return; }
+    if (dataSource == null) {
+      _setSourceDisabled();
+      return;
+    }
 
     _cancelActiveRequest();
     final token = RequestCancelToken();
@@ -252,62 +268,111 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> {
     final catalog = ref.read(activeSourceFilterCatalogProvider);
     final config = ref.read(homeFeedProbeConfigProvider);
     final watch = Stopwatch()..start();
-    final reqOrder = resolveEffectiveListOrder(state, catalog);
+    final reqParams = resolveRemoteFeedQueryParams(state, catalog);
     final reqPage = state.currentPage;
     state = state.copyWith(
-      status: HomeFeedStatus.loading, isLoadingMore: false, canContinueProbeForward: false,
-      clearLoadingHint: true, clearLoadingMoreHint: true, clearErrorMessage: true,
+      status: HomeFeedStatus.loading,
+      isLoadingMore: false,
+      canContinueProbeForward: false,
+      clearLoadingHint: true,
+      clearLoadingMoreHint: true,
+      clearErrorMessage: true,
     );
 
-    if (_warmedCategorySources.add(dataSource.id)) unawaited(_warmRemoteCategories(dataSource));
+    if (_warmedCategorySources.add(dataSource.id)) {
+      unawaited(_warmRemoteCategories(dataSource));
+    }
 
     try {
       final outcome = await executeSmartHomeFeedFetch(
-        dataSource: dataSource, state: state, catalog: catalog, config: config,
-        cancelToken: token, direction: direction,
-        filterItems: (raw) => _filterRemoteItems(raw, sourceIdOverride: dataSource.id),
-        onHintChanged: (hint) { if (ref.mounted && !token.isCancelled) state = state.copyWith(loadingHint: hint); },
+        dataSource: dataSource,
+        state: state,
+        catalog: catalog,
+        config: config,
+        cancelToken: token,
+        direction: direction,
+        filterItems: (raw) =>
+            _filterRemoteItems(raw, sourceIdOverride: dataSource.id),
+        onHintChanged: (hint) {
+          if (ref.mounted && !token.isCancelled) {
+            state = state.copyWith(loadingHint: hint);
+          }
+        },
         restorePageOnBackwardEmpty: restorePageOnBackwardEmpty,
         restoreRawOnBackwardEmpty: restoreRawOnBackwardEmpty,
       );
       if (!ref.mounted || token.isCancelled) return;
       watch.stop();
 
-      _rawFromRecommend = outcome.fromRecommend;
       _rawSourceId = dataSource.id;
       _rawRemoteItems = List<VideoItem>.unmodifiable(outcome.rawItems);
       if (outcome.rawItems.isNotEmpty) {
         ref.read(remoteVideosCacheProvider.notifier).putAll(outcome.rawItems);
-        recordHomeSourceMetadata(ref, dataSource, outcome.rawItems, warmLinesIfMissing: outcome.warmLines);
+        recordHomeSourceMetadata(
+          ref,
+          dataSource,
+          outcome.rawItems,
+          warmLinesIfMissing: outcome.warmLines,
+        );
       }
-      ref.read(logsProvider.notifier).info('HomeFeed', formatHomeFeedLoadSummary(
-        action: state.searchQuery.trim().isNotEmpty ? 'search' : 'load',
-        sourceId: dataSource.id, category: state.selectedCategory, order: reqOrder,
-        page: outcome.landedPage, items: outcome.filteredItems.length, elapsedMs: watch.elapsedMilliseconds,
-      ));
+      ref.read(logsProvider.notifier).info(
+        'HomeFeed',
+        formatHomeFeedLoadSummary(
+          action: outcome.homeSections.isNotEmpty
+              ? 'homeSections'
+              : (state.searchQuery.trim().isNotEmpty ? 'search' : 'load'),
+          sourceId: dataSource.id,
+          category: state.selectedCategory,
+          sort: reqParams.sort,
+          page: outcome.landedPage,
+          items: outcome.filteredItems.length,
+          elapsedMs: watch.elapsedMilliseconds,
+        ),
+      );
       state = state.copyWith(
-        status: HomeFeedStatus.ready, currentPage: outcome.landedPage,
-        remoteItems: outcome.filteredItems, remoteTotalCount: outcome.totalCount,
-        remotePageSize: outcome.pageSize, hasMoreRemote: outcome.hasMore,
-        isLoadingMore: false, canContinueProbeForward: outcome.canContinueProbeForward,
-        probeLastPage: outcome.probeLastPage, lastProbeWasVipOnly: outcome.lastProbeWasVipOnly,
+        status: HomeFeedStatus.ready,
+        currentPage: outcome.landedPage,
+        homeSections: outcome.homeSections,
+        remoteItems: outcome.filteredItems,
+        remoteTotalCount: outcome.totalCount,
+        remotePageSize: outcome.pageSize,
+        hasMoreRemote: outcome.hasMore,
+        isLoadingMore: false,
+        canContinueProbeForward: outcome.canContinueProbeForward,
+        probeLastPage: outcome.probeLastPage,
         skipNoticeMessage: outcome.skipNoticeMessage,
-        skipNoticeSeq: outcome.skipNoticeMessage != null ? state.skipNoticeSeq + 1 : state.skipNoticeSeq,
-        clearLoadingHint: true, clearLoadingMoreHint: true, clearErrorMessage: true,
+        skipNoticeSeq: outcome.skipNoticeMessage != null
+            ? state.skipNoticeSeq + 1
+            : state.skipNoticeSeq,
+        clearLoadingHint: true,
+        clearLoadingMoreHint: true,
+        clearErrorMessage: true,
       );
     } on CloudflareChallengeException catch (e) {
       if (!ref.mounted || token.isCancelled) return;
-      ref.read(logsProvider.notifier).warn('HomeFeed', 'challengeRequired: ${formatLogFields({'sourceId': dataSource.id, 'category': state.selectedCategory, 'order': reqOrder, 'page': reqPage, 'elapsedMs': watch.elapsedMilliseconds, 'errorType': e.runtimeType})}');
+      ref.read(logsProvider.notifier).warn(
+        'HomeFeed',
+        'challengeRequired: ${formatLogFields({'sourceId': dataSource.id, 'category': state.selectedCategory, 'sort': reqParams.sort, 'page': reqPage, 'elapsedMs': watch.elapsedMilliseconds, 'errorType': e.runtimeType})}',
+      );
       state = state.copyWith(
-        status: HomeFeedStatus.error, isLoadingMore: false, clearLoadingHint: true,
-        errorMessage: e.message, challengeSourceId: e.sourceId, challengeUrl: e.targetUrl,
+        status: HomeFeedStatus.error,
+        isLoadingMore: false,
+        clearLoadingHint: true,
+        errorMessage: e.message,
+        challengeSourceId: e.sourceId,
+        challengeUrl: e.targetUrl,
         challengeAllowedDomains: e.allowedDomains,
       );
     } catch (e) {
       if (isRequestCancelledError(e) || !ref.mounted || token.isCancelled) return;
-      ref.read(logsProvider.notifier).warn('HomeFeed', 'loadFailed: ${formatLogFields({'sourceId': dataSource.id, 'category': state.selectedCategory, 'order': reqOrder, 'page': reqPage, 'errorCategory': classifyHomeFeedError(e), 'errorType': e.runtimeType, 'elapsedMs': watch.elapsedMilliseconds, 'error': e})}');
+      ref.read(logsProvider.notifier).warn(
+        'HomeFeed',
+        'loadFailed: ${formatLogFields({'sourceId': dataSource.id, 'category': state.selectedCategory, 'sort': reqParams.sort, 'page': reqPage, 'errorCategory': classifyHomeFeedError(e), 'errorType': e.runtimeType, 'elapsedMs': watch.elapsedMilliseconds, 'error': e})}',
+      );
       state = state.copyWith(
-        status: HomeFeedStatus.error, isLoadingMore: false, clearLoadingHint: true,
+        status: HomeFeedStatus.error,
+        isLoadingMore: false,
+        clearLoadingHint: true,
         errorMessage: formatHomeRemoteErrorMessage(e),
       );
     }
@@ -315,9 +380,17 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> {
 
   /// Continues forward boundary probing from [probeLastPage] when capped earlier.
   Future<void> continueForwardProbe() async {
-    if (!ref.mounted || !ref.read(liveNetworkModeProvider) || !state.canContinueProbeForward) return;
-    final nextStart = (state.probeLastPage > 0 ? state.probeLastPage : state.currentPage) + 1;
-    state = state.copyWith(currentPage: nextStart, canContinueProbeForward: false);
+    if (!ref.mounted ||
+        !ref.read(liveNetworkModeProvider) ||
+        !state.canContinueProbeForward) {
+      return;
+    }
+    final nextStart =
+        (state.probeLastPage > 0 ? state.probeLastPage : state.currentPage) + 1;
+    state = state.copyWith(
+      currentPage: nextStart,
+      canContinueProbeForward: false,
+    );
     await refreshLiveFeed(direction: 1);
   }
 
@@ -340,7 +413,7 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> {
     final config = ref.read(homeFeedProbeConfigProvider);
     final nextPage = state.currentPage + 1;
     final watch = Stopwatch()..start();
-    final reqOrder = resolveEffectiveListOrder(state, catalog);
+    final reqParams = resolveRemoteFeedQueryParams(state, catalog);
     state = state.copyWith(
       isLoadingMore: true,
       loadingMoreHint: '正在加载更多视频...',
@@ -348,10 +421,20 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> {
 
     try {
       final outcome = await executeSmartHomeLoadMore(
-        dataSource: dataSource, state: state, catalog: catalog, config: config,
-        cancelToken: token, existingRawItems: _rawRemoteItems, nextPage: nextPage,
-        filterItems: (raw) => _filterRemoteItems(raw, sourceIdOverride: dataSource.id),
-        onHintChanged: (hint) { if (ref.mounted && !token.isCancelled) state = state.copyWith(loadingMoreHint: hint); },
+        dataSource: dataSource,
+        state: state,
+        catalog: catalog,
+        config: config,
+        cancelToken: token,
+        existingRawItems: _rawRemoteItems,
+        nextPage: nextPage,
+        filterItems: (raw) =>
+            _filterRemoteItems(raw, sourceIdOverride: dataSource.id),
+        onHintChanged: (hint) {
+          if (ref.mounted && !token.isCancelled) {
+            state = state.copyWith(loadingMoreHint: hint);
+          }
+        },
       );
       if (!ref.mounted || token.isCancelled) return;
       watch.stop();
@@ -359,23 +442,94 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> {
       _rawRemoteItems = outcome.combinedRaw;
       if (outcome.newlyAddedRaw.isNotEmpty) {
         ref.read(remoteVideosCacheProvider.notifier).putAll(outcome.newlyAddedRaw);
-        recordHomeSourceMetadata(ref, dataSource, outcome.newlyAddedRaw, warmLinesIfMissing: false);
+        recordHomeSourceMetadata(
+          ref,
+          dataSource,
+          outcome.newlyAddedRaw,
+          warmLinesIfMissing: false,
+        );
       }
-      ref.read(logsProvider.notifier).info('HomeFeed', formatHomeFeedLoadSummary(
-        action: 'loadMore', sourceId: dataSource.id, category: state.selectedCategory,
-        order: reqOrder, page: outcome.landedPage, items: outcome.newlyAddedRaw.length,
-        elapsedMs: watch.elapsedMilliseconds,
-      ));
+      ref.read(logsProvider.notifier).info(
+        'HomeFeed',
+        formatHomeFeedLoadSummary(
+          action: 'loadMore',
+          sourceId: dataSource.id,
+          category: state.selectedCategory,
+          sort: reqParams.sort,
+          page: outcome.landedPage,
+          items: outcome.newlyAddedRaw.length,
+          elapsedMs: watch.elapsedMilliseconds,
+        ),
+      );
+      final newlyFiltered = _filterRemoteItems(
+        outcome.newlyAddedRaw,
+        sourceIdOverride: dataSource.id,
+      );
+      final updatedSections = state.homeSections.isNotEmpty
+          ? appendItemsToTrailingGridSection(
+              state.homeSections,
+              newlyFiltered,
+              hasMore: outcome.hasMore,
+            )
+          : state.homeSections;
       state = state.copyWith(
-        currentPage: outcome.landedPage, remoteItems: outcome.filteredItems,
-        remoteTotalCount: outcome.totalCount, remotePageSize: outcome.pageSize,
-        hasMoreRemote: outcome.hasMore, isLoadingMore: false, clearLoadingMoreHint: true,
+        currentPage: outcome.landedPage,
+        homeSections: updatedSections,
+        remoteItems: outcome.filteredItems,
+        remoteTotalCount: outcome.totalCount,
+        remotePageSize: outcome.pageSize,
+        hasMoreRemote: outcome.hasMore,
+        isLoadingMore: false,
+        clearLoadingMoreHint: true,
       );
     } catch (e) {
       if (!ref.mounted || token.isCancelled) return;
-      ref.read(logsProvider.notifier).warn('HomeFeed', 'loadMoreFailed: ${formatLogFields({'sourceId': dataSource.id, 'category': state.selectedCategory, 'order': reqOrder, 'page': nextPage, 'errorCategory': classifyHomeFeedError(e), 'errorType': e.runtimeType, 'elapsedMs': watch.elapsedMilliseconds})}');
+      ref.read(logsProvider.notifier).warn(
+        'HomeFeed',
+        'loadMoreFailed: ${formatLogFields({'sourceId': dataSource.id, 'category': state.selectedCategory, 'sort': reqParams.sort, 'page': nextPage, 'errorCategory': classifyHomeFeedError(e), 'errorType': e.runtimeType, 'elapsedMs': watch.elapsedMilliseconds})}',
+      );
       state = state.copyWith(isLoadingMore: false, clearLoadingMoreHint: true);
     }
+  }
+
+  /// Transitions from a `HomeHorizontalRailSection`'s `moreQuery` into a paginated `getFeed`.
+  void applyFeedQuery(FeedQuery query) {
+    final catalog = ref.read(activeSourceFilterCatalogProvider);
+    var nextCategory = state.selectedCategory;
+    if (query.category.trim().isNotEmpty) {
+      final matched = catalog.categories.where(
+        (c) => c.value == query.category.trim() || c.label == query.category.trim(),
+      ).firstOrNull;
+      nextCategory = matched?.label ?? query.category.trim();
+    }
+    final nextSort = sanitizeRemoteSortOrder(query.sort, catalog);
+    final rawFilters = <String, List<String>>{};
+    for (final entry in query.filters.entries) {
+      if (entry.value is String && (entry.value as String).trim().isNotEmpty) {
+        rawFilters[entry.key] = [(entry.value as String).trim()];
+      } else if (entry.value is List) {
+        rawFilters[entry.key] = [
+          for (final v in entry.value as List)
+            if (v.toString().trim().isNotEmpty) v.toString().trim(),
+        ];
+      }
+    }
+    state = state.copyWith(
+      selectedCategory: nextCategory,
+      searchQuery: query.keyword.trim(),
+      selectedFilters: sanitizeSelectedFilterGroups(rawFilters, catalog),
+      entityFilter: query.entityFilter,
+      clearEntityFilter: query.entityFilter == null,
+      selectedRemoteOrder: nextSort,
+      clearSelectedRemoteOrder: nextSort == null,
+      isRemoteOrderFromCategoryDefault: false,
+      homeSections: const [],
+      currentPage: 1,
+      showHistoryPanel: false,
+      canContinueProbeForward: false,
+      probeLastPage: 0,
+    );
+    if (ref.read(liveNetworkModeProvider)) unawaited(refreshLiveFeed());
   }
 
   /// Applies an external route query parameter without touching search history.
@@ -384,6 +538,7 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> {
     state = state.copyWith(
       searchQuery: rawQuery,
       clearEntityFilter: true,
+      homeSections: const [],
       currentPage: 1,
       showHistoryPanel: false,
       canContinueProbeForward: false,
@@ -397,13 +552,15 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> {
     final trimmedValue = filter.value.trim();
     if (trimmedValue.isEmpty) return;
     final normalized = VideoEntityFilter(
-      kind: filter.kind,
+      kind: filter.kind.trim(),
       value: trimmedValue,
       label: filter.label.trim(),
+      title: filter.title.trim(),
     );
     state = state.copyWith(
       searchQuery: '',
       entityFilter: normalized,
+      homeSections: const [],
       currentPage: 1,
       showHistoryPanel: false,
       canContinueProbeForward: false,
@@ -417,6 +574,7 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> {
     if (state.entityFilter == null) return;
     state = state.copyWith(
       clearEntityFilter: true,
+      homeSections: const [],
       currentPage: 1,
       canContinueProbeForward: false,
       probeLastPage: 0,
@@ -430,6 +588,7 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> {
     if (state.searchQuery == query && state.currentPage == 1) return;
     state = state.copyWith(
       searchQuery: query,
+      homeSections: const [],
       currentPage: 1,
       canContinueProbeForward: false,
       probeLastPage: 0,
@@ -443,278 +602,6 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> {
     if (state.showHistoryPanel != visible) {
       state = state.copyWith(showHistoryPanel: visible);
     }
-  }
-
-  ({String? order, bool clearOrder, bool fromCategoryDefault})
-  _resolveCategoryOrderTransition(
-    String nextCategory,
-    SourceFilterCatalog catalog,
-  ) {
-    final defaultOrder = sanitizeRemoteSortOrder(
-      catalog.findCategory(nextCategory)?.defaultOrder,
-      catalog,
-    );
-    if (defaultOrder != null) {
-      return (order: defaultOrder, clearOrder: false, fromCategoryDefault: true);
-    }
-    if (state.isRemoteOrderFromCategoryDefault) {
-      return (order: null, clearOrder: true, fromCategoryDefault: false);
-    }
-    return (
-      order: state.selectedRemoteOrder,
-      clearOrder: false,
-      fromCategoryDefault: state.isRemoteOrderFromCategoryDefault,
-    );
-  }
-
-  void selectCategory(String category) {
-    if (state.selectedCategory == category && state.currentPage == 1) return;
-    final catalog = ref.read(activeSourceFilterCatalogProvider);
-    final orderChange = _resolveCategoryOrderTransition(category, catalog);
-    state = state.copyWith(
-      selectedCategory: category,
-      selectedRemoteOrder: orderChange.order,
-      clearSelectedRemoteOrder: orderChange.clearOrder,
-      isRemoteOrderFromCategoryDefault: orderChange.fromCategoryDefault,
-      currentPage: 1,
-      canContinueProbeForward: false,
-      probeLastPage: 0,
-    );
-    if (ref.read(liveNetworkModeProvider)) unawaited(refreshLiveFeed());
-  }
-
-  /// Selects a tag chip cleanly without mutating [HomeFeedState.searchQuery].
-  void selectTag(String tag) {
-    if (state.selectedTag == tag && state.currentPage == 1) return;
-    state = state.copyWith(
-      selectedTag: tag,
-      currentPage: 1,
-      canContinueProbeForward: false,
-      probeLastPage: 0,
-    );
-    if (ref.read(liveNetworkModeProvider)) unawaited(refreshLiveFeed());
-  }
-
-  void applyFilter({
-    String? category,
-    String? tag,
-    Map<String, List<String>>? filters,
-    required bool includeVip,
-    required HomeTimeRange timeRange,
-  }) {
-    final prevPage = state.currentPage;
-    final catalog = ref.read(activeSourceFilterCatalogProvider);
-    final nextCategory = category ?? state.selectedCategory;
-    final nextTag = tag ?? state.selectedTag;
-    final nextFilters = filters != null
-        ? sanitizeSelectedFilterGroups(filters, catalog)
-        : state.selectedFilters;
-    final safeIncludeVip = catalog.supportsVipFilter ? includeVip : true;
-    final safeTimeRange =
-        catalog.supportsTimeRangeFilter ? timeRange : HomeTimeRange.all;
-    final categoryChanged = nextCategory != state.selectedCategory;
-    final orderChange = categoryChanged
-        ? _resolveCategoryOrderTransition(nextCategory, catalog)
-        : (
-            order: state.selectedRemoteOrder,
-            clearOrder: false,
-            fromCategoryDefault: state.isRemoteOrderFromCategoryDefault,
-          );
-    final serverQueryChanged =
-        categoryChanged ||
-        nextTag != state.selectedTag ||
-        !filterSelectionsEqual(nextFilters, state.selectedFilters) ||
-        (safeTimeRange != HomeTimeRange.all) !=
-            (state.timeRange != HomeTimeRange.all);
-
-    state = state.copyWith(
-      selectedCategory: nextCategory,
-      selectedTag: nextTag,
-      selectedFilters: nextFilters,
-      includeVip: safeIncludeVip,
-      timeRange: safeTimeRange,
-      selectedRemoteOrder: orderChange.order,
-      clearSelectedRemoteOrder: orderChange.clearOrder,
-      isRemoteOrderFromCategoryDefault: orderChange.fromCategoryDefault,
-      currentPage: 1,
-      canContinueProbeForward: false,
-      probeLastPage: 0,
-    );
-    if (!ref.read(liveNetworkModeProvider)) return;
-    final reFiltered = _filterRemoteItems(_rawRemoteItems);
-    final config = ref.read(homeFeedProbeConfigProvider);
-    final needsSmartRefetch =
-        serverQueryChanged ||
-        _rawRemoteItems.isEmpty ||
-        _rawFromRecommend ||
-        prevPage != 1 ||
-        (reFiltered.isEmpty && state.hasMoreRemote) ||
-        (!state.isPaginatedMode &&
-            reFiltered.length < config.minWaterfallFillCount &&
-            state.hasMoreRemote);
-    if (needsSmartRefetch) {
-      unawaited(refreshLiveFeed());
-    } else {
-      state = state.copyWith(remoteItems: reFiltered);
-    }
-  }
-
-  void applySort({
-    required HomeSortDimension dimension,
-    required HomeSortDirection direction,
-  }) {
-    state = state.copyWith(
-      sortDimension: dimension,
-      sortDirection: direction,
-      hasUserAppliedSort: true,
-      clearSelectedRemoteOrder: true,
-      isRemoteOrderFromCategoryDefault: false,
-      currentPage: 1,
-      canContinueProbeForward: false,
-      probeLastPage: 0,
-    );
-    if (ref.read(liveNetworkModeProvider)) unawaited(refreshLiveFeed());
-  }
-
-  /// Applies a plugin-declared dynamic sort `orderValue` without direction suffix.
-  void applyRemoteSort(String? orderValue) {
-    final safeOrder = sanitizeRemoteSortOrder(
-      orderValue,
-      ref.read(activeSourceFilterCatalogProvider),
-    );
-    state = state.copyWith(
-      selectedRemoteOrder: safeOrder,
-      clearSelectedRemoteOrder: safeOrder == null,
-      isRemoteOrderFromCategoryDefault: false,
-      currentPage: 1,
-      canContinueProbeForward: false,
-      probeLastPage: 0,
-    );
-    if (ref.read(liveNetworkModeProvider)) unawaited(refreshLiveFeed());
-  }
-
-  void toggleLayoutMode() {
-    final nextPaginated = !state.isPaginatedMode;
-    final needsReload =
-        ref.read(liveNetworkModeProvider) &&
-        (state.currentPage > 1 ||
-            _rawRemoteItems.length > state.remotePageSize ||
-            state.canContinueProbeForward ||
-            (state.remoteItems.isEmpty && state.hasMoreRemote));
-    state = state.copyWith(
-      isPaginatedMode: nextPaginated,
-      currentPage: 1,
-      canContinueProbeForward: false,
-      probeLastPage: 0,
-    );
-    if (needsReload) unawaited(refreshLiveFeed());
-  }
-
-  /// Navigates to a 1-based [page] clamped to `[1, totalPages]`.
-  void goToPage(int page, {required int totalPages, int direction = 1}) {
-    final clamped = page.clamp(1, totalPages < 1 ? 1 : totalPages);
-    if (state.currentPage == clamped) return;
-    final prevPage = state.currentPage;
-    final prevRaw = _rawRemoteItems;
-    final effectiveDirection =
-        direction < 0 || clamped < prevPage ? -1 : 1;
-    state = state.copyWith(
-      currentPage: clamped,
-      canContinueProbeForward: false,
-      probeLastPage: 0,
-    );
-    if (ref.read(liveNetworkModeProvider)) {
-      unawaited(
-        refreshLiveFeed(
-          direction: effectiveDirection,
-          restorePageOnBackwardEmpty:
-              effectiveDirection < 0 ? prevPage : null,
-          restoreRawOnBackwardEmpty:
-              effectiveDirection < 0 ? prevRaw : null,
-        ),
-      );
-    }
-  }
-
-  void setStatus(HomeFeedStatus status, {String? errorMessage}) {
-    state = state.copyWith(
-      status: status,
-      errorMessage: errorMessage,
-      clearErrorMessage: errorMessage == null,
-    );
-  }
-
-  /// Retries loading the feed if data source activation permits.
-  void retry() {
-    if (ref.read(liveNetworkModeProvider)) {
-      unawaited(refreshLiveFeed());
-      return;
-    }
-    final requiresActivation = ref.read(catalogRepositoryProvider).requiresActivation;
-    final contentKind = ref.read(activeContentSourceKindProvider);
-    if (requiresActivation && contentKind != ActiveContentSourceKind.video) {
-      state = state.copyWith(
-        status: HomeFeedStatus.dataSourceDisabled,
-        clearErrorMessage: true,
-      );
-      return;
-    }
-    state = state.copyWith(status: HomeFeedStatus.ready, clearErrorMessage: true);
-  }
-
-  /// Evaluates share ciphers or regular search queries according to active source kind.
-  HomeSearchOutcome submitSearch(String rawQuery) {
-    final trimmed = rawQuery.trim();
-    state = state.copyWith(
-      showHistoryPanel: false,
-      canContinueProbeForward: false,
-      probeLastPage: 0,
-    );
-
-    final contentKind = ref.read(activeContentSourceKindProvider);
-    final activeSource = ref.read(activeContentSourceProvider);
-    final incognito = ref.read(settingsProvider).incognitoMode;
-    if (contentKind == ActiveContentSourceKind.article) {
-      if (trimmed.isNotEmpty && !incognito) {
-        ref.read(searchHistoryProvider.notifier).add(
-          trimmed,
-          isNsfw: activeSource.isNsfw,
-        );
-      }
-      ref.read(msnNewsProvider.notifier).setSearchQuery(trimmed);
-      state = state.copyWith(searchQuery: trimmed, currentPage: 1);
-      return const HomeSearchOutcome(action: HomeSearchAction.appliedSearch);
-    }
-
-    if (contentKind == ActiveContentSourceKind.none) {
-      state = state.copyWith(searchQuery: trimmed, currentPage: 1);
-      return const HomeSearchOutcome(action: HomeSearchAction.appliedSearch);
-    }
-
-    if (ShareCipherCodec.containsCipherMarker(trimmed)) {
-      final decodedId = ShareCipherCodec.decode(trimmed);
-      if (decodedId != null) {
-        return HomeSearchOutcome(
-          action: HomeSearchAction.navigateToVideo,
-          targetVideoId: decodedId,
-        );
-      }
-      return const HomeSearchOutcome(action: HomeSearchAction.invalidShareCipher);
-    }
-
-    if (trimmed.isNotEmpty && !incognito) {
-      ref.read(searchHistoryProvider.notifier).add(
-        trimmed,
-        isNsfw: activeSource.isNsfw,
-      );
-    }
-    state = state.copyWith(
-      searchQuery: trimmed,
-      clearEntityFilter: trimmed.isNotEmpty,
-      currentPage: 1,
-    );
-    if (ref.read(liveNetworkModeProvider)) unawaited(refreshLiveFeed());
-    return const HomeSearchOutcome(action: HomeSearchAction.appliedSearch);
   }
 }
 

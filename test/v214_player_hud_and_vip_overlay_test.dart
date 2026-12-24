@@ -72,36 +72,25 @@ const _kStoragePaths = AppStoragePaths(
 );
 
 const _kVipWithDays = VideoItem(
-  id: 'vip_5d', title: 'VIP 抢先看测试视频（含解锁天数）', barcode: 'VIP-005',
-  author: 'ZakoLab', viewsCount: 2500, viewsLabel: '2.5K', publishDate: '2026-12-08',
-  timestampDaysAgo: 0, duration: '12:00', sizeLabel: '在线流媒体', resolution: '1080P',
-  category: '推荐', tags: ['VIP'], company: 'Zako', series: 'VIP',
-  isVip: true, vipUnlockDays: 5, posterSeed: 1,
-);
+  id: 'vip_5d', title: '受限测试视频（含提示文案）',
+  subtitle: 'ZakoLab', publishDate: '2026-12-08', duration: '12:00',
+  accessLock: MediaAccessLock(badge: '受限', title: '内容暂受访问限制', subtitle: '5 天后解锁观看'),
+  posterSeed: 1,);
 
 const _kVipWithoutDays = VideoItem(
-  id: 'vip_no_days', title: 'VIP 抢先看测试视频（无天数）', barcode: 'VIP-000',
-  author: 'ZakoLab', viewsCount: 1500, viewsLabel: '1.5K', publishDate: '2026-12-08',
-  timestampDaysAgo: 0, duration: '10:00', sizeLabel: '在线流媒体', resolution: '1080P',
-  category: '推荐', tags: ['VIP'], company: 'Zako', series: 'VIP',
-  isVip: true, vipUnlockDays: null, posterSeed: 2,
-);
+  id: 'vip_no_days', title: '受限测试视频（无副文案）',
+  subtitle: 'ZakoLab', publishDate: '2026-12-08', duration: '10:00',
+  accessLock: MediaAccessLock(badge: '受限', title: '内容暂受访问限制', subtitle: '暂未开放观看'),
+  posterSeed: 2,);
 
 const _kFailedRegularVideo = VideoItem(
-  id: 'reg_fail', title: '普通视频（线路为空触发失败）', barcode: 'REG-404',
-  author: 'ZakoLab', viewsCount: 800, viewsLabel: '800', publishDate: '2026-12-08',
-  timestampDaysAgo: 0, duration: '08:00', sizeLabel: '在线流媒体', resolution: '1080P',
-  category: '推荐', tags: [], company: 'Zako', series: 'Regular',
-  isVip: false, posterSeed: 3,
-);
+  id: 'reg_fail', title: '普通视频（线路为空触发失败）',
+  subtitle: 'ZakoLab', publishDate: '2026-12-08', duration: '08:00', posterSeed: 3,);
 
 const _kPlayableVideo = VideoItem(
-  id: 'play_ok', title: '正常可播放视频', barcode: 'OK-214',
-  author: 'ZakoLab', viewsCount: 1200, viewsLabel: '1.2K', publishDate: '2026-12-08',
-  timestampDaysAgo: 0, duration: '09:00', sizeLabel: '在线流媒体', resolution: '1080P',
-  category: '推荐', tags: [], company: 'Zako', series: 'Ok',
-  isVip: false, posterSeed: 4, mp4Lines: ['https://cdn.example.com/ok.mp4'],
-);
+  id: 'play_ok', title: '正常可播放视频',
+  subtitle: 'ZakoLab', publishDate: '2026-12-08', duration: '09:00', posterSeed: 4,
+  lines: [VideoStreamLine(name: '线路 1', url: 'https://cdn.example.com/ok.mp4')],);
 
 ProviderContainer _makeContainer({
   List<VideoItem> seed = const [],
@@ -349,8 +338,7 @@ void main() {
                       isLocalPlayback: false,
                       localPath: '',
                       opaqueBlack: AppTokens.of(context).badgeBgColor.withValues(alpha: 1.0),
-                      isVipLocked: true,
-                      vipUnlockDays: 5,
+                      accessLock: _kVipWithDays.accessLock,
                       onRetry: () => retryCount++,
                     ),
                   ),
@@ -359,7 +347,7 @@ void main() {
             );
             await tester.pump();
             expect(tester.takeException(), isNull);
-            expect(find.text('VIP 抢先看视频'), findsOneWidget);
+            expect(find.text('内容暂受访问限制'), findsOneWidget);
             expect(find.text('5 天后解锁观看'), findsOneWidget);
             expect(find.text('重新检测'), findsOneWidget);
             expect(find.textContaining('当前线路解析失败'), findsNothing);
@@ -375,7 +363,7 @@ void main() {
               _expectNeutralGrayscale(tokens.badgeFgColor);
             }
 
-            // Fallback when vipUnlockDays is null: never show "0 天后"
+            // Fallback when subtitle is custom
             await tester.pumpWidget(
               _wrapThemed(
                 style: style,
@@ -392,8 +380,7 @@ void main() {
                     isLocalPlayback: false,
                     localPath: '',
                     opaqueBlack: const Color(0xFF141414),
-                    isVipLocked: true,
-                    vipUnlockDays: null,
+                    accessLock: _kVipWithoutDays.accessLock,
                     onRetry: () => retryCount++,
                   ),
                 ),
@@ -401,8 +388,8 @@ void main() {
             );
             await tester.pump();
             expect(tester.takeException(), isNull);
-            expect(find.text('VIP 抢先看视频'), findsOneWidget);
-            expect(find.text('暂未开放免费观看'), findsOneWidget);
+            expect(find.text('内容暂受访问限制'), findsOneWidget);
+            expect(find.text('暂未开放观看'), findsOneWidget);
             expect(find.textContaining('0 天后'), findsNothing);
 
             // Normal stream failure state
@@ -466,13 +453,13 @@ void main() {
       expect(find.byType(PlayerTopBar), findsOneWidget);
       expect(find.byType(PlayerBottomControls), findsNothing);
       expect(find.byType(PlayerLockOverlayButton), findsNothing);
-      expect(find.text('VIP 抢先看视频'), findsOneWidget);
+      expect(find.text('内容暂受访问限制'), findsOneWidget);
       expect(find.text('5 天后解锁观看'), findsOneWidget);
       expect(find.text('重新检测'), findsOneWidget);
       expect(find.textContaining('当前线路解析失败'), findsNothing);
       final inlineVipIcons = AppIcons.forStyle(AppVisualStyle.fluentMica);
       expect(
-        tester.getRect(find.byIcon(inlineVipIcons.vip)).top,
+        tester.getRect(find.byIcon(inlineVipIcons.lock)).top,
         greaterThanOrEqualTo(tester.getRect(find.byType(PlayerTopBar)).bottom),
       );
       expect(
@@ -502,11 +489,11 @@ void main() {
       expect(find.byType(PlayerTopBar), findsOneWidget);
       expect(find.byType(PlayerBottomControls), findsNothing);
       expect(find.byType(PlayerLockOverlayButton), findsNothing);
-      expect(find.text('VIP 抢先看视频'), findsOneWidget);
-      expect(find.text('暂未开放免费观看'), findsOneWidget);
+      expect(find.text('内容暂受访问限制'), findsOneWidget);
+      expect(find.text('暂未开放观看'), findsOneWidget);
       expect(find.text('重新检测'), findsOneWidget);
       expect(
-        tester.getRect(find.byIcon(inlineVipIcons.vip)).top,
+        tester.getRect(find.byIcon(inlineVipIcons.lock)).top,
         greaterThanOrEqualTo(tester.getRect(find.byType(PlayerTopBar)).bottom),
       );
 

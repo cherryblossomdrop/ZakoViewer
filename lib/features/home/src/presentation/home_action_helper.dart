@@ -32,21 +32,26 @@ abstract final class HomeFeedHelpers {
     VideoItem item,
     bool isLocalCached, {
     DownloadTask? completedTask,
+    double? aspectRatioOverride,
   }) {
+    final subtitle = VideoMetadataResolver.sanitizeSubtitle(item.subtitle);
     return ZakoVideoCardData(
       id: item.id,
       title: item.title,
-      author: VideoMetadataResolver.sanitizeAuthor(item.author),
-      viewsLabel: VideoMetadataResolver.sanitizeViews(item.viewsLabel),
+      subtitle: subtitle,
+      badges: item.badges,
+      accessLockBadge: item.accessLock?.effectiveBadge,
+      aspectRatioOverride: aspectRatioOverride,
+      author: subtitle,
+      viewsLabel: '',
       dateLabel: shortPublishDate(item.publishDate),
       duration: item.duration,
       sizeLabel: VideoMetadataResolver.resolveVideoSizeLabel(
         completedTask: completedTask,
-        catalogSizeLabel: item.sizeLabel,
+        catalogSizeLabel: '',
       ),
-      category: item.category,
+      category: '',
       isLocalCached: isLocalCached || completedTask != null,
-      isVipEarlyAccess: item.isVip,
       posterSeed: item.posterSeed,
       coverUrl: item.coverUrl,
       sourceId: item.sourceId,
@@ -64,17 +69,13 @@ abstract final class HomeFeedHelpers {
       context: context,
       catalog: catalog,
       initialCategory: feedState.selectedCategory,
-      initialTag: feedState.selectedTag,
-      initialIncludeVip: feedState.includeVip,
       initialTimeRange: feedState.timeRange,
       initialFilters: feedState.selectedFilters,
     );
     if (result != null && context.mounted) {
       ref.read(homeFeedProvider.notifier).applyFilter(
         category: result.selectedCategory,
-        tag: result.selectedTag,
         filters: result.selectedFilters,
-        includeVip: result.includeVip,
         timeRange: result.timeRange,
       );
     }
@@ -90,13 +91,9 @@ abstract final class HomeFeedHelpers {
         ? ref.read(activeSourceFilterCatalogProvider)
         : null;
     final sortOptions = catalog?.sortOptions ?? const <SourceSortOption>[];
-    final initialRemoteOrder = feedState.selectedRemoteOrder ??
-        (catalog != null
-            ? sanitizeRemoteSortOrder(
-                catalog.findCategory(feedState.selectedCategory)?.defaultOrder,
-                catalog,
-              )
-            : null);
+    final initialRemoteOrder = catalog != null
+        ? sanitizeRemoteSortOrder(feedState.selectedRemoteOrder, catalog)
+        : feedState.selectedRemoteOrder;
     final result = await showHomeSortDialog(
       context: context,
       initialDimension: feedState.sortDimension,
@@ -253,13 +250,13 @@ abstract final class HomeFeedHelpers {
       }
     }
 
-    final cleanAuthor = VideoMetadataResolver.sanitizeAuthor(item.author);
+    final cleanSubtitle = VideoMetadataResolver.sanitizeSubtitle(item.subtitle);
     final cleanSize = VideoMetadataResolver.resolveVideoSizeLabel(
       completedTask: completedTask,
-      catalogSizeLabel: item.sizeLabel,
+      catalogSizeLabel: '',
     );
     final subtitleParts = [
-      if (cleanAuthor.isNotEmpty) cleanAuthor,
+      if (cleanSubtitle.isNotEmpty) cleanSubtitle,
       if (cleanSize.isNotEmpty) cleanSize,
     ];
     return showAdaptiveVideoActionMenu(
@@ -297,6 +294,7 @@ abstract final class HomeFeedHelpers {
                 id: q.id,
                 label: q.label,
                 url: q.url,
+                headers: q.headers,
                 estimatedBytes: q.estimatedBytes,
                 isAuto: q.isAuto,
               ),

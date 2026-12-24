@@ -248,7 +248,7 @@ mixin _PlayerSessionControls on Notifier<PlayerSessionState> {
   Future<void> _fetchRemoteDetailAndOpen({double? resumeSeconds}) async {
     final o = _owner;
     if (o._isDisposed || !ref.mounted) return;
-    state = state.copyWith(isBuffering: true, isVipLocked: false, clearPlaybackError: true);
+    state = state.copyWith(isBuffering: true, clearAccessLock: true, clearPlaybackError: true);
     final token = RequestCancelToken();
     o._detailCancelToken = token;
     final res = await fetchAndCacheRemoteVideoDetail(
@@ -274,7 +274,7 @@ mixin _PlayerSessionControls on Notifier<PlayerSessionState> {
       }
       state = state.copyWith(
         isBuffering: false,
-        isVipLocked: false,
+        clearAccessLock: true,
         playbackError: res.errorMessage ?? '当前线路解析失败，请切换节点或重试',
       );
       return;
@@ -334,7 +334,7 @@ mixin _PlayerSessionControls on Notifier<PlayerSessionState> {
       o._activeResolvedSource = null;
       state = state.copyWith(
         selectedCdnNode: nextName, activeNodeLabel: nextName, isBuffering: true,
-        isVipLocked: false, clearPlaybackError: true, clearBufferingSpeed: true,
+        clearAccessLock: true, clearPlaybackError: true, clearBufferingSpeed: true,
       );
       ctrl.resetOpenedFlag();
       unawaited(o._openResolvedSource(resumeSeconds: state.currentSeconds));
@@ -354,7 +354,7 @@ mixin _PlayerSessionControls on Notifier<PlayerSessionState> {
     if (o._isDisposed || !ref.mounted) return;
     o._startupFailover.clear();
     o._startupFailedAtSession = false;
-    state = state.copyWith(isVipLocked: false, clearPlaybackError: true);
+    state = state.copyWith(clearAccessLock: true, clearPlaybackError: true);
     _kernelController?.resetOpenedFlag();
     final liveMode = ref.read(liveNetworkModeProvider);
     if (liveMode && !state.isLocalPlayback && !hasPlayablePlayerStreams(o._activeVideo)) {
@@ -369,7 +369,7 @@ mixin _PlayerSessionControls on Notifier<PlayerSessionState> {
     o._startupFailover.clear();
     o._activeResolvedSource = null;
     state = state.copyWith(
-      selectedCdnNode: node, activeNodeLabel: node, isVipLocked: false,
+      selectedCdnNode: node, activeNodeLabel: node, clearAccessLock: true,
       clearPlaybackError: true, availableQualities: const [],
       clearSelectedQualityId: true, clearBufferingSpeed: true, clearResolvedEstimatedBytes: true,
     );

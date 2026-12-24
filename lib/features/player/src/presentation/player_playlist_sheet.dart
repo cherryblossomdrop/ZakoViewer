@@ -19,6 +19,7 @@ Future<VideoPlaylistEntry?> showPlayerPlaylistSheet({
   required VideoPlaylist playlist,
   required String currentVideoId,
   ValueChanged<VideoPlaylistEntry>? onSelectEntry,
+  VoidCallback? onBatchDownload,
 }) {
   return showZakoAdaptiveOverlay<VideoPlaylistEntry>(
     context: context,
@@ -29,6 +30,12 @@ Future<VideoPlaylistEntry?> showPlayerPlaylistSheet({
         Navigator.of(sheetContext).pop(entry);
         onSelectEntry?.call(entry);
       },
+      onBatchDownload: onBatchDownload == null
+          ? null
+          : () {
+              Navigator.of(sheetContext).pop();
+              onBatchDownload();
+            },
     ),
   );
 }
@@ -38,11 +45,13 @@ class _PlayerPlaylistSheetBody extends ConsumerWidget {
     required this.playlist,
     required this.currentVideoId,
     required this.onSelectEntry,
+    this.onBatchDownload,
   });
 
   final VideoPlaylist playlist;
   final String currentVideoId;
   final ValueChanged<VideoPlaylistEntry> onSelectEntry;
+  final VoidCallback? onBatchDownload;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -96,6 +105,16 @@ class _PlayerPlaylistSheetBody extends ConsumerWidget {
                     color: colorScheme.onSurfaceVariant,
                   ),
                 ),
+                if (onBatchDownload != null) ...[
+                  SizedBox(width: tokens.xs),
+                  ZakoButton(
+                    label: '批量下载',
+                    icon: icons.downloadOffline,
+                    variant: ZakoButtonVariant.ghost,
+                    compact: true,
+                    onPressed: onBatchDownload,
+                  ),
+                ],
                 SizedBox(width: tokens.xs),
                 ZakoIconButton(
                   tooltip: '关闭',

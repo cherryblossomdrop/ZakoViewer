@@ -138,8 +138,7 @@ class VideoDetailNotifier extends Notifier<VideoDetailState> {
         dataSource != null &&
         (catalogVideo == null ||
             !hasStreams ||
-            catalogVideo.comments.isEmpty ||
-            catalogVideo.relatedVideos.isEmpty);
+            catalogVideo.sections.isEmpty);
     final initialResolvedVideo = catalogVideo ?? (localTask != null ? existing : null);
     final initialOfflineNotice =
         (catalogVideo == null && localTask != null && !needsRemoteDetail)

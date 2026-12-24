@@ -34,7 +34,7 @@ Uint8List _manifestPluginBytes(
     'author': 'Zako',
     'description': 'v3.1.0 SDK primitives test plugin',
     'contentType': 'video',
-    'apiVersion': 1,
+    'apiVersion': 2,
     'videoIdPattern': r'^demo_[0-9]+$',
     'allowedDomains': allowedDomains,
     'permissions': permissions,
@@ -132,26 +132,17 @@ class _StubVideoSource extends VideoDataSource {
   bool ownsVideoId(String videoId) => videoId.startsWith('demo_');
 
   @override
-  Future<VideoItem?> getVideoDetail(String id, {CancelToken? cancelToken}) async =>
+  Future<VideoItem?> getDetail(String id, {CancelToken? cancelToken}) async =>
       null;
   @override
-  Future<List<VideoItem>> getRecommend({CancelToken? cancelToken}) async =>
-      const [];
-  @override
-  Future<VideoPageResult> getVideoLists({
+  Future<VideoPageResult> getFeed({
     int page = 1,
-    String order = '',
-    String keyword = '',
-    String channel = '',
-    String tags = '',
     int limit = 20,
-    CancelToken? cancelToken,
-  }) async =>
-      const VideoPageResult(items: [], totalCount: 0, page: 1);
-  @override
-  Future<VideoPageResult> searchVideos(
-    String keyword, {
-    int page = 1,
+    String category = '',
+    String sort = '',
+    Map<String, Object?> filters = const {},
+    VideoEntityFilter? entityFilter,
+    String keyword = '',
     CancelToken? cancelToken,
   }) async =>
       const VideoPageResult(items: [], totalCount: 0, page: 1);
@@ -688,24 +679,12 @@ $baseUrl/720/index.m3u8
         id: 'demo_100',
         title: 'Master HLS Demo',
         coverUrl: '',
-        barcode: 'DEMO-100',
-        author: 'A',
-        company: 'C',
-        series: 'S',
-        viewsCount: 1,
-        viewsLabel: '1',
+        subtitle: 'A',
         publishDate: '2026-12-21',
-        timestampDaysAgo: 0,
         duration: '00:01:40', // 100s
-        sizeLabel: '',
-        resolution: '',
-        category: 'Demo',
-        tags: const [],
-        isVip: false,
         posterSeed: 1,
         sourceId: 'stub_hls',
-        namedLines: [VideoStreamLine(name: '线路 1', url: '$baseUrl/master.m3u8')],
-      );
+        lines: [VideoStreamLine(name: '线路 1', url: '$baseUrl/master.m3u8')],);
 
       final probeSnap = await container.read(downloadProbeServiceProvider).probeForDownload(video: video);
       expect(probeSnap.supportsQualitySelection, isTrue);

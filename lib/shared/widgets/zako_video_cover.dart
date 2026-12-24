@@ -13,7 +13,7 @@ import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
 
 /// Shared video thumbnail with disk-cache lookup, source-aware HTTP headers,
-/// optional cover-blur privacy guard, VIP badge, and normalized duration pill.
+/// optional cover-blur privacy guard, generic access-lock/badges pills, and normalized duration pill.
 ///
 /// Strictly avoids `BackdropFilter` inside scrolling items.
 class ZakoVideoCover extends ConsumerStatefulWidget {
@@ -26,7 +26,8 @@ class ZakoVideoCover extends ConsumerStatefulWidget {
     this.localCoverPath = '',
     this.posterSeed = 0,
     this.duration = '',
-    this.isVipEarlyAccess = false,
+    this.accessLockBadge,
+    this.badges = const [],
     this.fallbackIcon,
     this.fit = BoxFit.cover,
     this.showScrimAndBadges = true,
@@ -40,7 +41,8 @@ class ZakoVideoCover extends ConsumerStatefulWidget {
   final String localCoverPath;
   final int posterSeed;
   final String duration;
-  final bool isVipEarlyAccess;
+  final String? accessLockBadge;
+  final List<String> badges;
   final IconData? fallbackIcon;
   final BoxFit fit;
   final bool showScrimAndBadges;
@@ -303,7 +305,46 @@ class _ZakoVideoCoverState extends ConsumerState<ZakoVideoCover> {
               ),
             ),
           ),
-          if (widget.isVipEarlyAccess)
+          if (widget.badges.isNotEmpty)
+            Positioned(
+              left: tokens.xs,
+              top: tokens.xs,
+              right: tokens.xs,
+              child: Wrap(
+                spacing: tokens.xxs,
+                runSpacing: tokens.xxs,
+                children: [
+                  for (final badge in widget.badges.take(4))
+                    if (badge.trim().isNotEmpty)
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: tokens.badgeBgColor,
+                          borderRadius: BorderRadius.circular(
+                            tokens.cardInnerRadius,
+                          ),
+                        ),
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: tokens.xs,
+                            vertical: tokens.xxs,
+                          ),
+                          child: Text(
+                            badge.trim(),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.labelSmall
+                                ?.copyWith(
+                                  color: tokens.badgeFgColor,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                          ),
+                        ),
+                      ),
+                ],
+              ),
+            ),
+          if (widget.accessLockBadge != null &&
+              widget.accessLockBadge!.trim().isNotEmpty)
             Positioned(
               left: tokens.compact,
               bottom: tokens.compact,
@@ -313,11 +354,29 @@ class _ZakoVideoCoverState extends ConsumerState<ZakoVideoCover> {
                   borderRadius: BorderRadius.circular(tokens.cardInnerRadius),
                 ),
                 child: Padding(
-                  padding: EdgeInsets.all(tokens.xs),
-                  child: Icon(
-                    icons.vip,
-                    size: tokens.iconXs,
-                    color: tokens.vipBadgeFg,
+                  padding: EdgeInsets.symmetric(
+                    horizontal: tokens.xs,
+                    vertical: tokens.xxs,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        icons.vip,
+                        size: tokens.iconXs,
+                        color: tokens.vipBadgeFg,
+                      ),
+                      SizedBox(width: tokens.xxs),
+                      Text(
+                        widget.accessLockBadge!.trim(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: tokens.vipBadgeFg,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),

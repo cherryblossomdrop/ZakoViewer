@@ -10,7 +10,7 @@ import 'package:zako_viewer/data/source/source_api.dart';
 import 'home_feed_filter_helper.dart';
 import 'home_feed_remote_helper.dart';
 
-/// Tunable bounds and rate-limit guards for smart page probing and waterfall fill.
+/// Tunable bounds and rate-limit guards for generic empty-page penetration and waterfall fill.
 @immutable
 class HomeFeedProbeConfig {
   const HomeFeedProbeConfig({
@@ -77,43 +77,12 @@ class HomeWaterfallFillResult {
   final bool hasMore;
 }
 
-/// Returns true when empty [filteredItems] was caused by hiding VIP entries.
-bool isVipOnlyFilteredEmpty({
-  required List<VideoItem> rawItems,
-  required List<VideoItem> filteredItems,
-  required bool includeVip,
-  required bool supportsVipFilter,
-}) {
-  return rawItems.isNotEmpty &&
-      filteredItems.isEmpty &&
-      supportsVipFilter &&
-      !includeVip &&
-      rawItems.any((item) => item.isVip);
-}
-
-/// Returns true when a page is non-empty on the server yet yields 0 client items
-/// and further probing along [state] parameters can plausibly find matches.
+/// Returns `true` when a page is non-empty on the server yet yields 0 visible
+/// client items (e.g. SFW filtering, NOT terms, or access-locked exclusion).
 bool shouldAutoSkipFilteredEmptyPage({
   required List<VideoItem> rawItems,
   required List<VideoItem> filteredItems,
-  required HomeFeedState state,
-  required SourceFilterCatalog catalog,
-}) {
-  if (rawItems.isEmpty || filteredItems.isNotEmpty) return false;
-  if (isVipOnlyFilteredEmpty(
-    rawItems: rawItems,
-    filteredItems: filteredItems,
-    includeVip: state.includeVip,
-    supportsVipFilter: catalog.supportsVipFilter,
-  )) {
-    return true;
-  }
-  final effectiveOrder = resolveEffectiveListOrder(state, catalog);
-  if (state.timeRange != HomeTimeRange.all && effectiveOrder == 'mr') {
-    return false;
-  }
-  return true;
-}
+}) => rawItems.isNotEmpty && filteredItems.isEmpty;
 
 /// Identifies HTTP/business 429 rate-limit errors.
 bool isRateLimitError(Object error) {
@@ -121,24 +90,21 @@ bool isRateLimitError(Object error) {
   return isRateLimitedError(error);
 }
 
-/// Formats progress copy displayed while skipping VIP or empty filtered pages.
-String formatProbeLoadingHint(int page, bool vipOnly) => vipOnly
-    ? '正在跳过 VIP 抢先看内容（已探测至第 $page 页）...'
-    : '正在查找符合条件的内容（已探测至第 $page 页）...';
+/// Formats neutral progress copy displayed while skipping empty filtered pages.
+String formatProbeLoadingHint(int page) =>
+    '正在查找符合条件的内容（已探测至第 $page 页）...';
 
-/// Builds a concise toast notice describing how many empty pages were skipped.
+/// Builds a neutral toast notice describing how many empty pages were skipped.
 String buildPageSkipNoticeMessage({
   required int startPage,
   required int landedPage,
   required int direction,
-  required bool vipOnly,
 }) {
-  final reason = vipOnly ? 'VIP 抢先看内容' : '无匹配内容';
   if (direction >= 0 && startPage == 1 && landedPage > 1) {
-    return '已自动跳过前 ${landedPage - 1} 页 $reason';
+    return '已自动跳过前 ${landedPage - 1} 页受限或无匹配内容';
   }
   final skipped = (landedPage - startPage).abs() + 1;
-  return '已自动跳过 $skipped 页 $reason，已跳至第 $landedPage 页';
+  return '已自动跳过 $skipped 页受限或无匹配内容，已跳至第 $landedPage 页';
 }
 
 /// Wraps [fetchHomeRemotePageByNumber] with single-retry backoff on HTTP 429.
@@ -202,7 +168,7 @@ Future<HomeSmartProbeResult> probeNonEmptyFilteredPage({
     if (cached != null) return cached;
     if (cancelToken.isCancelled) {
       throw createRequestCancelledError(
-        path: '/video/lists',
+        path: '/feed',
         reason: 'Cancelled superseded probe',
       );
     }
@@ -211,7 +177,7 @@ Future<HomeSmartProbeResult> probeNonEmptyFilteredPage({
       await Future<void>.delayed(config.probeDelay);
       if (cancelToken.isCancelled) {
         throw createRequestCancelledError(
-          path: '/video/lists',
+          path: '/feed',
           reason: 'Cancelled superseded probe',
         );
       }
@@ -399,7 +365,7 @@ Future<HomeWaterfallFillResult> fillWaterfallPagesSequentially({
 
   return HomeWaterfallFillResult(
     landedPage: currentPage,
-    rawItems: List<VideoItem>.unmodifiable(currentRaw),
+    rawItems: currentRaw,
     totalCount: currentTotal,
     pageSize: currentPageSize,
     hasMore: currentHasMore,

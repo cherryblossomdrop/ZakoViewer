@@ -120,7 +120,6 @@ class HomeFeedStatusPlaceholder extends StatelessWidget {
     this.searchQuery = '',
     this.canContinueProbeForward = false,
     this.probeLastPage = 0,
-    this.probeWasVipOnly = false,
     this.onRetry,
     this.onVerifyChallenge,
     this.onContinueProbeForward,
@@ -132,7 +131,6 @@ class HomeFeedStatusPlaceholder extends StatelessWidget {
   final String searchQuery;
   final bool canContinueProbeForward;
   final int probeLastPage;
-  final bool probeWasVipOnly;
   final VoidCallback? onRetry;
   final VoidCallback? onVerifyChallenge;
   final VoidCallback? onContinueProbeForward;
@@ -195,10 +193,8 @@ class HomeFeedStatusPlaceholder extends StatelessWidget {
         );
       case HomeFeedStatus.ready:
         final emptyMessage = canContinueProbeForward
-            ? (probeWasVipOnly
-                ? '前 $probeLastPage 页均为 VIP 抢先看内容，暂未找到可看视频'
-                : '已探测至第 $probeLastPage 页，暂未找到符合条件的视频')
-            : (searchQuery.trim().isNotEmpty ? '未找到相关视频' : '暂无符合筛选条件的视频');
+            ? '已探测至第 $probeLastPage 页，暂未找到符合条件的内容'
+            : (searchQuery.trim().isNotEmpty ? '未找到相关内容' : '暂无符合筛选条件的内容');
         return ZakoEmptyState(
           icon: icons.search,
           message: emptyMessage,

@@ -26,6 +26,7 @@ import 'package:zako_viewer/features/news/news_api.dart';
 import '../application/home_feed_notifier.dart';
 import 'home_action_helper.dart';
 import 'home_chrome_widgets.dart';
+import 'home_section_renderer.dart';
 
 const int _kPageSize = 6;
 
@@ -37,21 +38,24 @@ class HomePage extends ConsumerStatefulWidget {
     this.initialEntityKind = '',
     this.initialEntityValue = '',
     this.initialEntityLabel = '',
+    this.initialEntityTitle = '',
   });
 
   final String initialQuery;
   final String initialEntityKind;
   final String initialEntityValue;
   final String initialEntityLabel;
+  final String initialEntityTitle;
 
   VideoEntityFilter? get _resolvedEntityFilter {
-    final kind = VideoMetadataLinkKind.fromWire(initialEntityKind);
+    final kind = initialEntityKind.trim();
     final value = initialEntityValue.trim();
-    if (kind == null || value.isEmpty) return null;
+    if (kind.isEmpty || value.isEmpty) return null;
     return VideoEntityFilter(
       kind: kind,
       value: value,
       label: initialEntityLabel.trim(),
+      title: initialEntityTitle.trim(),
     );
   }
 
@@ -197,7 +201,6 @@ class _HomePageState extends ConsumerState<HomePage> {
       searchQuery: feedState.searchQuery,
       canContinueProbeForward: feedState.canContinueProbeForward,
       probeLastPage: feedState.probeLastPage,
-      probeWasVipOnly: feedState.lastProbeWasVipOnly,
       onContinueProbeForward: () =>
           ref.read(homeFeedProvider.notifier).continueForwardProbe(),
     );
@@ -229,6 +232,51 @@ class _HomePageState extends ConsumerState<HomePage> {
 
     return LayoutBuilder(
       builder: (_, constraints) {
+        if (isLiveMode && feedState.isShowingHomeSections) {
+          final sectionSlivers = buildHomeSectionSlivers(
+            context: context,
+            sections: feedState.homeSections,
+            constraints: constraints,
+            topOffset: _headerHeight,
+            completedDownloads: completedDownloads,
+            onTapVideo: _openVideoDetail,
+            onVideoContextMenu: (item, completedTask, queueVideos, pos) =>
+                HomeFeedHelpers.openVideoMenu(
+                  context: context,
+                  ref: ref,
+                  item: item,
+                  completedTask: completedTask,
+                  onOpenDetail: () => _openVideoDetail(item, queueVideos),
+                  globalPosition: pos,
+                ),
+            onOpenMore: (query) {
+              ref.read(homeFeedProvider.notifier).applyFeedQuery(query);
+              if (_scrollController.hasClients) _scrollController.jumpTo(0);
+            },
+          );
+          return CustomScrollView(
+            key: const PageStorageKey<String>('home_sections_feed'),
+            controller: _scrollController,
+            scrollCacheExtent: ScrollCacheExtent.pixels(
+              tokens.scrollCacheExtent,
+            ),
+            slivers: [
+              ...sectionSlivers,
+              if (feedState.isLoadingMore)
+                SliverPadding(
+                  padding: EdgeInsets.symmetric(horizontal: tokens.md),
+                  sliver: SliverToBoxAdapter(
+                    child: HomeWaterfallLoadMoreFooter(
+                      message: feedState.loadingMoreHint ?? '正在加载更多内容...',
+                    ),
+                  ),
+                ),
+              SliverPadding(
+                padding: EdgeInsets.only(bottom: bottomInset + tokens.lg),
+              ),
+            ],
+          );
+        }
         final layout = AppLayoutSpec.fromSize(constraints.biggest);
         final crossAxisCount = layout.gridColumns(minItemWidth: tokens.gridMinItemWidth);
         final horizontalPadding = tokens.md * 2;
@@ -424,7 +472,7 @@ class _HomePageState extends ConsumerState<HomePage> {
             feedNotifier.setShowHistoryPanel(false);
           }
           if (isVideoMode &&
-              !feedState.isPaginatedMode &&
+              (!feedState.isPaginatedMode || feedState.isShowingHomeSections) &&
               notification.metrics.maxScrollExtent > 0 &&
               notification.metrics.pixels >=
                   notification.metrics.maxScrollExtent - 320) {
@@ -523,10 +571,8 @@ class _HomePageState extends ConsumerState<HomePage> {
                           ZakoFilterBar(
                             hasActiveFilter: isVideoMode
                                 ? feedState.hasActiveFilter(
-                                    supportsVipFilter:
-                                        filterCatalog!.supportsVipFilter,
                                     supportsTimeRangeFilter:
-                                        filterCatalog.supportsTimeRangeFilter,
+                                        filterCatalog!.supportsTimeRangeFilter,
                                   )
                                 : msnState!.hasNonDefaultFilter,
                             activeFilterCount: isVideoMode
@@ -576,10 +622,6 @@ class _HomePageState extends ConsumerState<HomePage> {
                             onSelectCategory: isVideoMode
                                 ? feedNotifier.selectCategory
                                 : msnNotifier!.selectCategory,
-                            activeTag: isVideoMode ? feedState.selectedTag : '',
-                            onClearActiveTag: isVideoMode
-                                ? () => feedNotifier.selectTag('')
-                                : null,
                           ),
                           if (isVideoMode && feedState.entityFilter != null)
                             HomeEntityFilterBanner(

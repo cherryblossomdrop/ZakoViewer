@@ -48,29 +48,20 @@ class _StubHlsDataSource extends VideoDataSource {
   @override
   bool ownsVideoId(String videoId) => videoId.startsWith('mhls_');
   @override
-  Future<List<VideoItem>> getRecommend({CancelToken? cancelToken}) async =>
-      const [];
-  @override
-  Future<VideoPageResult> getVideoLists({
+  Future<VideoPageResult> getFeed({
     int page = 1,
-    String order = '',
-    String keyword = '',
-    String channel = '',
-    String tags = '',
     int limit = 20,
+    String category = '',
+    String sort = '',
+    Map<String, Object?> filters = const {},
+    VideoEntityFilter? entityFilter,
+    String keyword = '',
     CancelToken? cancelToken,
   }) async =>
       const VideoPageResult(items: [], totalCount: 0, page: 1);
   @override
-  Future<VideoItem?> getVideoDetail(String id, {CancelToken? cancelToken}) async =>
+  Future<VideoItem?> getDetail(String id, {CancelToken? cancelToken}) async =>
       null;
-  @override
-  Future<VideoPageResult> searchVideos(
-    String keyword, {
-    int page = 1,
-    CancelToken? cancelToken,
-  }) async =>
-      const VideoPageResult(items: [], totalCount: 0, page: 1);
 }
 
 Uint8List _encryptAes128Cbc(Uint8List plain, Uint8List key, Uint8List iv) {
@@ -309,26 +300,14 @@ void main() {
       const video = VideoItem(
         id: 'mhls_siro',
         title: 'DEMO-5331',
-        barcode: 'DEMO-5331',
-        author: 'Tester',
-        viewsCount: 10,
-        viewsLabel: '10',
+        subtitle: 'Tester',
         publishDate: '2026-12-01',
-        timestampDaysAgo: 0,
         duration: '05:00',
-        sizeLabel: '120 MB',
-        resolution: '1080P',
-        category: '推荐',
-        tags: [],
-        company: 'Studio',
-        series: '',
-        isVip: false,
         posterSeed: 1,
-        namedLines: [
-          VideoStreamLine(name: 'STREAM 1', url: 'https://media.example.com/redirect/1', isEmbed: true),
+        lines: [
+          VideoStreamLine(name: 'STREAM 1', url: 'https://media.example.com/redirect/1', isDirect: false),
         ],
-        sourceId: 'mock_hls',
-      );
+        sourceId: 'mock_hls',);
       store.addDownload(video);
 
       final deadline = DateTime.now().add(const Duration(seconds: 10));

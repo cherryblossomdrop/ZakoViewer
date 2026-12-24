@@ -267,7 +267,7 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
           final eligibleLines = filtered.eligible;
           final hasResumeAssets = currentTask.downloadedBytes > 0 || (_liveOverlays[task.videoId]?.downloadedBytes ?? 0) > 0 || hasDownloadedHlsSegments(outputFile, videoId: task.videoId);
           final preferredResumeLine = selectPreferredResumeLine(hasResumeAssets: hasResumeAssets, lastLineName: currentTask.lastLineName, eligibleLines: eligibleLines);
-          if (resolver != null && currentCdnUrls.any((u) => !isDirectMediaUrl(u) || u.toLowerCase().contains('.m3u8'))) {
+          if (resolver != null && currentCdnUrls.isNotEmpty) {
             setOverlayStage(DownloadTaskPhase.resolving, '正在解析下载地址…');
             if (preferredResumeLine == null) {
               logs.info('DownloadsStore', 'Resolving stream: ${formatLogFields({'videoId': task.videoId, 'sourceId': effectiveSourceId, 'candidates': eligibleLines.length, 'excluded': filtered.excluded.length, 'quality': task.quality, 'forceRefresh': effectiveForceRefresh})}');
@@ -303,6 +303,7 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
                 ? [won.selectedUrl, for (final u in currentDirectNonHls) if (u != won.selectedUrl && !_lineBackoff.isUrlExcluded(task.videoId, u)) u]
                 : [won.selectedUrl];
             attemptHeaders.addAll(won.resolved.headers);
+            attemptHeaders.addAll(won.selectedHeaders);
           } else {
             if (preferredResumeLine != null) {
               logs.info('DownloadsStore', 'Resolving stream (preferring lastLine=${preferredResumeLine.name} for resume): ${formatLogFields({'videoId': task.videoId, 'sourceId': effectiveSourceId, 'lastLine': preferredResumeLine.name, 'candidates': eligibleLines.length})}');
@@ -544,7 +545,7 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
         _resolveTaskSource(video.id, video.sourceId)?.id ??
         video.sourceId.trim();
     final paths = ref.read(storagePathsProvider);
-    final fileKey = video.barcode.isNotEmpty ? video.barcode : video.id;
+    final fileKey = video.effectiveCanonicalId;
     final targetPath = liveDownload
         ? resolveDownloadTargetPath(
             customDownloadDir: ref.read(settingsProvider).customDownloadDir,

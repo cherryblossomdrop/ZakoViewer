@@ -1,12 +1,12 @@
 /* @zako-manifest {
   "id": "msn_news",
   "name": "MSN 资讯",
-  "version": "1.0.1",
+  "version": "2.0.0",
   "author": "ZakoViewer",
   "description": "MSN 中文资讯流与正文阅读默认插件（可禁用或彻底删除）",
   "contentType": "article",
   "contentRating": "sfw",
-  "apiVersion": 1,
+  "apiVersion": 2,
   "allowedDomains": [
     "assets.msn.com",
     "assets.msn.cn",

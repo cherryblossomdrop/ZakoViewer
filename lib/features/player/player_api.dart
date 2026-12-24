@@ -16,6 +16,8 @@ export 'src/presentation/player_controls_and_hud.dart'
         SpeedBadge;
 export 'src/presentation/player_playlist_sheet.dart'
     show PlayerAutoNextBanner, showPlayerPlaylistSheet;
+export 'src/presentation/playlist_batch_download_dialog.dart'
+    show showPlaylistBatchDownloadDialog;
 export 'src/presentation/player_gesture_hud.dart' show GestureHudOverlay;
 export 'src/presentation/player_dialogs.dart'
     show

@@ -38,23 +38,11 @@ const _kTestPaths = AppStoragePaths(
 const _kSampleVideo1 = VideoItem(
   id: 'vid_meta_1',
   title: '测试视频标题一',
-  barcode: 'CODE-001',
-  author: '演示作者A',
-  viewsCount: 11000,
-  viewsLabel: '1.1万',
+  subtitle: '演示作者A',
   publishDate: '2026-12-01',
-  timestampDaysAgo: 1,
   duration: '12:34',
-  sizeLabel: '在线流媒体',
-  resolution: '1080P',
-  category: '精选',
-  tags: ['标签A'],
-  company: '厂商A',
-  series: '系列A',
-  isVip: false,
   posterSeed: 1,
-  coverUrl: 'https://cdn.example/cover1.jpg',
-);
+  coverUrl: 'https://cdn.example/cover1.jpg',);
 
 const _kSampleVideos = [_kSampleVideo1];
 

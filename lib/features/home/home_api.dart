@@ -4,7 +4,6 @@ export 'src/application/home_feed_filter_helper.dart'
         HomeFeedState,
         HomeFeedStatus,
         HomeSearchAction,
-        filterAndSortRemoteHomeVideos,
         homeFilteredVideosProvider,
         resolveRemoteFeedQueryParams;
 export 'src/application/home_feed_notifier.dart'

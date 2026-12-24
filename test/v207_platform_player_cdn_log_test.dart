@@ -27,23 +27,11 @@ const _kTestPaths = AppStoragePaths(
 const _kTestVideo = VideoItem(
   id: 'v_test_207',
   title: 'Adaptive Player Gesture Test',
-  author: 'ZakoLab',
-  company: 'NeoStudio',
-  series: 'Test',
-  category: '推荐',
+  subtitle: 'ZakoLab',
   duration: '10:00',
-  viewsLabel: '1.0K',
-  viewsCount: 1000,
   publishDate: '2026-12-01',
-  timestampDaysAgo: 0,
-  barcode: 'ZK-207',
-  resolution: '1080P',
-  sizeLabel: '100 MB',
-  isVip: false,
   posterSeed: 2,
-  tags: ['Test'],
-  videoLines: ['https://cdn.example.com/1.mp4', 'https://cdn.example.com/2.mp4'],
-);
+  lines: [VideoStreamLine(name: '线路 1', url: 'https://cdn.example.com/1.mp4'), VideoStreamLine(name: '线路 2', url: 'https://cdn.example.com/2.mp4')],);
 
 ProviderContainer _createContainer({
   required PlatformCapabilitiesBridge capabilities,
@@ -298,30 +286,11 @@ void main() {
       const videoItem = VideoItem(
         id: 'mv_1',
         title: 'Dedup Test',
-        barcode: 'MV-1',
-        author: 'Tester',
-        viewsCount: 0,
-        viewsLabel: '0',
+        subtitle: 'Tester',
         publishDate: '',
-        timestampDaysAgo: 0,
         duration: '05:00',
-        sizeLabel: '',
-        resolution: '1080P',
-        category: '推荐',
-        tags: [],
-        company: '',
-        series: '',
-        isVip: false,
         posterSeed: 1,
-        videoLines: [
-          'https://cdn1.example.com/a.mp4',
-          'https://cdn2.example.com/a.mp4',
-        ],
-        mp4Lines: [
-          'https://cdn1.example.com/m.mp4',
-          'https://cdn2.example.com/m.mp4',
-        ],
-      );
+        lines: [VideoStreamLine(name: '线路 1', url: 'https://cdn1.example.com/a.mp4'), VideoStreamLine(name: '线路 2', url: 'https://cdn2.example.com/a.mp4'), VideoStreamLine(name: '线路 1 备用', url: 'https://cdn1.example.com/a.mp4'), VideoStreamLine(name: '线路 2 备用', url: 'https://cdn2.example.com/a.mp4')],);
       final candidateUrls =
           PlaybackSourceCoordinator.collectCandidateUrls(videoItem);
       expect(candidateUrls, hasLength(2));

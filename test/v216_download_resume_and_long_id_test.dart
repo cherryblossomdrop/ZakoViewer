@@ -27,17 +27,13 @@ class _StubAlphaSource extends VideoDataSource {
   @override
   Map<String, String> get defaultStreamHeaders => const {'Referer': 'https://alpha.example/'};
   @override
-  Future<List<VideoItem>> getRecommend({CancelToken? cancelToken}) async => const [];
-  @override
-  Future<VideoPageResult> getVideoLists({
-    int page = 1, String order = '', String keyword = '',
-    String channel = '', String tags = '', int limit = 20, CancelToken? cancelToken,
+  Future<VideoPageResult> getFeed({
+    int page = 1, int limit = 20, String category = '', String sort = '',
+    Map<String, Object?> filters = const {}, VideoEntityFilter? entityFilter,
+    String keyword = '', CancelToken? cancelToken,
   }) async => const VideoPageResult(items: [], totalCount: 0, page: 1);
   @override
-  Future<VideoItem?> getVideoDetail(String id, {CancelToken? cancelToken}) async => null;
-  @override
-  Future<VideoPageResult> searchVideos(String keyword, {int page = 1, CancelToken? cancelToken}) async =>
-      const VideoPageResult(items: [], totalCount: 0, page: 1);
+  Future<VideoItem?> getDetail(String id, {CancelToken? cancelToken}) async => null;
 }
 
 class _CountingHlsResolver implements StreamLineResolver {
@@ -70,17 +66,13 @@ class _StubHlsSource extends VideoDataSource {
   @override
   StreamLineResolver? get streamResolver => resolver;
   @override
-  Future<List<VideoItem>> getRecommend({CancelToken? cancelToken}) async => const [];
-  @override
-  Future<VideoPageResult> getVideoLists({
-    int page = 1, String order = '', String keyword = '',
-    String channel = '', String tags = '', int limit = 20, CancelToken? cancelToken,
+  Future<VideoPageResult> getFeed({
+    int page = 1, int limit = 20, String category = '', String sort = '',
+    Map<String, Object?> filters = const {}, VideoEntityFilter? entityFilter,
+    String keyword = '', CancelToken? cancelToken,
   }) async => const VideoPageResult(items: [], totalCount: 0, page: 1);
   @override
-  Future<VideoItem?> getVideoDetail(String id, {CancelToken? cancelToken}) async => null;
-  @override
-  Future<VideoPageResult> searchVideos(String keyword, {int page = 1, CancelToken? cancelToken}) async =>
-      const VideoPageResult(items: [], totalCount: 0, page: 1);
+  Future<VideoItem?> getDetail(String id, {CancelToken? cancelToken}) async => null;
 }
 
 Future<void> _waitUntil(bool Function() predicate, {Duration timeout = const Duration(seconds: 10)}) async {
@@ -93,13 +85,10 @@ Future<void> _waitUntil(bool Function() predicate, {Duration timeout = const Dur
 }
 
 VideoItem _makeHlsVideo(String id, String embedUrl) => VideoItem(
-  id: id, title: 'Mock HLS Resume Test', barcode: id, author: 'Tester',
-  viewsCount: 100, viewsLabel: '100', publishDate: '2026-12-14', timestampDaysAgo: 0,
-  duration: '10:00', sizeLabel: '100 MB', resolution: '1080P', category: '推荐',
-  tags: const [], company: 'Studio', series: '', isVip: false, posterSeed: 1,
-  namedLines: [VideoStreamLine(name: 'STREAM 1', url: embedUrl, isEmbed: true)],
-  sourceId: 'mock_hls',
-);
+  id: id, title: 'Mock HLS Resume Test', subtitle: 'Tester', publishDate: '2026-12-14',
+  duration: '10:00', posterSeed: 1,
+  lines: [VideoStreamLine(name: 'STREAM 1', url: embedUrl, isDirect: false)],
+  sourceId: 'mock_hls',);
 
 AppStoragePaths _makePaths(Directory dir) => AppStoragePaths(
   rootDir: dir.path,

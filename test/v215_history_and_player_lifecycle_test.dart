@@ -151,22 +151,20 @@ class _StubDetailDataSource extends VideoDataSource {
   @override
   bool ownsVideoId(String videoId) => videoId.startsWith('mb_');
   @override
-  Future<List<VideoItem>> getRecommend({CancelToken? cancelToken}) async =>
-      const [];
-  @override
-  Future<VideoPageResult> getVideoLists({
+  Future<VideoPageResult> getFeed({
     int page = 1,
-    String order = '',
-    String keyword = '',
-    String channel = '',
-    String tags = '',
     int limit = 20,
+    String category = '',
+    String sort = '',
+    Map<String, Object?> filters = const {},
+    VideoEntityFilter? entityFilter,
+    String keyword = '',
     CancelToken? cancelToken,
   }) async =>
       const VideoPageResult(items: [], totalCount: 0, page: 1);
 
   @override
-  Future<VideoItem?> getVideoDetail(
+  Future<VideoItem?> getDetail(
     String id, {
     CancelToken? cancelToken,
   }) async {
@@ -174,14 +172,6 @@ class _StubDetailDataSource extends VideoDataSource {
     if (cancelToken?.isCancelled == true) return null;
     return detailItem;
   }
-
-  @override
-  Future<VideoPageResult> searchVideos(
-    String keyword, {
-    int page = 1,
-    CancelToken? cancelToken,
-  }) async =>
-      const VideoPageResult(items: [], totalCount: 0, page: 1);
 }
 
 class _TestSettingsNotifier extends AppSettingsNotifier {
@@ -202,26 +192,18 @@ VideoItem _sampleVideo({
   return VideoItem(
     id: id,
     title: title,
-    barcode: id.toUpperCase(),
-    author: 'Tester',
-    viewsCount: 100,
-    viewsLabel: '100',
+    subtitle: 'Tester',
     publishDate: '2026-12-01',
-    timestampDaysAgo: 0,
     duration: '05:00',
-    sizeLabel: '120 MB',
-    resolution: '1080P',
-    category: '推荐',
-    tags: const ['tag1'],
-    company: 'Studio',
-    series: 'Series',
-    isVip: false,
     posterSeed: 1,
     coverUrl: 'https://cdn.example.com/c.jpg',
-    videoLines: videoLines,
-    namedLines: namedLines,
-    sourceId: sourceId,
-  );
+    lines: namedLines.isNotEmpty
+        ? namedLines
+        : [
+            for (var i = 0; i < videoLines.length; i++)
+              VideoStreamLine(name: '线路 ${i + 1}', url: videoLines[i]),
+          ],
+    sourceId: sourceId,);
 }
 
 void main() {
@@ -323,7 +305,7 @@ void main() {
         sourceId: 'mock_beta',
         videoLines: const [],
         namedLines: const [
-          VideoStreamLine(name: 'STREAM 1', url: 'https://beta.example.com/embed/1', isEmbed: true),
+          VideoStreamLine(name: 'STREAM 1', url: 'https://beta.example.com/embed/1', isDirect: false),
         ],
       );
       final container = ProviderContainer(
@@ -369,7 +351,7 @@ void main() {
         sourceId: 'mock_beta',
         videoLines: const [],
         namedLines: const [
-          VideoStreamLine(name: 'STREAM 1', url: 'https://beta.example.com/embed/2', isEmbed: true),
+          VideoStreamLine(name: 'STREAM 1', url: 'https://beta.example.com/embed/2', isDirect: false),
         ],
       );
       final container = ProviderContainer(

@@ -37,7 +37,7 @@ final RegExp _kQualityDigitsRe = RegExp(r'(\d+)');
 
 /// Matches a persisted [targetQuality] label (e.g. `720P`) against concrete
 /// quality variants returned by a freshly resolved [StreamLineResolver] result.
-String? selectQualityUrlFromResolved(
+StreamQualityOption? selectQualityOptionFromResolved(
   ResolvedStreamResult resolved,
   String targetQuality,
 ) {
@@ -45,12 +45,12 @@ String? selectQualityUrlFromResolved(
   if (concrete.isEmpty) return null;
 
   final normalized = targetQuality.trim().toUpperCase();
-  if (normalized.isEmpty) return concrete.first.url;
+  if (normalized.isEmpty) return concrete.first;
 
   for (final q in concrete) {
     if (q.label.trim().toUpperCase() == normalized ||
         q.id.trim().toUpperCase() == normalized) {
-      return q.url;
+      return q;
     }
   }
 
@@ -59,7 +59,7 @@ String? selectQualityUrlFromResolved(
       digitsMatch != null ? int.tryParse(digitsMatch.group(1)!) : null;
   if (targetHeight != null) {
     for (final q in concrete) {
-      if (q.height == targetHeight) return q.url;
+      if (q.height == targetHeight) return q;
     }
     StreamQualityOption? nearest;
     var bestDiff = 1 << 30;
@@ -72,11 +72,17 @@ String? selectQualityUrlFromResolved(
         nearest = q;
       }
     }
-    if (nearest != null) return nearest.url;
+    if (nearest != null) return nearest;
   }
 
-  return concrete.first.url;
+  return concrete.first;
 }
+
+/// Convenience wrapper returning only the matched quality URL.
+String? selectQualityUrlFromResolved(
+  ResolvedStreamResult resolved,
+  String targetQuality,
+) => selectQualityOptionFromResolved(resolved, targetQuality)?.url;
 
 /// Source-agnostic download probe service delegating quality discovery and
 /// byte-size estimation strictly through [VideoDataSource] contracts.
@@ -112,25 +118,14 @@ class DownloadProbeService {
   bool supportsQualitySelectionFor(VideoItem video) =>
       resolveDataSource(video)?.supportsQualitySelection ?? false;
 
-  /// Collects unique candidate stream lines from [video] without duplicating
-  /// URLs while preserving `namedLines` metadata.
+  /// Collects unique candidate stream lines from [video.lines].
   static List<VideoStreamLine> collectCandidateLines(VideoItem video) {
     final lines = <VideoStreamLine>[];
     final seen = <String>{};
-    void addLine(VideoStreamLine line) {
+    for (final line in video.lines) {
       final u = line.url.trim();
-      if (u.isEmpty || !seen.add(u)) return;
+      if (u.isEmpty || !seen.add(u)) continue;
       lines.add(line);
-    }
-
-    for (final l in video.namedLines) {
-      addLine(l);
-    }
-    for (var i = 0; i < video.videoLines.length; i++) {
-      addLine(VideoStreamLine(name: '线路 ${i + 1}', url: video.videoLines[i]));
-    }
-    for (var i = 0; i < video.mp4Lines.length; i++) {
-      addLine(VideoStreamLine(name: '线路 ${i + 1}', url: video.mp4Lines[i]));
     }
     return lines;
   }
@@ -234,7 +229,7 @@ class DownloadProbeService {
     var lines = collectCandidateLines(effectiveVideo);
     if (lines.isEmpty && source != null && _ref.read(liveNetworkModeProvider)) {
       try {
-        final detail = await source.getVideoDetail(
+        final detail = await source.getDetail(
           video.id,
           cancelToken: cancelToken,
         );
@@ -261,15 +256,8 @@ class DownloadProbeService {
 
     final resolver = source?.streamResolver;
     if (resolver != null) {
-      final resolveCandidates = [
-        for (final line in ordered)
-          if (line.isEmbed ||
-              !isDirectMediaUrl(line.url) ||
-              line.url.toLowerCase().contains('.m3u8'))
-            line,
-      ];
       final outcome = await resolveStreamLineFastWin(
-        lines: resolveCandidates,
+        lines: ordered,
         resolver: resolver,
         durationSeconds: durationSeconds,
         cancelToken: cancelToken,
@@ -292,58 +280,79 @@ class DownloadProbeService {
           for (final q in resolved.qualities)
             if (!q.isAuto) q,
         ];
-        if ((supportsQuality || resolved.capabilities.supportsQualitySelection) &&
-            concrete.length > 1) {
+        if (concrete.length > 1) {
+          final firstHeaders = Map<String, String>.unmodifiable({
+            ...merged,
+            ...concrete.first.headers,
+          });
+          final firstEst = concrete.first.estimatedBytes ??
+              resolved.estimatedBytes ??
+              await source?.estimateStreamBytes(
+                url: concrete.first.url,
+                headers: firstHeaders,
+                durationSeconds: durationSeconds,
+                cancelToken: cancelToken,
+              );
           return DownloadProbeResult(
             supportsQualitySelection: true,
             qualities: resolved.qualities,
             resolvedUrl: concrete.first.url,
-            headers: merged,
-            estimatedBytes:
-                concrete.first.estimatedBytes ?? resolved.estimatedBytes,
+            headers: firstHeaders,
+            estimatedBytes: firstEst,
             resolvedVideo: effectiveVideo,
           );
         }
-        final est = resolved.estimatedBytes ??
+        final singleHeaders = concrete.length == 1
+            ? Map<String, String>.unmodifiable({
+                ...merged,
+                ...concrete.first.headers,
+              })
+            : merged;
+        final singleUrl = concrete.length == 1
+            ? concrete.first.url
+            : resolved.url;
+        final est = (concrete.length == 1 ? concrete.first.estimatedBytes : null) ??
+            resolved.estimatedBytes ??
             await source?.estimateStreamBytes(
-              url: resolved.url,
-              headers: merged,
+              url: singleUrl,
+              headers: singleHeaders,
               durationSeconds: durationSeconds,
               cancelToken: cancelToken,
             );
         return DownloadProbeResult(
           supportsQualitySelection: false,
-          resolvedUrl: resolved.url,
-          headers: merged,
+          qualities: resolved.qualities,
+          resolvedUrl: singleUrl,
+          headers: singleHeaders,
           estimatedBytes: est,
           resolvedVideo: effectiveVideo,
         );
       }
     }
 
-    final directUrl = [
-      ...effectiveVideo.mp4Lines,
-      ...effectiveVideo.videoLines,
-      for (final l in ordered)
-        if (isDirectMediaUrl(l.url)) l.url,
-    ].where(isHttpUrl).firstOrNull;
-    if (directUrl == null) {
+    final directLine = ordered
+        .where((l) => isHttpUrl(l.url) && (l.isDirect || isDirectMediaUrl(l.url)))
+        .firstOrNull;
+    if (directLine == null) {
       return DownloadProbeResult(
         supportsQualitySelection: false,
         resolvedVideo: effectiveVideo,
       );
     }
-
+    final directHeaders = Map<String, String>.unmodifiable({
+      ...baseHeaders,
+      ...directLine.headers,
+    });
     final est = await source?.estimateStreamBytes(
-      url: directUrl,
-      headers: baseHeaders,
+      url: directLine.url,
+      headers: directHeaders,
       durationSeconds: durationSeconds,
       cancelToken: cancelToken,
     );
     return DownloadProbeResult(
       supportsQualitySelection: false,
-      resolvedUrl: directUrl,
-      headers: Map<String, String>.unmodifiable(baseHeaders),
+      resolvedUrl: directLine.url,
+      headers: directHeaders,
       estimatedBytes: est,
       resolvedVideo: effectiveVideo,
     );

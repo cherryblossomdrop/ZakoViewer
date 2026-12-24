@@ -230,9 +230,9 @@ class WatchLaterPage extends ConsumerWidget {
           final cached = completedDownloads[video.id];
           final meta = VideoMetadataResolver.resolveCardMetadata(
             videoId: video.id,
-            primaryAuthor: video.author,
-            primaryViewsLabel: video.viewsLabel,
-            primarySizeLabel: video.sizeLabel,
+            primaryAuthor: video.subtitle,
+            primaryViewsLabel: video.badges.isNotEmpty ? video.badges.first : '',
+            primarySizeLabel: '',
             primaryCoverUrl: video.coverUrl,
             catalogVideo: catalogVideo,
             completedTask: cached,
@@ -264,9 +264,12 @@ class WatchLaterPage extends ConsumerWidget {
                     ? video.duration
                     : (catalogVideo?.duration ?? ''),
                 sizeLabel: meta.sizeLabel,
-                category: video.category,
+                subtitle: video.subtitle,
+                badges: video.badges,
                 isLocalCached: cached != null,
-                isVipEarlyAccess: video.isVip || (catalogVideo?.isVip ?? false),
+                accessLockBadge:
+                    video.accessLock?.effectiveBadge ??
+                    catalogVideo?.accessLock?.effectiveBadge,
                 posterSeed: video.posterSeed,
                 coverUrl: meta.coverUrl,
                 sourceId: catalogVideo?.sourceId ?? video.sourceId,

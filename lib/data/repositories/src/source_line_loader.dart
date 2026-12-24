@@ -100,9 +100,12 @@ class SourceLineLoader {
       List<VideoItem> items =
           (seedItems != null && seedItems.isNotEmpty) ? seedItems : const [];
       var hardFailure = false;
-      if (items.isEmpty) {
+      if (items.isEmpty && source.supportsHomeSections) {
         try {
-          items = await source.getRecommend();
+          final sections = await source.getHomeSections();
+          items = [
+            for (final section in sections) ...section.items,
+          ];
         } on CloudflareChallengeException {
           hardFailure = true;
         } on DioException {
@@ -113,7 +116,7 @@ class SourceLineLoader {
       }
       if (items.isEmpty && !hardFailure) {
         try {
-          items = (await source.getVideoLists(page: 1, limit: 5)).items;
+          items = (await source.getFeed(page: 1, limit: 5)).items;
         } on CloudflareChallengeException {
           hardFailure = true;
         } on DioException {
@@ -139,7 +142,7 @@ class SourceLineLoader {
 
       for (final candidate in items.take(2)) {
         try {
-          final detail = await source.getVideoDetail(candidate.id);
+          final detail = await source.getDetail(candidate.id);
           if (isStale()) return const [];
           if (detail == null) continue;
           _ref.read(remoteVideosCacheProvider.notifier).put(detail);

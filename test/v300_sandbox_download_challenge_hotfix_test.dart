@@ -31,7 +31,7 @@ Uint8List _makePlugin(
     'author': 'Zako',
     'description': 'Hotfix test plugin',
     'contentType': 'video',
-    'apiVersion': 1,
+    'apiVersion': 2,
     'videoIdPattern': r'^hf_[0-9]+$',
     'allowedDomains': allowedDomains,
     'permissions': permissions,
@@ -54,30 +54,18 @@ AppStoragePaths _testPaths(Directory dir) => AppStoragePaths(
 VideoItem _makeVideo(String id, {String sourceId = 'video.alpha'}) => VideoItem(
   id: id,
   title: 'Hotfix Video $id',
-  barcode: id,
-  author: 'Tester',
-  viewsCount: 10,
-  viewsLabel: '10',
+  subtitle: 'Tester',
   publishDate: '2026-12-15',
-  timestampDaysAgo: 0,
   duration: '01:00',
-  sizeLabel: '10 MB',
-  resolution: '1080P',
-  category: '推荐',
-  tags: const [],
-  company: 'Studio',
-  series: '',
-  isVip: false,
   posterSeed: 1,
-  namedLines: const [
+  lines: const [
     VideoStreamLine(
       name: 'LINE 1',
       url: 'https://example.com/embed/1',
-      isEmbed: true,
+      isDirect: false,
     ),
   ],
-  sourceId: sourceId,
-);
+  sourceId: sourceId,);
 
 Future<void> _waitUntil(
   bool Function() predicate, {
@@ -131,32 +119,22 @@ class _StubVideoSource extends VideoDataSource {
   StreamLineResolver? get streamResolver => _resolver;
 
   @override
-  Future<List<VideoItem>> getRecommend({CancelToken? cancelToken}) async =>
-      const [];
-
-  @override
-  Future<VideoPageResult> getVideoLists({
+  Future<VideoPageResult> getFeed({
     int page = 1,
-    String order = '',
-    String keyword = '',
-    String channel = '',
-    String tags = '',
     int limit = 20,
+    String category = '',
+    String sort = '',
+    Map<String, Object?> filters = const {},
+    VideoEntityFilter? entityFilter,
+    String keyword = '',
     CancelToken? cancelToken,
   }) async => const VideoPageResult(items: [], totalCount: 0, page: 1);
 
   @override
-  Future<VideoItem?> getVideoDetail(
+  Future<VideoItem?> getDetail(
     String id, {
     CancelToken? cancelToken,
   }) async => null;
-
-  @override
-  Future<VideoPageResult> searchVideos(
-    String keyword, {
-    int page = 1,
-    CancelToken? cancelToken,
-  }) async => const VideoPageResult(items: [], totalCount: 0, page: 1);
 }
 
 class _MockExecutor implements JsEngineExecutor {
@@ -303,10 +281,8 @@ void main() {
         executorFactory: () => _MockExecutor((method, _, onHost) async {
           if (method == '__zakoInspectExports') {
             return jsonEncode([
-              'getRecommend',
-              'getVideoLists',
-              'getVideoDetail',
-              'searchVideos',
+              'getFeed',
+              'getDetail',
             ]);
           }
           if (method == 'redirectNoFollow') {
@@ -756,10 +732,13 @@ void main() {
       await runtime.loadPlugin(allowedScript);
       final okResult = await runtime.invoke('real.wv.ok', 'fetchViaWebView') as Map<String, Object?>;
       final caps = okResult['caps'] as Map<String, Object?>;
-      expect(caps['sdkVersion'], '3.2.0-sdk.2');
-      expect(caps['supportsWebViewTransport'], isTrue);
-      expect(caps['supportsToggleFilterGroup'], isTrue);
-      expect(caps['supportsVideoRatingMetrics'], isTrue);
+      expect(caps['sdkVersion'], 'v4.0.0-sdk.1');
+      expect(caps['apiVersion'], 2);
+      expect(caps['homeSections'], isTrue);
+      expect(caps['detailSections'], isTrue);
+      expect(caps['unifiedStreams'], isTrue);
+      expect(caps['accessLock'], isTrue);
+      expect(caps['playlistBatchDownload'], isTrue);
       expect(okResult['status'], 200);
       expect(okResult['body'], 'dll-wv-body');
       expect(okResult['url'], 'https://example.com/api/list');
@@ -811,14 +790,20 @@ void main() {
             groups.push({ id: "hd_only", label: "仅看高清", controlType: "toggle", onValue: "1", offValue: "" });
             return { categories: ["推荐"], filterGroups: groups };
           },
-          getVideoDetail(id) {
+          getDetail(id) {
             return {
               id: id,
               title: "Rated Video",
-              viewsCount: 500,
-              viewsLabel: "500",
-              likesCount: 128,
-              likeRatio: 0.94
+              subtitle: "500 次观看",
+              sections: [
+                {
+                  type: "metrics",
+                  items: [
+                    { label: "点赞", value: "128" },
+                    { label: "好评率", value: "94%" }
+                  ]
+                }
+              ]
             };
           }
         };
@@ -826,9 +811,9 @@ void main() {
 
       await runtime.loadPlugin(script);
       final caps = await runtime.invoke('real.sdk2.e2e', 'getCapabilitiesSnapshot') as Map<String, Object?>;
-      expect(caps['sdkVersion'], '3.2.0-sdk.2');
-      expect(caps['supportsToggleFilterGroup'], isTrue);
-      expect(caps['supportsVideoRatingMetrics'], isTrue);
+      expect(caps['sdkVersion'], 'v4.0.0-sdk.1');
+      expect(caps['apiVersion'], 2);
+      expect(caps['detailSections'], isTrue);
 
       final valve = JsPayloadValve();
       final rawCatalog = await runtime.invoke('real.sdk2.e2e', 'getFilterCatalog');
@@ -840,12 +825,14 @@ void main() {
 
       final rawDetail = await runtime.invoke(
         'real.sdk2.e2e',
-        'getVideoDetail',
+        'getDetail',
         args: ['hf_99'],
       );
       final item = valve.sanitizeVideoItem(rawDetail, sourceId: 'real.sdk2.e2e')!;
-      expect(item.likesCount, 128);
-      expect(item.likeRatio, closeTo(0.94, 1e-9));
+      expect(item.sections.single, isA<DetailMetricsSection>());
+      final metrics = (item.sections.single as DetailMetricsSection).items;
+      expect(metrics.first.value, '128');
+      expect(metrics.last.value, '94%');
     });
   });
 }

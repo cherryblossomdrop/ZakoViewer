@@ -556,23 +556,11 @@ void main() {
       const hlsVideo = VideoItem(
         id: 'v_sys_hls',
         title: 'HLS Test',
-        author: 'Lab',
-        company: 'Lab',
-        series: 'Test',
-        category: '推荐',
+        subtitle: 'Lab',
         duration: '03:00',
-        viewsLabel: '1K',
-        viewsCount: 1000,
         publishDate: '2026-12-21',
-        timestampDaysAgo: 0,
-        barcode: 'SYS-1',
-        resolution: '1080P',
-        sizeLabel: '100 MB',
-        isVip: false,
         posterSeed: 1,
-        tags: ['Test'],
-        videoLines: ['https://cdn.example.com/stream/index.m3u8'],
-      );
+        lines: [VideoStreamLine(name: '线路 1', url: 'https://cdn.example.com/stream/index.m3u8')],);
 
       final androidCoordinator = PlaybackSourceCoordinator(
         readCompletedDownloads: () => emptyDownloads,

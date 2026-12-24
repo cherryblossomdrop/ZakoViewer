@@ -122,13 +122,10 @@ const _kStoragePaths = AppStoragePaths(
 );
 
 const _kSampleVideo = VideoItem(
-  id: 'v_208', title: 'v2.0.8 跨端播放器与流媒体测试视频', barcode: 'ZAKO-208',
-  author: 'ZakoLab', viewsCount: 9800, viewsLabel: '9.8K', publishDate: '2026-12-01',
-  timestampDaysAgo: 0, duration: '10:00', sizeLabel: '320 MB', resolution: '1080P',
-  category: '精选', tags: ['Test'], company: 'Zako', series: 'Test',
-  isVip: false, posterSeed: 2, mp4Lines: ['https://cdn.example.com/v208.mp4'],
+  id: 'v_208', title: 'v2.0.8 跨端播放器与流媒体测试视频',
+  subtitle: 'ZakoLab', publishDate: '2026-12-01', duration: '10:00', posterSeed: 2,
   sourceId: 'mock_video',
-);
+  lines: [VideoStreamLine(name: '线路 1', url: 'https://cdn.example.com/v208.mp4')],);
 
 ProviderContainer _makeContainer({PlayerKernelFactory? kernelFactory}) => ProviderContainer(
   overrides: [
@@ -376,28 +373,16 @@ void main() {
       const detail = VideoItem(
         id: 'mv_test_208',
         title: 'TEST-208 Named Streams',
-        barcode: 'TEST-208',
-        author: 'ZakoLab',
-        viewsCount: 1200,
-        viewsLabel: '1.2K',
+        subtitle: 'ZakoLab',
         publishDate: '2026-12-01',
-        timestampDaysAgo: 0,
         duration: '',
-        sizeLabel: '',
-        resolution: '1080P',
-        category: '精选',
-        tags: [],
-        company: '',
-        series: '',
-        isVip: false,
         posterSeed: 1,
         sourceId: 'mock_video',
-        namedLines: [
-          VideoStreamLine(name: 'LINE ALPHA', url: 'https://embed.streamhost.example/play/alpha', isEmbed: true),
-          VideoStreamLine(name: 'LINE BETA', url: 'https://embed.streamhost.example/play/beta', isEmbed: true),
-          VideoStreamLine(name: 'LINE GAMMA', url: 'https://embed.streamhost.example/play/gamma', isEmbed: true),
-        ],
-      );
+        lines: [
+          VideoStreamLine(name: 'LINE ALPHA', url: 'https://embed.streamhost.example/play/alpha', isDirect: false),
+          VideoStreamLine(name: 'LINE BETA', url: 'https://embed.streamhost.example/play/beta', isDirect: false),
+          VideoStreamLine(name: 'LINE GAMMA', url: 'https://embed.streamhost.example/play/gamma', isDirect: false),
+        ],);
 
       expect(
         PlaybackSourceCoordinator.collectCandidateLines(detail).map((e) => e.name).toList(),
@@ -430,7 +415,7 @@ void main() {
       expect(second?.selectedNode?.url, first.selectedNode?.url);
       expect(resolver.resolveCalls, 1);
 
-      final forced = await resolver.resolve(detail.namedLines.first, forceRefresh: true);
+      final forced = await resolver.resolve(detail.lines.first, forceRefresh: true);
       expect(forced?.url, 'https://cdn.streamhost.example/master.m3u8?round=2');
       expect(resolver.resolveCalls, 2);
     });

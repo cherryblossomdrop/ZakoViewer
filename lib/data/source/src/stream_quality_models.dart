@@ -5,13 +5,14 @@ import 'package:flutter/foundation.dart';
 
 import 'package:zako_viewer/core/network/network_api.dart';
 
-/// Immutable quality variant option exposed by a multi-quality stream line.
+/// Immutable quality variant option exposed by a unified stream resolution.
 @immutable
 class StreamQualityOption {
   const StreamQualityOption({
     required this.id,
     required this.label,
     required this.url,
+    this.headers = const {},
     this.height,
     this.bandwidth,
     this.estimatedBytes,
@@ -21,6 +22,7 @@ class StreamQualityOption {
   final String id;
   final String label;
   final String url;
+  final Map<String, String> headers;
   final int? height;
   final int? bandwidth;
   final int? estimatedBytes;
@@ -30,6 +32,7 @@ class StreamQualityOption {
     String? id,
     String? label,
     String? url,
+    Map<String, String>? headers,
     int? height,
     int? bandwidth,
     int? estimatedBytes,
@@ -39,6 +42,7 @@ class StreamQualityOption {
       id: id ?? this.id,
       label: label ?? this.label,
       url: url ?? this.url,
+      headers: headers ?? this.headers,
       height: height ?? this.height,
       bandwidth: bandwidth ?? this.bandwidth,
       estimatedBytes: estimatedBytes ?? this.estimatedBytes,
@@ -53,14 +57,23 @@ class StreamQualityOption {
           id == other.id &&
           label == other.label &&
           url == other.url &&
+          mapEquals(headers, other.headers) &&
           height == other.height &&
           bandwidth == other.bandwidth &&
           estimatedBytes == other.estimatedBytes &&
           isAuto == other.isAuto;
 
   @override
-  int get hashCode =>
-      Object.hash(id, label, url, height, bandwidth, estimatedBytes, isAuto);
+  int get hashCode => Object.hash(
+    id,
+    label,
+    url,
+    Object.hashAllUnordered(headers.entries),
+    height,
+    bandwidth,
+    estimatedBytes,
+    isAuto,
+  );
 
   @override
   String toString() =>
@@ -94,8 +107,7 @@ class StreamLineCapabilities {
       Object.hash(supportsQualitySelection, isHls, supportsSizeEstimate);
 }
 
-/// Resolved playable stream payload, headers, optional quality list, and
-/// estimated byte size.
+/// Resolved playable stream payload, headers, quality list, and estimated size.
 @immutable
 class ResolvedStreamResult {
   const ResolvedStreamResult({

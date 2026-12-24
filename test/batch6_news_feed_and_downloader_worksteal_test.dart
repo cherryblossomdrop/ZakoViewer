@@ -83,21 +83,14 @@ class _StubVideoSource extends VideoDataSource {
   String? get webChallengeEntryUrl => challengeUrl;
 
   @override
-  Future<List<VideoItem>> getRecommend({CancelToken? cancelToken}) async {
-    if (clearanceReader != null) {
-      return (await getVideoLists(cancelToken: cancelToken)).items;
-    }
-    return items;
-  }
-
-  @override
-  Future<VideoPageResult> getVideoLists({
+  Future<VideoPageResult> getFeed({
     int page = 1,
-    String order = '',
-    String keyword = '',
-    String channel = '',
-    String tags = '',
     int limit = 20,
+    String category = '',
+    String sort = '',
+    Map<String, Object?> filters = const {},
+    VideoEntityFilter? entityFilter,
+    String keyword = '',
     CancelToken? cancelToken,
   }) async {
     if (clearanceReader != null) {
@@ -117,19 +110,11 @@ class _StubVideoSource extends VideoDataSource {
   }
 
   @override
-  Future<VideoItem?> getVideoDetail(
+  Future<VideoItem?> getDetail(
     String id, {
     CancelToken? cancelToken,
   }) async =>
       items.where((e) => e.id == id).firstOrNull;
-
-  @override
-  Future<VideoPageResult> searchVideos(
-    String keyword, {
-    int page = 1,
-    CancelToken? cancelToken,
-  }) async =>
-      VideoPageResult(items: items, totalCount: items.length, page: page);
 }
 
 Dio _createLocalhostDio() => Dio()
@@ -497,24 +482,12 @@ void main() {
     const sampleVideo = VideoItem(
       id: 'mv_123',
       title: 'DEMO-001 Sample Title',
-      barcode: 'DEMO-001',
-      author: 'Alice',
-      viewsCount: 12500,
-      viewsLabel: '12.5K',
+      subtitle: 'Alice',
       publishDate: '2026-11-20',
-      timestampDaysAgo: 1,
       duration: '01:45:00',
-      sizeLabel: '',
-      resolution: '1080P',
-      category: '推荐',
-      tags: ['HD', 'Documentary'],
-      company: 'Studio One',
-      series: 'Demo Series',
-      isVip: false,
       posterSeed: 1,
       coverUrl: 'https://img.example.com/mv1.jpg',
-      sourceId: 'mock_video',
-    );
+      sourceId: 'mock_video',);
 
     testWidgets('HomePage shows 手动验证 on CloudflareChallengeException and recovers via webChallengeOverrideProvider', (tester) async {
       addTearDown(tester.view.reset);

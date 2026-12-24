@@ -159,7 +159,7 @@ class DetailCommentsNotifier extends Notifier<DetailCommentsState> {
     );
 
     try {
-      final result = await source.getVideoComments(
+      final result = await source.getComments(
         video.id,
         page: page,
         cursor: cursor,
@@ -172,7 +172,7 @@ class DetailCommentsNotifier extends Notifier<DetailCommentsState> {
           : result.items;
       state = state.copyWith(
         items: List<CommentItem>.unmodifiable(merged),
-        totalCount: result.totalCount ?? state.totalCount ?? video.commentsCount,
+        totalCount: result.totalCount ?? state.totalCount,
         nextCursor: result.nextCursor,
         clearNextCursor: result.nextCursor == null,
         currentPage: page,

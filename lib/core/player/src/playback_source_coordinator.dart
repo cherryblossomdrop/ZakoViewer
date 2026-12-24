@@ -238,13 +238,7 @@ class PlaybackSourceCoordinator {
     final resolver = resolverForSource(sourceId);
     final parsedDuration = parsePlaybackDurationSeconds(video?.duration ?? '');
     final hintDurationSeconds = parsedDuration > 0 ? parsedDuration : null;
-    final hasEmbedOrM3u8Lines = lines.any((l) => l.isEmbed) ||
-        (resolver != null &&
-            lines.any(
-              (l) => !isDirectMediaUrl(l.url) || l.url.toLowerCase().contains('.m3u8'),
-            ));
-
-    if (hasEmbedOrM3u8Lines && resolver != null) {
+    if (resolver != null) {
       return _resolveEmbedLines(
         videoId: videoId, lines: lines, preferredLabel: preferredNode,
         shouldUseProxy: preferProxyBySetting, proxyReason: baseProxyReason,
@@ -366,22 +360,11 @@ class PlaybackSourceCoordinator {
       }
       ResolvedStreamResult? resolved;
       try {
-        final isDirectNonHls = !line.isEmbed &&
-            isDirectMediaUrl(line.url) &&
-            !line.url.toLowerCase().contains('.m3u8');
-        resolved = isDirectNonHls
-            ? ResolvedStreamResult(
-                url: line.url,
-                headers: Map<String, String>.unmodifiable({
-                  'User-Agent': kDefaultNetworkUserAgent,
-                  ...line.headers,
-                }),
-              )
-            : await resolver.resolve(
-                line,
-                cancelToken: waveToken,
-                durationSeconds: durationSeconds,
-              );
+        resolved = await resolver.resolve(
+          line,
+          cancelToken: waveToken,
+          durationSeconds: durationSeconds,
+        );
       } catch (e) {
         if (isJsPluginQuarantineError(e)) {
           onQuarantined?.call();
@@ -465,7 +448,7 @@ class PlaybackSourceCoordinator {
         safeResolvedUrl,
         for (final other in lines)
           if (other.url != won.line.url &&
-              !other.isEmbed &&
+              other.isDirect &&
               isDirectMediaUrl(other.url))
             other.url,
       ];
@@ -506,7 +489,10 @@ class PlaybackSourceCoordinator {
       quality.url,
       allowLoopbackForTest: allowLoopbackForTest,
     ).toString();
-    final safeHeaders = sanitizeHttpHeaders(currentSource.headers);
+    final safeHeaders = sanitizeHttpHeaders({
+      ...currentSource.headers,
+      ...quality.headers,
+    });
     final orderedUrls = _validateOrderedUrls([
       safeQualityUrl,
       ...currentSource.candidateUrls,
@@ -592,10 +578,11 @@ class PlaybackSourceCoordinator {
       final validUrl = _tryValidateUrl(line.url);
       if (validUrl == null) continue;
       safe.add(VideoStreamLine(
+        id: line.id,
         name: line.name,
         url: validUrl,
         headers: _trySanitizeHeaders(line.headers),
-        isEmbed: line.isEmbed,
+        isDirect: line.isDirect,
       ));
     }
     return safe;

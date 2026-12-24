@@ -15,6 +15,7 @@ class ZakoDownloadQualityChoice {
     required this.id,
     required this.label,
     required this.url,
+    this.headers = const {},
     this.estimatedBytes,
     this.isAuto = false,
   });
@@ -22,6 +23,7 @@ class ZakoDownloadQualityChoice {
   final String id;
   final String label;
   final String url;
+  final Map<String, String> headers;
   final int? estimatedBytes;
   final bool isAuto;
 }
@@ -174,7 +176,10 @@ class _ZakoDownloadConfirmDialogState
         ZakoDownloadConfirmResult(
           selectedUrl: chosen.url,
           qualityLabel: chosen.label,
-          headers: _snapshot.headers,
+          headers: <String, String>{
+            ..._snapshot.headers,
+            ...chosen.headers,
+          },
           estimatedBytes: chosen.estimatedBytes,
         ),
       );

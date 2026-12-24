@@ -9,6 +9,7 @@ import 'package:zako_viewer/core/network/network_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
+import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
 import 'package:zako_viewer/features/detail/detail_api.dart';
 import 'package:zako_viewer/features/downloads/downloads_api.dart';
@@ -97,6 +98,16 @@ void main() {
       // 2. VideoDetailPage -> PlayerPage fullscreen toggle & pop reset.
       await tester.tap(find.text('推荐').last);
       await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('WinUI 3 原生 Mica 与亚克力合成体验演示'),
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byType(CustomScrollView),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
       await tester.tap(find.text('WinUI 3 原生 Mica 与亚克力合成体验演示'));
       await tester.pumpAndSettle();
       expect(find.byType(VideoDetailPage), findsOneWidget);
@@ -334,48 +345,47 @@ void main() {
       const richVideo = VideoItem(
         id: 'detail_v32',
         title: 'Detail v3.2 Sample',
-        barcode: 'DEMO-032',
-        author: 'LegacyAuthor',
-        viewsCount: 100,
-        viewsLabel: '100',
+        subtitle: 'LegacyAuthor',
         publishDate: '2026-12-22',
-        timestampDaysAgo: 1,
         duration: '05:00',
-        sizeLabel: '100 MB',
-        resolution: '1080P',
-        category: '推荐',
-        tags: ['OldTag'],
-        company: 'LegacyStudio',
-        series: 'LegacySeries',
-        isVip: false,
         posterSeed: 32,
-        description:
-            '第一行简介内容用于验证三行折叠展开交互效果。第二行继续填充更多文字内容以确保在窄屏手机宽度下必定超出三行限制。第三行继续补充详细信息说明，第四行测试文字应该在默认收起时被隐藏，仅在点击展开后完整显示。',
-        galleryUrls: [
-          'https://cdn.example.com/gallery_1.jpg',
-          'https://cdn.example.com/gallery_2.jpg',
-          'https://cdn.example.com/gallery_3.jpg',
-        ],
-        metadataLinks: [
-          VideoMetadataLink(
-            kind: VideoMetadataLinkKind.actor,
-            label: '示例人物',
-            queryValue: 'actor_demo',
+        sections: [
+          DetailTextSection(
+            title: '简介',
+            content:
+                '第一行简介内容用于验证三行折叠展开交互效果。第二行继续填充更多文字内容以确保在窄屏手机宽度下必定超出三行限制，同时确保字符长度超过一百二十字以稳定触发折叠开关。第三行继续补充详细信息说明，第四行测试文字应该在默认收起时被隐藏，仅在点击展开后完整显示。',
           ),
-          VideoMetadataLink(
-            kind: VideoMetadataLinkKind.series,
-            label: '示例系列',
-            queryValue: 'series_demo',
+          DetailGallerySection(
+            title: '预览图集',
+            items: [
+              DetailGalleryItem(url: 'https://cdn.example.com/gallery_1.jpg'),
+              DetailGalleryItem(url: 'https://cdn.example.com/gallery_2.jpg'),
+              DetailGalleryItem(url: 'https://cdn.example.com/gallery_3.jpg'),
+            ],
+          ),
+          DetailChipsSection(
+            title: '人物',
+            items: [
+              DetailChipItem(kind: 'actor', label: '示例人物', value: 'actor_demo'),
+            ],
+          ),
+          DetailChipsSection(
+            title: '系列',
+            items: [
+              DetailChipItem(kind: 'series', label: '示例系列', value: 'series_demo'),
+            ],
           ),
         ],
       );
 
       final legacyVideo = richVideo.copyWith(
         id: 'detail_legacy',
-        metadataLinks: const [],
-        description: '',
-        galleryUrls: const [],
+        sections: const [],
       );
+      container.read(remoteVideosCacheProvider.notifier).putAll([
+        richVideo,
+        legacyVideo,
+      ]);
 
       final router = GoRouter(
         initialLocation: '/detail-rich',
@@ -390,25 +400,18 @@ void main() {
                   initialEntityKind: q['entityKind'] ?? '',
                   initialEntityValue: q['entityValue'] ?? '',
                   initialEntityLabel: q['entityLabel'] ?? '',
+                  initialEntityTitle: q['entityTitle'] ?? '',
                 ),
               );
             },
           ),
           GoRoute(
             path: '/detail-rich',
-            builder: (_, _) => const Scaffold(
-              body: SingleChildScrollView(
-                child: DetailInfoAndActionsSection(video: richVideo),
-              ),
-            ),
+            builder: (_, _) => const VideoDetailPage(videoId: 'detail_v32'),
           ),
           GoRoute(
             path: '/detail-legacy',
-            builder: (_, _) => Scaffold(
-              body: SingleChildScrollView(
-                child: DetailInfoAndActionsSection(video: legacyVideo),
-              ),
-            ),
+            builder: (_, _) => const VideoDetailPage(videoId: 'detail_legacy'),
           ),
         ],
       );
@@ -433,16 +436,32 @@ void main() {
       await tester.pumpAndSettle();
 
       // 1. Description collapses by default and toggles cleanly.
+      final detailScrollable = find
+          .descendant(
+            of: find.byType(CustomScrollView),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.scrollUntilVisible(
+        find.text('简介'),
+        200,
+        scrollable: detailScrollable,
+      );
       expect(find.text('简介'), findsOneWidget);
-      expect(find.text('展开'), findsOneWidget);
-      await tester.tap(find.text('展开'));
+      expect(find.text('展开全部'), findsOneWidget);
+      await tester.tap(find.text('展开全部'));
       await tester.pump();
-      expect(find.text('收起'), findsOneWidget);
-      await tester.tap(find.text('收起'));
+      expect(find.text('收起简介'), findsOneWidget);
+      await tester.tap(find.text('收起简介'));
       await tester.pump();
-      expect(find.text('展开'), findsOneWidget);
+      expect(find.text('展开全部'), findsOneWidget);
 
       // 2. Gallery strip opens viewer, steps page 1/3 -> 2/3, closes on Esc.
+      await tester.scrollUntilVisible(
+        find.text('预览图集'),
+        200,
+        scrollable: detailScrollable,
+      );
       expect(find.text('预览图集'), findsOneWidget);
       final thumbFinder = find.descendant(
         of: find.byType(ListView),
@@ -458,7 +477,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('2 / 3'), findsNothing);
 
-      // 3. Structured metadataLink navigates to Home entity filter banner (empty searchQuery).
+      // 3. Structured chips section navigates to Home entity filter banner (empty searchQuery).
+      await tester.scrollUntilVisible(
+        find.text('示例人物'),
+        200,
+        scrollable: detailScrollable,
+      );
       await tester.tap(find.text('示例人物'));
       await tester.pumpAndSettle();
       expect(find.text('人物 · 示例人物'), findsOneWidget);
@@ -466,24 +490,21 @@ void main() {
       expect(
         container.read(homeFeedProvider).entityFilter,
         const VideoEntityFilter(
-          kind: VideoMetadataLinkKind.actor,
+          kind: 'actor',
           value: 'actor_demo',
           label: '示例人物',
+          title: '人物',
         ),
       );
       await tester.tap(find.text('退出聚合'));
       await tester.pumpAndSettle();
       expect(container.read(homeFeedProvider).entityFilter, isNull);
 
-      // 4. Legacy item without metadataLinks falls back to /home?q=.
+      // 4. Item without sections renders no description/gallery blocks.
       router.go('/detail-legacy');
       await tester.pumpAndSettle();
       expect(find.text('简介'), findsNothing);
       expect(find.text('预览图集'), findsNothing);
-      await tester.tap(find.text('LegacyAuthor'));
-      await tester.pumpAndSettle();
-      expect(container.read(homeFeedProvider).searchQuery, 'LegacyAuthor');
-      expect(container.read(homeFeedProvider).entityFilter, isNull);
     },
   );
 }

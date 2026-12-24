@@ -23,21 +23,18 @@ String resolveVideoSourceId(
   return fallbackActiveSourceId.trim();
 }
 
-/// Collects unique valid HTTP stream URLs prioritizing `videoLines`, falling
-/// back to `mp4Lines` only when `videoLines` is empty.
+/// Collects unique valid HTTP stream URLs from [video.lines].
 List<String> collectCandidateStreamUrls(
   VideoItem? video, {
   bool allowLoopbackForTest = false,
 }) {
   if (video == null) return const [];
-  final sourceLines = video.videoLines.isNotEmpty
-      ? video.videoLines
-      : video.mp4Lines;
   final seen = <String>{};
   final result = <String>[];
-  for (final raw in sourceLines) {
+  for (final line in video.lines) {
     if (result.length >= CdnSmartRouter.maxCandidateNodes) break;
-    final trimmed = raw.trim();
+    final trimmed = line.url.trim();
+    if (trimmed.isEmpty) continue;
     try {
       final safeUri = JsNetworkGuard.validateDownstreamUrl(
         trimmed,
@@ -56,55 +53,46 @@ List<VideoStreamLine> collectCandidateStreamLines(
   VideoItem? video, {
   bool allowLoopbackForTest = false,
 }) {
-  if (video == null) return const [];
-  if (video.namedLines.isNotEmpty) {
-    final seen = <String>{};
-    final lines = <VideoStreamLine>[];
-    for (final line in video.namedLines) {
-      if (lines.length >= CdnSmartRouter.maxCandidateNodes) break;
-      final trimmedUrl = line.url.trim();
-      try {
-        final safeUri = JsNetworkGuard.validateDownstreamUrl(
-          trimmedUrl,
-          allowLoopbackForTest: allowLoopbackForTest,
-        ).toString();
-        if (seen.add(safeUri)) {
-          final cleanName = line.name.trim().isNotEmpty
-              ? line.name.trim()
-              : '线路 ${lines.length + 1}';
-          Map<String, String> cleanHeaders = const {};
-          if (line.headers.isNotEmpty) {
-            try {
-              cleanHeaders = sanitizeHttpHeaders(line.headers);
-            } on JsSecurityViolationException {
-              cleanHeaders = const {};
-            }
+  if (video == null || video.lines.isEmpty) return const [];
+  final seen = <String>{};
+  final lines = <VideoStreamLine>[];
+  for (final line in video.lines) {
+    if (lines.length >= CdnSmartRouter.maxCandidateNodes) break;
+    final trimmedUrl = line.url.trim();
+    if (trimmedUrl.isEmpty) continue;
+    try {
+      final safeUri = JsNetworkGuard.validateDownstreamUrl(
+        trimmedUrl,
+        allowLoopbackForTest: allowLoopbackForTest,
+      ).toString();
+      if (seen.add(safeUri)) {
+        final cleanName = line.name.trim().isNotEmpty
+            ? line.name.trim()
+            : '线路 ${lines.length + 1}';
+        final cleanId = line.id.trim().isNotEmpty
+            ? line.id.trim()
+            : 'line_${lines.length + 1}';
+        Map<String, String> cleanHeaders = const {};
+        if (line.headers.isNotEmpty) {
+          try {
+            cleanHeaders = sanitizeHttpHeaders(line.headers);
+          } on JsSecurityViolationException {
+            cleanHeaders = const {};
           }
-          lines.add(VideoStreamLine(
-            name: cleanName,
-            url: safeUri,
-            headers: cleanHeaders,
-            isEmbed: line.isEmbed,
-          ));
         }
-      } on JsSecurityViolationException {
-        // Drop unsafe/private URLs at collector boundary.
+        lines.add(VideoStreamLine(
+          id: cleanId,
+          name: cleanName,
+          url: safeUri,
+          headers: cleanHeaders,
+          isDirect: line.isDirect,
+        ));
       }
+    } on JsSecurityViolationException {
+      // Drop unsafe/private URLs at collector boundary.
     }
-    if (lines.isNotEmpty) return lines;
   }
-
-  final urls = collectCandidateStreamUrls(
-    video,
-    allowLoopbackForTest: allowLoopbackForTest,
-  );
-  return [
-    for (var i = 0; i < urls.length; i++)
-      VideoStreamLine(
-        name: '线路 ${i + 1}',
-        url: urls[i],
-      ),
-  ];
+  return lines;
 }
 
 /// Persistence contract for per-source CDN stream line lists.

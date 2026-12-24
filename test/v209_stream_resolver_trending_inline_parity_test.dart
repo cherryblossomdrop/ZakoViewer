@@ -118,23 +118,19 @@ const _kStoragePaths = AppStoragePaths(
 );
 
 const _kTrendingChild = VideoItem(
-  id: 'mv_trend_1', title: 'Trending Sample Video', barcode: 'TRND-001',
-  author: 'Author Demo', viewsCount: 340900, viewsLabel: '340.9K',
-  publishDate: '2026-12-01', timestampDaysAgo: 0, duration: '45:00',
-  sizeLabel: '', resolution: 'HD', category: '推荐', tags: ['HD'],
-  company: '', series: '', isVip: false, posterSeed: 7,
-  coverUrl: 'https://img.example.com/t1@3x.jpg', sourceId: 'mock_video',
-);
+  id: 'mv_trend_1', title: 'Trending Sample Video',
+  subtitle: 'Author Demo',
+  badges: ['播放 340.9K'],
+  publishDate: '2026-12-01', duration: '45:00', posterSeed: 7,
+  coverUrl: 'https://img.example.com/t1@3x.jpg', sourceId: 'mock_video',);
 
 const _kEmptyDurationVideo = VideoItem(
-  id: 'mv_empty_dur', title: 'Empty Duration Sample Video', barcode: 'EMP-209',
-  author: 'Cast A', viewsCount: 52325, viewsLabel: '52,325',
-  publishDate: '2026-12-01', timestampDaysAgo: 0, duration: '',
-  sizeLabel: '', resolution: '1080P', category: '推荐', tags: ['1080P'],
-  company: '', series: '', isVip: false, posterSeed: 9,
-  namedLines: [VideoStreamLine(name: 'LINE ALPHA', url: 'https://cdn.example.com/v209.m3u8')],
-  trendingVideos: [_kTrendingChild], sourceId: 'mock_video',
-);
+  id: 'mv_empty_dur', title: 'Empty Duration Sample Video',
+  subtitle: 'Cast A',
+  publishDate: '2026-12-01', duration: '', posterSeed: 9,
+  lines: [VideoStreamLine(name: 'LINE ALPHA', url: 'https://cdn.example.com/v209.m3u8')],
+  sections: [DetailMediaRailSection(title: '每周热门', items: [_kTrendingChild])],
+  sourceId: 'mock_video',);
 
 ProviderContainer _makeContainer({
   List<VideoItem> seed = const [],
@@ -191,8 +187,9 @@ void main() {
     test('1. Live-mode empty relatedVideos never falls back to seed catalog', () async {
       final c = _makeContainer(liveMode: true);
       addTearDown(c.dispose);
-      c.read(remoteVideosCacheProvider.notifier).put(_kEmptyDurationVideo);
-      expect(c.read(relatedVideosProvider(_kEmptyDurationVideo.id)), isEmpty);
+      final emptyVideo = _kEmptyDurationVideo.copyWith(sections: const []);
+      c.read(remoteVideosCacheProvider.notifier).put(emptyVideo);
+      expect(c.read(relatedVideosProvider(emptyVideo.id)), isEmpty);
     });
 
     test('2. Happy-Eyeballs staggered embed waves fall back across waves and carry duration', () async {
@@ -205,16 +202,14 @@ void main() {
         streamResolver: resolver,
       );
       const wave1Video = VideoItem(
-        id: 'mv_wave1', title: 'Wave 1', barcode: 'W-1', author: '', viewsCount: 0, viewsLabel: '',
-        publishDate: '', timestampDaysAgo: 0, duration: '', sizeLabel: '', resolution: '',
-        category: '推荐', tags: [], company: '', series: '', isVip: false, posterSeed: 1,
+        id: 'mv_wave1', title: 'Wave 1', subtitle: '',
+        publishDate: '', duration: '', posterSeed: 1,
         sourceId: 'mock_video',
-        namedLines: [
-          VideoStreamLine(name: 'STREAM FAIL', url: 'https://slow.example/1', isEmbed: true),
-          VideoStreamLine(name: 'STREAM 2', url: 'https://dead.example/2', isEmbed: true),
-          VideoStreamLine(name: 'STREAM WAVE1', url: 'https://wave1.example/e/w1', isEmbed: true),
-        ],
-      );
+        lines: [
+          VideoStreamLine(name: 'STREAM FAIL', url: 'https://slow.example/1', isDirect: false),
+          VideoStreamLine(name: 'STREAM 2', url: 'https://dead.example/2', isDirect: false),
+          VideoStreamLine(name: 'STREAM WAVE1', url: 'https://wave1.example/e/w1', isDirect: false),
+        ],);
       final watch = Stopwatch()..start();
       final resolvedWave1 = await coordinator.resolve(videoId: 'mv_wave1', video: wave1Video);
       watch.stop();
@@ -225,11 +220,11 @@ void main() {
 
       final wave2Video = wave1Video.copyWith(
         id: 'mv_wave2',
-        namedLines: const [
-          VideoStreamLine(name: 'STREAM FAIL', url: 'https://dead.example/1', isEmbed: true),
-          VideoStreamLine(name: 'STREAM 2', url: 'https://dead.example/2', isEmbed: true),
-          VideoStreamLine(name: 'STREAM 3', url: 'https://dead.example/3', isEmbed: true),
-          VideoStreamLine(name: 'STREAM WAVE2', url: 'https://wave2.example/e/w2', isEmbed: true),
+        lines: const [
+          VideoStreamLine(name: 'STREAM FAIL', url: 'https://dead.example/1', isDirect: false),
+          VideoStreamLine(name: 'STREAM 2', url: 'https://dead.example/2', isDirect: false),
+          VideoStreamLine(name: 'STREAM 3', url: 'https://dead.example/3', isDirect: false),
+          VideoStreamLine(name: 'STREAM WAVE2', url: 'https://wave2.example/e/w2', isDirect: false),
         ],
       );
       final resolvedWave2 = await coordinator.resolve(videoId: 'mv_wave2', video: wave2Video);
@@ -292,7 +287,7 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 50));
 
-        expect(find.text('每周热门 (1)'), findsOneWidget);
+        expect(find.text('每周热门'), findsOneWidget);
         expect(find.text('Trending Sample Video'), findsOneWidget);
         expect(find.textContaining('播放 340.9K'), findsOneWidget);
         expect(find.textContaining('Author Demo'), findsOneWidget);

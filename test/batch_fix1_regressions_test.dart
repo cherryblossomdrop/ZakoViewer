@@ -43,41 +43,29 @@ class _PagedMockAlphaSource extends VideoDataSource {
   @override
   SourceFilterCatalog get defaultFilterCatalog => const SourceFilterCatalog(
     sourceId: 'mock_alpha',
-    supportsVipFilter: true,
     categories: [
       SourceCategoryOption(label: '推荐'),
-      SourceCategoryOption(label: '精选', tagQuery: '原创'),
+      SourceCategoryOption(label: '精选', value: 'featured'),
     ],
-    tags: [SourceTagOption(label: '原创', queryValue: '原创')],
   );
 
   @override
-  Future<List<VideoItem>> getRecommend({CancelToken? cancelToken}) async => const [
-    VideoItem(
-      id: 'rec1', title: '首页推荐', barcode: 'VID-001', author: '', viewsCount: 100,
-      viewsLabel: '100', publishDate: '2026-11-20', timestampDaysAgo: 0,
-      duration: '02:00', sizeLabel: '', resolution: '1080P', category: '推荐',
-      tags: [], company: '', series: '', isVip: false, posterSeed: 1,
-      sourceId: 'mock_alpha',
-    ),
-  ];
-
-  @override
-  Future<VideoPageResult> getVideoLists({
+  Future<VideoPageResult> getFeed({
     int page = 1,
-    String order = '',
-    String keyword = '',
-    String channel = '',
-    String tags = '',
     int limit = 20,
+    String category = '',
+    String sort = '',
+    Map<String, Object?> filters = const {},
+    VideoEntityFilter? entityFilter,
+    String keyword = '',
     CancelToken? cancelToken,
   }) async {
     seenQueries.add({
       'page': '$page',
       'limit': '$limit',
-      if (order.isNotEmpty) 'order': order,
+      if (sort.isNotEmpty) 'sort': sort,
       if (keyword.isNotEmpty) 'kw': keyword,
-      if (tags.isNotEmpty) 'tags': tags,
+      if (category.isNotEmpty) 'category': category,
     });
     if (page == 1) {
       return VideoPageResult(
@@ -86,27 +74,18 @@ class _PagedMockAlphaSource extends VideoDataSource {
         pageSize: limit,
         items: [
           const VideoItem(
-            id: '55519', title: '星河 251026 纪录片 ★', barcode: '55519',
-            author: '', viewsCount: 1531, viewsLabel: '1531',
-            publishDate: '2026-10-26', timestampDaysAgo: 1, duration: '01:04:02',
-            sizeLabel: '', resolution: '1080P', category: '推荐', tags: [],
-            company: '', series: '', isVip: false, posterSeed: 1, sourceId: 'mock_alpha',
-          ),
+            id: '55519', title: '星河 251026 纪录片 ★',
+            subtitle: '',
+            publishDate: '2026-10-26', duration: '01:04:02', posterSeed: 1, sourceId: 'mock_alpha',),
           const VideoItem(
-            id: '55520', title: '251020 自然风光特辑', barcode: '55520',
-            author: '', viewsCount: 820, viewsLabel: '820',
-            publishDate: '2026-10-26', timestampDaysAgo: 1, duration: '23:46',
-            sizeLabel: '', resolution: '1080P', category: '推荐', tags: [],
-            company: '', series: '', isVip: false, posterSeed: 2, sourceId: 'mock_alpha',
-          ),
+            id: '55520', title: '251020 自然风光特辑',
+            subtitle: '',
+            publishDate: '2026-10-26', duration: '23:46', posterSeed: 2, sourceId: 'mock_alpha',),
           for (var i = 3; i <= 30; i++)
             VideoItem(
-              id: 'p1_$i', title: '星河 作品 $i', barcode: 'p1_$i',
-              author: '', viewsCount: 500 - i, viewsLabel: '${500 - i}',
-              publishDate: '2026-10-26', timestampDaysAgo: 1, duration: '10:00',
-              sizeLabel: '', resolution: '1080P', category: '推荐', tags: const [],
-              company: '', series: '', isVip: false, posterSeed: i % 5, sourceId: 'mock_alpha',
-            ),
+              id: 'p1_$i', title: '星河 作品 $i',
+              subtitle: '',
+              publishDate: '2026-10-26', duration: '10:00', posterSeed: i % 5, sourceId: 'mock_alpha',),
         ],
       );
     }
@@ -116,29 +95,19 @@ class _PagedMockAlphaSource extends VideoDataSource {
       pageSize: 30,
       items: [
         VideoItem(
-          id: 'p2_31', title: '星河 第2页作品 31', barcode: 'p2_31',
-          author: '', viewsCount: 171, viewsLabel: '171',
-          publishDate: '2026-10-26', timestampDaysAgo: 1, duration: '10:00',
-          sizeLabel: '', resolution: '1080P', category: '推荐', tags: [],
-          company: '', series: '', isVip: false, posterSeed: 1, sourceId: 'mock_alpha',
-        ),
+          id: 'p2_31', title: '星河 第2页作品 31',
+          subtitle: '',
+          publishDate: '2026-10-26', duration: '10:00', posterSeed: 1, sourceId: 'mock_alpha',),
         VideoItem(
-          id: 'p2_32', title: '星河 第2页作品 32', barcode: 'p2_32',
-          author: '', viewsCount: 162, viewsLabel: '162',
-          publishDate: '2026-10-26', timestampDaysAgo: 1, duration: '10:00',
-          sizeLabel: '', resolution: '1080P', category: '推荐', tags: [],
-          company: '', series: '', isVip: false, posterSeed: 2, sourceId: 'mock_alpha',
-        ),
+          id: 'p2_32', title: '星河 第2页作品 32',
+          subtitle: '',
+          publishDate: '2026-10-26', duration: '10:00', posterSeed: 2, sourceId: 'mock_alpha',),
       ],
     );
   }
 
   @override
-  Future<VideoItem?> getVideoDetail(String id, {CancelToken? cancelToken}) async => null;
-
-  @override
-  Future<VideoPageResult> searchVideos(String keyword, {int page = 1, CancelToken? cancelToken}) =>
-      getVideoLists(page: page, keyword: keyword, cancelToken: cancelToken);
+  Future<VideoItem?> getDetail(String id, {CancelToken? cancelToken}) async => null;
 }
 
 class _FailingThenRecoveringSource extends VideoDataSource {
@@ -154,49 +123,33 @@ class _FailingThenRecoveringSource extends VideoDataSource {
   int listCalls = 0;
 
   @override
-  Future<List<VideoItem>> getRecommend({CancelToken? cancelToken}) async {
-    recommendCalls++;
-    if (blockedByCloudflare) {
-      throw const CloudflareChallengeException(
-        sourceId: 'mock_beta',
-        targetUrl: 'https://beta.example.com/',
-      );
-    }
-    return const [
-      VideoItem(
-        id: 'mb_201', sourceId: 'mock_beta', title: 'Beta Verified Item',
-        barcode: 'DEMO-201', author: 'Creator', viewsCount: 500, viewsLabel: '500',
-        publishDate: '2026-12-01', timestampDaysAgo: 2, duration: '25:00',
-        sizeLabel: '', resolution: '1080P', category: '推荐', tags: [],
-        company: '', series: '', isVip: false, posterSeed: 1,
-        namedLines: [
-          VideoStreamLine(name: 'STREAM A', url: 'https://beta.example.com/sb', isEmbed: true),
-          VideoStreamLine(name: 'STREAM B', url: 'https://beta.example.com/lu', isEmbed: true),
-        ],
-      ),
-    ];
-  }
-
-  @override
-  Future<VideoPageResult> getVideoLists({
-    int page = 1, String order = '', String keyword = '', String channel = '', String tags = '',
-    int limit = 20, CancelToken? cancelToken,
+  Future<VideoPageResult> getFeed({
+    int page = 1, int limit = 20, String category = '', String sort = '',
+    Map<String, Object?> filters = const {}, VideoEntityFilter? entityFilter,
+    String keyword = '', CancelToken? cancelToken,
   }) async {
     listCalls++;
+    recommendCalls++;
     if (blockedByCloudflare) {
       throw const CloudflareChallengeException(sourceId: 'mock_beta', targetUrl: 'https://beta.example.com/');
     }
-    final items = await getRecommend(cancelToken: cancelToken);
+    const items = [
+      VideoItem(
+        id: 'mb_201', sourceId: 'mock_beta', title: 'Beta Verified Item', subtitle: 'Creator',
+        publishDate: '2026-12-01', duration: '25:00', posterSeed: 1,
+        lines: [
+          VideoStreamLine(name: 'STREAM A', url: 'https://beta.example.com/sb', isDirect: false),
+          VideoStreamLine(name: 'STREAM B', url: 'https://beta.example.com/lu', isDirect: false),
+        ],),
+    ];
     return VideoPageResult(items: items, totalCount: items.length, page: page);
   }
 
   @override
-  Future<VideoItem?> getVideoDetail(String id, {CancelToken? cancelToken}) async =>
-      (await getRecommend(cancelToken: cancelToken)).firstOrNull;
-
-  @override
-  Future<VideoPageResult> searchVideos(String keyword, {int page = 1, CancelToken? cancelToken}) =>
-      getVideoLists(page: page, keyword: keyword, cancelToken: cancelToken);
+  Future<VideoItem?> getDetail(String id, {CancelToken? cancelToken}) async {
+    final page = await getFeed(cancelToken: cancelToken);
+    return page.items.firstOrNull;
+  }
 }
 
 Widget _wrapTestApp(Widget child, ProviderContainer container) {
@@ -277,7 +230,7 @@ void main() {
     container.read(homeFeedProvider.notifier).setSearchQuery('');
     container.read(homeFeedProvider.notifier).selectCategory('精选');
     await _waitForFeedReady(container);
-    expect(alpha.seenQueries.last['tags'], '原创');
+    expect(alpha.seenQueries.last['category'], 'featured');
     expect(alpha.seenQueries.last['page'], '1');
   });
 
@@ -351,8 +304,7 @@ void main() {
     await tester.pumpWidget(_wrapTestApp(const DataSourceSettingsPage(), container));
     await tester.pumpAndSettle();
 
-    expect(betaSource.recommendCalls, 1);
-    expect(betaSource.listCalls, 0);
+    expect(betaSource.listCalls, 1);
     expect(container.read(dynamicCdnLineOptionsProvider), isEmpty);
     expect(find.text('暂无缓存线路'), findsOneWidget);
     expect(find.text('线路 1'), findsNothing);
@@ -390,12 +342,9 @@ void main() {
     addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
 
     const sampleVideo = VideoItem(
-      id: '55519', title: 'DEMO-456 开源短片标题示例', barcode: 'DEMO-456',
-      author: 'CreatorDemo', viewsCount: 1531, viewsLabel: '1531', publishDate: '2026-10-26',
-      timestampDaysAgo: 5, duration: '01:04:02', sizeLabel: '在线流媒体', resolution: '1080P',
-      category: '推荐', tags: ['原创'], company: 'DemoStudio', series: '',
-      isVip: false, posterSeed: 1, videoLines: ['https://cdn1.example.com/55519.m3u8'],
-    );
+      id: '55519', title: 'DEMO-456 开源短片标题示例',
+      subtitle: 'CreatorDemo', publishDate: '2026-10-26', duration: '01:04:02', posterSeed: 1,
+      lines: [VideoStreamLine(name: '线路 1', url: 'https://cdn1.example.com/55519.m3u8')],);
 
     final container = ProviderContainer(
       overrides: [

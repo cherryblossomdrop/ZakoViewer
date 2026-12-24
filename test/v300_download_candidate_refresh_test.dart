@@ -33,27 +33,15 @@ VideoItem _makeVideo(
 }) => VideoItem(
   id: id,
   title: 'Refresh Test $id',
-  barcode: id,
-  author: 'Tester',
-  viewsCount: 1,
-  viewsLabel: '1',
+  subtitle: 'Tester',
   publishDate: '2026-12-20',
-  timestampDaysAgo: 0,
   duration: '01:00',
-  sizeLabel: '10 MB',
-  resolution: '1080P',
-  category: '推荐',
-  tags: const [],
-  company: 'Studio',
-  series: '',
-  isVip: false,
   posterSeed: 1,
-  namedLines: [
+  lines: [
     for (var i = 0; i < lines.length; i++)
-      VideoStreamLine(name: 'LINE ${i + 1}', url: lines[i], isEmbed: true),
+      VideoStreamLine(name: 'LINE ${i + 1}', url: lines[i], isDirect: false),
   ],
-  sourceId: sourceId,
-);
+  sourceId: sourceId,);
 
 Future<void> _waitUntil(
   bool Function() predicate, {
@@ -152,35 +140,25 @@ class _RefreshableVideoSource extends VideoDataSource {
   StreamLineResolver? get streamResolver => _resolver;
 
   @override
-  Future<List<VideoItem>> getRecommend({CancelToken? cancelToken}) async =>
-      const [];
-
-  @override
-  Future<VideoPageResult> getVideoLists({
+  Future<VideoPageResult> getFeed({
     int page = 1,
-    String order = '',
-    String keyword = '',
-    String channel = '',
-    String tags = '',
     int limit = 20,
+    String category = '',
+    String sort = '',
+    Map<String, Object?> filters = const {},
+    VideoEntityFilter? entityFilter,
+    String keyword = '',
     CancelToken? cancelToken,
   }) async => const VideoPageResult(items: [], totalCount: 0, page: 1);
 
   @override
-  Future<VideoItem?> getVideoDetail(
+  Future<VideoItem?> getDetail(
     String id, {
     CancelToken? cancelToken,
   }) async {
     detailCallCount++;
     return _onDetail(id);
   }
-
-  @override
-  Future<VideoPageResult> searchVideos(
-    String keyword, {
-    int page = 1,
-    CancelToken? cancelToken,
-  }) async => const VideoPageResult(items: [], totalCount: 0, page: 1);
 }
 
 void main() {

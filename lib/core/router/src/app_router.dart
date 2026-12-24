@@ -93,6 +93,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                     initialEntityKind: params['entityKind'] ?? '',
                     initialEntityValue: params['entityValue'] ?? '',
                     initialEntityLabel: params['entityLabel'] ?? '',
+                    initialEntityTitle: params['entityTitle'] ?? '',
                   );
                 },
               ),

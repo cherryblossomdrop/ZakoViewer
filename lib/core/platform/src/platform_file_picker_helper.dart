@@ -139,9 +139,83 @@ Future<String?> pickNativeFile({
   return _stagePickedFile(picked, stagingDir: stagingDir);
 }
 
+/// Normalizes and deduplicates picked local file paths while preserving order.
+List<String> normalizeAndDedupePickedPaths(
+  Iterable<String> rawPaths, {
+  bool? caseInsensitive,
+}) {
+  final ci = caseInsensitive ?? Platform.isWindows;
+  final result = <String>[];
+  final seen = <String>{};
+  for (final raw in rawPaths) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) continue;
+    final normalized = path.normalize(trimmed);
+    final key = ci ? normalized.toLowerCase() : normalized;
+    if (seen.add(key)) {
+      result.add(normalized);
+    }
+  }
+  return List<String>.unmodifiable(result);
+}
+
+/// Opens the native OS multi-file picker via `file_picker`, staging Android
+/// SAF `content://` files into [stagingDir] so downstream consumers receive
+/// real readable local file paths.
+Future<List<String>> pickNativeFiles({
+  List<String>? allowedExtensions,
+  String? initialDirectory,
+  String? dialogTitle,
+  String? stagingDir,
+}) async {
+  final exts = normalizePickerExtensions(allowedExtensions);
+  final initDir = _existingInitialDirectory(initialDirectory);
+
+  List<PlatformFile> pickedFiles;
+  if (exts.isNotEmpty) {
+    try {
+      pickedFiles = await FilePicker.pickFiles(
+        dialogTitle: dialogTitle,
+        initialDirectory: initDir,
+        type: FileType.custom,
+        allowedExtensions: exts,
+      );
+    } on PlatformException {
+      if (!Platform.isAndroid) rethrow;
+      pickedFiles = await FilePicker.pickFiles(
+        dialogTitle: dialogTitle,
+        initialDirectory: initDir,
+        type: FileType.any,
+      );
+    }
+  } else {
+    pickedFiles = await FilePicker.pickFiles(
+      dialogTitle: dialogTitle,
+      initialDirectory: initDir,
+      type: FileType.any,
+    );
+  }
+  if (pickedFiles.isEmpty) return const [];
+
+  final resolved = <String>[];
+  for (var index = 0; index < pickedFiles.length; index++) {
+    final picked = pickedFiles[index];
+    final directPath = picked.path?.trim();
+    if (directPath != null && directPath.isNotEmpty) {
+      resolved.add(directPath);
+    } else {
+      resolved.add(
+        await _stagePickedFile(picked, stagingDir: stagingDir, index: index),
+      );
+    }
+  }
+  return normalizeAndDedupePickedPaths(resolved);
+}
+
 Future<String> _stagePickedFile(
   PlatformFile picked, {
   String? stagingDir,
+  int index = 0,
 }) async {
   final baseDir = (stagingDir != null && stagingDir.trim().isNotEmpty)
       ? stagingDir.trim()
@@ -150,7 +224,7 @@ Future<String> _stagePickedFile(
 
   final safeName = _sanitizePickedFileName(picked.name);
   final stampedName =
-      '${DateTime.now().millisecondsSinceEpoch}_$safeName';
+      '${DateTime.now().microsecondsSinceEpoch}_${index}_$safeName';
   final target = File(path.join(baseDir, stampedName));
   final sink = target.openWrite();
   try {

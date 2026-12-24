@@ -75,6 +75,43 @@ Future<String?> pickPlatformFileOrFallback({
   );
 }
 
+/// Picks one or more files via the native platform picker, falling back to
+/// [showPathInputFallbackDialog] when the native picker is unavailable.
+Future<List<String>> pickPlatformFilesOrFallback({
+  required BuildContext context,
+  required WidgetRef ref,
+  required String title,
+  String initialPath = '',
+  List<String>? allowedExtensions,
+}) async {
+  final bridge = ref.read(storageBridgeProvider);
+  try {
+    return await bridge.pickFiles(
+      allowedExtensions: allowedExtensions,
+      initialDirectory: initialPath.trim().isEmpty ? null : initialPath.trim(),
+      dialogTitle: title,
+    );
+  } on UnsupportedError {
+    // Fall back to lightweight manual path input dialog below.
+  } on MissingPluginException {
+    // Fall back to lightweight manual path input dialog below.
+  } on PlatformException {
+    // Fall back to lightweight manual path input dialog below.
+  }
+  if (!context.mounted) return const [];
+  final fallbackPath = await showPathInputFallbackDialog(
+    context: context,
+    ref: ref,
+    title: title,
+    isDirectory: false,
+    initialPath: initialPath,
+    allowedExtensions: allowedExtensions,
+  );
+  final trimmed = fallbackPath?.trim() ?? '';
+  if (trimmed.isEmpty) return const [];
+  return List<String>.unmodifiable([trimmed]);
+}
+
 /// Lightweight fallback dialog for manually pasting or entering a local path
 /// when the native OS file/folder picker is unavailable.
 Future<String?> showPathInputFallbackDialog({

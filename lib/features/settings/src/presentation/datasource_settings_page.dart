@@ -15,6 +15,7 @@ import '../../../../shared/widgets/zako_button.dart';
 import '../../../../shared/widgets/zako_confirm_dialog.dart';
 import '../../../../shared/widgets/zako_path_input_dialog.dart';
 import '../../../../shared/widgets/zako_toast.dart';
+import 'plugin_batch_install_dialog.dart';
 import 'plugin_detail_sheet.dart';
 import 'plugin_install_review_dialog.dart';
 import 'plugin_management_cards.dart';
@@ -78,18 +79,86 @@ class _DataSourceSettingsPageState
     }
   }
 
+  Future<void> _prepareAndReviewBatchLocalPluginFiles(
+    List<String> filePaths,
+  ) async {
+    final manager = ref.read(jsPluginManagerProvider.notifier);
+    final rawItems = <PluginBatchPreflightItem>[];
+    for (final filePath in filePaths) {
+      final fileName = extractBatchFileName(filePath);
+      try {
+        final preview = await manager.prepareInstallFromFile(filePath);
+        rawItems.add(
+          PluginBatchPreflightItem.ready(
+            filePath: filePath,
+            fileName: fileName,
+            preview: preview,
+          ),
+        );
+      } catch (e) {
+        rawItems.add(
+          PluginBatchPreflightItem.failed(
+            filePath: filePath,
+            fileName: fileName,
+            errorMessage: _formatPluginError(e),
+          ),
+        );
+      }
+    }
+    if (!mounted) return;
+
+    final resolvedItems = resolveBatchPreflightDuplicates(rawItems);
+    final approvedPreviews = await showPluginBatchInstallReviewDialog(
+      context: context,
+      items: resolvedItems,
+      sfwOnlyEnabled: ref.read(sfwOnlyEnabledProvider),
+    );
+    if (approvedPreviews == null || approvedPreviews.isEmpty || !mounted) {
+      return;
+    }
+
+    var successCount = 0;
+    final failures = <String>[];
+    for (final preview in approvedPreviews) {
+      try {
+        await manager.commitInstall(preview);
+        successCount++;
+      } catch (e) {
+        failures.add('${preview.manifest.name}：${_formatPluginError(e)}');
+      }
+    }
+    if (!mounted) return;
+
+    if (failures.isEmpty) {
+      ZakoToast.show(context, '批量安装完成：成功 $successCount 个');
+    } else {
+      ZakoToast.show(
+        context,
+        '批量安装完成：成功 $successCount 个，失败 ${failures.length} 个（${failures.join('；')}）',
+      );
+    }
+  }
+
   Future<void> _importLocalPlugin() async {
     final pluginsDir = ref.read(storagePathsProvider).pluginsDir;
-    final pickedPath = await pickPlatformFileOrFallback(
+    final pickedPaths = await pickPlatformFilesOrFallback(
       context: context,
       ref: ref,
       initialPath: pluginsDir,
       allowedExtensions: const ['.js'],
       title: '选择插件脚本',
     );
-    if (pickedPath == null || !mounted) return;
+    if (pickedPaths.isEmpty || !mounted) return;
 
-    await _runPluginTask(() => _prepareAndReviewLocalPluginFile(pickedPath));
+    if (pickedPaths.length == 1) {
+      await _runPluginTask(
+        () => _prepareAndReviewLocalPluginFile(pickedPaths.first),
+      );
+      return;
+    }
+    await _runPluginTask(
+      () => _prepareAndReviewBatchLocalPluginFiles(pickedPaths),
+    );
   }
 
   Future<void> _importFromClipboard() {

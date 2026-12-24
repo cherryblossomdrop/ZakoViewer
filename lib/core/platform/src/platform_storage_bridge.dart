@@ -66,6 +66,26 @@ class AppStoragePaths {
   }
 }
 
+/// Test/override callback signature for directory picking.
+typedef PickDirectoryOverride =
+    Future<String?> Function({String? initialDirectory, String? dialogTitle});
+
+/// Test/override callback signature for single-file picking.
+typedef PickFileOverride =
+    Future<String?> Function({
+      List<String>? allowedExtensions,
+      String? initialDirectory,
+      String? dialogTitle,
+    });
+
+/// Test/override callback signature for multi-file picking.
+typedef PickFilesOverride =
+    Future<List<String>> Function({
+      List<String>? allowedExtensions,
+      String? initialDirectory,
+      String? dialogTitle,
+    });
+
 /// Pure Dart abstraction over platform-specific runtime storage directories.
 abstract interface class PlatformStorageBridge {
   bool get isPortableMode;
@@ -84,6 +104,15 @@ abstract interface class PlatformStorageBridge {
   /// Opens the native OS single-file picker; returns a readable local file
   /// path or `null` if cancelled. Throws [UnsupportedError] when unavailable.
   Future<String?> pickFile({
+    List<String>? allowedExtensions,
+    String? initialDirectory,
+    String? dialogTitle,
+  });
+
+  /// Opens the native OS multi-file picker; returns an ordered, deduplicated
+  /// list of readable local file paths, or an empty list if cancelled.
+  /// Throws [UnsupportedError] when unavailable.
+  Future<List<String>> pickFiles({
     List<String>? allowedExtensions,
     String? initialDirectory,
     String? dialogTitle,
@@ -112,19 +141,14 @@ class WindowsPortableStorageBridge implements PlatformStorageBridge {
     this.environmentOverride,
     this.pickDirectoryOverride,
     this.pickFileOverride,
+    this.pickFilesOverride,
   });
 
   final String? executablePathOverride;
   final Map<String, String>? environmentOverride;
-  final Future<String?> Function({
-    String? initialDirectory,
-    String? dialogTitle,
-  })? pickDirectoryOverride;
-  final Future<String?> Function({
-    List<String>? allowedExtensions,
-    String? initialDirectory,
-    String? dialogTitle,
-  })? pickFileOverride;
+  final PickDirectoryOverride? pickDirectoryOverride;
+  final PickFileOverride? pickFileOverride;
+  final PickFilesOverride? pickFilesOverride;
 
   String? _cacheDir;
 
@@ -190,6 +214,40 @@ class WindowsPortableStorageBridge implements PlatformStorageBridge {
   }
 
   @override
+  Future<List<String>> pickFiles({
+    List<String>? allowedExtensions,
+    String? initialDirectory,
+    String? dialogTitle,
+  }) async {
+    final multiOverride = pickFilesOverride;
+    if (multiOverride != null) {
+      final raw = await multiOverride(
+        allowedExtensions: allowedExtensions,
+        initialDirectory: initialDirectory,
+        dialogTitle: dialogTitle,
+      );
+      return normalizeAndDedupePickedPaths(raw, caseInsensitive: true);
+    }
+    final singleOverride = pickFileOverride;
+    if (singleOverride != null) {
+      final single = await singleOverride(
+        allowedExtensions: allowedExtensions,
+        initialDirectory: initialDirectory,
+        dialogTitle: dialogTitle,
+      );
+      return single == null
+          ? const []
+          : normalizeAndDedupePickedPaths([single], caseInsensitive: true);
+    }
+    return pickNativeFiles(
+      allowedExtensions: allowedExtensions,
+      initialDirectory: initialDirectory,
+      dialogTitle: dialogTitle,
+      stagingDir: _cacheDir != null ? path.join(_cacheDir!, 'picked') : null,
+    );
+  }
+
+  @override
   Future<List<StorageQuickPath>> resolveQuickPaths(AppStoragePaths paths) async {
     final env = environmentOverride ?? Platform.environment;
     final userProfile = _resolveWindowsUserProfile(env);
@@ -244,6 +302,7 @@ class AndroidStorageBridge implements PlatformStorageBridge {
     this.appStorageDirOverride,
     this.pickDirectoryOverride,
     this.pickFileOverride,
+    this.pickFilesOverride,
   });
 
   static const MethodChannel _channel = MethodChannel(
@@ -252,15 +311,9 @@ class AndroidStorageBridge implements PlatformStorageBridge {
 
   final String externalRootOverride;
   final String? appStorageDirOverride;
-  final Future<String?> Function({
-    String? initialDirectory,
-    String? dialogTitle,
-  })? pickDirectoryOverride;
-  final Future<String?> Function({
-    List<String>? allowedExtensions,
-    String? initialDirectory,
-    String? dialogTitle,
-  })? pickFileOverride;
+  final PickDirectoryOverride? pickDirectoryOverride;
+  final PickFileOverride? pickFileOverride;
+  final PickFilesOverride? pickFilesOverride;
 
   String? _cacheDir;
 
@@ -349,6 +402,40 @@ class AndroidStorageBridge implements PlatformStorageBridge {
   }
 
   @override
+  Future<List<String>> pickFiles({
+    List<String>? allowedExtensions,
+    String? initialDirectory,
+    String? dialogTitle,
+  }) async {
+    final multiOverride = pickFilesOverride;
+    if (multiOverride != null) {
+      final raw = await multiOverride(
+        allowedExtensions: allowedExtensions,
+        initialDirectory: initialDirectory,
+        dialogTitle: dialogTitle,
+      );
+      return normalizeAndDedupePickedPaths(raw, caseInsensitive: false);
+    }
+    final singleOverride = pickFileOverride;
+    if (singleOverride != null) {
+      final single = await singleOverride(
+        allowedExtensions: allowedExtensions,
+        initialDirectory: initialDirectory,
+        dialogTitle: dialogTitle,
+      );
+      return single == null
+          ? const []
+          : normalizeAndDedupePickedPaths([single], caseInsensitive: false);
+    }
+    return pickNativeFiles(
+      allowedExtensions: allowedExtensions,
+      initialDirectory: initialDirectory,
+      dialogTitle: dialogTitle,
+      stagingDir: _cacheDir != null ? path.join(_cacheDir!, 'picked') : null,
+    );
+  }
+
+  @override
   Future<List<StorageQuickPath>> resolveQuickPaths(AppStoragePaths paths) async {
     final extRoot = externalRootOverride.trim().isNotEmpty
         ? path.normalize(externalRootOverride.trim())
@@ -390,18 +477,13 @@ class NoopStorageBridge implements PlatformStorageBridge {
     this.quickPathsOverride,
     this.pickDirectoryOverride,
     this.pickFileOverride,
+    this.pickFilesOverride,
   });
 
   final List<StorageQuickPath>? quickPathsOverride;
-  final Future<String?> Function({
-    String? initialDirectory,
-    String? dialogTitle,
-  })? pickDirectoryOverride;
-  final Future<String?> Function({
-    List<String>? allowedExtensions,
-    String? initialDirectory,
-    String? dialogTitle,
-  })? pickFileOverride;
+  final PickDirectoryOverride? pickDirectoryOverride;
+  final PickFileOverride? pickFileOverride;
+  final PickFilesOverride? pickFilesOverride;
 
   @override
   bool get isPortableMode => false;
@@ -444,6 +526,37 @@ class NoopStorageBridge implements PlatformStorageBridge {
       );
     }
     return Future<String?>.error(
+      UnsupportedError('Native file picker unavailable'),
+    );
+  }
+
+  @override
+  Future<List<String>> pickFiles({
+    List<String>? allowedExtensions,
+    String? initialDirectory,
+    String? dialogTitle,
+  }) async {
+    final multiOverride = pickFilesOverride;
+    if (multiOverride != null) {
+      final raw = await multiOverride(
+        allowedExtensions: allowedExtensions,
+        initialDirectory: initialDirectory,
+        dialogTitle: dialogTitle,
+      );
+      return normalizeAndDedupePickedPaths(raw);
+    }
+    final singleOverride = pickFileOverride;
+    if (singleOverride != null) {
+      final single = await singleOverride(
+        allowedExtensions: allowedExtensions,
+        initialDirectory: initialDirectory,
+        dialogTitle: dialogTitle,
+      );
+      return single == null
+          ? const []
+          : normalizeAndDedupePickedPaths([single]);
+    }
+    return Future<List<String>>.error(
       UnsupportedError('Native file picker unavailable'),
     );
   }

@@ -25,6 +25,12 @@ export 'src/presentation/network_proxy_settings_page.dart'
     show NetworkProxySettingsPage;
 export 'src/presentation/playback_settings_page.dart'
     show PlaybackSettingsPage;
+export 'src/presentation/plugin_batch_install_dialog.dart'
+    show
+        PluginBatchPreflightItem,
+        PluginBatchPreflightStatus,
+        resolveBatchPreflightDuplicates,
+        showPluginBatchInstallReviewDialog;
 export 'src/presentation/plugin_install_review_dialog.dart'
     show showPluginInstallReviewDialog;
 export 'src/presentation/privacy_settings_page.dart' show PrivacySettingsPage;

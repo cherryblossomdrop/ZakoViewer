@@ -355,6 +355,12 @@ List<String> _checkForbiddenTerms() {
     [112, 111, 114, 110, 46, 104, 117, 98],
     [112, 111, 114, 110, 45, 104, 117, 98],
     [112, 111, 114, 110, 104, 117, 98, 46, 99, 111, 109],
+    [112, 104, 110, 99, 100, 110],
+    [104, 101, 109, 98, 101, 100],
+    [115, 117, 114, 114, 105, 116],
+    [106, 97, 118, 108, 101, 115, 98, 105, 97, 110, 115],
+    [97, 108, 108, 105, 115, 111, 110, 97, 114, 103, 117, 101, 119, 111, 114, 107, 101, 114],
+    [100, 105, 52, 110, 51, 45, 99, 48, 49],
     [112, 111, 114, 110],
     [104, 101, 110, 116, 97, 105],
     [99, 111, 115, 112, 108, 97, 121],
@@ -398,6 +404,52 @@ List<String> _checkForbiddenTerms() {
       if (match != null) {
         errors.add(
           '$relPath:${i + 1} -> [FORBIDDEN_TERM] 命中已禁用历史内置源标识 (col=${match.start + 1}, len=${match.end - match.start})。',
+        );
+      }
+    }
+  }
+  errors.addAll(_checkPendingCommitMessages(pattern));
+  return errors;
+}
+
+/// Scans commit messages in the pending-push range only, so already
+/// published history is never re-litigated. Degrades to a printed skip
+/// (not a failure) when git or the upstream ref is unavailable.
+List<String> _checkPendingCommitMessages(RegExp pattern) {
+  final ProcessResult res;
+  try {
+    res = Process.runSync('git', [
+      'log',
+      'origin/main..HEAD',
+      '--format=%H%x00%B%x1e',
+    ]);
+  } on ProcessException {
+    stdout.writeln(
+      '[check_imports] commit-message scan skipped: git unavailable.',
+    );
+    return const [];
+  }
+  if (res.exitCode != 0) {
+    stdout.writeln(
+      '[check_imports] commit-message scan skipped: no origin/main range.',
+    );
+    return const [];
+  }
+  final errors = <String>[];
+  final out = res.stdout?.toString() ?? '';
+  for (final record in out.split('\u001e')) {
+    final sep = record.indexOf('\u0000');
+    if (sep <= 0) continue;
+    final hash = record.substring(0, sep).trim();
+    final message = record.substring(sep + 1);
+    final lines = message.split('\n');
+    for (var i = 0; i < lines.length; i++) {
+      final match = pattern.firstMatch(lines[i]);
+      if (match != null) {
+        errors.add(
+          '$hash -> [FORBIDDEN_TERM] 待推送提交信息命中已禁用历史内置源标识 '
+          '(line=${i + 1}, col=${match.start + 1}, '
+          'len=${match.end - match.start})。',
         );
       }
     }

@@ -1,8 +1,8 @@
 # CODEBASE_INDEX.md (Symbolic Architecture DSL)
 
-`VERSION=4.0.0+210 | LAST_INDEXED_COMMIT=c68fed7 | TOTAL_FILES=388 | TOTAL_LOC=134942 | ALL_LIB<=800_TEST<=1000_LOC=TRUE | MODULES_ENCAPSULATED=29/29(100.0%)`
-`SUBTOTALS: @SEC1_ENTRY_HOST=14/2650 | @SEC2_CORE=120/33128 | @SEC3_DATA_SHARED=97/29429 | @SEC4_FEATURES=88/27326 | @SEC5_TESTS_SCRIPTS=69/42409`
-*(Note: `lib/main.dart` & `lib/app.dart` are listed under `@SEC1 ENTRY_HOST`, giving 307 `lib/` files = 90,475 LOC, 62 `test/` files = 40,642 LOC, 19 host/config/script files = 3,825 LOC; sum = 388 files / 134,942 LOC; lib_max=600/800, test_max=1000/1000, soft-limit warnings=0; pure zero-trust QuickJS-NG `apiVersion: 2` (`v4.0.0-sdk.2`) plugin host with only removable `assets/plugins/msn_news.js`.)*
+`VERSION=4.0.0+210 | LAST_INDEXED_COMMIT=c68fed7 | TOTAL_FILES=388 | TOTAL_LOC=134994 | ALL_LIB<=800_TEST<=1000_LOC=TRUE | MODULES_ENCAPSULATED=29/29(100.0%)`
+`SUBTOTALS: @SEC1_ENTRY_HOST=14/2650 | @SEC2_CORE=120/33128 | @SEC3_DATA_SHARED=97/29429 | @SEC4_FEATURES=88/27326 | @SEC5_TESTS_SCRIPTS=69/42461`
+*(Note: `lib/main.dart` & `lib/app.dart` are listed under `@SEC1 ENTRY_HOST`, giving 307 `lib/` files = 90,475 LOC, 62 `test/` files = 40,642 LOC, 19 host/config/script files = 3,877 LOC; sum = 388 files / 134,994 LOC; lib_max=600/800, test_max=1000/1000, soft-limit warnings=0; pure zero-trust QuickJS-NG `apiVersion: 2` (`v4.0.0-sdk.2`) plugin host with only removable `assets/plugins/msn_news.js`.)*
 
 ---
 
@@ -409,5 +409,5 @@
 - `scripts/package_android_apk.ps1` | 98 | BuildApk[arm64-v8a,-NoPub]>>MoveDist>>AbiPurityGuard
 - `scripts/package_windows_portable.ps1` | 130 | BuildWin[-NoPub]>>StageCleanData+ShortcutBat>>Pe0x8664Guard>>ZipDist
 - `scripts/check_imports.dart` | 353 | ProgressiveModuleBoundaryGate[RatchetApi,ShowWhitelist,NoCrossSrc]+ArchHardGatesHook+DecouplingProgress[--progress]+TieredLocGate[LibSoft600/Hard800,TestHard1000]
-- `scripts/check_imports_arch.dart` | 592 | ArchHardGates[Tarjan0Cycle,LayerDirection+CoreDataRatchet,LowLevelLeakGuard,ForbiddenTermsGate,0DeadFacadeExports]
+- `scripts/check_imports_arch.dart` | 644 | ArchHardGates[Tarjan0Cycle,LayerDirection+CoreDataRatchet,LowLevelLeakGuard,ForbiddenTermsGate+PendingCommitMsgScan,0DeadFacadeExports]
 - `scripts/index_delta.ps1` | 430 | IncrementalIndexDelta+FullReconcile[Missing,Ghost,RenameCandidates]+SyncLoc+VerifyGate[5SecStats,Sec0Progress,TieredLocGate]

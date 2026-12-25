@@ -210,6 +210,7 @@ class HomeFeedState {
     this.selectedCategory = '推荐',
     this.selectedFilters = const {},
     this.entityFilter,
+    this.entityKeywordFallback = false,
     this.timeRange = HomeTimeRange.all,
     this.sortDimension = HomeSortDimension.views,
     this.sortDirection = HomeSortDirection.desc,
@@ -244,6 +245,12 @@ class HomeFeedState {
   final String selectedCategory;
   final Map<String, List<String>> selectedFilters;
   final VideoEntityFilter? entityFilter;
+
+  /// True when an entity aggregation returned an empty first page and the
+  /// host fell back to a plain keyword search for the entity label. The
+  /// banner keeps showing [entityFilter], but wire queries omit it so
+  /// pagination stays on the keyword path that actually returned items.
+  final bool entityKeywordFallback;
   final HomeTimeRange timeRange;
   final HomeSortDimension sortDimension;
   final HomeSortDirection sortDirection;
@@ -325,6 +332,7 @@ class HomeFeedState {
     Map<String, List<String>>? selectedFilters,
     VideoEntityFilter? entityFilter,
     bool clearEntityFilter = false,
+    bool? entityKeywordFallback,
     HomeTimeRange? timeRange,
     HomeSortDimension? sortDimension,
     HomeSortDirection? sortDirection,
@@ -365,6 +373,9 @@ class HomeFeedState {
       selectedCategory: selectedCategory ?? this.selectedCategory,
       selectedFilters: selectedFilters ?? this.selectedFilters,
       entityFilter: clearEntityFilter ? null : (entityFilter ?? this.entityFilter),
+      entityKeywordFallback: clearEntityFilter
+          ? false
+          : (entityKeywordFallback ?? this.entityKeywordFallback),
       timeRange: timeRange ?? this.timeRange,
       sortDimension: sortDimension ?? this.sortDimension,
       sortDirection: sortDirection ?? this.sortDirection,
@@ -451,7 +462,9 @@ resolveRemoteFeedQueryParams(
     category: category,
     sort: sort,
     filters: buildRemoteFiltersPayload(state.selectedFilters, catalog),
-    entityFilter: state.entityFilter,
+    // Keyword-fallback aggregations query exactly like a manual search:
+    // the entity stays in state for the banner but leaves the wire.
+    entityFilter: state.entityKeywordFallback ? null : state.entityFilter,
   );
 }
 

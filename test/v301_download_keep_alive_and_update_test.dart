@@ -14,6 +14,9 @@ import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import 'package:zako_viewer/features/settings/settings_api.dart';
 import 'package:zako_viewer/shared/widgets/app_update_dialog.dart';
+import 'package:zako_viewer/shared/widgets/zako_card.dart';
+import 'package:zako_viewer/shared/widgets/zako_controls.dart';
+import 'package:zako_viewer/shared/widgets/zako_profile_widgets.dart';
 import 'package:zako_viewer/shared/widgets/zako_toast.dart';
 
 class _FakeKeepAliveBridge implements DownloadKeepAliveBridge {
@@ -633,6 +636,129 @@ void main() {
       await tester.tap(find.text('稍后再说'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
+    });
+
+    testWidgets('AboutPage groups share one single-card structure with identical hairline dividers', (tester) async {
+      tester.view.physicalSize = const Size(412, 1600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final prefsStore = InMemoryAppPreferencesStore(
+        const AppPreferencesSnapshot(settings: AppSettingsState()),
+      );
+      final adapter = _MockHttpAdapter(
+        (_) async => _jsonBody({
+          'tag_name': 'v4.5.0',
+          'draft': false,
+          'prerelease': false,
+          'body': '重要更新内容',
+          'html_url': 'https://example.com/releases/v4.5.0',
+          'assets': const <Object>[],
+        }),
+      );
+      final container = ProviderContainer(
+        overrides: [
+          appPreferencesStoreProvider.overrideWithValue(prefsStore),
+          appUpdateServiceProvider.overrideWithValue(
+            AppUpdateService(dio: Dio()..httpClientAdapter = adapter),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      addTearDown(ZakoToast.dismiss);
+
+      await tester.pumpWidget(
+        _wrapThemed(
+          container: container,
+          viewportSize: const Size(412, 1600),
+          child: const AboutPage(),
+        ),
+      );
+      await tester.pump();
+
+      // All three groups use the same single-card group component; the only
+      // remaining segmented card is the brand hero, not a per-row card.
+      final groups = tester
+          .widgetList<ZakoSettingsGroup>(find.byType(ZakoSettingsGroup))
+          .toList();
+      expect(groups.map((g) => g.title), ['版本更新', '项目信息', '诊断与排错']);
+      expect(groups.map((g) => g.items.length), [2, 2, 2]);
+      expect(find.byType(SettingsSegmentedCard), findsOneWidget);
+
+      final groupCards = <ZakoCard>[];
+      final groupDividers = <Divider>[];
+      for (final title in const ['版本更新', '项目信息', '诊断与排错']) {
+        final groupFinder = find.ancestor(
+          of: find.text(title),
+          matching: find.byType(ZakoSettingsGroup),
+        );
+        expect(groupFinder, findsOneWidget);
+        final cards = tester
+            .widgetList<ZakoCard>(
+              find.descendant(
+                of: groupFinder,
+                matching: find.byType(ZakoCard),
+              ),
+            )
+            .toList();
+        expect(cards, hasLength(1), reason: '$title must be a single card');
+        groupCards.add(cards.single);
+        final dividers = tester
+            .widgetList<Divider>(
+              find.descendant(
+                of: groupFinder,
+                matching: find.byType(Divider),
+              ),
+            )
+            .toList();
+        expect(
+          dividers,
+          hasLength(1),
+          reason: '$title must have exactly one hairline divider',
+        );
+        groupDividers.add(dividers.single);
+      }
+      for (var i = 1; i < groupCards.length; i++) {
+        expect(groupCards[i].borderRadius, groupCards.first.borderRadius);
+        expect(groupCards[i].padding, groupCards.first.padding);
+        expect(
+          groupCards[i].backgroundColor,
+          groupCards.first.backgroundColor,
+        );
+        expect(groupCards[i].borderColor, groupCards.first.borderColor);
+        expect(groupCards[i].borderWidth, groupCards.first.borderWidth);
+        expect(groupDividers[i].height, groupDividers.first.height);
+        expect(groupDividers[i].thickness, groupDividers.first.thickness);
+        expect(groupDividers[i].indent, groupDividers.first.indent);
+        expect(groupDividers[i].endIndent, groupDividers.first.endIndent);
+        expect(groupDividers[i].color, groupDividers.first.color);
+      }
+
+      // The auto-update switch toggles via the switch itself and via its row.
+      expect(find.byType(ZakoSwitch), findsOneWidget);
+      expect(container.read(settingsProvider).autoCheckUpdateOnStartup, isFalse);
+      await tester.tap(find.byType(ZakoSwitch));
+      await tester.pump();
+      expect(container.read(settingsProvider).autoCheckUpdateOnStartup, isTrue);
+      expect(
+        tester.widget<ZakoSwitch>(find.byType(ZakoSwitch)).value,
+        isTrue,
+      );
+      await tester.tap(find.text('自动更新'));
+      await tester.pump();
+      expect(container.read(settingsProvider).autoCheckUpdateOnStartup, isFalse);
+
+      // Manual check row remains tappable and reaches the update service.
+      await tester.tap(find.text('检查更新'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(adapter.requestCount, 1);
+      expect(find.text('发现新版本 v4.5.0'), findsOneWidget);
+      await tester.tap(find.text('稍后再说'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(tester.takeException(), isNull);
     });
   });
 }

@@ -160,7 +160,7 @@ class MultiNodeDownloader {
       _log(ZakoLogLevel.info, 'Probe ${formatLogFields({'videoId': videoId, 'sourceId': sourceId, 'stream': isHls ? 'hls' : 'direct', 'status': probe.statusCode, 'contentType': probe.contentType, 'contentLength': probe.totalLength, 'range': probe.supportsRange, 'hasHeaders': safeHeaders.isNotEmpty})}');
 
       if (isHls) {
-        await HlsStreamDownloader(
+        final hlsBytes = await HlsStreamDownloader(
           dio: activeDio, onLog: onLog, streamIdleTimeout: streamIdleTimeout,
           minValidBytes: minValidBytes, securityGuard: _securityGuard,
         ).download(
@@ -170,7 +170,9 @@ class MultiNodeDownloader {
           targetQuality: targetQuality, durationSeconds: durationSeconds,
           initialEstimatedBytes: initialEstimatedBytes,
         );
-        if (!control.isPaused && !control.cancelToken.isCancelled) {
+        // A positive result means the merged file was validated and renamed
+        // into place; report it even if a pause landed during the merge.
+        if (hlsBytes > 0 && safeOutput.existsSync() && safeOutput.lengthSync() > 0) {
           onOptimalThreadsDetected?.call(threadCount.clamp(1, HlsStreamDownloader.defaultMaxWorkers));
           onComplete(safeOutput);
         }
@@ -180,14 +182,14 @@ class MultiNodeDownloader {
       validateDirectResponse(statusCode: probe.statusCode, contentType: probe.contentType, url: validUrls.first);
 
       if (!probe.supportsRange || probe.totalLength <= 0) {
-        await _downloadSingleStream(
+        final singleBytes = await _downloadSingleStream(
           dio: activeDio, videoId: videoId, url: validUrls.first, outputFile: safeOutput,
           partFile: partFile, expectedTotal: probe.totalLength, headers: safeHeaders,
           threadCount: threadCount, control: control, onProgress: onProgress,
           targetQuality: targetQuality, durationSeconds: durationSeconds,
           initialEstimatedBytes: initialEstimatedBytes,
         );
-        if (!control.isPaused && !control.cancelToken.isCancelled) {
+        if (singleBytes > 0 && safeOutput.existsSync() && safeOutput.lengthSync() > 0) {
           onOptimalThreadsDetected?.call(1);
           onComplete(safeOutput);
         }
@@ -302,11 +304,12 @@ class MultiNodeDownloader {
         } catch (_) {}
       }
 
-      if (control.isPaused || control.cancelToken.isCancelled) {
+      final downloadedTotal = currentDownloaded();
+      // All bytes on disk: finalize below even if a pause landed meanwhile.
+      if ((control.isPaused || control.cancelToken.isCancelled) &&
+          downloadedTotal < totalLength) {
         return;
       }
-
-      final downloadedTotal = currentDownloaded();
       if (downloadedTotal < totalLength) {
         throw StateError(
           'Incomplete download for $title ($sourceId): '
@@ -497,7 +500,8 @@ class MultiNodeDownloader {
     }
   }
 
-  Future<void> _downloadSingleStream({
+  /// Returns validated output bytes, or 0 when paused before finalizing.
+  Future<int> _downloadSingleStream({
     required Dio dio,
     required String videoId, required String url, required File outputFile,
     required File partFile, required int expectedTotal, required Map<String, String> headers,
@@ -513,7 +517,7 @@ class MultiNodeDownloader {
     final contentType = resp.headers.value('content-type') ?? '';
     if (isHlsContentType(contentType)) {
       await resp.data?.stream.drain<void>().catchError((_) {});
-      await HlsStreamDownloader(
+      return HlsStreamDownloader(
         dio: dio, onLog: onLog, streamIdleTimeout: streamIdleTimeout,
         minValidBytes: minValidBytes, securityGuard: _securityGuard,
       ).download(
@@ -523,7 +527,6 @@ class MultiNodeDownloader {
         targetQuality: targetQuality, durationSeconds: durationSeconds,
         initialEstimatedBytes: initialEstimatedBytes,
       );
-      return;
     }
     validateDirectResponse(statusCode: resp.statusCode, contentType: contentType, url: url);
     final body = resp.data;
@@ -557,13 +560,14 @@ class MultiNodeDownloader {
     } finally {
       await sink.close();
     }
-    if (control.isPaused || control.cancelToken.isCancelled) return;
+    final receivedAll = total > 0 && downloaded >= total;
+    if ((control.isPaused || control.cancelToken.isCancelled) && !receivedAll) return 0;
     onProgress(downloaded, total, speedMeter.currentSpeedBps(watch.elapsedMilliseconds), 1);
-    if (control.isPaused || control.cancelToken.isCancelled) return;
     final verified = await validateDownloadedMediaFile(partFile, minBytes: minValidBytes);
     if (await outputFile.exists()) await outputFile.delete();
     await partFile.rename(outputFile.path);
     _log(ZakoLogLevel.info, 'Completed single-stream download ($videoId): $verified bytes');
+    return verified;
   }
 }
 

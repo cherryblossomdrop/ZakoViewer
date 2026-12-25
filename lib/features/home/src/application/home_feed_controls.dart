@@ -30,6 +30,7 @@ mixin _HomeFeedControls on Notifier<HomeFeedState> {
       selectedCategory: catalog.defaultCategory,
       selectedFilters: const {},
       clearEntityFilter: true,
+      entityKeywordFallback: false,
       timeRange: HomeTimeRange.all,
       sortDimension: HomeSortDimension.views,
       sortDirection: HomeSortDirection.desc,
@@ -97,6 +98,7 @@ mixin _HomeFeedControls on Notifier<HomeFeedState> {
     final orderChange = _resolveCategoryOrderTransition(category, catalog);
     state = state.copyWith(
       clearActiveSectionTitle: true,
+      entityKeywordFallback: false,
       selectedCategory: category,
       selectedRemoteOrder: orderChange.order,
       clearSelectedRemoteOrder: orderChange.clearOrder,
@@ -137,6 +139,7 @@ mixin _HomeFeedControls on Notifier<HomeFeedState> {
             (state.timeRange != HomeTimeRange.all);
 
     state = state.copyWith(
+      entityKeywordFallback: false,
       selectedCategory: nextCategory,
       selectedFilters: nextFilters,
       timeRange: safeTimeRange,
@@ -171,6 +174,7 @@ mixin _HomeFeedControls on Notifier<HomeFeedState> {
     required HomeSortDirection direction,
   }) {
     state = state.copyWith(
+      entityKeywordFallback: false,
       sortDimension: dimension,
       sortDirection: direction,
       hasUserAppliedSort: true,
@@ -191,6 +195,7 @@ mixin _HomeFeedControls on Notifier<HomeFeedState> {
       ref.read(activeSourceFilterCatalogProvider),
     );
     state = state.copyWith(
+      entityKeywordFallback: false,
       selectedRemoteOrder: safeOrder,
       clearSelectedRemoteOrder: safeOrder == null,
       isRemoteOrderFromCategoryDefault: false,
@@ -324,6 +329,7 @@ mixin _HomeFeedControls on Notifier<HomeFeedState> {
       searchQuery: trimmed,
       clearActiveSectionTitle: true,
       clearEntityFilter: trimmed.isNotEmpty,
+      entityKeywordFallback: false,
       homeSections: const [],
       currentPage: 1,
     );

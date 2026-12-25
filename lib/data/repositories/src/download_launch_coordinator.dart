@@ -48,6 +48,11 @@ class DownloadLaunchCoordinator {
 
   final Map<String, int> _launchEpochs = {};
   final Map<String, CancelToken> _resolveTokens = {};
+  // Launch epochs cancelled by a user pause whose download may still finish
+  // merging/renaming on disk; their late completion must win over the
+  // paused state instead of being dropped as a stale epoch. Deleting the
+  // task clears the allowance so a removed task is never resurrected.
+  final Map<String, Set<int>> _lateCompletionEpochs = {};
   int _challengeSeq = 0;
 
   /// Cancels every in-flight resolution; called when the notifier disposes.
@@ -57,9 +62,16 @@ class DownloadLaunchCoordinator {
     }
     _resolveTokens.clear();
     _launchEpochs.clear();
+    _lateCompletionEpochs.clear();
   }
 
-  void cancelPendingResolve(String videoId) {
+  void cancelPendingResolve(String videoId, {bool allowLateCompletion = false}) {
+    final currentEpoch = _launchEpochs[videoId];
+    if (allowLateCompletion && currentEpoch != null) {
+      (_lateCompletionEpochs[videoId] ??= <int>{}).add(currentEpoch);
+    } else if (!allowLateCompletion) {
+      _lateCompletionEpochs.remove(videoId);
+    }
     _launchEpochs[videoId] = (_launchEpochs[videoId] ?? 0) + 1;
     final token = _resolveTokens.remove(videoId);
     if (token != null && !token.isCancelled) {
@@ -183,6 +195,22 @@ class DownloadLaunchCoordinator {
         _ref.mounted && _launchEpochs[task.videoId] == epoch && !resolveToken.isCancelled;
 
     try {
+      // A previous launch may have finished renaming the validated file
+      // while its completion was lost to a pause; never refetch that.
+      final safeOutput = resolveSafeDownloadFile(outputFile, videoId: task.videoId);
+      final alreadyBytes = recordedCompleteFileBytes(
+        safeOutput,
+        downloadedBytes: task.downloadedBytes,
+        totalBytes: task.totalBytes,
+      );
+      if (alreadyBytes > 0) {
+        _liveOverlays.remove(task.videoId);
+        _lineBackoff.clear(task.videoId);
+        _lateCompletionEpochs.remove(task.videoId);
+        logs.info('DownloadsStore', 'Download already complete on disk, skipping fetch: ${formatLogFields({'videoId': task.videoId, 'sourceId': effectiveSourceId, 'bytes': alreadyBytes, 'path': safeOutput.path})}');
+        _updateTask(task.videoId, (t) => buildCompletedDownloadTask(t, filePath: safeOutput.path, bytes: alreadyBytes, sourceId: effectiveSourceId, lastLineName: t.lastLineName));
+        return;
+      }
       for (var attempt = 0; attempt < 8; attempt++) {
         if (!isCurrentEpoch()) return;
         final useInitialUrl = attempt == 0 && !forceRefreshStream &&
@@ -191,6 +219,9 @@ class DownloadLaunchCoordinator {
         var effectiveUrls = currentCdnUrls;
         final attemptHeaders = Map<String, String>.from(baseHeaders);
         VideoStreamLine? selectedLine;
+        final hasResumeAssets = currentTask.downloadedBytes > 0 ||
+            (_liveOverlays[task.videoId]?.downloadedBytes ?? 0) > 0 ||
+            hasDownloadedHlsSegments(outputFile, videoId: task.videoId);
 
         if (useInitialUrl) {
           effectiveUrls = [initialSelectedUrl];
@@ -204,7 +235,6 @@ class DownloadLaunchCoordinator {
             logs.info('DownloadsStore', 'Skipping backed-off lines: ${formatLogFields({'videoId': task.videoId, 'sourceId': effectiveSourceId, 'excludedLines': filtered.excluded.map((l) => l.name).join('|'), 'remainingCandidates': filtered.eligible.length})}');
           }
           final eligibleLines = filtered.eligible;
-          final hasResumeAssets = currentTask.downloadedBytes > 0 || (_liveOverlays[task.videoId]?.downloadedBytes ?? 0) > 0 || hasDownloadedHlsSegments(outputFile, videoId: task.videoId);
           final preferredResumeLine = selectPreferredResumeLine(hasResumeAssets: hasResumeAssets, lastLineName: currentTask.lastLineName, eligibleLines: eligibleLines);
           if (resolver != null && currentCdnUrls.isNotEmpty) {
             setOverlayStage(DownloadTaskPhase.resolving, '正在解析下载地址…');
@@ -255,7 +285,12 @@ class DownloadLaunchCoordinator {
         if (!isCurrentEpoch()) return;
         final firstUrl = effectiveUrls.firstOrNull ?? '';
         final streamKind = firstUrl.toLowerCase().contains('.m3u8') ? 'hls' : 'direct';
-        setOverlayStage(DownloadTaskPhase.connecting, '正在连接…');
+        setOverlayStage(
+          DownloadTaskPhase.connecting,
+          hasResumeAssets
+              ? (streamKind == 'hls' ? '正在校验已下载分片…' : '正在校验已下载数据…')
+              : '正在连接…',
+        );
         logs.info('DownloadsStore', 'Starting download: ${formatLogFields({'videoId': task.videoId, 'sourceId': effectiveSourceId, 'stream': streamKind, 'urls': effectiveUrls.length, 'line': selectedLine?.name ?? '', 'quality': task.quality, 'hasHeaders': attemptHeaders.isNotEmpty, 'headerKeys': attemptHeaders.keys.join('|')})}');
 
         final persistWatch = Stopwatch()..start();
@@ -290,8 +325,11 @@ class DownloadLaunchCoordinator {
               lineChanged = true;
             }
           }
+          // Resumed bytes reported at plan-ready already prove verified
+          // progress, so the task leaves the connecting state immediately
+          // instead of waiting for the first newly fetched byte.
           final m = computeDownloadProgressMetrics(
-            hasEnteredDownloading: hasEnteredDownloading,
+            hasEnteredDownloading: hasEnteredDownloading || downloaded > 0,
             downloaded: downloaded, reportedTotal: total,
             fallbackTotal: _liveOverlays[task.videoId]?.totalBytes ?? task.totalBytes,
             speedBps: speedBps,
@@ -306,13 +344,25 @@ class DownloadLaunchCoordinator {
           setOverlayStage(m.phase, m.speedLabel, speedBps: m.speedBps, downloadedBytes: downloaded, totalBytes: m.totalBytes, progress: m.progress, sizeLabel: m.sizeLabel, lastLineName: persistedLineName, persist: persistNow);
         },
         onComplete: (file) {
-          if (!_ref.mounted || _launchEpochs[task.videoId] != epoch) return;
+          if (!_ref.mounted) return;
+          final isCurrentEpoch = _launchEpochs[task.videoId] == epoch;
+          final isLateCompletion =
+              _lateCompletionEpochs[task.videoId]?.contains(epoch) ?? false;
+          if (!isCurrentEpoch && !isLateCompletion) return;
+          if (!file.existsSync() || file.lengthSync() <= 0) return;
           completed = true;
           _liveOverlays.remove(task.videoId);
           _lineBackoff.clear(task.videoId);
-          final bytes = file.existsSync() ? file.lengthSync() : task.totalBytes;
-          logs.info('DownloadsStore', 'Download complete: ${formatLogFields({'videoId': task.videoId, 'sourceId': effectiveSourceId, 'bytes': bytes, 'path': file.path})}');
-          _updateTask(task.videoId, (t) => buildCompletedDownloadTask(t, filePath: file.path, bytes: bytes, sourceId: effectiveSourceId, lastLineName: activeLineName ?? persistedLineName));
+          _lateCompletionEpochs.remove(task.videoId);
+          final bytes = file.lengthSync();
+          logs.info('DownloadsStore', 'Download complete: ${formatLogFields({'videoId': task.videoId, 'sourceId': effectiveSourceId, 'bytes': bytes, 'path': file.path, 'lateAfterPause': !isCurrentEpoch})}');
+          _updateTask(task.videoId, (t) => t.isCompleted ? t : buildCompletedDownloadTask(t, filePath: file.path, bytes: bytes, sourceId: effectiveSourceId, lastLineName: activeLineName ?? persistedLineName));
+          if (!isCurrentEpoch) {
+            // A resume already started refetching what just landed complete;
+            // stop that redundant launch without touching the completed task.
+            cancelPendingResolve(task.videoId);
+            downloader.pauseDownload(task.videoId);
+          }
         },
           onError: (error) => downloadError = error,
         );

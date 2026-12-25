@@ -135,12 +135,30 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
     if (isLive) {
       if (!shouldResume) {
         _liveOverlays.remove(videoId);
-        _launcher.cancelPendingResolve(videoId);
+        _launcher.cancelPendingResolve(videoId, allowLateCompletion: true);
         ref.read(multiNodeDownloaderProvider).pauseDownload(videoId);
-        _updateTask(videoId, (t) => t.copyWith(phase: DownloadTaskPhase.paused, speedBytesPerSec: 0, isPaused: true, speedLabel: '已暂停', status: 'PAUSED', errorMessage: ''));
+        // Completion wins over pause: if the validated file already landed
+        // at its final path, record COMPLETED instead of PAUSED. A merge
+        // still in flight is covered by the late-completion allowance.
+        final safeTarget = resolveSafeDownloadFile(File(target.savePath.replaceFirst(RegExp(r'\.part$'), '')), videoId: target.videoId);
+        final doneBytes = recordedCompleteFileBytes(safeTarget, downloadedBytes: target.downloadedBytes, totalBytes: target.totalBytes);
+        if (doneBytes > 0) {
+          _updateTask(videoId, (t) => buildCompletedDownloadTask(t, filePath: safeTarget.path, bytes: doneBytes, sourceId: t.sourceId));
+        } else {
+          _updateTask(videoId, (t) => t.copyWith(phase: DownloadTaskPhase.paused, speedBytesPerSec: 0, isPaused: true, speedLabel: '已暂停', status: 'PAUSED', errorMessage: ''));
+        }
       } else {
         final effectiveSourceId = _resolveTaskSource(target.videoId, target.sourceId)?.id ?? target.sourceId.trim();
         final safeTarget = resolveSafeDownloadFile(File(target.savePath.replaceFirst(RegExp(r'\.part$'), '')), videoId: target.videoId);
+        // Resume must not refetch a file that already landed complete
+        // (e.g. its completion raced an earlier pause).
+        final doneBytes = recordedCompleteFileBytes(safeTarget, downloadedBytes: target.downloadedBytes, totalBytes: target.totalBytes);
+        if (doneBytes > 0) {
+          _liveOverlays.remove(videoId);
+          _logInfo(formatDownloadTransitionLog('complete_on_resume', videoId: videoId, sourceId: target.sourceId, extra: {'bytes': doneBytes}));
+          _updateTask(videoId, (t) => buildCompletedDownloadTask(t, filePath: safeTarget.path, bytes: doneBytes, sourceId: effectiveSourceId));
+          return;
+        }
         final needsResolve = target.cdnUrls.any((u) => !isDirectMediaUrl(u) || u.toLowerCase().contains('.m3u8'));
         final initialPhase = needsResolve ? DownloadTaskPhase.resolving : DownloadTaskPhase.connecting;
         final initialLabel = needsResolve ? '正在解析下载地址…' : '正在连接…';

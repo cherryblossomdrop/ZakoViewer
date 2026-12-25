@@ -18,7 +18,7 @@ class ZakoProfileMetricItem {
   final VoidCallback onTap;
 }
 
-/// Settings item descriptor for [ZakoSettingsGroup].
+/// Settings item descriptor for [ZakoSettingsGroup] (optional trailing widget).
 @immutable
 class ZakoSettingsItem {
   const ZakoSettingsItem({
@@ -27,6 +27,7 @@ class ZakoSettingsItem {
     this.subtitle,
     this.subtitleMaxLines,
     this.trailingText,
+    this.trailing,
     this.onTap,
     this.onLongPress,
   });
@@ -36,6 +37,7 @@ class ZakoSettingsItem {
   final String? subtitle;
   final int? subtitleMaxLines;
   final String? trailingText;
+  final Widget? trailing;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
 }
@@ -421,9 +423,8 @@ class ZakoSettingsGroup extends StatelessWidget {
     final tokens = AppTokens.of(context);
     final theme = Theme.of(context);
     final dividerIndent = tokens.lg + tokens.iconMediumLarge + tokens.lg;
-    final dividerColor = tokens.dividerColor.withValues(
-      alpha: (tokens.dividerColor.a * 0.72).clamp(0.0, 1.0),
-    );
+    final dividerColor = tokens.dividerColor
+        .withValues(alpha: (tokens.dividerColor.a * 0.72).clamp(0.0, 1.0));
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -433,9 +434,7 @@ class ZakoSettingsGroup extends StatelessWidget {
           child: Text(
             title,
             style: theme.textTheme.titleSmall?.copyWith(
-              fontWeight: tokens.headingWeight,
-              color: tokens.sectionTitleColor,
-            ),
+              fontWeight: tokens.headingWeight, color: tokens.sectionTitleColor),
           ),
         ),
         ZakoCard(
@@ -490,9 +489,8 @@ class _SettingsGroupRowState extends State<_SettingsGroupRow> {
     final isInteractive = item.onTap != null || item.onLongPress != null;
     final hasSubtitle = item.subtitle != null && item.subtitle!.isNotEmpty;
     final verticalPadding = hasSubtitle ? tokens.md : tokens.lg;
-    final minRowHeight = hasSubtitle
-        ? tokens.minTapTarget
-        : (tokens.isFluent ? 56.0 : 58.0);
+    final minRowHeight =
+        hasSubtitle ? tokens.minTapTarget : (tokens.isFluent ? 56.0 : 58.0);
 
     final rowContent = Container(
       constraints: BoxConstraints(minHeight: minRowHeight),
@@ -538,8 +536,7 @@ class _SettingsGroupRowState extends State<_SettingsGroupRow> {
                   ],
                 ),
               ),
-              if (item.trailingText != null &&
-                  item.trailingText!.isNotEmpty) ...[
+              if (item.trailingText != null && item.trailingText!.isNotEmpty) ...[
                 SizedBox(width: tokens.sm),
                 ConstrainedBox(
                   constraints: BoxConstraints(maxWidth: maxTrailingWidth),
@@ -554,7 +551,10 @@ class _SettingsGroupRowState extends State<_SettingsGroupRow> {
                   ),
                 ),
               ],
-              if (item.onTap != null) ...[
+              if (item.trailing != null) ...[
+                SizedBox(width: tokens.sm),
+                item.trailing!,
+              ] else if (item.onTap != null) ...[
                 SizedBox(width: tokens.sm),
                 Icon(
                   icons.chevronRight,
@@ -575,9 +575,7 @@ class _SettingsGroupRowState extends State<_SettingsGroupRow> {
       child: AnimatedContainer(
         duration: AppMotion.fast,
         curve: AppMotion.standard,
-        color: (_hovered && isInteractive)
-            ? tokens.hoverOverlayColor
-            : tokens.transparent,
+        color: (_hovered && isInteractive) ? tokens.hoverOverlayColor : tokens.transparent,
         child: isInteractive
             ? Material(
                 type: MaterialType.transparency,

@@ -93,6 +93,7 @@ class HomeFeedNotifier extends Notifier<HomeFeedState>
             selectedCategory: restored.category,
             selectedFilters: restored.selectedFilters,
             clearEntityFilter: true,
+            entityKeywordFallback: false,
             timeRange: restored.timeRange,
             selectedRemoteOrder: restored.remoteOrder,
             clearSelectedRemoteOrder: restored.remoteOrder == null,
@@ -343,6 +344,10 @@ class HomeFeedNotifier extends Notifier<HomeFeedState>
       );
       state = state.copyWith(
         status: HomeFeedStatus.ready,
+        searchQuery: outcome.entityKeywordFallbackKeyword ?? state.searchQuery,
+        entityKeywordFallback:
+            outcome.entityKeywordFallbackKeyword != null ||
+            state.entityKeywordFallback,
         currentPage: outcome.landedPage,
         homeSections: outcome.homeSections,
         cachedHomeSections:

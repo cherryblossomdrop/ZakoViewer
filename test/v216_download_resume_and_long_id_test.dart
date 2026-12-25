@@ -99,6 +99,39 @@ AppStoragePaths _makePaths(Directory dir) => AppStoragePaths(
   defaultDownloadsDir: path.join(dir.path, 'downloads'),
 );
 
+ProviderContainer _makeDownloadContainer({
+  required ZakoDatabase db,
+  required Directory dir,
+  required StreamLineResolver resolver,
+}) => ProviderContainer(
+  overrides: [
+    zakoDatabaseProvider.overrideWithValue(db),
+    downloadsRepositoryProvider.overrideWithValue(DriftDownloadsRepository(db)),
+    appPreferencesStoreProvider.overrideWithValue(
+      InMemoryAppPreferencesStore(
+        const AppPreferencesSnapshot(
+          settings: AppSettingsState(activeSourceId: 'mock_alpha', downloadThreads: 1),
+        ),
+      ),
+    ),
+    liveNetworkModeProvider.overrideWithValue(true),
+    storagePathsProvider.overrideWithValue(_makePaths(dir)),
+    multiNodeDownloaderProvider.overrideWith((ref) {
+      final dl = MultiNodeDownloader(
+        downloadDio: ref.watch(networkClientsProvider).downloadDio,
+        allowLoopbackForTest: true,
+        onLog: (level, tag, msg) =>
+            ref.read(logsProvider.notifier).appendLog(level.label, tag, msg),
+      );
+      ref.onDispose(dl.cancelAll);
+      return dl;
+    }),
+    dataSourceRegistryProvider.overrideWithValue(
+      DataSourceRegistry([_StubAlphaSource(), _StubHlsSource(resolver)]),
+    ),
+  ],
+);
+
 void main() {
   group('1. Plugin download pause/resume & retry sourceId + HLS reuse', () {
     test('preserves sourceId=mock_hls across activeSource=mock_alpha & restart, refreshes token, and reuses segments', () async {
@@ -545,6 +578,218 @@ void main() {
       expect(hlsCompleted, isNotNull);
       expect(path.basename(hlsCompleted!.path).length, lessThan(120));
       expect(await hlsCompleted!.readAsBytes(), hlsSeg);
+    });
+  });
+
+  group('3. Pause/completion race & already-complete resume', () {
+    test('pause landing after every HLS segment is on disk still completes', () async {
+      final dir = await Directory.systemTemp.createTemp('zako_hls_race_');
+      addTearDown(() async { if (await dir.exists()) await dir.delete(recursive: true); });
+      const segCount = 240;
+      const segSize = 128 * 1024;
+      var segHits = 0;
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      final baseUrl = 'http://127.0.0.1:${server.port}';
+      server.listen((req) async {
+        if (req.uri.path == '/race.m3u8') {
+          req.response
+            ..statusCode = 200
+            ..headers.set('content-type', 'application/vnd.apple.mpegurl')
+            ..write('#EXTM3U\n${[for (var i = 0; i < segCount; i++) '#EXTINF:5.0,\n/race_seg_$i.ts\n'].join()}#EXT-X-ENDLIST\n');
+        } else {
+          segHits++;
+          req.response..statusCode = 200..add(Uint8List(segSize));
+        }
+        await req.response.close();
+      });
+      final outFile = resolveSafeDownloadFile(
+        File(path.join(dir.path, 'downloads', 'mhls_race_vid.mp4')),
+        videoId: 'mhls_race_vid',
+      );
+      final tmpDir = resolveHlsTempDirectory(outFile, videoId: 'mhls_race_vid');
+      await tmpDir.create(recursive: true);
+      final segPayload = Uint8List.fromList(List.filled(segSize, 0x2A));
+      for (var i = 0; i < segCount; i++) {
+        await File(path.join(tmpDir.path, 'seg_${i.toString().padLeft(6, '0')}.bin'))
+            .writeAsBytes(segPayload);
+      }
+      final db = ZakoDatabase.inMemory();
+      addTearDown(db.close);
+      await db.downloadDao.insertOrUpdate(DownloadEntity(
+        videoId: 'mhls_race_vid', title: 'Race Test', savePath: '${outFile.path}.part',
+        totalBytes: segCount * segSize, downloadedBytes: segCount * segSize,
+        status: DownloadEntity.statusPaused, createdAt: 1000,
+        cdnUrlsJson: '["https://media.example.com/embed/?id=race"]', sourceId: 'mock_hls',
+      ));
+      final resolver = _CountingHlsResolver(
+        (line, cancelToken, forceRefresh) async =>
+            ResolvedStreamResult(url: '$baseUrl/race.m3u8'),
+      );
+      final container = _makeDownloadContainer(db: db, dir: dir, resolver: resolver);
+      addTearDown(container.dispose);
+      await _waitUntil(() => container.read(downloadsStoreProvider).tasks.isNotEmpty);
+      container.read(downloadsStoreProvider.notifier).togglePause('mhls_race_vid');
+      // Pause exactly when the plan is ready and merging is starting: the
+      // completion that lands afterwards must win over the paused state.
+      await _waitUntil(() => container.read(logsProvider).any(
+            (l) => l.message.contains('HLS plan ready') &&
+                l.message.contains('resumedSegments=$segCount'),
+          ));
+      container.read(downloadsStoreProvider.notifier).togglePause('mhls_race_vid');
+      await _waitUntil(
+        () => container.read(downloadsStoreProvider).tasks.first.isCompleted,
+      );
+      final done = container.read(downloadsStoreProvider).tasks.first;
+      expect(done.status, 'COMPLETED');
+      expect(done.isPaused, isFalse);
+      expect(done.phase, DownloadTaskPhase.completed);
+      expect(segHits, 0);
+      expect(await File(done.savePath).length(), segCount * segSize);
+    });
+
+    test('resume marks an already-complete file done without refetching, half file does not qualify', () async {
+      final dir = await Directory.systemTemp.createTemp('zako_hls_done_');
+      addTearDown(() async { if (await dir.exists()) await dir.delete(recursive: true); });
+      var serverHits = 0;
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      final baseUrl = 'http://127.0.0.1:${server.port}';
+      server.listen((req) async {
+        serverHits++;
+        req.response.statusCode = 404;
+        await req.response.close();
+      });
+      final doneFile = resolveSafeDownloadFile(
+        File(path.join(dir.path, 'downloads', 'mhls_done_vid.mp4')),
+        videoId: 'mhls_done_vid',
+      );
+      final halfFile = resolveSafeDownloadFile(
+        File(path.join(dir.path, 'downloads', 'mhls_half_vid.mp4')),
+        videoId: 'mhls_half_vid',
+      );
+      await doneFile.parent.create(recursive: true);
+      final payload = Uint8List.fromList(List.filled(96 * 1024, 0x33));
+      await doneFile.writeAsBytes(payload);
+      await halfFile.writeAsBytes(Uint8List.fromList(List.filled(48 * 1024, 0x44)));
+      final db = ZakoDatabase.inMemory();
+      addTearDown(db.close);
+      // Orphaned state: file landed complete, but the record still says
+      // paused with a much smaller downloaded count from a later resume.
+      await db.downloadDao.insertOrUpdate(DownloadEntity(
+        videoId: 'mhls_done_vid', title: 'Done Test', savePath: '${doneFile.path}.part',
+        totalBytes: payload.length, downloadedBytes: 12 * 1024,
+        status: DownloadEntity.statusPaused, createdAt: 1000,
+        cdnUrlsJson: '["https://media.example.com/embed/?id=done"]', sourceId: 'mock_hls',
+      ));
+      await db.downloadDao.insertOrUpdate(DownloadEntity(
+        videoId: 'mhls_half_vid', title: 'Half Test', savePath: '${halfFile.path}.part',
+        totalBytes: 96 * 1024, downloadedBytes: 48 * 1024,
+        status: DownloadEntity.statusPaused, createdAt: 1001,
+        cdnUrlsJson: '["https://media.example.com/embed/?id=half"]', sourceId: 'mock_hls',
+      ));
+      final resolver = _CountingHlsResolver(
+        (line, cancelToken, forceRefresh) async =>
+            ResolvedStreamResult(url: '$baseUrl/missing.m3u8'),
+      );
+      final container = _makeDownloadContainer(db: db, dir: dir, resolver: resolver);
+      addTearDown(container.dispose);
+      await _waitUntil(() => container.read(downloadsStoreProvider).tasks.length == 2);
+      container.read(downloadsStoreProvider.notifier).togglePause('mhls_done_vid');
+      final done = container.read(downloadsStoreProvider).tasks
+          .firstWhere((t) => t.videoId == 'mhls_done_vid');
+      expect(done.isCompleted, isTrue);
+      expect(done.status, 'COMPLETED');
+      expect(done.savePath, doneFile.path);
+      expect(done.downloadedBytes, payload.length);
+      expect(resolver.forceRefreshCalls, isEmpty);
+      expect(serverHits, 0);
+      // A half-sized final file must not be mistaken for a complete one.
+      container.read(downloadsStoreProvider.notifier).togglePause('mhls_half_vid');
+      await _waitUntil(() => container.read(downloadsStoreProvider).tasks
+          .firstWhere((t) => t.videoId == 'mhls_half_vid').isError);
+      final half = container.read(downloadsStoreProvider).tasks
+          .firstWhere((t) => t.videoId == 'mhls_half_vid');
+      expect(half.isCompleted, isFalse);
+      expect(resolver.forceRefreshCalls, isNotEmpty);
+    });
+
+    test('resume keeps completed segment count and leaves connecting at plan-ready', () async {
+      final dir = await Directory.systemTemp.createTemp('zako_hls_keep_');
+      addTearDown(() async { if (await dir.exists()) await dir.delete(recursive: true); });
+      const segSize = 20 * 1024;
+      final segHits = <int, int>{};
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      final baseUrl = 'http://127.0.0.1:${server.port}';
+      server.listen((req) async {
+        final p = req.uri.path;
+        if (p == '/keep.m3u8') {
+          req.response
+            ..statusCode = 200
+            ..headers.set('content-type', 'application/vnd.apple.mpegurl')
+            ..write('#EXTM3U\n${[for (var i = 0; i < 5; i++) '#EXTINF:5.0,\n/keep_seg_$i.ts\n'].join()}#EXT-X-ENDLIST\n');
+        } else {
+          final idx = int.parse(p.substring(10, 11));
+          segHits[idx] = (segHits[idx] ?? 0) + 1;
+          req.response..statusCode = 200
+            ..add(Uint8List.fromList(List.filled(segSize, 0x50 + idx)));
+        }
+        await req.response.close();
+      });
+      final outFile = resolveSafeDownloadFile(
+        File(path.join(dir.path, 'downloads', 'mhls_keep_vid.mp4')),
+        videoId: 'mhls_keep_vid',
+      );
+      final tmpDir = resolveHlsTempDirectory(outFile, videoId: 'mhls_keep_vid');
+      await tmpDir.create(recursive: true);
+      for (var i = 0; i < 3; i++) {
+        await File(path.join(tmpDir.path, 'seg_${i.toString().padLeft(6, '0')}.bin'))
+            .writeAsBytes(Uint8List.fromList(List.filled(segSize, 0x50 + i)));
+      }
+      final db = ZakoDatabase.inMemory();
+      addTearDown(db.close);
+      await db.downloadDao.insertOrUpdate(DownloadEntity(
+        videoId: 'mhls_keep_vid', title: 'Keep Test', savePath: '${outFile.path}.part',
+        totalBytes: 5 * segSize, downloadedBytes: 3 * segSize,
+        status: DownloadEntity.statusPaused, createdAt: 1000,
+        cdnUrlsJson: '["https://media.example.com/embed/?id=keep"]', sourceId: 'mock_hls',
+      ));
+      final resolver = _CountingHlsResolver(
+        (line, cancelToken, forceRefresh) async =>
+            ResolvedStreamResult(url: '$baseUrl/keep.m3u8'),
+      );
+      final container = _makeDownloadContainer(db: db, dir: dir, resolver: resolver);
+      addTearDown(container.dispose);
+      await _waitUntil(() => container.read(downloadsStoreProvider).tasks.isNotEmpty);
+      final snapshots = <DownloadTask>[];
+      container.listen(downloadsStoreProvider, (_, next) {
+        if (next.tasks.isNotEmpty) snapshots.add(next.tasks.first);
+      });
+      container.read(downloadsStoreProvider.notifier).togglePause('mhls_keep_vid');
+      await _waitUntil(
+        () => container.read(downloadsStoreProvider).tasks.first.isCompleted,
+      );
+      expect(segHits[0] ?? 0, 0);
+      expect(segHits[1] ?? 0, 0);
+      expect(segHits[2] ?? 0, 0);
+      expect(segHits[3], 1);
+      expect(segHits[4], 1);
+      final planLog = container.read(logsProvider)
+          .where((l) => l.message.contains('HLS plan ready')).single.message;
+      expect(planLog, contains('resumedSegments=3'));
+      expect(
+        snapshots.any((t) => t.speedLabel == '正在校验已下载分片…'),
+        isTrue,
+        reason: 'resume verification must not be labelled as connecting',
+      );
+      expect(
+        snapshots.any((t) =>
+            t.downloadedBytes >= 3 * segSize &&
+            t.phase == DownloadTaskPhase.downloading),
+        isTrue,
+      );
+      expect(await outFile.length(), 5 * segSize);
     });
   });
 }

@@ -21,6 +21,7 @@ class _RecordingDataSource extends VideoDataSource {
     this.challengeUrl,
     this.resolver,
     this.idPrefix,
+    this.feedHandler,
   });
 
   @override
@@ -32,6 +33,11 @@ class _RecordingDataSource extends VideoDataSource {
   final String? challengeUrl;
   final StreamLineResolver? resolver;
   final String? idPrefix;
+  final List<VideoItem> Function({
+    required String keyword,
+    required VideoEntityFilter? entityFilter,
+  })?
+  feedHandler;
   final List<Map<String, Object?>> listQueries = [];
 
   @override
@@ -67,7 +73,14 @@ class _RecordingDataSource extends VideoDataSource {
       if (filters.isNotEmpty) 'filters': filters,
       if (entityFilter != null) 'entityFilter': entityFilter.toQueryMap(),
     });
-    return VideoPageResult(items: items, totalCount: items.length, page: page);
+    final handled =
+        feedHandler?.call(keyword: keyword, entityFilter: entityFilter) ??
+        items;
+    return VideoPageResult(
+      items: handled,
+      totalCount: handled.length,
+      page: page,
+    );
   }
 
   @override
@@ -501,6 +514,167 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(container.read(homeFeedProvider).entityFilter, isNull);
       expect(source.listQueries.last.containsKey('entityFilter'), isFalse);
+    });
+
+    test('entity aggregation starts clean and empty page falls back to keyword search for author and tag kinds', () async {
+      final hit = _video(id: 'e1', sourceId: 'mock_rich');
+      final source = _RecordingDataSource(
+        id: 'mock_rich',
+        displayName: 'Rich',
+        customCatalog: richCatalog,
+        // Source answers entityFilter queries with an empty page but a
+        // plain keyword search for the same label returns items.
+        feedHandler: ({required keyword, required entityFilter}) =>
+            entityFilter != null
+            ? const []
+            : (keyword == 'demo creator' || keyword == 'demo tag'
+                  ? [hit]
+                  : [hit]),
+      );
+      final container = ProviderContainer(
+        overrides: [
+          liveNetworkModeProvider.overrideWithValue(true),
+          dataSourceRegistryProvider.overrideWithValue(DataSourceRegistry([source])),
+          activeContentSourceProvider.overrideWithValue(
+            const ActiveContentSource(
+              kind: ActiveContentSourceKind.video,
+              sourceId: 'mock_rich',
+              displayName: 'Rich',
+              isJsPlugin: true,
+            ),
+          ),
+          appPreferencesStoreProvider.overrideWithValue(
+            InMemoryAppPreferencesStore(
+              const AppPreferencesSnapshot(
+                settings: AppSettingsState(activeSourceId: 'mock_rich'),
+              ),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final notifier = container.read(homeFeedProvider.notifier);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      // Residual browsing state must not AND into the aggregation query.
+      notifier.selectCategory('热门');
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      notifier.applyFilter(
+        timeRange: HomeTimeRange.today,
+        filters: const {
+          'region': ['zh'],
+        },
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      notifier.applyRemoteSort('views');
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      notifier.applyEntityFilter(const VideoEntityFilter(
+        kind: 'author',
+        value: 'creator_01',
+        label: 'Demo Creator',
+        title: '作者',
+      ));
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+
+      final state = container.read(homeFeedProvider);
+      expect(state.selectedCategory, '推荐');
+      expect(state.selectedFilters, isEmpty);
+      expect(state.selectedRemoteOrder, isNull);
+      expect(state.entityFilter?.kind, 'author');
+      // Empty entity page fell back to keyword search and returned items.
+      expect(state.entityKeywordFallback, isTrue);
+      expect(state.searchQuery, 'Demo Creator');
+      expect(state.remoteItems.map((v) => v.id), ['e1']);
+      final entityQuery = source.listQueries[source.listQueries.length - 2];
+      expect(entityQuery['category'], '');
+      expect(entityQuery['sort'], '');
+      expect(entityQuery.containsKey('filters'), isFalse);
+      expect(entityQuery['keyword'], '');
+      expect(entityQuery['entityFilter'], {
+        'kind': 'author',
+        'value': 'creator_01',
+        'label': 'Demo Creator',
+        'title': '作者',
+      });
+      final fallbackQuery = source.listQueries.last;
+      // Wire keyword is lowercased by SearchQueryParser term
+      // normalization, exactly as a manual multi-word search sends it;
+      // state.searchQuery above keeps the original label casing.
+      expect(fallbackQuery['keyword'], 'demo creator');
+      expect(fallbackQuery.containsKey('entityFilter'), isFalse);
+
+      // Leaving the aggregation clears the fallback keyword too.
+      notifier.clearEntityFilter();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(container.read(homeFeedProvider).entityFilter, isNull);
+      expect(container.read(homeFeedProvider).searchQuery, '');
+      expect(container.read(homeFeedProvider).entityKeywordFallback, isFalse);
+
+      // Tag kind behaves the same.
+      notifier.applyEntityFilter(const VideoEntityFilter(
+        kind: 'tag',
+        value: 'demo_tag',
+        label: 'Demo Tag',
+        title: '标签',
+      ));
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      final tagState = container.read(homeFeedProvider);
+      expect(tagState.entityKeywordFallback, isTrue);
+      expect(tagState.searchQuery, 'Demo Tag');
+      expect(tagState.remoteItems.map((v) => v.id), ['e1']);
+      // Same lowercase wire normalization as manual search (see above).
+      expect(source.listQueries.last['keyword'], 'demo tag');
+      expect(source.listQueries.last.containsKey('entityFilter'), isFalse);
+    });
+
+    test('non-empty entity aggregation does not fall back or pollute keyword', () async {
+      final hit = _video(id: 'e2', sourceId: 'mock_rich');
+      final source = _RecordingDataSource(
+        id: 'mock_rich',
+        displayName: 'Rich',
+        customCatalog: richCatalog,
+        items: [hit],
+      );
+      final container = ProviderContainer(
+        overrides: [
+          liveNetworkModeProvider.overrideWithValue(true),
+          dataSourceRegistryProvider.overrideWithValue(DataSourceRegistry([source])),
+          activeContentSourceProvider.overrideWithValue(
+            const ActiveContentSource(
+              kind: ActiveContentSourceKind.video,
+              sourceId: 'mock_rich',
+              displayName: 'Rich',
+              isJsPlugin: true,
+            ),
+          ),
+          appPreferencesStoreProvider.overrideWithValue(
+            InMemoryAppPreferencesStore(
+              const AppPreferencesSnapshot(
+                settings: AppSettingsState(activeSourceId: 'mock_rich'),
+              ),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final notifier = container.read(homeFeedProvider.notifier);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      final before = source.listQueries.length;
+      notifier.applyEntityFilter(const VideoEntityFilter(
+        kind: 'series',
+        value: 'series_01',
+        label: 'Demo Series',
+        title: '系列',
+      ));
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      final state = container.read(homeFeedProvider);
+      expect(state.entityKeywordFallback, isFalse);
+      expect(state.searchQuery, '');
+      expect(state.remoteItems.map((v) => v.id), ['e2']);
+      expect(source.listQueries.length, before + 1);
+      expect(source.listQueries.last['keyword'], '');
+      expect(source.listQueries.last.containsKey('entityFilter'), isTrue);
     });
 
     testWidgets('showHomeFilterDialog renders filterGroups, hides time range when unsupported, and avoids overflow on narrow/landscape', (tester) async {

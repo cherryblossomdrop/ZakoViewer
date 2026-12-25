@@ -13,6 +13,7 @@ import '../../../../shared/widgets/app_update_dialog.dart';
 import '../../../../shared/widgets/log_export_result_dialog.dart';
 import '../../../../shared/widgets/zako_adaptive_overlay.dart';
 import '../../../../shared/widgets/zako_button.dart';
+import '../../../../shared/widgets/zako_controls.dart';
 import '../../../../shared/widgets/zako_profile_widgets.dart';
 import '../../../../shared/widgets/zako_toast.dart';
 import '../application/diagnostics_and_unlock_notifier.dart';
@@ -252,69 +253,36 @@ class _AboutPageState extends ConsumerState<AboutPage> {
               ],
             ),
           ),
-          SettingsGroupColumn(
+          ZakoSettingsGroup(
             title: '版本更新',
-            children: [
-              SettingsSegmentedCard(
-                borderRadius: segmentedSettingsRadius(tokens, 0, 2),
+            items: [
+              ZakoSettingsItem(
+                icon: icons.refresh,
+                title: '检查更新',
+                subtitle: '当前版本 v$kAppVersionName，点击检查 GitHub 新版本',
                 onTap: _checkingUpdate ? null : _handleManualUpdateCheck,
-                child: Row(
-                  children: [
-                    Icon(
-                      icons.refresh,
-                      size: tokens.iconMediumLarge,
-                      color: tokens.settingsIconColor,
-                    ),
-                    SizedBox(width: tokens.lg),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            '检查更新',
-                            style: theme.textTheme.bodyLarge?.copyWith(
-                              fontWeight: tokens.emphasisWeight,
-                            ),
-                          ),
-                          SizedBox(height: tokens.xxs),
-                          Text(
-                            '当前版本 v$kAppVersionName，点击检查 GitHub 新版本',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    SizedBox(width: tokens.sm),
-                    if (_checkingUpdate)
-                      Text(
+                trailing: _checkingUpdate
+                    ? Text(
                         '正在检查…',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colorScheme.onSurfaceVariant,
                         ),
                       )
-                    else
-                      Icon(
-                        icons.chevronRight,
-                        size: tokens.iconChevron,
-                        color: colorScheme.onSurfaceVariant.withValues(
-                          alpha: 0.6,
-                        ),
-                      ),
-                  ],
-                ),
+                    : null,
               ),
-              SettingsSwitchTile(
-                leadingIcon: icons.autoUpdate,
+              ZakoSettingsItem(
+                icon: icons.autoUpdate,
                 title: '自动更新',
                 subtitle: '启动应用时静默检查 GitHub 新版本',
-                value: autoCheckUpdate,
-                borderRadius: segmentedSettingsRadius(tokens, 1, 2),
-                onChanged: ref
+                onTap: () => ref
                     .read(settingsProvider.notifier)
-                    .setAutoCheckUpdateOnStartup,
+                    .setAutoCheckUpdateOnStartup(!autoCheckUpdate),
+                trailing: ZakoSwitch(
+                  value: autoCheckUpdate,
+                  onChanged: ref
+                      .read(settingsProvider.notifier)
+                      .setAutoCheckUpdateOnStartup,
+                ),
               ),
             ],
           ),

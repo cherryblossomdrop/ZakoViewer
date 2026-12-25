@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:zako_viewer/core/cdn/cdn_api.dart';
 import 'package:zako_viewer/core/network/network_api.dart';
+import 'package:zako_viewer/core/webview/webview_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
@@ -46,6 +47,7 @@ class HomeSmartFeedFetchOutcome {
     this.probeLastPage = 0,
     this.skipNoticeMessage,
     this.warmLines = true,
+    this.entityKeywordFallbackKeyword,
   });
 
   final List<VideoItem> rawItems;
@@ -59,6 +61,11 @@ class HomeSmartFeedFetchOutcome {
   final int probeLastPage;
   final String? skipNoticeMessage;
   final bool warmLines;
+
+  /// Non-null when an empty entity aggregation was retried as a keyword
+  /// search for this label; the notifier mirrors it into state so later
+  /// pagination keeps querying the path that returned items.
+  final String? entityKeywordFallbackKeyword;
 }
 
 /// High-level result produced by [executeSmartHomeLoadMore].
@@ -219,6 +226,50 @@ Future<HomeSmartFeedFetchOutcome> executeSmartHomeFeedFetch({
     page: state.currentPage,
     cancelToken: cancelToken,
   );
+  // Entity aggregation empty-page fallback: some sources answer an
+  // entityFilter query with an empty page even though a plain keyword
+  // search for the same label returns plenty. Retry once exactly like a
+  // manual search (keyword only, entity off the wire) before declaring
+  // the aggregation empty. Applies to every entity kind uniformly.
+  final entity = state.entityFilter;
+  if (direction >= 0 &&
+      entity != null &&
+      !state.entityKeywordFallback &&
+      state.searchQuery.trim().isEmpty &&
+      fetched.items.isEmpty &&
+      entity.effectiveLabel.isNotEmpty) {
+    final fallbackState = state.copyWith(
+      searchQuery: entity.effectiveLabel,
+      entityKeywordFallback: true,
+      currentPage: 1,
+    );
+    HomeRemoteFetchResult? retried;
+    try {
+      retried = await fetchHomeRemotePageByNumber(
+        dataSource: dataSource,
+        state: fallbackState,
+        catalog: catalog,
+        page: 1,
+        cancelToken: cancelToken,
+      );
+    } on CloudflareChallengeException {
+      rethrow;
+    } catch (_) {
+      retried = null;
+    }
+    if (retried != null && retried.items.isNotEmpty) {
+      return HomeSmartFeedFetchOutcome(
+        rawItems: retried.items,
+        filteredItems: filterItems(retried.items),
+        landedPage: 1,
+        totalCount: retried.totalCount,
+        pageSize: retried.pageSize,
+        hasMore: retried.hasMore,
+        entityKeywordFallbackKeyword: entity.effectiveLabel,
+      );
+    }
+  }
+
   final initialFiltered = filterItems(fetched.items);
 
   final canProbe = direction >= 0 ? fetched.hasMore : fetched.page > 1;

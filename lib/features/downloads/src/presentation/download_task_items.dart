@@ -285,7 +285,12 @@ class ActiveDownloadItemCard extends StatelessWidget {
       case DownloadTaskPhase.resolving:
         return ('正在解析下载地址… · ${task.resolution}', '正在解析下载地址…');
       case DownloadTaskPhase.connecting:
-        return ('正在连接… · ${task.resolution}', '正在连接…');
+        // Resume verification reuses the connecting phase but carries its
+        // own label so a long segment check is not shown as connecting.
+        final label = task.speedLabel.trim().isNotEmpty
+            ? task.speedLabel.trim()
+            : '正在连接…';
+        return ('$label · ${task.resolution}', label);
       case DownloadTaskPhase.downloading:
       case DownloadTaskPhase.completed:
         final label = task.speedBytesPerSec > 0

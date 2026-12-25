@@ -1,8 +1,8 @@
 # CODEBASE_INDEX.md (Symbolic Architecture DSL)
 
-`VERSION=4.0.0+202 | LAST_INDEXED_COMMIT=4b76578 | TOTAL_FILES=382 | TOTAL_LOC=127352 | ALL_LIB<=800_TEST<=1000_LOC=TRUE | MODULES_ENCAPSULATED=29/29(100.0%)`
-`SUBTOTALS: @SEC1_ENTRY_HOST=14/2608 | @SEC2_CORE=119/31832 | @SEC3_DATA_SHARED=93/27422 | @SEC4_FEATURES=87/26636 | @SEC5_TESTS_SCRIPTS=69/38854`
-*(Note: `lib/main.dart` & `lib/app.dart` are listed under `@SEC1 ENTRY_HOST`, giving 301 `lib/` files = 86,482 LOC, 62 `test/` files = 37,104 LOC, 19 host/config/script files = 3,766 LOC; sum = 382 files / 127,352 LOC; lib_max=599/800, test_max=1000/1000, soft-limit warnings=0; pure zero-trust QuickJS-NG `apiVersion: 2` (`v4.0.0-sdk.1`) plugin host with only removable `assets/plugins/msn_news.js`.)*
+`VERSION=4.0.0+203 | LAST_INDEXED_COMMIT=91d80e6 | TOTAL_FILES=382 | TOTAL_LOC=128101 | ALL_LIB<=800_TEST<=1000_LOC=TRUE | MODULES_ENCAPSULATED=29/29(100.0%)`
+`SUBTOTALS: @SEC1_ENTRY_HOST=14/2608 | @SEC2_CORE=119/31859 | @SEC3_DATA_SHARED=93/27532 | @SEC4_FEATURES=87/26703 | @SEC5_TESTS_SCRIPTS=69/39399`
+*(Note: `lib/main.dart` & `lib/app.dart` are listed under `@SEC1 ENTRY_HOST`, giving 301 `lib/` files = 86,686 LOC, 62 `test/` files = 37,649 LOC, 19 host/config/script files = 3,766 LOC; sum = 382 files / 128,101 LOC; lib_max=598/800, test_max=1000/1000, soft-limit warnings=0; pure zero-trust QuickJS-NG `apiVersion: 2` (`v4.0.0-sdk.1`) plugin host with only removable `assets/plugins/msn_news.js`.)*
 
 ---
 
@@ -15,7 +15,7 @@
   - `features` (0): none
 
 ## @SEC1 ENTRY_HOST
-- `pubspec.yaml` | 98 | Deps[flutter_localizations,flutter_riverpod,go_router,fluent_ui,dynamic_color,flutter_acrylic,window_manager,drift,sqlite3,dio,media_kit,video_player,webview_flutter,webview_windows,archive,pointycastle,html,quickjs_engine]+Assets[assets/plugins/,logo.png] => Version[4.0.0+202]
+- `pubspec.yaml` | 98 | Deps[flutter_localizations,flutter_riverpod,go_router,fluent_ui,dynamic_color,flutter_acrylic,window_manager,drift,sqlite3,dio,media_kit,video_player,webview_flutter,webview_windows,archive,pointycastle,html,quickjs_engine]+Assets[assets/plugins/,logo.png] => Version[4.0.0+203]
 - `analysis_options.yaml` | 49 | FlutterLints+DeadCode/NullCheckRules => Excludes[native_build_dirs]
 - `lib/main.dart` | 158 | main => Init[StorageBridge,DownloadKeepAliveBridge,FileLogSink[SingleFileZakoLog+LegacyShardMerge],NetworkProxyRuntime,GlobalErrorHooks(FlutterError,PlatformDispatcher),ProviderObserver]>>ProviderScope[Overrides]>>ZakoViewerApp
 - `lib/app.dart` | 434 | ZakoViewerApp,_RootBackdropHost => SingleRoot[MaterialApp.router+FluentTheme+zh_CNLocalizations]>>Orthogonal[ThemeMode*AppVisualStyle]>>KeepAliveHandlers+OptInStartupUpdateCheck(2.5s)
@@ -57,8 +57,8 @@
 - `lib/core/download/src/download_work_stealer.dart` | 513 | WorkStealResult,HostConcurrencyCache[20mTTL],DownloadWorkStealer => MinSplit2MiB+MinSlice1MiB+EffectiveStepDown+DescribeChunkError+TailSteal
 - `lib/core/download/src/hls_fetch_client.dart` | 269 | HlsFetchClient => PlaylistResolve[Master/Media]+AesKey/InitMapFetch+SegmentStream[InFlightRollback]+401/403/410FailFast+429/503Backoff
 - `lib/core/download/src/hls_playlist_parser.dart` | 341 | HlsPlaylistParser[selectVariantForQuality]+HlsMediaPlan[totalDurationSec] => Master/MediaM3u8Parse+AES128Key/IV+IsolateDecryptMerge[StripSpoofedTs0x47Preamble]
-- `lib/core/download/src/hls_stream_downloader.dart` | 393 | HlsStreamDownloader[targetQuality,durationSeconds] => Max4Workers+MasterBandwidthEstimate+StreamingChunks+500msSmoothMeter+IsolateMerge;FetchIn[HlsFetchClient]
-- `lib/core/download/src/multi_node_downloader.dart` | 592 | MultiNodeDownloader,multiNodeDownloaderProvider => HlsRoute[targetQuality,durationSeconds,initialEstimatedBytes]+SmoothMeter+FirstByteEmit+HostConcurrencyMemory+RangePool[1..32]+WaveCoordinator
+- `lib/core/download/src/hls_stream_downloader.dart` | 416 | HlsStreamDownloader[targetQuality,durationSeconds] => Max4Workers+MasterBandwidthEstimate+StreamingChunks+500msSmoothMeter+IsolateMerge+SingleListResumeScan+MergeWinsOverPause;FetchIn[HlsFetchClient]
+- `lib/core/download/src/multi_node_downloader.dart` | 596 | MultiNodeDownloader,multiNodeDownloaderProvider => HlsRoute[targetQuality,durationSeconds,initialEstimatedBytes]+SmoothMeter+FirstByteEmit+HostConcurrencyMemory+RangePool[1..32]+WaveCoordinator+LandedCompletionWinsOverPause
 - `lib/core/duration/duration_api.dart` | 6 | DurationModuleFacade => WhitelistExports[DurationFormatter,VideoDurationManager,isSuspiciousDurationCollapse,parsePlaybackDurationSeconds]
 - `lib/core/duration/src/video_duration_manager.dart` | 328 | DurationFormatter,VideoDurationManager,isSuspiciousDurationCollapse,parsePlaybackDurationSeconds => TruncateFloatSec+DurationCollapseGuard+3TierHeal[CrossTable->SemaphoreRemote]
 - `lib/core/js_engine/js_engine_api.dart` | 68 | JsEngineModuleFacade => WhitelistExports[ManifestParser,StaticAuditor,Lockdown,NetworkGuard,OutputSanitizer,HostBridge,HostCodec,HostCrypto,HostHls,WebViewTransport,SandboxRuntime,QuickJsIsolateExecutor]
@@ -172,13 +172,13 @@
 - `lib/data/repositories/src/catalog_repository.dart` | 244 | CatalogRepository,RemoteVideosCacheNotifier[aliasId+removeBySourceId+PluginListen],videosByIdProvider,relatedVideosProvider,trendingVideosProvider,activeSourceFilterCatalogProvider => O(1)Index+AliasCache+MergeRemote[PreserveVipUnlock]+EmptyRemoteRelatedGuard+ActiveFilterCatalog
 - `lib/data/repositories/src/download_candidate_refresh.dart` | 330 | extractVideoCandidateUrls,shouldRefreshStaleCandidateLines,haveCandidateUrlsChanged,CandidateDetailRefreshOutcome,refreshDownloadCandidateUrlsFromDetail,resolveDownloadStreamWithCandidateRefresh => ResumePreferredSingleLine+Reusable1xDetailRefresh[SkipChallengeAndQuarantine]+PersistNewLines
 - `lib/data/repositories/src/download_keep_alive_coordinator.dart` | 318 | isActiveKeepAliveDownloadTask,buildDownloadNotificationPayload,DownloadKeepAliveCoordinator,downloadKeepAliveCoordinatorProvider => 800msOr1PctThrottle+SingleMultiFormat+OncePerm+SafeStop+TimeoutReset
-- `lib/data/repositories/src/download_launch_coordinator.dart` | 392 | DownloadLaunchCoordinator => LiveLaunchChain[StreamResolve,CandidateFailover/Backoff,Hls403SelfHeal,ProgressOverlay,EpochCancelGuard];QueueStateInNotifier
+- `lib/data/repositories/src/download_launch_coordinator.dart` | 442 | DownloadLaunchCoordinator => LiveLaunchChain[StreamResolve,CandidateFailover/Backoff,Hls403SelfHeal,ProgressOverlay,EpochCancelGuard,LateCompletionAfterPause,AlreadyCompleteSkip,ResumeVerifyLabel];QueueStateInNotifier
 - `lib/data/repositories/src/download_line_backoff.dart` | 417 | normalizeCandidateUrlKey,findMatchingCandidateLine,isFailoverEligibleDownloadError,hasDownloadedHlsSegments,selectPreferredResumeLine,DownloadLineBackoffTracker,DownloadFailoverAction,evaluateDownloadFailover => PerTask5mTtlLineBackoff+TimeoutEligible+HlsSegProbe+ResumeLineSelect+FailoverDecision[Cap3,SingleLineHlsRefresh,DetailFallback]
 - `lib/data/repositories/src/download_missing_scan_notifier.dart` | 175 | downloadFileExistsProvider,scanMissingCompletedDownloadIds,MissingDownloadScanNotifier => CompletedOnlyLostScan[EmptyPathCountsMissing]+AutoFirstScan+NoReentry+StreamPruneRealtimeBadgeClear
 - `lib/data/repositories/src/download_probe_service.dart` | 364 | DownloadProbeResult,DownloadProbeService,downloadProbeServiceProvider,selectQualityUrlFromResolved => FastWinWaveProbe+MasterM3u8Expand+SourceContract+QualityMatch
 - `lib/data/repositories/src/download_resolve_diagnostics.dart` | 292 | DownloadPendingChallenge,StreamResolveFailureCategory,classifyStreamResolveFailure,buildStreamResolveFailureUpdate,formatDownloadErrorReason => StructuredResolveFailureDiagnostics+RedactedErrorLog
-- `lib/data/repositories/src/download_runtime_helpers.dart` | 551 | FastWinResolvedStream,FastWinResolveOutcome,DownloadLiveOverlay,computeDownloadProgressMetrics,buildCompleted/FailedDownloadTask,resolveStreamLineFastWin,mergeDbTasksWithLiveOverlays => StaggeredFastWinRace[ErrorCapture+ShortCircuit]+LiveOverlayMerge+TaskBuilders
-- `lib/data/repositories/src/downloads_store_notifier.dart` | 439 | DownloadsStoreNotifier,completedDownloadsProvider => QueueState+AddDownload[AliasMissingReplaceKeepMeta]+RepairMissingDownloads[KeepMeta/Source/Candidates,PartReset,LiveForceRefresh]+KeepAliveSync+EpochGuard;LaunchIn[download_launch_coordinator]
+- `lib/data/repositories/src/download_runtime_helpers.dart` | 595 | FastWinResolvedStream,FastWinResolveOutcome,DownloadLiveOverlay,computeDownloadProgressMetrics,buildCompleted/FailedDownloadTask,isRecordedDownloadFileComplete,recordedCompleteFileBytes,resolveStreamLineFastWin,mergeDbTasksWithLiveOverlays => StaggeredFastWinRace[ErrorCapture+ShortCircuit]+LiveOverlayMerge+TaskBuilders+CompleteFileGuard
+- `lib/data/repositories/src/downloads_store_notifier.dart` | 457 | DownloadsStoreNotifier,completedDownloadsProvider => QueueState+AddDownload[AliasMissingReplaceKeepMeta]+RepairMissingDownloads[KeepMeta/Source/Candidates,PartReset,LiveForceRefresh]+KeepAliveSync+EpochGuard+PauseResumeCompleteWins;LaunchIn[download_launch_coordinator]
 - `lib/data/repositories/src/drift_history_repository.dart` | 336 | DriftHistoryRepository => ReactiveHistory/WatchLater/SearchHistoryStreams+SerializedWriteChain[NonBlocking,LoggedFailure]
 - `lib/data/repositories/src/drift_library_repositories.dart` | 423 | DriftFavorites/DownloadsRepositories => ReactiveDbStreams+QueuedPhaseMap+FailedErrorPersist+NonBlockingWriteChain+ColdStartReadinessBarrier[UpsertOnlyUntilFirstFrame,NoCascadeDeleteDiff,ensureRootKnown];HistoryIn[drift_history_repository]
 - `lib/data/repositories/src/favorites_store_notifier.dart` | 339 | FavoritesStoreState,FavoritesStoreNotifier => FolderTree[Breadcrumbs]+ColdStartFirstFrameMergeKeepOptimistic+SfwOnlyAutoExit+NsfwFolderToggle
@@ -231,7 +231,7 @@
 - `lib/shared/widgets/zako_glass_surface.dart` | 343 | ZakoAcrylicGlassSheen,ZakoGlassSurface[DeflatedClip],ZakoChromeBarSurface[borderOverrides,enableBlur],ZakoAmbientHaloBackdrop[MD33Halo/FluentPass] => AcrylicStack+AmbientHalo+Layer1Surface
 - `lib/shared/widgets/zako_page_topbar.dart` | 231 | ZakoPageTopBar[kScrollUnderThreshold=8,scrolledUnderListenable] => UnifiedIntegratedTopBar[MD3AlwaysTransparent+1pxHairline,FluentTint+Hairline,ValueNotifierLocalizedRedraw,Animated180msEaseOut,Back22dp]
 - `lib/shared/widgets/zako_pagination_bar.dart` | 209 | ZakoPaginationBar,showZakoJumpPageDialog => SharedPaginationBar+PageJumpDialog
-- `lib/shared/widgets/zako_profile_widgets.dart` | 599 | _ProfileStatusPill,ZakoProfileBrandHeader[CircularGlassRing+2LineVersionPill],ZakoProfileMetricItem,ZakoProfileMetricsCard[26-28spW700],ZakoProfileSourceStatusCard[SoftPillManageBtn],ZakoSettingsGroup,ZakoSettingsItem[subtitleMaxLines,56-58dpSingleRow] => SchemeAProfileCards+SettingsGroups
+- `lib/shared/widgets/zako_profile_widgets.dart` | 597 | _ProfileStatusPill,ZakoProfileBrandHeader[CircularGlassRing+2LineVersionPill],ZakoProfileMetricItem,ZakoProfileMetricsCard[26-28spW700],ZakoProfileSourceStatusCard[SoftPillManageBtn],ZakoSettingsGroup,ZakoSettingsItem[subtitleMaxLines,56-58dpSingleRow,optionalTrailingReplacesChevron] => SchemeAProfileCards+SingleCardSettingsGroups[HairlineDivider]
 - `lib/shared/widgets/zako_search_bar.dart` | 237 | ZakoSearchBar,ZakoScrollUnfocusScope => TextFieldTapRegion+OnTapUpOutside+EditableScrollGuard
 - `lib/shared/widgets/zako_select_tile.dart` | 178 | ZakoSelectTile,ZakoDialogScrollableList => MD3Highlight|FluentLeftAccentBar+OwnedScrollControllerScrollbarList
 - `lib/shared/widgets/zako_selectable_page_scaffold.dart` | 163 | SingleIdSelectionHelper,ZakoSelectablePageScaffold => PureSingleIdSelection+UnifiedSelectablePageShell
@@ -260,7 +260,7 @@
 - `lib/features/downloads/downloads_api.dart` | 10 | DownloadsModuleFacade => WhitelistExports[DownloadsViewNotifier,ViewState,TasksProviders,ResolvedDir,PickAndMigrate,DownloadsPage]
 - `lib/features/downloads/src/application/downloads_view_notifier.dart` | 164 | DownloadsViewNotifier,resolvedDownloadDirProvider => TabSwitch+BatchSelect+ExternalOrPortableDefaultDir
 - `lib/features/downloads/src/presentation/download_dir_picker_helper.dart` | 187 | pickAndMigrateDownloadDirectory,_DownloadMigrationProgressDialog => BuiltInFolderBrowser+ZakoBlockingProgressDialog+KeepScreenOn
-- `lib/features/downloads/src/presentation/download_task_items.dart` | 415 | CompletedDownloadItemCard,ActiveDownloadItemCard,DownloadTabSwitcher => UnifiedZakoVideoCard[RealSourceId+SourceName]+LostBadge[已丢失,DangerRow]+DeduplicatedErrorCopy+TabularFigures+PauseResumeOrRetry
+- `lib/features/downloads/src/presentation/download_task_items.dart` | 420 | CompletedDownloadItemCard,ActiveDownloadItemCard,DownloadTabSwitcher => UnifiedZakoVideoCard[RealSourceId+SourceName]+LostBadge[已丢失,DangerRow]+DeduplicatedErrorCopy+TabularFigures+PauseResumeOrRetry+ResumeVerifyLabel
 - `lib/features/downloads/src/presentation/downloads_page.dart` | 559 | DownloadsPage => ScanRepairButton[ScanningDisabled]+LostDialog[Cancel/RepairNow]+AllIntactToast+RepairToDownloadingTab+CustomDirButton+CoverFallback[RealSourceId]+Completed/ActiveTabs+MissingLocalFileDialog+PendingChallengeDialogRetry+UnifiedBatchZygote+QueueSync
 - `lib/features/favorites/favorites_api.dart` | 8 | FavoritesModuleFacade => WhitelistExports[FavoriteSelectionKind,FavoritesViewNotifier,ViewState,SubtreeIds,DirectChildCounts,VisibleSlice,FavoritesPage]
 - `lib/features/favorites/src/application/favorites_view_notifier.dart` | 331 | FavoritesViewNotifier,FavoriteSelectionKind => TreeFilter+SfwOnlyNsfwSubtreeHide+3StateSelection
@@ -271,12 +271,12 @@
 - `lib/features/history/src/application/watch_history_view_notifier.dart` | 194 | WatchHistoryViewNotifier => DayBuckets+Filter+Batch
 - `lib/features/history/src/presentation/watch_history_page.dart` | 400 | WatchHistoryPage => ContentKindSwitch[MsnHistory|MediaHistory]+VideoMetadataResolver+UnifiedZakoVideoCard[RealSourceId+SourceName]+QueueSync
 - `lib/features/home/home_api.dart` | 16 | HomeModuleFacade => WhitelistExports[HomeFeedState,HomeFeedNotifier,HomeFeedProbeConfig,AdaptiveShell,showHomeFilterDialog,HomePage]
-- `lib/features/home/src/application/home_feed_controls.dart` | 333 | HomeFeedControlsMixin => Search,Category,Sort,FilterGroups,EntityFilter,MoreQueryTransitions[activeSectionTitle]+exitHomeSection[SnapshotRestore,DefaultCategoryReset]
-- `lib/features/home/src/application/home_feed_filter_helper.dart` | 582 | HomeFeedState[homeSections,cachedHomeSections,activeSectionTitle,selectedRemoteOrder,loadingHint,canContinueProbeForward,skipNoticeSeq],isDefaultHomeSectionMode,resolveRemoteFeedQueryParams,filterAndSortRemoteHomeVideos => CleanApiV2FeedQuery+GenericEmptyPageGuard
-- `lib/features/home/src/application/home_feed_notifier.dart` | 514 | HomeFeedNotifier,homeFeedProvider => ActiveSourceListen[SameIdHotReload+DynamicSortSanitize]+applyRemoteSort+NoDynamicClientResort+SmartSkipState+ContinueProbe+1BasedPage+SectionSubviewExit[exitHomeSection];QueryEntryIn[home_feed_query_controls]
+- `lib/features/home/src/application/home_feed_controls.dart` | 339 | HomeFeedControlsMixin => Search,Category,Sort,FilterGroups,EntityFilter,MoreQueryTransitions[activeSectionTitle]+exitHomeSection[SnapshotRestore,DefaultCategoryReset]+EntityKeywordFallbackClearOnConditionChange
+- `lib/features/home/src/application/home_feed_filter_helper.dart` | 595 | HomeFeedState[homeSections,cachedHomeSections,activeSectionTitle,entityKeywordFallback,selectedRemoteOrder,loadingHint,canContinueProbeForward,skipNoticeSeq],isDefaultHomeSectionMode,resolveRemoteFeedQueryParams,filterAndSortRemoteHomeVideos => CleanApiV2FeedQuery+GenericEmptyPageGuard+EntityFallbackWireOmitsEntityFilter[BannerKept,KeywordPaging]
+- `lib/features/home/src/application/home_feed_notifier.dart` | 519 | HomeFeedNotifier,homeFeedProvider => ActiveSourceListen[SameIdHotReload+DynamicSortSanitize]+applyRemoteSort+NoDynamicClientResort+SmartSkipState+ContinueProbe+1BasedPage+SectionSubviewExit[exitHomeSection]+EntityKeywordFallbackMirror[SourceSwitchClears];QueryEntryIn[home_feed_query_controls]
 - `lib/features/home/src/application/home_feed_probe_helper.dart` | 373 | HomeFeedProbeConfig,probeNonEmptyFilteredPage,fillWaterfallPagesSequentially => ExpJump+BinaryBoundary+429Backoff+WaterfallBackfill
-- `lib/features/home/src/application/home_feed_query_controls.dart` | 136 | _HomeFeedQueryControls[part] => QueryEntryTransitions[SectionMoreQuery+Title,ExternalQuery,EntityFilter,SearchText,HistoryPanel]
-- `lib/features/home/src/application/home_feed_remote_helper.dart` | 494 | executeSmartHomeFeedFetch[hasActiveRemoteSort],executeSmartHomeLoadMore,recordHomeSourceMetadata => SmartSkipCoordinator+RecommendFallback+SourceLineWarm
+- `lib/features/home/src/application/home_feed_query_controls.dart` | 155 | _HomeFeedQueryControls[part] => QueryEntryTransitions[SectionMoreQuery+Title,ExternalQuery,EntityFilterCleanEntry[DefaultCategory,ClearFilterSortTime],SearchText,HistoryPanel]+FallbackMarkerClear
+- `lib/features/home/src/application/home_feed_remote_helper.dart` | 545 | executeSmartHomeFeedFetch[hasActiveRemoteSort],executeSmartHomeLoadMore,recordHomeSourceMetadata => SmartSkipCoordinator+RecommendFallback+SourceLineWarm+EntityEmptyFirstPageKeywordFallbackOnce[ChallengePropagates,HonestEmptyOnFail]
 - `lib/features/home/src/presentation/adaptive_shell.dart` | 51 | AdaptiveShell => 3TabShellBinding
 - `lib/features/home/src/presentation/home_action_helper.dart` | 320 | HomeFeedHelpers[openSortDialog:DynamicOrLegacy] => MetadataSanitizer+ZygoteMenuDispatch
 - `lib/features/home/src/presentation/home_chrome_widgets.dart` | 318 | HomeSearchHistoryPanel,HomeFeedStatusPlaceholder[ContinueProbe],HomeWaterfallLoadMoreFooter => ProbeProgress+ContinueAction+SearchHistory
@@ -310,7 +310,7 @@
 - `lib/features/settings/src/application/app_cache_size_notifier.dart` | 155 | AppCacheSizeState,AppCacheSizeNotifier[refreshIfStale30sCooldown],appCacheSizeProvider => SharedNoFlickerCacheSize[InFlightDedup,EpochGuard,KeepPrevOnRefresh,ZeroBuildIO,SyncClear]
 - `lib/features/settings/src/application/backup_restore_notifier.dart` | 378 | BackupRestoreNotifier => StreamingProgress+KeepScreenOn+TryFinallyGuard+PublicExport+Logs
 - `lib/features/settings/src/application/diagnostics_and_unlock_notifier.dart` | 233 | LogViewerFilterNotifier[selectedVersion,availableVersions],AboutUnlockNotifier => NewestFirstLogQuery+LevelVersionKeywordFilter+CrossVersionChronoExport+5TapExternalPluginUnlock[2500ms]
-- `lib/features/settings/src/presentation/about_page.dart` | 382 | AboutPage => ZakoViewerBrand+UpdateSection[ManualCheck,AlignedAutoUpdate4CharSwitch]+5TapPluginUnlock+LongPressOpenRepo+LogExporter+LicenseDialog
+- `lib/features/settings/src/presentation/about_page.dart` | 350 | AboutPage => ZakoViewerBrand+UnifiedSingleCardGroups[Update/ProjectInfo/Diagnostics,SameHairlineDivider]+UpdateSection[ManualCheck,AutoUpdateSwitchTrailing]+5TapPluginUnlock+LongPressOpenRepo+LogExporter+LicenseDialog
 - `lib/features/settings/src/presentation/appearance_settings_page.dart` | 336 | AppearanceSettingsPage => 2x3Style+ConditionalIconDropdown+PlatformColorGuard
 - `lib/features/settings/src/presentation/backup_restore_dialogs.dart` | 280 | BackupProgressDialog,showRestoreStrategyDialog,showBackupExportResultDialog,showBackupRestoreResultDialog => ZakoBlockingProgress+FileExportResult+RestoreStrategy/SummaryDialogs
 - `lib/features/settings/src/presentation/backup_restore_page.dart` | 417 | BackupRestorePage => StoragePermGuide+PublicDirBanner+BuiltInFileBrowser+NonDismissibleProgress
@@ -352,11 +352,11 @@
 - `test/player_engine_dispatch_test.dart` | 609 | PlatformEngineNorm+DualKernelFactoryDispatch+SystemPlayerKernel[VolumeNorm,ResumeSeek,Reopen,SnapshotMap,RedactedErrors,HotSwapEngineLog]+SystemEngineProxyRoutingTests
 - `test/player_lifecycle_batch2_test.dart` | 919 | PreReadySeekGuard+DurationCollapse+ProxyAbort+ZeroReloadHandoff+SingleActiveAudioExclusion+AspectOrientation+PhoneTimedUnlock+ResumeStartPropRetryLanding+ZeroPosOverwriteGuardTests
 - `test/full_screens_smoke_test.dart` | 510 | FullScreensSmoke+5TapShareUnlockTests
-- `test/home_dynamic_filter_test.dart` | 736 | DynamicSourceFilterCatalogs+CategoryTagCoexist+SourceSwitchSnapshot+TimeRangeGuard+FilterOverlayDraftTests
+- `test/home_dynamic_filter_test.dart` | 910 | DynamicSourceFilterCatalogs+CategoryTagCoexist+SourceSwitchSnapshot+TimeRangeGuard+FilterOverlayDraft+EntityAggregation[CleanEntry,EmptyKeywordFallback,NonEmptyNoFallback,AuthorTagSeries]Tests
 - `test/home_vip_skip_and_filter_bar_test.dart` | 515 | SmartVipExpBinaryProbe+BackwardRestore+429Backoff+ContinueProbe+CancelMidProbe+WaterfallBackfill+SimplifiedFilterBarTests
 - `test/pass1_widgets_test.dart` | 325 | DesktopTitleBar+SeedColor+Blur+Pass1WidgetsTests
 - `test/phase1_final_foundation_test.dart` | 443 | 2x3HotSwitch+FluentColorGuard+EscOverlay+LazySliverTests
-- `test/portable_storage_test.dart` | 249 | Portable./data/+PrefsRestart+LegacyPrefsIgnoreTests[4.0.0+202]
+- `test/portable_storage_test.dart` | 249 | Portable./data/+PrefsRestart+LegacyPrefsIgnoreTests[4.0.0+203]
 - `test/ui_decoupling_architecture_test.dart` | 1000 | OrthogonalTokens+GlassOuterShadow+AmbientHaloBackdrop+SettingsHubPillsGateDivider+TopBar8pxLocalizedRedraw+SharedCacheSizeNoFlicker&SyncedClear+TabletScrollOverscroll&30sCooldown+HotSwitchFocusTests
 - `test/v206_regressions_test.dart` | 523 | NeutralFluentGrayscale[AllLayers+GlassPills+MicaDarkParity]+WinDisable+AndroidIcon+CoverBlurPersist+CardWidth+PlayerMoreMenuTests
 - `test/v207_platform_player_cdn_log_test.dart` | 503 | PlatformHwDec+PlayerGestures+DynamicCdn+SingleFileLogTests[LegacyShardMerge,14dTtl,5MBTrim,Clear]
@@ -369,7 +369,7 @@
 - `test/v214_player_hud_and_vip_overlay_test.dart` | 605 | BorderlessGestureHud+TopCenterSpeedPill+VipAccessStatus+TopBarSafeVipAndErrorOverlay+DownloadDoneIconTests
 - `test/v215_diagnostics_and_hls_test.dart` | 331 | LoggerRedaction+2sRepeatFold+ChronoContextSummaryExport+InvalidDownloadGuard+Aes128HlsIsolateDownloadTests
 - `test/v215_history_and_player_lifecycle_test.dart` | 456 | ColdStartHistoryCoexistence+OfflineLocalHistory+AsyncDisposeNoOrphanAudio+SingleResolve+UnclaimedHandoffReapTests
-- `test/v216_download_resume_and_long_id_test.dart` | 550 | PauseResumeSourceId+ForceRefreshStream+HlsSegmentReuse+LongVideoIdSha256PathSafetyTests
+- `test/v216_download_resume_and_long_id_test.dart` | 795 | PauseResumeSourceId+ForceRefreshStream+HlsSegmentReuse+LongVideoIdSha256PathSafety+PauseCompletionRace+AlreadyCompleteResume+ResumeSegmentCountTests
 - `test/v217_multi_quality_size_and_buffering_test.dart` | 573 | SourceQualityAndSizeProbe+PlaybackQualitySwitch+BorderlessBufferingSpeedPill+DownloadConfirmDialogTests
 - `test/v218_downloader_polish_regression_test.dart` | 664 | DriftOverlayProtect+HlsStreamingSmoothSpeed+FastWin6CandidateRace+Hls403QualityResumeTests
 - `test/v218_downloads_page_phase_widget_test.dart` | 516 | DownloadsPagePhaseLabels+NoWaitingFlicker+TabularFigures+MissingLocalFileDialog+ScanRepair[判定,AntiReentry,RepairEnqueueBadgeClear,360Dialog,AllIntact]WidgetTests
@@ -387,7 +387,7 @@
 - `test/v300_plugin_unlock_and_manager_ui_test.dart` | 930 | LockedPluginGate+5TapVersionPersist+AppBarPlusMenu[Local/ClipboardNoSilentRead/Landscape/DangerUrl]+SlimCardDetailSheetDeleteConfirm&Restore+ZeroExecReviewUi+ProfileSchemeAGateCache&2x3ResponsiveTests
 - `test/v300_redirect_cookie_and_ts_preamble_test.dart` | 700 | CrossOriginRedirectCookieStrip[Download&JsGuard]+SameOriginPreserve+Ts0x47PreambleStrip[Std,PngDecoy,Aes128,fMp4Skip,2048Limit]Tests
 - `test/v300_sandbox_download_challenge_hotfix_test.dart` | 850 | CircuitBreakerNetworkBoundary+FollowRedirectsFalse+PluginClearanceIsolation+DownloadsResolveDiagnostics+RealQuickJsCfForwardingTests
-- `test/v301_download_keep_alive_and_update_test.dart` | 638 | KeepAliveThrottle+MultiTaskAggregate+TimeoutReset+SemVerCompare+SkipDraftPre+OptInStartupZeroHttp+AssetMatch+Landscape844x390Dialog+AboutPageTests
+- `test/v301_download_keep_alive_and_update_test.dart` | 764 | KeepAliveThrottle+MultiTaskAggregate+TimeoutReset+SemVerCompare+SkipDraftPre+OptInStartupZeroHttp+AssetMatch+Landscape844x390Dialog+AboutPage[SingleCardGroupsIdenticalDividers,SwitchAndCheckTap]Tests
 - `test/v301_dynamic_sort_and_alias_delete_test.dart` | 500 | DynamicSortOrderValue+CategoryOverride+LegacyMrMvFallback+SourceSwitchCatalogReset+OfflineLocalSort+AliasDeleteIsolationTests
 - `test/v301_logging_observability_test.dart` | 964 | GlobalRedactor[Url/Auth/Cookie/SetCookie]+BurstLimiter[50->12+38]+PlayerDiagTracker[Open/FirstFrame/Stall5s15s/MpvFilter]+ExportHeader+ErrorLifecycleObservers+CdnSummaryTests+CrossVersionSingleFileLog+VersionFilterSearchExportTests
 - `test/v301_player_cdn_update_redactor_test.dart` | 539 | RealHlsSegmentProbe+Manifest200Seg403Reject+Anti1msSpeed+LibmpvLavfSyntax+AutoHlsHeaderProxy0x47Strip+StartupFailover+LogRedactorIdempotence+Update403WebRedirectFallback&EtagTests

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:dio/dio.dart';
 
@@ -256,6 +257,49 @@ DownloadTask buildCompletedDownloadTask(
   sourceId: sourceId,
   lastLineName: lastLineName ?? task.lastLineName,
 );
+
+/// Returns `true` when a final (non-`.part`) output file of [fileBytes] is
+/// consistent with the task's recorded sizes, so it can be trusted as the
+/// already-finished download instead of being fetched again. The final path
+/// is only produced by renaming a validated `.part`, so existence is strong
+/// evidence; size checks guard against a stale file at the same path:
+/// within 5% of [totalBytes] (exact for direct downloads; HLS totals are
+/// segment-sum estimates and merging may strip preamble/padding, so exact
+/// equality is wrong), exactly [downloadedBytes] when no total was
+/// recorded, or near it once it reached the total. Half files never qualify.
+bool isRecordedDownloadFileComplete({
+  required int fileBytes,
+  required int downloadedBytes,
+  required int totalBytes,
+}) {
+  if (fileBytes <= 0) return false;
+  if (totalBytes > 0) {
+    if ((fileBytes - totalBytes).abs() <= totalBytes * 0.05) return true;
+    return downloadedBytes >= totalBytes * 0.98 &&
+        fileBytes >= downloadedBytes * 0.95 &&
+        fileBytes <= downloadedBytes * 1.05;
+  }
+  return downloadedBytes > 0 && fileBytes == downloadedBytes;
+}
+
+/// Byte length of [file] when it already holds the complete download for a
+/// task with the recorded sizes, otherwise 0. Callers must pass the final
+/// output path, never the `.part` staging path.
+int recordedCompleteFileBytes(
+  File file, {
+  required int downloadedBytes,
+  required int totalBytes,
+}) {
+  try {
+    if (!file.existsSync()) return 0;
+    final bytes = file.lengthSync();
+    final complete = isRecordedDownloadFileComplete(
+      fileBytes: bytes, downloadedBytes: downloadedBytes, totalBytes: totalBytes);
+    return complete ? bytes : 0;
+  } catch (_) {
+    return 0;
+  }
+}
 
 /// Builds a failed [DownloadTask] snapshot with a concise interruption reason.
 DownloadTask buildFailedDownloadTask(

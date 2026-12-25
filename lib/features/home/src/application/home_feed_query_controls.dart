@@ -42,6 +42,7 @@ mixin _HomeFeedQueryControls on Notifier<HomeFeedState> {
       selectedFilters: sanitizeSelectedFilterGroups(rawFilters, catalog),
       entityFilter: query.entityFilter,
       clearEntityFilter: query.entityFilter == null,
+      entityKeywordFallback: false,
       selectedRemoteOrder: nextSort,
       clearSelectedRemoteOrder: nextSort == null,
       isRemoteOrderFromCategoryDefault: false,
@@ -66,6 +67,7 @@ mixin _HomeFeedQueryControls on Notifier<HomeFeedState> {
       searchQuery: rawQuery,
       clearActiveSectionTitle: true,
       clearEntityFilter: true,
+      entityKeywordFallback: false,
       homeSections: const [],
       currentPage: 1,
       showHistoryPanel: false,
@@ -85,10 +87,23 @@ mixin _HomeFeedQueryControls on Notifier<HomeFeedState> {
       label: filter.label.trim(),
       title: filter.title.trim(),
     );
+    // Aggregation starts from a clean query: residual category, filter
+    // groups, sort and time range from browsing must not AND into the
+    // entity query and empty it out.
+    final catalog = ref.read(activeSourceFilterCatalogProvider);
     state = state.copyWith(
       searchQuery: '',
       clearActiveSectionTitle: true,
+      selectedCategory: catalog.defaultCategory,
+      selectedFilters: const {},
+      timeRange: HomeTimeRange.all,
+      sortDimension: HomeSortDimension.views,
+      sortDirection: HomeSortDirection.desc,
+      hasUserAppliedSort: false,
+      clearSelectedRemoteOrder: true,
+      isRemoteOrderFromCategoryDefault: false,
       entityFilter: normalized,
+      entityKeywordFallback: false,
       homeSections: const [],
       currentPage: 1,
       showHistoryPanel: false,
@@ -102,7 +117,11 @@ mixin _HomeFeedQueryControls on Notifier<HomeFeedState> {
   void clearEntityFilter() {
     if (state.entityFilter == null) return;
     state = state.copyWith(
+      // A keyword fallback put the entity label in the search box; leaving
+      // the aggregation must not leave that search behind.
+      searchQuery: state.entityKeywordFallback ? '' : state.searchQuery,
       clearEntityFilter: true,
+      entityKeywordFallback: false,
       homeSections: const [],
       currentPage: 1,
       canContinueProbeForward: false,

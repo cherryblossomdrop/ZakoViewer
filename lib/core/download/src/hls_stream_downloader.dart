@@ -158,20 +158,36 @@ class HlsStreamDownloader {
       var completedSegments = 0;
       var downloadedBytes = 0;
       var inFlightBytes = 0;
-      for (var i = 0; i < totalSegments; i++) {
-        final segFile = File(
-          path.join(tmpDir.path, 'seg_${i.toString().padLeft(6, '0')}.bin'),
-        );
-        segmentPaths[i] = segFile.path;
-        if (await segFile.exists()) {
-          final existingLen = await segFile.length();
-          if (existingLen > 0) {
-            downloadedBytes += existingLen;
-            completedSegments++;
-            continue;
-          }
+      // One directory listing instead of two serially awaited filesystem
+      // calls per segment: with thousands of resumed segments the old scan
+      // alone kept the task in the connecting state for many seconds.
+      final existingSegmentBytes = <int, int>{};
+      try {
+        for (final entity in tmpDir.listSync(followLinks: false)) {
+          if (entity is! File) continue;
+          final match = RegExp(r'^seg_(\d+)\.bin$')
+              .firstMatch(path.basename(entity.path));
+          if (match == null) continue;
+          final index = int.tryParse(match.group(1)!);
+          if (index == null || index >= totalSegments) continue;
+          final length = entity.lengthSync();
+          if (length > 0) existingSegmentBytes[index] = length;
         }
-        pendingIndices.add(i);
+      } catch (_) {
+        // Unreadable temp dir: fall through and refetch every segment.
+      }
+      for (var i = 0; i < totalSegments; i++) {
+        segmentPaths[i] = path.join(
+          tmpDir.path,
+          'seg_${i.toString().padLeft(6, '0')}.bin',
+        );
+        final existingLen = existingSegmentBytes[i] ?? 0;
+        if (existingLen > 0) {
+          downloadedBytes += existingLen;
+          completedSegments++;
+        } else {
+          pendingIndices.add(i);
+        }
       }
 
       _log(
@@ -252,10 +268,10 @@ class HlsStreamDownloader {
                 inFlightBytes = math.max(0, inFlightBytes - rollbackCount);
               },
             );
-            if (isEffectivelyCancelled()) {
-              inFlightBytes = math.max(0, inFlightBytes - bytes.length);
-              return;
-            }
+            if (bytes.isEmpty) return;
+            // A fully fetched segment is persisted even when the user
+            // paused while it was in flight, so resume keeps its count
+            // instead of refetching it.
             await _writeBytesAtomic(segFile, bytes);
             inFlightBytes = math.max(0, inFlightBytes - bytes.length);
             downloadedBytes += bytes.length;
@@ -292,8 +308,15 @@ class HlsStreamDownloader {
         }
       }
 
-      if (isCancelled() || cancelToken.isCancelled) return 0;
-      if (firstError != null) {
+      // Completion wins over a late pause: once every segment is on disk,
+      // merging proceeds even if cancellation arrived meanwhile, so the
+      // finished file is reported instead of being orphaned as paused
+      // with its segment directory deleted.
+      if ((isCancelled() || cancelToken.isCancelled) &&
+          completedSegments < totalSegments) {
+        return 0;
+      }
+      if (firstError != null && completedSegments < totalSegments) {
         throw firstError!;
       }
 

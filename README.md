@@ -1,37 +1,53 @@
-﻿# ZakoViewer
+# ZakoViewer
 
-璺ㄥ钩鍙伴€氱敤濯掍綋鎾斁鍣ㄤ笌璧勮闃呰鍣紝鍩轰簬 Flutter 鏋勫缓锛岃鐩?**Android锛坅rm64-v8a锛?* 涓?**Windows锛坸86_64 缁胯壊渚挎惡鐗堬級**銆?
-鏍稿績鏋舵瀯鏄€?*閫氱敤绌哄３瀹夸富 + 闆朵俊浠?QuickJS-NG 鎻掍欢鐢熸€?*銆嶏細涓荤▼搴忎笉鍐呯疆浠讳綍绗笁鏂硅棰戞暟鎹簮锛屽紑绠变粎鑷甫鍙墜鍔ㄥ垹闄ょ殑璧勮鎻掍欢 `assets/plugins/msn_news.js`锛涜棰戠瓑鍐呭鏉ユ簮鍏ㄩ儴鐢辩敤鎴疯嚜琛屽鍏ョ殑澶栭儴 JS 鎻掍欢鎻愪緵锛屽涓诲彧璐熻矗鐣岄潰銆佹挱鏀俱€佷笅杞戒笌鏈湴璧勬枡搴撱€?
-褰撳墠鐗堟湰 **4.0.0+211**锛屾彃浠跺绾?**v4.0.0-sdk.2**锛坄apiVersion: 2`锛岀‖鍒囦笉鍏煎 v1锛夈€?
-## 鍔熻兘姒傝
+跨平台通用媒体播放器与资讯阅读器，基于 Flutter 构建，覆盖 **Android（arm64-v8a）** 与 **Windows（x86_64 绿色便携版）**。
 
-- **鎻掍欢瀹夸富**锛氬閮ㄦ彃浠跺鍏ラ粯璁ら攣瀹氾紝銆屽叧浜庛€嶉〉鐗堟湰鍙疯繛鍑昏В閿侊紱鏀寔鏈湴鏂囦欢銆佸壀璐存澘涓?HTTPS 閾炬帴涓夌瀵煎叆銆傚畨瑁呭墠闈欐€佸璁°€佹潈闄愬鏌ヤ笌鍝堝笇鏍￠獙锛涜繍琛屾湡鍦ㄧ嫭绔?Isolate + QuickJS-NG 娌欑涓殧绂绘墽琛岋紝甯﹀唴瀛?瓒呮椂/KV 閰嶉銆丼SRF 闃叉姢銆佸嚭鍙ｅ噣鑽锋牎楠屼笌鐔旀柇闅旂銆傛彃浠跺绾﹁ [`docs/PLUGIN_SDK.md`](docs/PLUGIN_SDK.md)銆?- **鍐呭娴忚**锛氭彃浠堕┍鍔ㄧ殑棣栭〉鏉垮潡锛堣疆鎾€佹í鍚戞爮銆佺綉鏍硷級銆佸垎绫讳笌绛涢€夈€佹悳绱€佸疄浣撹仛鍚堛€佽鎯呴〉鍙楁帶鏉垮潡锛堟寚鏍囥€佺畝浠嬨€佹爣绛俱€佸悎闆嗐€佸叧鑱旀帹鑽愩€佽瘎璁猴級銆?- **鎾斁**锛氶粯璁?libmpv 鍐呮牳锛孉ndroid 鍙€?Media3 ExoPlayer 绯荤粺鍐呮牳锛涘唴宓?鍏ㄥ睆鏃犵紳绉讳氦銆佸鐢昏川涓庣嚎璺垏鎹€佽捣鎾画鎾€佹湰鍦?Range 娴佷唬鐞嗐€丠LS 涓绘竻鍗曡嚜鍔ㄥ睍寮€銆?- **涓嬭浇**锛欻LS 涓庡鑺傜偣骞跺彂鍒嗙墖涓嬭浇銆佹柇鐐圭画浼犮€佹爣棰樺懡鍚嶃€佹壂鎻忎慨澶嶄笌鏃ф枃浠舵敼鍚嶃€佸悗鍙颁繚娲汇€?- **璧勬枡搴?*锛氭敹钘忓す銆佺◢鍚庡啀鐪嬨€佽鐪嬪巻鍙层€佺绾夸笅杞斤紝Drift锛圫QLite锛夋寔涔呭寲锛孼IP 澶囦唤杩樺師鍏煎鍘嗗彶鏍煎紡銆?- **鍐呭鍒嗙骇**锛氭彃浠跺０鏄庡唴瀹瑰垎绾э紝瀹夸富鎻愪緵 SFW-only 妯″紡涓庡皝闈㈡ā绯婂紑鍏筹紝鍒嗙骇鍒ゅ畾涓庢枃妗堢敱鎻掍欢渚涚粰锛屽涓讳繚鎸佷腑鎬с€?- **鐣岄潰**锛歁aterial 3 / Fluent Mica / Fluent Acrylic 涓夋€佹潗璐?脳 鏄庢殫妯″紡姝ｄ氦鐑垏鎹紝鑷€傚簲瀵艰埅涓庡瘑搴︼紝Windows 11 鍘熺敓鏉愯川涓庢棤杈规鏍囬鏍忋€?- **渚挎惡**锛歐indows 鐗堝叏閮ㄨ繍琛屾椂鏁版嵁鏀跺彛浜庡彲鎵ц鏂囦欢鍚岀骇鐨?`./data/`锛屼笉鍐欐敞鍐岃〃涓庣郴缁熺洰褰曪紝鍒犵洰褰曞嵆鍗歌浇銆?
-## 鐩綍缁撴瀯
+核心架构是「**通用空壳宿主 + 零信任 QuickJS-NG 插件生态**」：主程序不内置任何第三方视频数据源，开箱仅自带可手动删除的资讯插件 `assets/plugins/msn_news.js`；视频等内容来源全部由用户自行导入的外部 JS 插件提供，宿主只负责界面、播放、下载与本地资料库。
+
+当前版本 **4.0.0+211**，插件契约 **v4.0.0-sdk.2**（`apiVersion: 2`，硬切不兼容 v1）。
+
+## 功能概览
+
+- **插件宿主**：外部插件导入默认锁定，「关于」页版本号连击解锁；支持本地文件、剪贴板与 HTTPS 链接三种导入。安装前静态审计、权限审查与哈希校验；运行期在独立 Isolate + QuickJS-NG 沙箱中隔离执行，带内存/超时/KV 配额、SSRF 防护、出口净荷校验与熔断隔离。插件契约见 [`docs/PLUGIN_SDK.md`](docs/PLUGIN_SDK.md)。
+- **内容浏览**：插件驱动的首页板块（轮播、横向栏、网格）、分类与筛选、搜索、实体聚合、详情页受控板块（指标、简介、标签、合集、关联推荐、评论）。
+- **播放**：默认 libmpv 内核，Android 可选 Media3 ExoPlayer 系统内核；内嵌/全屏无缝移交、多画质与线路切换、起播续播、本地 Range 流代理、HLS 主清单自动展开。
+- **下载**：HLS 与多节点并发分片下载、断点续传、标题命名、扫描修复与旧文件改名、后台保活。
+- **资料库**：收藏夹、稍后再看、观看历史、离线下载，Drift（SQLite）持久化，ZIP 备份还原兼容历史格式。
+- **内容分级**：插件声明内容分级，宿主提供 SFW-only 模式与封面模糊开关，分级判定与文案由插件供给，宿主保持中性。
+- **界面**：Material 3 / Fluent Mica / Fluent Acrylic 三态材质 × 明暗模式正交热切换，自适应导航与密度，Windows 11 原生材质与无边框标题栏。
+- **便携**：Windows 版全部运行时数据收口于可执行文件同级的 `./data/`，不写注册表与系统目录，删目录即卸载。
+
+## 目录结构
 
 ```text
 lib/
-  core/       涓婚銆佺綉缁溿€佷笅杞姐€佹祦浠ｇ悊銆佹棩蹇椼€佹彃浠舵矙绠便€佹挱鏀惧櫒銆佸钩鍙版娊璞?  data/       鏁版嵁搴撱€佷粨鍌ㄣ€佹暟鎹簮鎻掍欢瀹夸富銆佸浠借繕鍘?  features/   home / news / detail / player / favorites / downloads /
+  core/       主题、网络、下载、流代理、日志、插件沙箱、播放器、平台抽象
+  data/       数据库、仓储、数据源插件宿主、备份还原
+  features/   home / news / detail / player / favorites / downloads /
               history / watchlater / settings
-  shared/     璺ㄦā鍧楀師瀛愮粍浠朵笌缁熶竴鑿滃崟/寮圭獥鍩哄骇
-assets/plugins/   鍐呯疆鍙垹闄ょ殑璧勮鎻掍欢
-docs/PLUGIN_SDK.md  鎻掍欢濂戠害鏉冨▉鏂囨。
-test/         鍗曞厓銆乁I 鍥炲綊涓庢矙绠遍泦鎴愭祴璇?scripts/      鏋舵瀯闂ㄧ銆佺储寮曟牎楠屼笌鍙岀鎵撳寘鑴氭湰
-android/ windows/  鍙岀鍘熺敓瀹夸富
+  shared/     跨模块原子组件与统一菜单/弹窗基座
+assets/plugins/   内置可删除的资讯插件
+docs/PLUGIN_SDK.md  插件契约权威文档
+test/         单元、UI 回归与沙箱集成测试
+scripts/      架构门禁、索引校验与双端打包脚本
+android/ windows/  双端原生宿主
 ```
 
-## 鏋勫缓涓庨獙璇?
+## 构建与验证
+
 ```powershell
-# 鏋舵瀯闂ㄧ锛堟ā鍧楀皝鍙ｃ€佸惊鐜緷璧栥€佺璇嶃€佽鏁帮級
+# 架构门禁（模块封口、循环依赖、禁词、行数）
 dart scripts/check_imports.dart --check-loc --progress
 flutter analyze
 flutter test
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/index_delta.ps1 -Verify
 
-# 鍙岀 Release 鏋勫缓锛屼骇鐗╃粺涓€杈撳嚭鑷?dist/
+# 双端 Release 构建，产物统一输出至 dist/
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build_all.ps1
 ```
 
-浜х墿锛歚dist/ZakoViewer-<version>-arm64-v8a-release.apk` 涓?`dist/ZakoViewer-<version>-windows-x86_64-release-portable.zip`锛岄檮 `dist/SHA256SUMS.txt`銆?
-## 璇存槑
+产物：`dist/ZakoViewer-<version>-arm64-v8a-release.apk` 与 `dist/ZakoViewer-<version>-windows-x86_64-release-portable.zip`，附 `dist/SHA256SUMS.txt`。
 
-鏈粨搴撳彧鍖呭惈瀹夸富绋嬪簭鏈韩銆備换浣曞叿浣撳唴瀹规潵婧愰兘涓嶅睘浜庢湰浠撳簱锛屽叾鎻掍欢鐢辩敤鎴峰湪搴旂敤澶栬嚜琛岃幏鍙栦笌瀵煎叆锛岀浉鍏宠矗浠讳笌鍚堣鐢辨彃浠舵彁渚涙柟涓庝娇鐢ㄨ€呮壙鎷呫€?
+## 说明
+
+本仓库只包含宿主程序本身。任何具体内容来源都不属于本仓库，其插件由用户在应用外自行获取与导入，相关责任与合规由插件提供方与使用者承担。

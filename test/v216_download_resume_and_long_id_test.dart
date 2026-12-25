@@ -865,7 +865,11 @@ void main() {
       final done = container.read(downloadsStoreProvider).tasks.first;
       expect(done.status, 'COMPLETED');
       expect(done.cdnUrls, isNotEmpty);
-      expect(await outFile.length(), 40 * 1024);
+      // Repair adopts the title-based file name (206 naming), migrating
+      // away from the legacy id-named target.
+      expect(path.basename(done.savePath), 'Repair Test.mp4');
+      expect(await File(done.savePath).length(), 40 * 1024);
+      expect(await outFile.exists(), isFalse);
       expect(
         container.read(logsProvider).any(
           (l) => l.message.contains('Refreshing stale candidate lines via getVideoDetail'),

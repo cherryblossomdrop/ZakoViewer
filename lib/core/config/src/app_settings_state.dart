@@ -52,6 +52,14 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
     unawaited(ref.read(appPreferencesStoreProvider).saveSettings(next));
   }
 
+  /// Like [_commit] but completes only once the snapshot is persisted, so
+  /// callers that already return a Future never report success before the
+  /// setting survives a reload (the unawaited chain can lag under load).
+  Future<void> _commitPersisted(AppSettingsState next) {
+    state = next;
+    return ref.read(appPreferencesStoreProvider).saveSettings(next);
+  }
+
   void setDynamicColor(bool value) {
     if (!ref
         .read(platformCapabilitiesBridgeProvider)
@@ -295,6 +303,61 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
     );
   }
 
+  /// Removes every per-source setting owned by an uninstalled [sourceId]:
+  /// clearance cookie / UA / client hints, preferred CDN node and optimal
+  /// download threads. Other sources' entries are retained untouched.
+  ///
+  /// When the removed source was active, activation resets to a remaining
+  /// enabled source (preferring the bundled `msn_news`), or to the
+  /// `msn_news` sentinel when none remain; a remembered pre-SFW source
+  /// pointing at the removed source is forgotten so it cannot be restored.
+  /// Completes only after the snapshot is persisted.
+  Future<void> clearSourceDataOnUninstall(
+    String sourceId, {
+    required List<String> remainingEnabledSourceIds,
+  }) {
+    final target = sourceId.trim();
+    if (target.isEmpty) return Future<void>.value();
+    if (_preSfwActiveSourceId?.trim() == target) {
+      _preSfwActiveSourceId = null;
+    }
+    final remaining = [
+      for (final id in remainingEnabledSourceIds)
+        if (id.trim().isNotEmpty && id.trim() != target) id.trim(),
+    ];
+    final wasActive = state.activeSourceId.trim() == target;
+    final nextActive = !wasActive
+        ? state.activeSourceId
+        : remaining.contains('msn_news')
+        ? 'msn_news'
+        : (remaining.isEmpty ? 'msn_news' : remaining.first);
+    final nextNodes = Map<String, String>.from(state.preferredCdnNodeBySource)
+      ..remove(target);
+    return _commitPersisted(
+      state.copyWith(
+        activeSourceId: nextActive,
+        preferredCdnNode: wasActive
+            ? (nextNodes[nextActive]?.trim() ?? '')
+            : state.preferredCdnNode,
+        preferredCdnNodeBySource: Map.unmodifiable(nextNodes),
+        sourceCookies: Map.unmodifiable(
+          Map<String, String>.from(state.sourceCookies)..remove(target),
+        ),
+        sourceUserAgents: Map.unmodifiable(
+          Map<String, String>.from(state.sourceUserAgents)..remove(target),
+        ),
+        sourceClientHints: Map.unmodifiable(
+          Map<String, Map<String, String>>.from(state.sourceClientHints)
+            ..remove(target),
+        ),
+        optimalDownloadThreadsBySource: Map.unmodifiable(
+          Map<String, int>.from(state.optimalDownloadThreadsBySource)
+            ..remove(target),
+        ),
+      ),
+    );
+  }
+
   /// Persists and immediately activates [config] across Dart HTTP clients,
   /// `libmpv`, `LocalStreamProxy`, and platform WebView proxy controllers.
   Future<void> setNetworkProxyConfig(NetworkProxyConfig config) async {
@@ -375,7 +438,7 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
       _commit(state.copyWith(downloadThreads: value));
 
   Future<bool> setCustomDownloadDir(String value) async {
-    _commit(state.copyWith(customDownloadDir: value));
+    await _commitPersisted(state.copyWith(customDownloadDir: value));
     if (!state.autoCreateNomedia) return true;
     return _ensureNomediaInCurrentDir(overrideCustomDir: value);
   }

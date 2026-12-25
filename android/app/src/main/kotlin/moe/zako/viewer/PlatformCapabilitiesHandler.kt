@@ -49,6 +49,7 @@ class PlatformCapabilitiesHandler(
             METHOD_HAS_STORAGE_PERMISSION -> result.success(hasStoragePermission())
             METHOD_OPEN_MANAGE_STORAGE -> result.success(openManageStorageSettings())
             METHOD_GET_WEBVIEW_CLEARANCE -> handleGetWebViewClearance(call, result)
+            METHOD_CLEAR_WEBVIEW_COOKIES -> handleClearWebViewCookies(call, result)
             METHOD_OPEN_EXTERNAL_URL -> handleOpenExternalUrl(call, result)
             METHOD_GET_SYSTEM_HTTP_PROXY -> result.success(querySystemHttpProxy())
             METHOD_SYNC_WEBVIEW_PROXY -> handleSyncWebViewProxy(call, result)
@@ -417,6 +418,46 @@ class PlatformCapabilitiesHandler(
         }
     }
 
+    /**
+     * Expires every cookie visible at each requested domain (host-only and
+     * Domain-scoped variants, path `/`). Callers exclude domains shared with
+     * other installed plugins, so no other source is logged out. Cookies
+     * scoped to a parent domain or a non-root path cannot be enumerated via
+     * [CookieManager] and are left untouched rather than clearing all.
+     */
+    private fun handleClearWebViewCookies(call: MethodCall, result: MethodChannel.Result) {
+        val domains = call.argument<List<String>>("domains").orEmpty()
+            .map { it.trim().lowercase().removePrefix("*.").removePrefix(".") }
+            .filter { it.isNotEmpty() }
+            .distinct()
+        if (domains.isEmpty()) {
+            result.success(true)
+            return
+        }
+        mainHandler.post {
+            try {
+                val cookieManager = CookieManager.getInstance()
+                for (domain in domains) {
+                    val url = "https://$domain/"
+                    val names = cookieManager.getCookie(url).orEmpty()
+                        .split(';')
+                        .map { it.substringBefore('=').trim() }
+                        .filter { it.isNotEmpty() }
+                        .distinct()
+                    for (name in names) {
+                        val expired = "$name=; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/"
+                        cookieManager.setCookie(url, expired)
+                        cookieManager.setCookie(url, "$expired; Domain=$domain")
+                    }
+                }
+                cookieManager.flush()
+                result.success(true)
+            } catch (_: Throwable) {
+                result.success(false)
+            }
+        }
+    }
+
     private fun handleOpenExternalUrl(call: MethodCall, result: MethodChannel.Result) {
         val rawUrl = call.argument<String>("url")?.trim().orEmpty()
         if (!rawUrl.startsWith("http://", ignoreCase = true) &&
@@ -517,6 +558,7 @@ class PlatformCapabilitiesHandler(
         private const val METHOD_HAS_STORAGE_PERMISSION = "hasStoragePermission"
         private const val METHOD_OPEN_MANAGE_STORAGE = "openManageStorageSettings"
         private const val METHOD_GET_WEBVIEW_CLEARANCE = "getWebViewClearance"
+        private const val METHOD_CLEAR_WEBVIEW_COOKIES = "clearWebViewCookies"
         private const val METHOD_OPEN_EXTERNAL_URL = "openExternalUrl"
         private const val METHOD_GET_SYSTEM_HTTP_PROXY = "getSystemHttpProxy"
         private const val METHOD_SYNC_WEBVIEW_PROXY = "syncWebViewProxy"

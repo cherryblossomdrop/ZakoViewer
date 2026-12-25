@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as path;
@@ -133,12 +134,94 @@ String resolveDownloadDirectory({
   return './data/cache/downloads';
 }
 
+/// Byte cap for a title-derived file base name. Keeps the full name plus
+/// staging suffixes (`.part`, `.meta`, `.hls_tmp`) inside the 255-byte
+/// per-segment filesystem limit even for all-CJK titles.
+const int maxDownloadTitleBaseBytes = 180;
+
+final RegExp _illegalFileNameChars = RegExp(r'[<>:\"/\\|?*\x00-\x1f\x7f]');
+final RegExp _windowsReservedBase = RegExp(
+  r'^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$',
+  caseSensitive: false,
+);
+
+String _capUtf8Bytes(String value, int maxBytes) {
+  if (utf8.encode(value).length <= maxBytes) return value;
+  final buffer = StringBuffer();
+  var bytes = 0;
+  for (final rune in value.runes) {
+    final char = String.fromCharCode(rune);
+    final charBytes = utf8.encode(char).length;
+    if (bytes + charBytes > maxBytes) break;
+    buffer.write(char);
+    bytes += charBytes;
+  }
+  return buffer.toString().trimRight();
+}
+
+/// Sanitizes a video [title] into a safe file base name (no extension).
+/// Illegal/control characters become spaces, whitespace collapses,
+/// trailing dots/spaces (illegal on Windows) are stripped, reserved
+/// device names are prefixed, and the result is byte-capped. Returns ''
+/// when nothing usable remains, signalling the caller to fall back to
+/// the video id.
+String sanitizeDownloadTitleBase(String title) {
+  var cleaned = title
+      .replaceAll(_illegalFileNameChars, ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  while (cleaned.endsWith('.') || cleaned.endsWith(' ')) {
+    cleaned = cleaned.substring(0, cleaned.length - 1).trimRight();
+  }
+  if (cleaned.isEmpty) return '';
+  if (_windowsReservedBase.hasMatch(cleaned)) cleaned = '_$cleaned';
+  cleaned = _capUtf8Bytes(cleaned, maxDownloadTitleBaseBytes);
+  while (cleaned.endsWith('.') || cleaned.endsWith(' ')) {
+    cleaned = cleaned.substring(0, cleaned.length - 1).trimRight();
+  }
+  return cleaned;
+}
+
+/// Resolves the download file name (with `.mp4`): the sanitized [title]
+/// by default, the sanitized [fileKey] (video id) only when the title
+/// sanitizes to empty. When the title name is already taken
+/// ([takenFileNames], compared case-insensitively), a `-<id>` suffix is
+/// appended, then `-<id>-2`, `-<id>-3`, ... until free.
+String resolveDownloadFileName({
+  required String fileKey,
+  String title = '',
+  Set<String> takenFileNames = const {},
+}) {
+  final safeId = CoverCacheManager.sanitizeVideoId(fileKey);
+  final titleBase = sanitizeDownloadTitleBase(title);
+  if (titleBase.isEmpty) return '$safeId.mp4';
+  final taken = {for (final name in takenFileNames) name.toLowerCase()};
+  var candidate = '$titleBase.mp4';
+  if (!taken.contains(candidate.toLowerCase())) return candidate;
+  final suffix = '-$safeId';
+  final capped = _capUtf8Bytes(
+    titleBase,
+    maxDownloadTitleBaseBytes - utf8.encode(suffix).length,
+  );
+  candidate = '$capped$suffix.mp4';
+  var counter = 2;
+  while (taken.contains(candidate.toLowerCase())) {
+    candidate = '$capped$suffix-${counter++}.mp4';
+  }
+  return candidate;
+}
+
 /// Resolves the target `.mp4` path inside the active download directory.
+/// Named after [title] when usable (see [resolveDownloadFileName]); a
+/// same-named file already on disk also counts as taken, so two videos
+/// sharing a title never overwrite each other.
 String resolveDownloadTargetPath({
   required String customDownloadDir,
   required String cacheDir,
   String defaultDownloadsDir = '',
   required String fileKey,
+  String title = '',
+  Set<String> takenFileNames = const {},
 }) {
   DownloadSecurityGuard.assertSafeDownloadFileKey(fileKey);
   final baseDir = resolveDownloadDirectory(
@@ -146,24 +229,101 @@ String resolveDownloadTargetPath({
     cacheDir: cacheDir,
     defaultDownloadsDir: defaultDownloadsDir,
   );
-  final safeBase = CoverCacheManager.sanitizeVideoId(fileKey);
-  final target = File(path.join(baseDir, '$safeBase.mp4'));
+  var fileName = resolveDownloadFileName(
+    fileKey: fileKey,
+    title: title,
+    takenFileNames: takenFileNames,
+  );
+  if (sanitizeDownloadTitleBase(title).isNotEmpty &&
+      File(path.join(baseDir, fileName)).existsSync()) {
+    fileName = resolveDownloadFileName(
+      fileKey: fileKey,
+      title: title,
+      takenFileNames: {...takenFileNames, fileName},
+    );
+  }
+  final target = File(path.join(baseDir, fileName));
   DownloadSecurityGuard.assertSafeDownloadFilePath(target, videoId: fileKey);
   return target.path;
+}
+
+/// Preferred repair target for a lost download: when [current] is not
+/// already the title-derived name (legacy numeric-id files), adopts the
+/// title name in the same directory and migrates resume assets
+/// (`.part`, `.meta`, `.meta.tmp`, `.hls_tmp`) alongside so segment/chunk
+/// reuse stays attached to the new save path. Assets that cannot move
+/// report through [onAssetMigrateFailed] and are left behind; the
+/// download still proceeds. Returns [current] unchanged when the title
+/// sanitizes to empty or the name already matches.
+File resolveRepairTitleTarget({
+  required File current,
+  required String videoId,
+  required String title,
+  Set<String> takenFileNames = const {},
+  void Function(String suffix, Object error)? onAssetMigrateFailed,
+  void Function()? onRenamed,
+}) {
+  if (sanitizeDownloadTitleBase(title).isEmpty) return current;
+  var fileName = resolveDownloadFileName(
+    fileKey: videoId,
+    title: title,
+    takenFileNames: takenFileNames,
+  );
+  if (path.basename(current.path).toLowerCase() == fileName.toLowerCase()) {
+    return current;
+  }
+  var preferred = File(path.join(path.dirname(current.path), fileName));
+  if (preferred.existsSync()) {
+    fileName = resolveDownloadFileName(
+      fileKey: videoId,
+      title: title,
+      takenFileNames: {...takenFileNames, fileName},
+    );
+    preferred = File(path.join(path.dirname(current.path), fileName));
+  }
+  for (final suffix in const ['.part', '.meta', '.meta.tmp', '.hls_tmp']) {
+    final from = '${current.path}$suffix';
+    final to = '${preferred.path}$suffix';
+    try {
+      if (suffix == '.hls_tmp') {
+        final dir = Directory(from);
+        if (dir.existsSync() && !Directory(to).existsSync()) {
+          dir.renameSync(to);
+        }
+      } else {
+        final file = File(from);
+        if (file.existsSync() && !File(to).existsSync()) {
+          file.renameSync(to);
+        }
+      }
+    } catch (e) {
+      onAssetMigrateFailed?.call(suffix, e);
+    }
+  }
+  onRenamed?.call();
+  return preferred;
 }
 
 /// Normalizes [outputFile] so its basename stays safely within filesystem segment limits.
 File resolveSafeDownloadFile(File outputFile, {String? videoId}) {
   DownloadSecurityGuard.assertSafeDownloadFilePath(outputFile, videoId: videoId);
   final fileName = path.basename(outputFile.path);
-  if (fileName.length <= CoverCacheManager.maxPlainFileKeyLength + 4) {
+  if (utf8.encode(fileName).length <= maxDownloadTitleBaseBytes + 4) {
     return outputFile;
   }
   final rawExt = path.extension(fileName);
   final ext = (rawExt.isEmpty || rawExt.length > 8) ? '.mp4' : rawExt;
   final rawBase = path.basenameWithoutExtension(fileName);
-  final key = (videoId != null && videoId.trim().isNotEmpty) ? videoId.trim() : rawBase;
-  final safeBase = CoverCacheManager.sanitizeVideoId(key);
+  // Title-derived names (spaces / non-ASCII) are truncated, never swapped
+  // back to the numeric id; only id-shaped overlong keys hash down.
+  final isTitleLike = RegExp(r'[^A-Za-z0-9_-]').hasMatch(rawBase);
+  final safeBase = isTitleLike
+      ? _capUtf8Bytes(rawBase, maxDownloadTitleBaseBytes)
+      : CoverCacheManager.sanitizeVideoId(
+          (videoId != null && videoId.trim().isNotEmpty)
+              ? videoId.trim()
+              : rawBase,
+        );
   final safeFile = File(path.join(outputFile.parent.path, '$safeBase$ext'));
   DownloadSecurityGuard.assertSafeDownloadFilePath(safeFile, videoId: videoId);
   return safeFile;

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as path;
 
 import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/cover/cover_api.dart';
@@ -24,21 +25,36 @@ import 'video_id_alias_index.dart';
 /// Interactive download queue state.
 @immutable
 class DownloadsStoreState {
-  const DownloadsStoreState({required this.tasks, this.pendingChallenge});
+  const DownloadsStoreState({
+    required this.tasks,
+    this.pendingChallenge,
+    this.repairingVideoIds = const <String>{},
+  });
 
   final List<DownloadTask> tasks;
   final DownloadPendingChallenge? pendingChallenge;
+
+  /// Tasks re-enqueued by missing-file repair and not yet completed again.
+  /// The marker survives pause/failure so a later resume still counts as
+  /// repairing; it is pruned on completion or deletion. The missing-file
+  /// scan intersects it with actively-downloading tasks so it never
+  /// reports "all intact" while a repair is still in flight.
+  final Set<String> repairingVideoIds;
 
   DownloadsStoreState copyWith({
     List<DownloadTask>? tasks,
     DownloadPendingChallenge? pendingChallenge,
     bool clearPendingChallenge = false,
+    Set<String>? repairingVideoIds,
   }) {
     return DownloadsStoreState(
       tasks: tasks ?? this.tasks,
       pendingChallenge: clearPendingChallenge
           ? null
           : (pendingChallenge ?? this.pendingChallenge),
+      repairingVideoIds: repairingVideoIds != null
+          ? Set<String>.unmodifiable(repairingVideoIds)
+          : this.repairingVideoIds,
     );
   }
 }
@@ -91,8 +107,22 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
 
   void _logInfo(String message) => ref.read(logsProvider.notifier).info('DownloadsStore', message);
 
-  void _commit(List<DownloadTask> nextTasks) {
-    state = state.copyWith(tasks: nextTasks);
+  void _logWarn(String message) => ref.read(logsProvider.notifier).warn('DownloadsStore', message);
+
+  /// Clears staging residuals (`.hls_tmp`, `.meta`, `.part`) next to a
+  /// final file that has landed complete. Failure only warns; it never
+  /// blocks the completion transition.
+  void _cleanupCompletedArtifacts(File target, String videoId) {
+    cleanupCompletedDownloadArtifacts(target, videoId: videoId, onWarn: _logWarn);
+  }
+
+  void _commit(List<DownloadTask> nextTasks, {Set<String>? repairingVideoIds}) {
+    final marked = repairingVideoIds ?? state.repairingVideoIds;
+    final prunedRepairing = <String>{
+      for (final t in nextTasks)
+        if (!t.isCompleted && marked.contains(t.videoId)) t.videoId,
+    };
+    state = state.copyWith(tasks: nextTasks, repairingVideoIds: prunedRepairing);
     _syncKeepAlive(nextTasks);
     unawaited(ref.read(downloadsRepositoryProvider).saveTasks(nextTasks));
   }
@@ -123,8 +153,14 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
     if (target.isError || target.isPaused) togglePause(videoId);
   }
 
-  /// Final (non-`.part`) target file for [task], falling back to the
-  /// default download directory when no path was ever persisted.
+  Set<String> _takenFileNames({String? excludeVideoId}) => {
+        for (final t in state.tasks)
+          if (t.videoId != excludeVideoId && t.savePath.trim().isNotEmpty)
+            path.basename(t.savePath.trim().replaceFirst(RegExp(r'\.part$'), '')),
+      };
+
+  /// Final (non-`.part`) target for [task]; title-named fallback when no
+  /// path was ever persisted.
   File _safeTargetFor(DownloadTask task) {
     final trimmed = task.savePath.trim();
     if (trimmed.isNotEmpty) {
@@ -135,12 +171,22 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
     }
     final paths = ref.read(storagePathsProvider);
     return File(resolveDownloadTargetPath(
-      customDownloadDir: ref.read(settingsProvider).customDownloadDir,
-      cacheDir: paths.cacheDir,
-      defaultDownloadsDir: paths.defaultDownloadsDir,
-      fileKey: task.videoId,
+      customDownloadDir: ref.read(settingsProvider).customDownloadDir, cacheDir: paths.cacheDir,
+      defaultDownloadsDir: paths.defaultDownloadsDir, fileKey: task.videoId, title: task.title,
+      takenFileNames: _takenFileNames(excludeVideoId: task.videoId),
     ));
   }
+
+  /// Repair target adopting the title name for legacy numeric-id records.
+  File _preferredRepairTarget(DownloadTask task, File current) =>
+      resolveRepairTitleTarget(
+        current: current,
+        videoId: task.videoId,
+        title: task.title,
+        takenFileNames: _takenFileNames(excludeVideoId: task.videoId),
+        onAssetMigrateFailed: (suffix, e) => _logWarn('Repair rename asset migrate failed: ${formatLogFields({'videoId': task.videoId, 'suffix': suffix, 'error': '$e'})}'),
+        onRenamed: () => _logInfo('Missing-file repair adopts title file name: ${formatLogFields({'videoId': task.videoId, 'renamed': true})}'),
+      );
 
   /// Reconciles non-completed tasks whose final file is already complete
   /// on disk (e.g. moved back after a missing-file repair failed): marks
@@ -175,6 +221,7 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
       if (ref.read(liveNetworkModeProvider)) {
         ref.read(multiNodeDownloaderProvider).pauseDownload(task.videoId);
       }
+      _cleanupCompletedArtifacts(safeTarget, task.videoId);
       _logInfo(formatDownloadTransitionLog('complete_on_reconcile',
           videoId: task.videoId, sourceId: task.sourceId,
           extra: {'bytes': doneBytes}));
@@ -210,6 +257,7 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
         final safeTarget = _safeTargetFor(target);
         final doneBytes = recordedCompleteFileBytes(safeTarget, downloadedBytes: target.downloadedBytes, totalBytes: target.totalBytes);
         if (doneBytes > 0) {
+          _cleanupCompletedArtifacts(safeTarget, videoId);
           _updateTask(videoId, (t) => buildCompletedDownloadTask(t, filePath: safeTarget.path, bytes: doneBytes, sourceId: t.sourceId));
         } else {
           _updateTask(videoId, (t) => t.copyWith(phase: DownloadTaskPhase.paused, speedBytesPerSec: 0, isPaused: true, speedLabel: '已暂停', status: 'PAUSED', errorMessage: ''));
@@ -222,6 +270,8 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
         final doneBytes = recordedCompleteFileBytes(safeTarget, downloadedBytes: target.downloadedBytes, totalBytes: target.totalBytes);
         if (doneBytes > 0) {
           _liveOverlays.remove(videoId);
+          ref.read(multiNodeDownloaderProvider).pauseDownload(videoId);
+          _cleanupCompletedArtifacts(safeTarget, videoId);
           _logInfo(formatDownloadTransitionLog('complete_on_resume', videoId: videoId, sourceId: target.sourceId, extra: {'bytes': doneBytes}));
           _updateTask(videoId, (t) => buildCompletedDownloadTask(t, filePath: safeTarget.path, bytes: doneBytes, sourceId: effectiveSourceId));
           return;
@@ -250,18 +300,27 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
   void updateProgress(String videoId, double progress) =>
       _updateTask(videoId, (t) => t.isCompleted ? t : t.copyWith(progress: progress.clamp(0.0, 0.99)));
 
-  void completeTask(String videoId) => _updateTask(
-    videoId,
-    (t) => t.isCompleted
-        ? t
-        : t.copyWith(
-            progress: 1.0,
-            speedLabel: '已完成',
-            isCompleted: true,
-            isPaused: false,
-            savePath: t.savePath.replaceFirst('.part', ''),
-          ),
-  );
+  void completeTask(String videoId) {
+    final target = state.tasks.where((t) => t.videoId == videoId).firstOrNull;
+    if (target == null || target.isCompleted) return;
+    try {
+      _cleanupCompletedArtifacts(_safeTargetFor(target), videoId);
+    } catch (e) {
+      _logWarn('Completed-artifact cleanup skipped for $videoId: $e');
+    }
+    _updateTask(
+      videoId,
+      (t) => t.isCompleted
+          ? t
+          : t.copyWith(
+              progress: 1.0,
+              speedLabel: '已完成',
+              isCompleted: true,
+              isPaused: false,
+              savePath: t.savePath.replaceFirst('.part', ''),
+            ),
+    );
+  }
 
   Future<void> updateTaskSavePath(String videoId, String newSavePath) async =>
       _updateTask(videoId, (t) => t.copyWith(savePath: newSavePath));
@@ -283,9 +342,9 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
       final preservedSourceId = task.sourceId.trim().isNotEmpty
           ? task.sourceId.trim()
           : (_resolveTaskSource(task.videoId, task.sourceId)?.id ?? '');
-      final target = _safeTargetFor(task);
-      // The file may have been restored between scan and repair; a
-      // complete final file needs no re-download.
+      var target = _safeTargetFor(task);
+      // Restored complete file needs no re-download; judged on the
+      // persisted path before any title rename.
       if (task.savePath.trim().isNotEmpty &&
           recordedCompleteFileBytes(target,
                   downloadedBytes: task.downloadedBytes,
@@ -293,6 +352,10 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
               0) {
         nextTasks.add(task);
         continue;
+      }
+      target = _preferredRepairTarget(task, target);
+      if (sanitizeDownloadTitleBase(task.title).isEmpty) {
+        _logWarn('Repair title empty, keeping id file name: ${formatLogFields({'videoId': task.videoId, 'naming': 'id_fallback'})}');
       }
       final needsResolve = task.cdnUrls.isEmpty ||
           task.cdnUrls.any(
@@ -336,7 +399,13 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
       nextTasks.add(enqueued);
     }
     if (repaired.isEmpty) return 0;
-    _commit(nextTasks);
+    _commit(
+      nextTasks,
+      repairingVideoIds: {
+        ...state.repairingVideoIds,
+        for (final entry in repaired) entry.task.videoId,
+      },
+    );
     _logInfo(
       'Missing-file repair enqueue: ${formatLogFields({'count': repaired.length, 'ids': repaired.map((r) => r.task.videoId).take(5).join('|'), 'live': live})}',
     );
@@ -445,14 +514,21 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
           );
     final paths = ref.read(storagePathsProvider);
     final fileKey = video.effectiveCanonicalId;
+    // Title-named by default; numeric id only when the title is unusable.
+    if (sanitizeDownloadTitleBase(effectiveVideo.title).isEmpty) {
+      _logWarn('Enqueue title empty, falling back to id file name: ${formatLogFields({'videoId': video.id, 'naming': 'id_fallback'})}');
+    }
+    final taken = _takenFileNames(excludeVideoId: video.id);
     final targetPath = liveDownload
         ? resolveDownloadTargetPath(
             customDownloadDir: ref.read(settingsProvider).customDownloadDir,
             cacheDir: paths.cacheDir,
             defaultDownloadsDir: paths.defaultDownloadsDir,
             fileKey: fileKey,
+            title: effectiveVideo.title,
+            takenFileNames: taken,
           )
-        : './data/cache/downloads/${CoverCacheManager.sanitizeVideoId(fileKey)}.mp4';
+        : './data/cache/downloads/${resolveDownloadFileName(fileKey: fileKey, title: effectiveVideo.title, takenFileNames: taken)}';
     final built = buildEnqueuedDownloadTask(
       video: effectiveVideo, effectiveQuality: effectiveQuality, liveDownload: liveDownload,
       effectiveSourceId: effectiveSourceId, targetPath: targetPath, cdnUrls: cdnUrls,
@@ -462,10 +538,17 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
     );
     final task = built.task;
     if (built.overlay != null) _liveOverlays[video.id] = built.overlay!;
-    _commit([
-      task,
-      ...state.tasks.where((t) => !staleMissingIds.contains(t.videoId)),
-    ]);
+    _commit(
+      [
+        task,
+        ...state.tasks.where((t) => !staleMissingIds.contains(t.videoId)),
+      ],
+      // Re-downloading a lost completed file is a repair too, even when
+      // it was enqueued from the detail page instead of the scan dialog.
+      repairingVideoIds: staleMissing == null
+          ? state.repairingVideoIds
+          : {...state.repairingVideoIds, video.id},
+    );
     _logInfo(formatDownloadTransitionLog(
       'enqueue', videoId: video.id, sourceId: effectiveSourceId,
       extra: {'quality': effectiveQuality, 'candidates': cdnUrls.length, 'live': liveDownload},

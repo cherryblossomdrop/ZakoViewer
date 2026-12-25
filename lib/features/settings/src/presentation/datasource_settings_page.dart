@@ -304,19 +304,23 @@ class _DataSourceSettingsPageState
       context: context,
       title: '确认卸载插件',
       message:
-          '确定要卸载插件「${record.manifest.name}」(${record.id}) 吗？将同时清除其脚本文件与隔离缓存数据。',
+          '确定要卸载插件「${record.manifest.name}」(${record.id}) 吗？将清除其脚本、网页登录状态与会话凭证、源站配置（节点与下载线程）和隔离缓存；收藏、稍后再看、观看历史与已下载文件会保留。',
       cancelLabel: '取消删除',
       confirmLabel: '确认删除',
     );
     if (!confirmed || !mounted) return;
 
     await _runPluginTask(() async {
-      await ref
+      final JsPluginUninstallResult result = await ref
           .read(jsPluginManagerProvider.notifier)
           .uninstallPlugin(record.id);
-      if (mounted) {
-        ZakoToast.show(context, '已卸载插件「${record.manifest.name}」');
-      }
+      if (!mounted) return;
+      ZakoToast.show(
+        context,
+        result.isClean
+            ? '已卸载插件「${record.manifest.name}」'
+            : '已卸载插件「${record.manifest.name}」，但部分数据清理失败：${result.failureSummary}',
+      );
     });
   }
 

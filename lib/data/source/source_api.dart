@@ -33,7 +33,8 @@ export 'src/plugin/js_plugin_models.dart'
         JsPluginDiffReport,
         JsPluginInstallPreview,
         JsPluginManagerState,
-        JsPluginRecord;
+        JsPluginRecord,
+        JsPluginUninstallResult;
 export 'src/plugin/js_video_data_source.dart'
     show JsStreamLineResolver, JsVideoDataSource;
 export 'src/source_filter_catalog.dart'

@@ -100,19 +100,51 @@ class _StubNetworkGuard extends JsNetworkGuard {
   }
 }
 
+class _FailingPrefsStore extends InMemoryAppPreferencesStore {
+  bool failSaves = false;
+  @override
+  Future<void> saveSettings(AppSettingsState settings) async {
+    if (failSaves) throw StateError('simulated disk failure');
+    return super.saveSettings(settings);
+  }
+}
+
+JsEngineExecutorFactory _simpleExecutorFactory() => () => _FakeExecutor(
+  id: 0,
+  onInvoke: (source, method, _) async {
+    if (method == '__zakoInspectExports') {
+      return jsonEncode(const [
+        'getFeed', 'getDetail', 'getCategories',
+        'getArticles', 'getArticleDetail',
+      ]);
+    }
+    return jsonEncode([
+      {'id': 'ok', 'title': 'OK'},
+    ]);
+  },
+);
+
+Future<void> _installBytes(ProviderContainer container, Uint8List bytes) async {
+  final manager = container.read(jsPluginManagerProvider.notifier);
+  await manager.commitInstall(await manager.prepareInstall(bytes));
+}
+
 ProviderContainer _createTestContainer({
   required Directory tempDir,
   required JsEngineExecutorFactory executorFactory,
   JsNetworkGuard? networkGuard,
   Uint8List? bundledAsset,
   bool liveMode = true,
+  NoopCapabilitiesBridge? bridge,
+  InMemoryAppPreferencesStore? prefsStore,
 }) {
   final paths = _tempStoragePaths(tempDir);
   final container = ProviderContainer(
     overrides: [
       storagePathsProvider.overrideWithValue(paths),
       liveNetworkModeProvider.overrideWithValue(liveMode),
-      appPreferencesStoreProvider.overrideWithValue(InMemoryAppPreferencesStore()),
+      appPreferencesStoreProvider.overrideWithValue(prefsStore ?? InMemoryAppPreferencesStore()),
+      if (bridge != null) platformCapabilitiesBridgeProvider.overrideWithValue(bridge),
       sourceLineCacheStoreProvider.overrideWithValue(InMemorySourceLineCacheStore()),
       jsPluginExecutorFactoryProvider.overrideWithValue(executorFactory),
       if (networkGuard != null) jsPluginNetworkGuardProvider.overrideWithValue(networkGuard),
@@ -794,6 +826,141 @@ void main() {
       );
       expect(File(futureTempPath!).existsSync(), isFalse);
       expect(listJsFiles(clipDir), isEmpty);
+    });
+  });
+
+  group('5. Uninstall Data Cleanup', () {
+    test('clears owned settings/KV/script/native cookies, retains other sources and shared domains, resets active to msn, reinstall starts clean', () async {
+      final tempDir = Directory.systemTemp.createTempSync('zako_uninstall_');
+      addTearDown(() => tempDir.deleteSync(recursive: true));
+      final bridge = NoopCapabilitiesBridge();
+      final container = _createTestContainer(
+        tempDir: tempDir,
+        bridge: bridge,
+        executorFactory: _simpleExecutorFactory(),
+        bundledAsset: _buildPluginBytes(
+          id: kBundledMsnPluginId, version: '1.0.0', contentType: 'article',
+          allowedDomains: const ['msn.example.com'],
+          body: '// MSN\nglobalThis.plugin = {};',
+        ),
+      );
+      final manager = container.read(jsPluginManagerProvider.notifier);
+      await manager.ensureInitialized();
+      final targetBytes = _buildPluginBytes(
+        id: 'gone.video', version: '1.0.0',
+        allowedDomains: const ['shared.example.com', 'only.example.com'],
+        body: '// GONE\nglobalThis.plugin = {};',
+      );
+      await _installBytes(container, targetBytes);
+      await _installBytes(container, _buildPluginBytes(
+        id: 'keep.video', version: '1.0.0',
+        allowedDomains: const ['shared.example.com', 'keep.example.com'],
+        body: '// KEEP\nglobalThis.plugin = {};',
+      ));
+      final settings = container.read(settingsProvider.notifier);
+      for (final id in ['gone.video', 'keep.video']) {
+        settings.saveSourceClearance(sourceId: id, cookie: 'c-$id', userAgent: 'ua-$id', clientHints: const {'sec-ch-ua': 'x'});
+        settings.setPreferredCdnNode('node-$id', sourceId: id);
+        settings.recordOptimalDownloadThreads(id, 8);
+      }
+      settings.setActiveSourceId('gone.video');
+      final kv = container.read(jsPluginKvStoreProvider);
+      kv.set('gone.video', 'k', 'v-gone');
+      kv.set('keep.video', 'k', 'v-keep');
+      final scriptPath = container.read(jsPluginManagerProvider).findById('gone.video')!.filePath;
+      expect(File(scriptPath).existsSync(), isTrue);
+
+      final JsPluginUninstallResult result = await manager.uninstallPlugin('gone.video');
+
+      expect(result.isClean, isTrue, reason: '${result.failedItems}');
+      expect(result.clearedItems, containsAll(['脚本文件', '插件数据', '源站配置', '网页登录状态', '插件记录']));
+      expect(result.sharedDomains, ['shared.example.com']);
+      expect(bridge.lastClearedWebViewDomains, ['only.example.com']);
+      final after = container.read(settingsProvider);
+      expect(after.activeSourceId, kBundledMsnPluginId);
+      expect(after.preferredCdnNode, '');
+      for (final map in [after.sourceCookies, after.sourceUserAgents, after.sourceClientHints, after.preferredCdnNodeBySource, after.optimalDownloadThreadsBySource]) {
+        expect(map.containsKey('gone.video'), isFalse);
+        expect(map.containsKey('keep.video'), isTrue);
+      }
+      expect(kv.get('gone.video', 'k'), isNull);
+      expect(kv.get('keep.video', 'k'), 'v-keep');
+      expect(File(scriptPath).existsSync(), isFalse);
+      expect(container.read(jsPluginManagerProvider).findById('gone.video'), isNull);
+      expect(container.read(jsPluginManagerProvider).findById('keep.video'), isNotNull);
+
+      await _installBytes(container, targetBytes);
+      final reinstalled = container.read(settingsProvider);
+      expect(reinstalled.sourceCookies.containsKey('gone.video'), isFalse);
+      expect(reinstalled.preferredCdnNodeBySource.containsKey('gone.video'), isFalse);
+      expect(reinstalled.optimalDownloadThreadsBySource.containsKey('gone.video'), isFalse);
+      expect(kv.get('gone.video', 'k'), isNull);
+    });
+
+    test('active resets to remaining enabled source, pre-SFW memory cannot restore uninstalled source, sentinel when none remain', () async {
+      final tempDir = Directory.systemTemp.createTempSync('zako_uninstall_active_');
+      addTearDown(() => tempDir.deleteSync(recursive: true));
+      final container = _createTestContainer(
+        tempDir: tempDir, bridge: NoopCapabilitiesBridge(),
+        executorFactory: _simpleExecutorFactory(),
+      );
+      final manager = container.read(jsPluginManagerProvider.notifier);
+      await manager.ensureInitialized();
+      for (final id in ['gone.video', 'keep.video']) {
+        await _installBytes(container, _buildPluginBytes(
+          id: id, version: '1.0.0', allowedDomains: ['$id.example.com'],
+          body: '// $id\nglobalThis.plugin = {};',
+        ));
+      }
+      final settings = container.read(settingsProvider.notifier);
+      settings.setActiveSourceId('gone.video');
+      settings.setSfwOnly(true, currentSourceIsNsfw: true, fallbackSfwSourceId: 'keep.video');
+      expect(container.read(settingsProvider).activeSourceId, 'keep.video');
+
+      await manager.uninstallPlugin('gone.video');
+      expect(container.read(settingsProvider).activeSourceId, 'keep.video');
+      settings.setSfwOnly(false);
+      expect(container.read(settingsProvider).activeSourceId, 'keep.video');
+
+      await manager.uninstallPlugin('keep.video');
+      expect(container.read(settingsProvider).activeSourceId, kBundledMsnPluginId);
+    });
+
+    test('settings persist and native cookie failures are reported without interrupting other cleanup', () async {
+      final tempDir = Directory.systemTemp.createTempSync('zako_uninstall_fail_');
+      addTearDown(() => tempDir.deleteSync(recursive: true));
+      final bridge = NoopCapabilitiesBridge()..clearWebViewCookiesResult = false;
+      final store = _FailingPrefsStore();
+      final container = _createTestContainer(
+        tempDir: tempDir, bridge: bridge, prefsStore: store,
+        executorFactory: _simpleExecutorFactory(),
+      );
+      final manager = container.read(jsPluginManagerProvider.notifier);
+      await manager.ensureInitialized();
+      await _installBytes(container, _buildPluginBytes(
+        id: 'gone.video', version: '1.0.0',
+        allowedDomains: const ['only.example.com'],
+        body: '// GONE\nglobalThis.plugin = {};',
+      ));
+      final settings = container.read(settingsProvider.notifier);
+      settings.saveSourceClearance(sourceId: 'gone.video', cookie: 'c', userAgent: 'ua');
+      settings.setActiveSourceId('gone.video');
+      final kv = container.read(jsPluginKvStoreProvider);
+      kv.set('gone.video', 'k', 'v');
+      final scriptPath = container.read(jsPluginManagerProvider).findById('gone.video')!.filePath;
+      store.failSaves = true;
+
+      final result = await manager.uninstallPlugin('gone.video');
+
+      expect(result.isClean, isFalse);
+      expect(result.failedItems, containsAll(['源站配置', '网页登录状态']));
+      expect(result.clearedItems, containsAll(['脚本文件', '插件数据', '插件记录']));
+      expect(result.failureSummary, contains('源站配置'));
+      expect(container.read(jsPluginManagerProvider).findById('gone.video'), isNull);
+      expect(kv.get('gone.video', 'k'), isNull);
+      expect(File(scriptPath).existsSync(), isFalse);
+      // Persisted snapshot honestly still holds the clearance: save failed.
+      expect(store.current.settings.sourceCookies.containsKey('gone.video'), isTrue);
     });
   });
 }

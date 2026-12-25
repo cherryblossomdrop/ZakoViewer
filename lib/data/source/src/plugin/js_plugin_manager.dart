@@ -19,6 +19,7 @@ import 'js_plugin_loader.dart';
 import 'js_plugin_models.dart';
 import 'js_plugin_providers.dart';
 import 'js_plugin_storage_helper.dart';
+import 'js_plugin_uninstall.dart';
 
 export 'js_plugin_providers.dart'
     show
@@ -294,6 +295,17 @@ class JsPluginManager extends Notifier<JsPluginManagerState> {
         if (targetPath.isNotEmpty) await cleanupPluginBackup(targetPath);
         _invalidatePluginDerivedCaches(manifest.id);
         state = committedState;
+        // Uninstall resets activation to a sentinel/remaining source, so a
+        // freshly (re)installed enabled video plugin must become active
+        // when the current active id is not an enabled video source;
+        // otherwise the active data source stays null after reinstall.
+        if (verifiedRecord.enabled &&
+            manifest.contentType == JsPluginContentType.video &&
+            !committedState.enabledVideoRecords.any(
+              (r) => r.id == ref.read(settingsProvider).activeSourceId.trim(),
+            )) {
+          ref.read(settingsProvider.notifier).setActiveSourceId(manifest.id);
+        }
         _log(ZakoLogLevel.info, existing == null
             ? 'Installed plugin: ${formatLogFields({'pluginId': manifest.id, 'version': manifest.version, 'sha8': shortPluginSha(manifest.sha256)})}'
             : 'Updated plugin: ${formatLogFields({'pluginId': manifest.id, 'version': '${existing.manifest.version}->${manifest.version}', 'sha8': '${shortPluginSha(existing.sha256)}->${shortPluginSha(manifest.sha256)}'})}');
@@ -428,40 +440,23 @@ class JsPluginManager extends Notifier<JsPluginManagerState> {
   void _applyPersistedClearance(String pluginId, JsPluginManifest manifest) =>
       _clearance.applyPersisted(pluginId, manifest);
 
-  Future<void> uninstallPlugin(String pluginId) {
+  /// Uninstalls [pluginId], clearing its owned data (see
+  /// [runPluginUninstall]) and honestly reporting cleared vs failed items.
+  Future<JsPluginUninstallResult> uninstallPlugin(String pluginId) {
     return _enqueue(() async {
       await ensureInitialized();
-      final existing = state.findById(pluginId);
-      _clearance.clear(pluginId);
-      await _runtime.disposePlugin(pluginId);
-      _runtime.resetPluginCircuit(pluginId);
-      _invalidatePluginDerivedCaches(pluginId);
-      if (existing != null && existing.filePath.isNotEmpty) {
-        await deletePluginFiles(existing.filePath);
-      } else if (_pluginsDir.isNotEmpty) {
-        final candidatePath = resolvePluginScriptPath(_pluginsDir, pluginId);
-        await deletePluginFiles(candidatePath);
-      }
-      _inMemorySources.remove(pluginId);
-      await _kvStore.clearPlugin(pluginId);
-      final nextRemoved = Set<String>.of(state.removedBundledIds);
-      if ((existing?.isBundledDefault ?? false) ||
-          pluginId == kBundledMsnPluginId) {
-        nextRemoved.add(pluginId);
-      }
-      final nextRecords = [
-        for (final r in state.records)
-          if (r.id != pluginId) r,
-      ];
-      final nextState = state.copyWith(
-        records: List<JsPluginRecord>.unmodifiable(nextRecords),
-        removedBundledIds: Set<String>.unmodifiable(nextRemoved),
-        revision: state.revision + 1,
-        lastInvalidatedPluginId: pluginId,
+      return runPluginUninstall(
+        ref: ref,
+        pluginId: pluginId,
+        state: state,
+        pluginsDir: _pluginsDir,
+        runtime: _runtime,
+        kvStore: _kvStore,
+        invalidateCaches: _invalidatePluginDerivedCaches,
+        removeInMemorySource: () => _inMemorySources.remove(pluginId),
+        applyState: (next) => state = next,
+        log: _log,
       );
-      await writePluginManagerStateAtomic(_pluginsDir, nextState);
-      state = nextState;
-      _log(ZakoLogLevel.info, 'Uninstalled plugin: ${formatLogFields({'pluginId': pluginId, 'prevVersion': existing?.manifest.version ?? '', 'prevSha8': existing != null ? shortPluginSha(existing.sha256) : ''})}');
     });
   }
 

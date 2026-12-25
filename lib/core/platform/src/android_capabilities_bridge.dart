@@ -276,6 +276,30 @@ class AndroidCapabilitiesBridge implements PlatformCapabilitiesBridge {
   }
 
   @override
+  Future<bool> clearWebViewCookies(
+    List<String> domains, {
+    String? userDataPath,
+    String? additionalArguments,
+  }) async {
+    final cleaned = [
+      for (final domain in domains)
+        if (domain.trim().isNotEmpty) domain.trim().toLowerCase(),
+    ];
+    if (cleaned.isEmpty) return true;
+    try {
+      final ok = await _channel.invokeMethod<bool>('clearWebViewCookies', {
+        'domains': cleaned,
+      });
+      return ok ?? false;
+    } on PlatformException catch (e) {
+      _log(PlatformDiagnosticLevel.warn, 'clearWebViewCookies failed: ${e.message}');
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  @override
   Future<String> resolveSystemHttpProxy() async {
     try {
       final raw = await _channel.invokeMethod<String>('getSystemHttpProxy');

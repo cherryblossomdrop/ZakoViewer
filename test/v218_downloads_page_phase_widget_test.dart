@@ -513,4 +513,139 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
     },
   );
+
+  test('repairing scan state is distinct from missing and intact', () {
+    DownloadTask active(String id, DownloadTaskPhase phase) =>
+        _completedTask(id, '/dl/$id.mp4').copyWith(
+          isCompleted: false,
+          status: 'DOWNLOADING',
+          phase: phase,
+        );
+    final tasks = [
+      active('repairing', DownloadTaskPhase.downloading),
+      active('fresh', DownloadTaskPhase.downloading),
+      active('paused_repair', DownloadTaskPhase.paused).copyWith(
+        isPaused: true,
+        status: 'PAUSED',
+      ),
+      active('failed_repair', DownloadTaskPhase.failed).copyWith(
+        status: 'FAILED',
+        errorMessage: '下载失败',
+      ),
+      _completedTask('done_repair', '/dl/done_repair.mp4'),
+    ];
+    final repairing = scanRepairingDownloadIds(
+      tasks,
+      repairingVideoIds: {
+        'repairing',
+        'paused_repair',
+        'failed_repair',
+        'done_repair',
+      },
+    );
+    expect(repairing, {'repairing'});
+
+    // Newly missing still needs the dialog; repairing outranks intact.
+    expect(
+      missingScanToastMessage(missingCount: 1, repairingCount: 1),
+      isNull,
+    );
+    final repairingToast = missingScanToastMessage(
+      missingCount: 0,
+      repairingCount: 2,
+    );
+    expect(repairingToast, contains('2 个文件正在修复中'));
+    expect(repairingToast, isNot(contains('全部文件完好')));
+    expect(
+      missingScanToastMessage(missingCount: 0, repairingCount: 0),
+      contains('全部文件完好'),
+    );
+  });
+
+  test('rescan during repair reports repairing, new loss still missing',
+      () async {
+    final existing = <String>{'/dl/keep.mp4'};
+    final repo = _StreamingDownloadsRepo(
+      seedTasks: [
+        _completedTask('lost', '/dl/lost.mp4'),
+        _completedTask('keep', '/dl/keep.mp4'),
+      ],
+    );
+    final container = _scanContainer(repo, existing.contains);
+    addTearDown(() async {
+      container.dispose();
+      await repo._ctrl.close();
+    });
+    final scanNotifier = container.read(missingDownloadScanProvider.notifier);
+    expect(scanNotifier.repairMissingDownloads(), 1);
+    expect(
+      container.read(missingDownloadScanProvider).repairingVideoIds,
+      {'lost'},
+    );
+
+    // Repair still downloading: rescan must not claim all intact.
+    expect(await scanNotifier.scan(), isEmpty);
+    final repairingState = container.read(missingDownloadScanProvider);
+    expect(repairingState.missingVideoIds, isEmpty);
+    expect(repairingState.repairingVideoIds, {'lost'});
+    expect(
+      missingScanToastMessage(
+        missingCount: repairingState.missingVideoIds.length,
+        repairingCount: repairingState.repairingVideoIds.length,
+      ),
+      contains('1 个文件正在修复中'),
+    );
+
+    // A newly lost file is still reported missing alongside the repair.
+    final repairingTask = container
+        .read(downloadsStoreProvider)
+        .tasks
+        .firstWhere((t) => t.videoId == 'lost');
+    repo.emitTasks([
+      repairingTask,
+      _completedTask('lost2', '/dl/lost2.mp4'),
+      _completedTask('keep', '/dl/keep.mp4'),
+    ]);
+    await Future<void>.delayed(Duration.zero);
+    await Future<void>.delayed(Duration.zero);
+    expect(await scanNotifier.scan(), {'lost2'});
+    expect(
+      container.read(missingDownloadScanProvider).repairingVideoIds,
+      {'lost'},
+    );
+  });
+
+  testWidgets(
+    'DownloadsPage scan during repair reports repairing not all intact',
+    (tester) async {
+      addTearDown(tester.view.reset);
+      tester.view
+        ..devicePixelRatio = 1.0
+        ..physicalSize = const Size(360, 640);
+      final repo = _StreamingDownloadsRepo(
+        seedTasks: [_completedTask('lost', '/dl/lost.mp4')],
+      );
+      final container = _scanContainer(repo, (_) => false);
+      addTearDown(() async {
+        container.dispose();
+        await repo._ctrl.close();
+      });
+      await _pumpDownloadsPage(tester, container);
+      expect(find.text('已丢失'), findsOneWidget);
+
+      container
+          .read(missingDownloadScanProvider.notifier)
+          .repairMissingDownloads();
+      await tester.pump();
+      await tester.tap(find.text('扫描修复'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.textContaining('1 个文件正在修复中'), findsOneWidget);
+      expect(find.textContaining('全部文件完好'), findsNothing);
+      expect(find.text('发现丢失文件'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pump(const Duration(milliseconds: 2200));
+      await tester.pump(const Duration(milliseconds: 400));
+    },
+  );
 }

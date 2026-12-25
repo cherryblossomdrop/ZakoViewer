@@ -124,15 +124,25 @@ class _DownloadsPageState extends ConsumerState<DownloadsPage> {
     if (ref.read(missingDownloadScanProvider).isScanning) return;
     final missing = await scanNotifier.scan();
     if (!mounted) return;
-    if (missing.isEmpty) {
-      ZakoToast.show(context, '扫描完成，全部文件完好');
+    final repairingCount =
+        ref.read(missingDownloadScanProvider).repairingVideoIds.length;
+    final toast = missingScanToastMessage(
+      missingCount: missing.length,
+      repairingCount: repairingCount,
+    );
+    if (toast != null) {
+      // Repairing outranks all-intact; newly missing files fall through
+      // to the confirmation dialog below.
+      ZakoToast.show(context, toast);
       return;
     }
     final confirmed = await showZakoConfirmDialog(
       context: context,
       title: '发现丢失文件',
       message:
-          '共 ${missing.length} 个已完成文件已丢失，是否重新下载修复？修复期间将保留原有标题、封面与画质信息。',
+          '共 ${missing.length} 个已完成文件已丢失，是否重新下载修复？'
+          '${repairingCount > 0 ? '另有 $repairingCount 个文件正在修复中。' : ''}'
+          '修复期间将保留原有标题、封面与画质信息。',
       cancelLabel: '取消操作',
       confirmLabel: '立即修复',
       isDestructive: false,

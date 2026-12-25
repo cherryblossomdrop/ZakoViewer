@@ -16,6 +16,9 @@
 // Windows-only platform channel providing:
 // - `getWebViewCookies`: reads full WebView2 cookies (including HttpOnly) via
 //   ICoreWebView2CookieManager::GetCookies sharing the portable userDataPath.
+// - `clearWebViewCookies`: deletes cookies scoped to exactly the requested
+//   domains (or their subdomains) via DeleteCookie; parent-domain cookies
+//   are retained so other sources sharing a parent are not logged out.
 // - `getSystemHttpProxy`: read-only query via WinHTTP (never writes registry).
 class WindowsWebView2Bridge {
  public:
@@ -24,11 +27,23 @@ class WindowsWebView2Bridge {
   ~WindowsWebView2Bridge();
 
  private:
+  enum class CookieRequestKind { kRead, kClear };
+
   struct PendingCookieRequest {
+    CookieRequestKind kind = CookieRequestKind::kRead;
     std::string url;
+    std::vector<std::string> domains;
     std::string user_data_path;
     std::string additional_args;
     std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result;
+  };
+
+  struct CookieClearState {
+    Microsoft::WRL::ComPtr<ICoreWebView2CookieManager> cookie_manager;
+    std::vector<std::wstring> domains;
+    size_t index = 0;
+    bool ok = true;
+    std::shared_ptr<flutter::MethodResult<flutter::EncodableValue>> result;
   };
 
   void HandleMethodCall(
@@ -38,11 +53,19 @@ class WindowsWebView2Bridge {
   void HandleGetWebViewCookies(
       const flutter::MethodCall<flutter::EncodableValue>& method_call,
       std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
+  void HandleClearWebViewCookies(
+      const flutter::MethodCall<flutter::EncodableValue>& method_call,
+      std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
 
   void EnsureInitializedAndDrain(const std::string& user_data_path,
                                  const std::string& additional_args);
   void DrainPendingRequests(bool initialized_ok);
   void ExecuteCookieQuery(PendingCookieRequest request);
+  void ExecuteCookieClear(PendingCookieRequest request);
+  static void ClearNextDomain(const std::shared_ptr<CookieClearState>& state);
+  static void CompleteBool(
+      std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result,
+      bool ok);
   void CompleteEmpty(
       std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
   static std::string QuerySystemHttpProxy();

@@ -249,9 +249,7 @@ void main() {
       expect(switchOk, isTrue);
       expect(await File(path.join(dirB, '.nomedia')).exists(), isTrue);
 
-      // Allow unawaited FileAppPreferencesStore write chain to flush to disk.
-      await Future<void>.delayed(const Duration(milliseconds: 60));
-
+      // Awaited setters persist before returning: no flush delay needed.
       // Reloading from FileAppPreferencesStore preserves the flag.
       final reloadedStore = FileAppPreferencesStore(configDir: tempRoot.path);
       final loaded = await reloadedStore.load();

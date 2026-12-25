@@ -237,4 +237,296 @@ void main() {
       );
     });
   });
+
+  group('completed artifact cleanup and orphan sweep', () {
+    late Directory root;
+    setUp(() async {
+      root = await Directory.systemTemp.createTemp('zako_artifact_cleanup_');
+    });
+    tearDown(() async {
+      if (await root.exists()) await root.delete(recursive: true);
+    });
+
+    Future<File> write(String name, String content) async {
+      final file = File(path.join(root.path, name));
+      await file.parent.create(recursive: true);
+      await file.writeAsString(content);
+      return file;
+    }
+
+    test('completion cleanup removes hls_tmp, meta and part residuals',
+        () async {
+      final finalFile = await write('movie.mp4', 'final-bytes');
+      await write('movie.mp4.hls_tmp/seg_0.bin', 'segment');
+      await write('movie.mp4.hls_tmp/seg_1.bin', 'segment');
+      await write('movie.mp4.meta', 'meta');
+      await write('movie.mp4.meta.tmp', 'meta-tmp');
+      await write('movie.mp4.part', 'partial');
+
+      final DownloadArtifactCleanupResult result =
+          cleanupCompletedDownloadArtifacts(finalFile, videoId: 'v1');
+
+      expect(result.removedCount, 4);
+      expect(result.failedCount, 0);
+      expect(result.skipped, isFalse);
+      expect(await finalFile.readAsString(), 'final-bytes');
+      expect(
+        await Directory('${finalFile.path}.hls_tmp').exists(),
+        isFalse,
+      );
+      expect(await File('${finalFile.path}.meta').exists(), isFalse);
+      expect(await File('${finalFile.path}.meta.tmp').exists(), isFalse);
+      expect(await File('${finalFile.path}.part').exists(), isFalse);
+    });
+
+    test('cleanup keeps resume assets without final and never throws',
+        () async {
+      final missingFinal = File(path.join(root.path, 'gone.mp4'));
+      await write('gone.mp4.hls_tmp/seg_0.bin', 'segment');
+      await write('gone.mp4.meta', 'meta');
+      await write('gone.mp4.part', 'partial');
+      final warnings = <String>[];
+      final skipped = cleanupCompletedDownloadArtifacts(
+        missingFinal,
+        videoId: 'v2',
+        onWarn: warnings.add,
+      );
+      expect(skipped.skipped, isTrue);
+      expect(skipped.removedCount, 0);
+      expect(warnings, isNotEmpty);
+      expect(await File('${missingFinal.path}.part').exists(), isTrue);
+      expect(await File('${missingFinal.path}.meta').exists(), isTrue);
+      expect(
+        await Directory('${missingFinal.path}.hls_tmp').exists(),
+        isTrue,
+      );
+
+      // A directory where the .part file belongs fails with a warning
+      // instead of blocking completion; sibling residuals still clear.
+      final landed = await write('landed.mp4', 'final');
+      await write('landed.mp4.part/inner.bin', 'unexpected');
+      await write('landed.mp4.meta', 'meta');
+      final partial = cleanupCompletedDownloadArtifacts(
+        landed,
+        videoId: 'v3',
+        onWarn: warnings.add,
+      );
+      expect(partial.removedCount, 1);
+      expect(partial.failedCount, 1);
+      expect(await File('${landed.path}.meta').exists(), isFalse);
+      expect(await Directory('${landed.path}.part').exists(), isTrue);
+      expect(await landed.exists(), isTrue);
+    });
+
+    test('orphan sweep removes garbage but protects unfinished tasks',
+        () async {
+      await write('orphan.mp4.hls_tmp/seg_0.bin', '0123456789');
+      await write('orphan.mp4.meta', 'meta');
+      await write('orphan.mp4.part', 'partdata');
+      await write('unknown.mp4.meta', 'x');
+      await write('done.mp4', 'done-final');
+      await write('done.mp4.meta', 'done-meta');
+      await write('done.mp4.hls_tmp/seg_0.bin', 'seg');
+      await write('active.mp4.part', 'active-part');
+      await write('active.mp4.meta', 'active-meta');
+      await write('active.mp4.hls_tmp/seg_0.bin', 'active-seg');
+      await write('paused.mp4.part', 'paused-part');
+      await write('lostdone.mp4.meta', 'lost-meta');
+      await write('lostdone.mp4.part', 'lost-part');
+      await write('movie.mp4', 'unrelated-final');
+      await write('keep.txt', 'keep');
+
+      final OrphanArtifactSweepResult result = sweepOrphanDownloadArtifacts(
+        directories: [root],
+        protectedBasePaths: {
+          path.join(root.path, 'active.mp4'),
+          path.join(root.path, 'paused.mp4'),
+        },
+        completedBasePaths: {
+          path.join(root.path, 'done.mp4'),
+          path.join(root.path, 'lostdone.mp4'),
+        },
+      );
+
+      expect(result.removedCount, 6);
+      expect(result.removedBytes, 35);
+      expect(result.failedCount, 0);
+      expect(result.skippedProtectedCount, 6);
+      expect(result.truncated, isFalse);
+      for (final gone in [
+        'orphan.mp4.hls_tmp',
+        'orphan.mp4.meta',
+        'orphan.mp4.part',
+        'unknown.mp4.meta',
+        'done.mp4.meta',
+        'done.mp4.hls_tmp',
+      ]) {
+        expect(
+          await FileSystemEntity.type(path.join(root.path, gone)),
+          FileSystemEntityType.notFound,
+          reason: gone,
+        );
+      }
+      for (final kept in [
+        'done.mp4',
+        'active.mp4.part',
+        'active.mp4.meta',
+        'active.mp4.hls_tmp/seg_0.bin',
+        'paused.mp4.part',
+        'lostdone.mp4.meta',
+        'lostdone.mp4.part',
+        'movie.mp4',
+        'keep.txt',
+      ]) {
+        expect(
+          await File(path.join(root.path, kept)).exists(),
+          isTrue,
+          reason: kept,
+        );
+      }
+    });
+
+    test('title file naming sanitizes, caps, dedupes, falls back to id', () {
+      expect(
+        resolveDownloadFileName(fileKey: '55506', title: 'My Video'),
+        'My Video.mp4',
+      );
+      expect(
+        resolveDownloadFileName(fileKey: '55506', title: 'a/b:c*d?e"f<g>h|i'),
+        'a b c d e f g h i.mp4',
+      );
+      expect(sanitizeDownloadTitleBase('  name...  '), 'name');
+      expect(sanitizeDownloadTitleBase('CON'), '_CON');
+      expect(sanitizeDownloadTitleBase('///'), '');
+      expect(
+        resolveDownloadFileName(fileKey: '55506', title: '///'),
+        '55506.mp4',
+      );
+      expect(resolveDownloadFileName(fileKey: '55506'), '55506.mp4');
+      // Collision (case-insensitive) appends the id, then a counter.
+      expect(
+        resolveDownloadFileName(
+          fileKey: '55506',
+          title: 'Same',
+          takenFileNames: {'same.mp4'},
+        ),
+        'Same-55506.mp4',
+      );
+      expect(
+        resolveDownloadFileName(
+          fileKey: '55506',
+          title: 'Same',
+          takenFileNames: {'Same.mp4', 'Same-55506.mp4'},
+        ),
+        'Same-55506-2.mp4',
+      );
+      // Long CJK titles are byte-capped, never swapped back to the id.
+      final longName = resolveDownloadFileName(
+        fileKey: '55506',
+        title: 'あ' * 200,
+      );
+      expect(longName, isNot('55506.mp4'));
+      expect(longName.length, lessThan(70));
+      final safe = resolveSafeDownloadFile(
+        File('/tmp/dl/${'あ' * 200}.mp4'),
+        videoId: '55506',
+      );
+      expect(path.basename(safe.path), isNot('55506.mp4'));
+      expect(path.basename(safe.path).length, lessThan(70));
+    });
+
+    test('target path is title-named and avoids on-disk collisions', () async {
+      final dir = await Directory.systemTemp.createTemp('zako_title_name_');
+      addTearDown(() async {
+        if (await dir.exists()) await dir.delete(recursive: true);
+      });
+      final first = resolveDownloadTargetPath(
+        customDownloadDir: dir.path,
+        cacheDir: '',
+        fileKey: '111',
+        title: 'Episode One',
+      );
+      expect(path.basename(first), 'Episode One.mp4');
+      await File(first).writeAsString('x');
+      final second = resolveDownloadTargetPath(
+        customDownloadDir: dir.path,
+        cacheDir: '',
+        fileKey: '222',
+        title: 'Episode One',
+      );
+      expect(path.basename(second), 'Episode One-222.mp4');
+      final fallback = resolveDownloadTargetPath(
+        customDownloadDir: dir.path,
+        cacheDir: '',
+        fileKey: '333',
+        title: '',
+      );
+      expect(path.basename(fallback), '333.mp4');
+    });
+
+    test('repair adopts title name and migrates resume assets', () async {
+      final dir = await Directory.systemTemp.createTemp('zako_repair_name_');
+      addTearDown(() async {
+        if (await dir.exists()) await dir.delete(recursive: true);
+      });
+      final current = File(path.join(dir.path, '55506.mp4'));
+      await File('${current.path}.part').writeAsString('p');
+      await File('${current.path}.meta').writeAsString('m');
+      await Directory('${current.path}.hls_tmp').create();
+      await File(path.join('${current.path}.hls_tmp', 'seg.bin'))
+          .writeAsString('s');
+      var renamed = false;
+      final target = resolveRepairTitleTarget(
+        current: current,
+        videoId: '55506',
+        title: 'Real Title',
+        onRenamed: () => renamed = true,
+      );
+      expect(path.basename(target.path), 'Real Title.mp4');
+      expect(renamed, isTrue);
+      expect(await File('${target.path}.part').readAsString(), 'p');
+      expect(await File('${target.path}.meta').readAsString(), 'm');
+      expect(
+        await File(path.join('${target.path}.hls_tmp', 'seg.bin'))
+            .readAsString(),
+        's',
+      );
+      expect(await File('${current.path}.part').exists(), isFalse);
+      // Already title-named or title empty: unchanged.
+      expect(
+        resolveRepairTitleTarget(
+          current: target,
+          videoId: '55506',
+          title: 'Real Title',
+        ).path,
+        target.path,
+      );
+      expect(
+        resolveRepairTitleTarget(
+          current: current,
+          videoId: '55506',
+          title: '',
+        ).path,
+        current.path,
+      );
+    });
+
+    test('orphan sweep is bounded by deletion budget', () async {
+      await write('a.mp4.meta', 'a');
+      await write('b.mp4.meta', 'b');
+      await write('c.mp4.meta', 'c');
+      final result = sweepOrphanDownloadArtifacts(
+        directories: [root],
+        protectedBasePaths: const {},
+        maxDeletions: 1,
+      );
+      expect(result.removedCount, 1);
+      expect(result.truncated, isTrue);
+      var remaining = 0;
+      for (final name in ['a.mp4.meta', 'b.mp4.meta', 'c.mp4.meta']) {
+        if (await File(path.join(root.path, name)).exists()) remaining++;
+      }
+      expect(remaining, 2);
+    });
+  });
 }

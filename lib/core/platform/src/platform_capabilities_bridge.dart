@@ -84,6 +84,16 @@ abstract interface class PlatformCapabilitiesBridge {
     required String mode,
     String proxyUrl = '',
   });
+
+  /// Deletes native WebView cookies for exactly [domains] (callers must
+  /// already exclude domains shared with other installed plugins).
+  /// Returns `false` honestly when the platform cannot perform the clear;
+  /// an empty [domains] list is a successful no-op.
+  Future<bool> clearWebViewCookies(
+    List<String> domains, {
+    String? userDataPath,
+    String? additionalArguments,
+  });
   Future<bool> openExternalUrl(String url);
 }
 
@@ -126,6 +136,8 @@ class NoopCapabilitiesBridge implements PlatformCapabilitiesBridge {
   String? lastOpenedUrl;
   int openUrlCallCount = 0;
   bool openUrlSuccess = true;
+  List<String> lastClearedWebViewDomains = const [];
+  bool clearWebViewCookiesResult = true;
 
   @override
   bool get supportsSystemShareSheet => false;
@@ -201,6 +213,16 @@ class NoopCapabilitiesBridge implements PlatformCapabilitiesBridge {
     required String mode,
     String proxyUrl = '',
   }) async => true;
+
+  @override
+  Future<bool> clearWebViewCookies(
+    List<String> domains, {
+    String? userDataPath,
+    String? additionalArguments,
+  }) async {
+    lastClearedWebViewDomains = List<String>.unmodifiable(domains);
+    return clearWebViewCookiesResult;
+  }
 
   @override
   Future<bool> openExternalUrl(String url) async {
@@ -455,6 +477,46 @@ class WindowsCapabilitiesBridge implements PlatformCapabilitiesBridge {
     required String mode,
     String proxyUrl = '',
   }) async => true;
+
+  @override
+  Future<bool> clearWebViewCookies(
+    List<String> domains, {
+    String? userDataPath,
+    String? additionalArguments,
+  }) async {
+    final cleaned = [
+      for (final domain in domains)
+        if (domain.trim().isNotEmpty) domain.trim().toLowerCase(),
+    ];
+    if (cleaned.isEmpty) return true;
+    final dataPath = (userDataPath?.trim().isNotEmpty ?? false)
+        ? userDataPath!.trim()
+        : path.join(
+            portableRootDir.trim().isNotEmpty
+                ? portableRootDir.trim()
+                : path.join(path.dirname(Platform.resolvedExecutable), 'data'),
+            'cache',
+            'webview',
+          );
+    try {
+      final ok = await _windowsChannel.invokeMethod<bool>(
+        'clearWebViewCookies',
+        {
+          'domains': cleaned,
+          'userDataPath': dataPath,
+          if (additionalArguments != null &&
+              additionalArguments.trim().isNotEmpty)
+            'additionalArguments': additionalArguments.trim(),
+        },
+      );
+      return ok ?? false;
+    } on PlatformException catch (e) {
+      _log(PlatformDiagnosticLevel.warn, 'clearWebViewCookies failed: ${e.message}');
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
 
   @override
   Future<bool> openExternalUrl(String url) async {

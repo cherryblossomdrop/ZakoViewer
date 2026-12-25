@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:zako_viewer/core/js_engine/js_engine_api.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/network/network_api.dart';
+import 'download_artifact_cleanup.dart';
 import 'download_chunk_checkpoint.dart';
 import 'download_content_validator.dart';
 import 'download_migration_helper.dart';
@@ -174,6 +175,7 @@ class MultiNodeDownloader {
         // into place; report it even if a pause landed during the merge.
         if (hlsBytes > 0 && safeOutput.existsSync() && safeOutput.lengthSync() > 0) {
           onOptimalThreadsDetected?.call(threadCount.clamp(1, HlsStreamDownloader.defaultMaxWorkers));
+          cleanupCompletedDownloadArtifacts(safeOutput, videoId: videoId, onWarn: (m) => _log(ZakoLogLevel.warn, m));
           onComplete(safeOutput);
         }
         return;
@@ -191,6 +193,7 @@ class MultiNodeDownloader {
         );
         if (singleBytes > 0 && safeOutput.existsSync() && safeOutput.lengthSync() > 0) {
           onOptimalThreadsDetected?.call(1);
+          cleanupCompletedDownloadArtifacts(safeOutput, videoId: videoId, onWarn: (m) => _log(ZakoLogLevel.warn, m));
           onComplete(safeOutput);
         }
         return;
@@ -325,6 +328,7 @@ class MultiNodeDownloader {
       if (await safeOutput.exists()) await safeOutput.delete();
       await partFile.rename(safeOutput.path);
       if (await metaFile.exists()) await metaFile.delete();
+      cleanupCompletedDownloadArtifacts(safeOutput, videoId: videoId, onWarn: (m) => _log(ZakoLogLevel.warn, m));
       onOptimalThreadsDetected?.call(finalThreads);
       _log(ZakoLogLevel.info, 'Completed download: ${safeOutput.path} ($downloadedTotal bytes)');
       onComplete(safeOutput);

@@ -212,6 +212,8 @@ class DownloadLaunchCoordinator {
         _liveOverlays.remove(task.videoId);
         _lineBackoff.clear(task.videoId);
         _lateCompletionEpochs.remove(task.videoId);
+        downloader.pauseDownload(task.videoId);
+        cleanupCompletedDownloadArtifacts(safeOutput, videoId: task.videoId, onWarn: (m) => logs.warn('DownloadsStore', m));
         logs.info('DownloadsStore', 'Download already complete on disk, skipping fetch: ${formatLogFields({'videoId': task.videoId, 'sourceId': effectiveSourceId, 'bytes': alreadyBytes, 'path': safeOutput.path})}');
         _updateTask(task.videoId, (t) => buildCompletedDownloadTask(t, filePath: safeOutput.path, bytes: alreadyBytes, sourceId: effectiveSourceId, lastLineName: t.lastLineName));
         return;
@@ -411,6 +413,9 @@ class DownloadLaunchCoordinator {
             cancelPendingResolve(task.videoId);
             downloader.pauseDownload(task.videoId);
           }
+          // Normal and late-after-pause completions alike: clear any
+          // cross-mode staging residuals next to the landed final file.
+          cleanupCompletedDownloadArtifacts(file, videoId: task.videoId, onWarn: (m) => logs.warn('DownloadsStore', m));
         },
           onError: (error) => downloadError = error,
         );

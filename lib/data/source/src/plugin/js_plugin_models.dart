@@ -387,6 +387,71 @@ abstract interface class ArticleDataSource {
   });
 }
 
+/// Honest per-item outcome of a plugin uninstall cleanup.
+///
+/// Every cleanup step is attempted even when an earlier one fails; labels of
+/// steps that succeeded land in [clearedItems], labels that threw or were
+/// refused by the platform land in [failedItems]. Domains also declared by
+/// another installed plugin are never cleared natively and are reported in
+/// [sharedDomains] instead. Long-lived user data (favorites, watch-later,
+/// history, downloads and cover files keyed by video id) is never touched.
+@immutable
+class JsPluginUninstallResult {
+  const JsPluginUninstallResult({
+    required this.pluginId,
+    this.clearedItems = const [],
+    this.failedItems = const [],
+    this.sharedDomains = const [],
+  });
+
+  final String pluginId;
+  final List<String> clearedItems;
+  final List<String> failedItems;
+  final List<String> sharedDomains;
+
+  bool get isClean => failedItems.isEmpty;
+  String get failureSummary => failedItems.join('、');
+}
+
+String _normalizePluginDomain(String raw) {
+  var domain = raw.trim().toLowerCase();
+  if (domain.startsWith('*.')) domain = domain.substring(2);
+  if (domain.startsWith('.')) domain = domain.substring(1);
+  if (domain.endsWith('.')) domain = domain.substring(0, domain.length - 1);
+  return domain;
+}
+
+bool _pluginDomainsOverlap(String a, String b) =>
+    a == b || a.endsWith('.$b') || b.endsWith('.$a');
+
+/// Splits [ownDomains] into domains safe to clear natively ([clearable]) and
+/// domains that overlap another installed plugin's allowed domains
+/// ([shared], retained so uninstalling one source cannot log out another).
+({List<String> clearable, List<String> shared}) partitionPluginDomains({
+  required Iterable<String> ownDomains,
+  required Iterable<Iterable<String>> otherDomains,
+}) {
+  final others = [
+    for (final group in otherDomains)
+      for (final domain in group)
+        if (_normalizePluginDomain(domain).isNotEmpty)
+          _normalizePluginDomain(domain),
+  ];
+  final clearable = <String>[];
+  final shared = <String>[];
+  for (final raw in ownDomains) {
+    final domain = _normalizePluginDomain(raw);
+    if (domain.isEmpty || clearable.contains(domain) || shared.contains(domain)) {
+      continue;
+    }
+    (others.any((other) => _pluginDomainsOverlap(domain, other))
+            ? shared
+            : clearable)
+        .add(domain);
+  }
+  return (clearable: clearable, shared: shared);
+}
+
 /// Immutable state snapshot exposed by [JsPluginManager].
 @immutable
 class JsPluginManagerState {

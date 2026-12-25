@@ -25,6 +25,8 @@ Future<LegacyRenameOfferOutcome> offerLegacyDownloadRename(
   WidgetRef ref, {
   int repairingCount = 0,
   int pausedRepairingCount = 0,
+  int unfinishedCount = 0,
+  int pausedUnfinishedCount = 0,
   LegacyRenamePlan? plan,
 }) async {
   final scanNotifier = ref.read(missingDownloadScanProvider.notifier);
@@ -45,6 +47,9 @@ Future<LegacyRenameOfferOutcome> offerLegacyDownloadRename(
     else if (repairingCount > 0)
       '另有 $repairingCount 个文件正在修复中'
           '${pausedRepairingCount > 0 ? '（含 $pausedRepairingCount 个已暂停）' : ''}。',
+    if (unfinishedCount > 0)
+      '另有 $unfinishedCount 个任务未完成'
+          '${pausedUnfinishedCount > 0 ? '（已暂停 $pausedUnfinishedCount 个）' : ''}。',
   ];
   final confirmed = await showZakoConfirmDialog(
     context: context,
@@ -86,9 +91,10 @@ Future<LegacyRenameOfferOutcome> offerLegacyDownloadRename(
 
 /// Scans completed downloads for lost physical files. Presentation
 /// priority: missing-file dialog > unfinished-repair count (paused
-/// repairs included, noted in dialogs and the summary toast) >
-/// legacy numeric-name rename confirmation > all-intact toast. A
-/// paused repair therefore never reads as all-intact, and it does
+/// repairs included) > other unfinished tasks (downloading, queued,
+/// paused, or failed, noted in dialogs and the summary toast) >
+/// legacy numeric-name rename confirmation > all-intact toast. An
+/// unfinished task therefore never reads as all-intact, and it does
 /// not block the rename offer either.
 Future<void> runDownloadScanRepairFlow(
   BuildContext context,
@@ -111,18 +117,38 @@ Future<void> runDownloadScanRepairFlow(
   final failedCount = tasks
       .where((t) => repairingIds.contains(t.videoId) && t.isError)
       .length;
-  String repairingNote() => pausedCount >= repairingCount && repairingCount > 0
-      ? '另有 $repairingCount 个文件修复已暂停，继续下载后完成修复。'
-      : (repairingCount > 0
-            ? '另有 $repairingCount 个文件正在修复中'
-                  '${pausedCount > 0 ? '（含 $pausedCount 个已暂停）' : ''}。'
-            : '');
+  // Every other non-completed task counts too: an unmarked paused
+  // task (e.g. a repair started before the persisted marker) must
+  // never let the scan claim all files are intact.
+  final unfinishedIds = scanUnfinishedDownloadIds(
+    tasks,
+    repairingVideoIds: repairingIds,
+  );
+  final unfinishedCount = unfinishedIds.length;
+  final pausedUnfinishedCount = scanPausedUnfinishedDownloadIds(
+    tasks,
+    unfinishedVideoIds: unfinishedIds,
+  ).length;
+  String unfinishedNote() => unfinishedCount > 0
+      ? '另有 $unfinishedCount 个任务未完成'
+            '${pausedUnfinishedCount > 0 ? '（已暂停 $pausedUnfinishedCount 个）' : ''}。'
+      : '';
+  String repairingNote() =>
+      (pausedCount >= repairingCount && repairingCount > 0
+          ? '另有 $repairingCount 个文件修复已暂停，继续下载后完成修复。'
+          : (repairingCount > 0
+                ? '另有 $repairingCount 个文件正在修复中'
+                      '${pausedCount > 0 ? '（含 $pausedCount 个已暂停）' : ''}。'
+                : '')) +
+      unfinishedNote();
   void showScanToast() {
     final message = missingScanToastMessage(
       missingCount: 0,
       repairingCount: repairingCount,
       pausedRepairingCount: pausedCount,
       failedRepairingCount: failedCount,
+      unfinishedCount: unfinishedCount,
+      pausedUnfinishedCount: pausedUnfinishedCount,
     );
     if (message != null) ZakoToast.show(context, message);
   }
@@ -155,6 +181,8 @@ Future<void> runDownloadScanRepairFlow(
       ref,
       repairingCount: repairingCount,
       pausedRepairingCount: pausedCount,
+      unfinishedCount: unfinishedCount,
+      pausedUnfinishedCount: pausedUnfinishedCount,
     );
     return;
   }
@@ -167,6 +195,7 @@ Future<void> runDownloadScanRepairFlow(
     missingCount: 0,
     repairingCount: repairingCount,
     legacyRenameCount: plan.items.length,
+    unfinishedCount: unfinishedCount,
   );
   if (outcome == MissingScanOutcome.allIntact) {
     showScanToast();
@@ -177,13 +206,16 @@ Future<void> runDownloadScanRepairFlow(
     ref,
     repairingCount: repairingCount,
     pausedRepairingCount: pausedCount,
+    unfinishedCount: unfinishedCount,
+    pausedUnfinishedCount: pausedUnfinishedCount,
     plan: plan,
   );
   if (!context.mounted) return;
   // Rename outranks all-intact: cancelling it never falls through to
-  // that toast, but an unfinished-repair count is still summarized.
+  // that toast, but unfinished counts are still summarized.
   if (offered == LegacyRenameOfferOutcome.notOffered ||
-      (offered == LegacyRenameOfferOutcome.cancelled && repairingCount > 0)) {
+      (offered == LegacyRenameOfferOutcome.cancelled &&
+          (repairingCount > 0 || unfinishedCount > 0))) {
     showScanToast();
   }
 }

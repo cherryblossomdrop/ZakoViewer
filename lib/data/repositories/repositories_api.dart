@@ -34,7 +34,9 @@ export 'src/download_scan_outcome.dart'
         MissingScanOutcome,
         missingScanToastMessage,
         resolveMissingScanOutcome,
-        scanPausedRepairingDownloadIds;
+        scanPausedRepairingDownloadIds,
+        scanPausedUnfinishedDownloadIds,
+        scanUnfinishedDownloadIds;
 export 'src/download_probe_service.dart'
     show
         DownloadProbeResult,

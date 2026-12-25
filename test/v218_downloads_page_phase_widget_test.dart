@@ -661,6 +661,62 @@ void main() {
     );
   });
 
+  test('unmarked paused task blocks all-intact, rename still offered', () {
+    // Pre-marker paused repair: no isRepairing flag, still unfinished.
+    final tasks = [
+      _completedTask('legacy_paused', '/dl/legacy_paused.mp4').copyWith(
+        isCompleted: false,
+        isPaused: true,
+        status: 'PAUSED',
+        phase: DownloadTaskPhase.paused,
+        progress: 0.41,
+      ),
+      _completedTask('queued', '/dl/queued.mp4').copyWith(
+        isCompleted: false,
+        status: 'PENDING',
+        phase: DownloadTaskPhase.queued,
+        progress: 0,
+      ),
+      _completedTask('keep', '/dl/Title keep.mp4'),
+    ];
+    final repairing =
+        scanRepairingDownloadIds(tasks, repairingVideoIds: const {});
+    expect(repairing, isEmpty);
+    final unfinished =
+        scanUnfinishedDownloadIds(tasks, repairingVideoIds: repairing);
+    expect(unfinished, {'legacy_paused', 'queued'});
+    expect(
+      scanPausedUnfinishedDownloadIds(tasks, unfinishedVideoIds: unfinished),
+      {'legacy_paused'},
+    );
+    final toast = missingScanToastMessage(
+      missingCount: 0,
+      repairingCount: 0,
+      unfinishedCount: unfinished.length,
+      pausedUnfinishedCount: 1,
+    );
+    expect(toast, contains('2 个任务未完成（已暂停 1 个）'));
+    expect(toast, isNot(contains('全部文件完好')));
+    // Unfinished outranks all-intact, rename offer still follows.
+    expect(
+      resolveMissingScanOutcome(
+        missingCount: 0,
+        repairingCount: 0,
+        legacyRenameCount: 1,
+        unfinishedCount: unfinished.length,
+      ),
+      MissingScanOutcome.unfinished,
+    );
+    expect(
+      resolveMissingScanOutcome(
+        missingCount: 0,
+        repairingCount: 0,
+        legacyRenameCount: 1,
+      ),
+      MissingScanOutcome.legacyRename,
+    );
+  });
+
   test(
     'rescan during repair reports repairing, new loss still missing',
     () async {

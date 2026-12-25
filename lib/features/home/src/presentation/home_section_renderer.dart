@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
+import 'package:zako_viewer/data/source/source_api.dart';
 import '../../../../shared/widgets/zako_button.dart';
 import '../../../../shared/widgets/zako_card.dart';
 import '../../../../shared/widgets/zako_video_card.dart';
@@ -34,6 +35,7 @@ List<Widget> buildHomeSectionSlivers({
   required BoxConstraints constraints,
   required double topOffset,
   required CompletedDownloadsIndex completedDownloads,
+  DataSourceRegistry? dataSourceRegistry,
   required HomeSectionVideoTap onTapVideo,
   required HomeSectionVideoContextMenu onVideoContextMenu,
   required ValueChanged<FeedQuery> onOpenMore,
@@ -76,6 +78,7 @@ List<Widget> buildHomeSectionSlivers({
               child: _HomeHorizontalRailBlock(
                 section: section,
                 completedDownloads: completedDownloads,
+                dataSourceRegistry: dataSourceRegistry,
                 onTapVideo: onTapVideo,
                 onVideoContextMenu: onVideoContextMenu,
                 onOpenMore: onOpenMore,
@@ -133,6 +136,12 @@ List<Widget> buildHomeSectionSlivers({
                       completedTask != null,
                       completedTask: completedTask,
                       aspectRatioOverride: aspectRatio,
+                      sourceName:
+                          dataSourceRegistry?.displayNameForVideo(
+                            sourceId: item.sourceId,
+                            videoId: item.id,
+                          ) ??
+                          '',
                     ),
                     variant: ZakoVideoCardVariant.grid,
                     onTap: () => onTapVideo(item, section.items),
@@ -389,6 +398,7 @@ class _HomeHorizontalRailBlock extends StatelessWidget {
   const _HomeHorizontalRailBlock({
     required this.section,
     required this.completedDownloads,
+    this.dataSourceRegistry,
     required this.onTapVideo,
     required this.onVideoContextMenu,
     required this.onOpenMore,
@@ -396,6 +406,7 @@ class _HomeHorizontalRailBlock extends StatelessWidget {
 
   final HomeHorizontalRailSection section;
   final CompletedDownloadsIndex completedDownloads;
+  final DataSourceRegistry? dataSourceRegistry;
   final HomeSectionVideoTap onTapVideo;
   final HomeSectionVideoContextMenu onVideoContextMenu;
   final ValueChanged<FeedQuery> onOpenMore;
@@ -442,6 +453,12 @@ class _HomeHorizontalRailBlock extends StatelessWidget {
                     completedTask != null,
                     completedTask: completedTask,
                     aspectRatioOverride: aspectRatio,
+                    sourceName:
+                        dataSourceRegistry?.displayNameForVideo(
+                          sourceId: item.sourceId,
+                          videoId: item.id,
+                        ) ??
+                        '',
                   ),
                   variant: ZakoVideoCardVariant.grid,
                   onTap: () => onTapVideo(item, section.items),

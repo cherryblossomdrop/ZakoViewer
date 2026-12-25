@@ -19,6 +19,8 @@ import 'zako_button.dart';
 import 'zako_controls.dart';
 import 'zako_text_field.dart';
 
+part 'web_challenge_body.dart';
+
 /// Opens a visible in-app WebView dialog (or test override) for manual human
 /// verification and persists any captured Cookie / User-Agent credentials.
 Future<WebChallengeResult?> showWebChallengeDialog({
@@ -534,84 +536,6 @@ class _WebChallengeDialogState extends ConsumerState<_WebChallengeDialog> {
           onPressed: _submitting ? null : _handleComplete,
         ),
       ],
-    );
-  }
-
-  Widget _buildWebViewBody(
-    AppTokens tokens,
-    AppIconSet icons,
-    ThemeData theme,
-    ColorScheme colorScheme,
-  ) {
-    if (_useAndroidWebView && _androidController != null) {
-      return WebViewWidget(controller: _androidController!);
-    }
-    if (_useWindowsWebView) {
-      if (_windowsReady && _windowsController != null) {
-        return win_webview.Webview(
-          _windowsController!,
-          permissionRequested: (_, _, _) =>
-              win_webview.WebviewPermissionDecision.deny,
-        );
-      }
-      return _buildPlaceholder(
-        tokens,
-        icons,
-        theme,
-        colorScheme,
-        _errorMessage == null ? '正在准备内置浏览器…' : '内置浏览器不可用，请在上方粘贴凭证',
-      );
-    }
-    return _buildPlaceholder(
-      tokens,
-      icons,
-      theme,
-      colorScheme,
-      '当前处于离线/测试视图，可在上方手动粘贴 Cookie 后点击「完成验证」',
-      subMessage: widget.initialUrl,
-    );
-  }
-
-  Widget _buildPlaceholder(
-    AppTokens tokens,
-    AppIconSet icons,
-    ThemeData theme,
-    ColorScheme colorScheme,
-    String message, {
-    String? subMessage,
-  }) {
-    return Center(
-      child: Padding(
-        padding: EdgeInsets.all(tokens.lg),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              icons.globe,
-              size: tokens.iconLargeAction,
-              color: colorScheme.primary,
-            ),
-            SizedBox(height: tokens.sm),
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodyMedium,
-            ),
-            if (subMessage != null) ...[
-              SizedBox(height: tokens.xs),
-              Text(
-                subMessage,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
     );
   }
 }

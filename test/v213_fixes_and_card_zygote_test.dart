@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:archive/archive.dart';
+import 'package:dio/dio.dart' show CancelToken;
 import 'package:fluent_ui/fluent_ui.dart' as fluent;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -46,6 +47,42 @@ const _kSampleVideo1 = VideoItem(
   coverUrl: 'https://cdn.example/cover1.jpg',);
 
 const _kSampleVideos = [_kSampleVideo1];
+
+class _FakeVideoSource extends VideoDataSource {
+  _FakeVideoSource({
+    required this.id,
+    required this.displayName,
+    this.ownedPrefix = '',
+  });
+
+  @override
+  final String id;
+
+  @override
+  final String displayName;
+
+  final String ownedPrefix;
+
+  @override
+  bool ownsVideoId(String videoId) =>
+      ownedPrefix.isNotEmpty && videoId.startsWith(ownedPrefix);
+
+  @override
+  Future<VideoPageResult> getFeed({
+    int page = 1,
+    String category = '',
+    String sort = '',
+    String keyword = '',
+    Map<String, Object?> filters = const {},
+    VideoEntityFilter? entityFilter,
+    int limit = 20,
+    CancelToken? cancelToken,
+  }) async => throw UnimplementedError();
+
+  @override
+  Future<VideoItem?> getDetail(String id, {CancelToken? cancelToken}) async =>
+      throw UnimplementedError();
+}
 
 Widget _wrapThemed({
   required Widget home,
@@ -304,6 +341,12 @@ void main() {
     testWidgets(
       'DownloadsPage resolves missing or dead download coverUrl from CatalogRepository fallback',
       (tester) async {
+        final tempDir = Directory.systemTemp.createTempSync('zako_v213_dl_');
+        addTearDown(() {
+          if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+        });
+        final videoFile = File(path.join(tempDir.path, 'vid_meta_1.mp4'))
+          ..writeAsBytesSync([0]);
         await tester.pumpWidget(
           _wrapThemed(
             extraOverrides: [
@@ -312,13 +355,13 @@ void main() {
               ),
               downloadsRepositoryProvider.overrideWithValue(
                 InMemoryDownloadsRepository(
-                  seedTasks: const [
+                  seedTasks: [
                     DownloadTask(
                       videoId: 'vid_meta_1',
                       title: '测试视频标题一',
                       duration: '12:34',
                       sizeLabel: '--',
-                      savePath: '/tmp/vid_meta_1.mp4',
+                      savePath: videoFile.path,
                       resolution: '1080P',
                       progress: 1.0,
                       speedLabel: '已完成',
@@ -488,6 +531,12 @@ void main() {
     testWidgets(
       'toggles outlined -> active -> filled download icon without coloring button container',
       (tester) async {
+        final tempDir = Directory.systemTemp.createTempSync('zako_v213_icon_');
+        addTearDown(() {
+          if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+        });
+        final videoFile = File(path.join(tempDir.path, 'v1.mp4'))
+          ..writeAsBytesSync([0]);
         for (final style in [
           AppVisualStyle.material3,
           AppVisualStyle.fluentMica,
@@ -499,13 +548,13 @@ void main() {
 
           for (final tasks in <List<DownloadTask>>[
             const [],
-            const [
+            [
               DownloadTask(
                 videoId: 'vid_meta_1',
                 title: '测试视频标题一',
                 duration: '12:34',
                 sizeLabel: '430.0 MB',
-                savePath: '/tmp/v1.mp4',
+                savePath: videoFile.path,
                 resolution: '1080P',
                 progress: 1.0,
                 speedLabel: '已完成',
@@ -694,5 +743,211 @@ void main() {
       expect(watchLater, contains('catalogVideo?.sourceId'));
       expect(watchLater, contains('video.sourceId'));
     });
+  });
+
+  group('7. Card Data Source Name In Meta Line', () {
+    test(
+      'registry resolves display name by sourceId, then ownership, else empty',
+      () {
+        final registry = DataSourceRegistry([
+          _FakeVideoSource(
+            id: 'demo_a',
+            displayName: '演示数据源',
+            ownedPrefix: 'a_',
+          ),
+          _FakeVideoSource(
+            id: 'demo_b',
+            displayName: '另一演示源',
+            ownedPrefix: 'b_',
+          ),
+        ]);
+        // An explicit sourceId wins over videoId ownership inference.
+        expect(
+          registry.displayNameForVideo(sourceId: 'demo_a', videoId: 'b_1'),
+          '演示数据源',
+        );
+        expect(registry.displayNameForVideo(videoId: 'b_1'), '另一演示源');
+        // An explicit but unregistered sourceId must not borrow a name.
+        expect(
+          registry.displayNameForVideo(sourceId: 'removed', videoId: 'a_1'),
+          '',
+        );
+        expect(registry.displayNameForVideo(videoId: 'zzz'), '');
+        expect(registry.displayNameForVideo(), '');
+      },
+    );
+
+    test('every video card list passes a resolved sourceName', () {
+      const pages = [
+        'lib/features/home/src/presentation/home_feed_body.dart',
+        'lib/features/home/src/presentation/home_section_renderer.dart',
+        'lib/features/detail/src/presentation/detail_section_renderer.dart',
+        'lib/features/favorites/src/presentation/favorites_page.dart',
+        'lib/features/history/src/presentation/watch_history_page.dart',
+        'lib/features/watchlater/src/presentation/watch_later_page.dart',
+        'lib/features/downloads/src/presentation/downloads_page.dart',
+        'lib/features/downloads/src/presentation/download_task_items.dart',
+      ];
+      for (final page in pages) {
+        expect(
+          File(page).readAsStringSync(),
+          contains('sourceName'),
+          reason: page,
+        );
+      }
+    });
+
+    testWidgets(
+      'list and grid cards show the plain source name first in meta, '
+      'unresolved shows no placeholder',
+      (tester) async {
+        await tester.pumpWidget(
+          _wrapThemed(
+            home: Scaffold(
+              body: Column(
+                children: [
+                  ZakoVideoCard(
+                    data: const ZakoVideoCardData(
+                      id: 's1',
+                      title: '列表源名卡片',
+                      author: '演示作者A',
+                      viewsLabel: '1.1万',
+                      duration: '12:34',
+                      sourceId: 'demo_a',
+                      sourceName: '演示数据源',
+                    ),
+                    variant: ZakoVideoCardVariant.list,
+                    onTap: () {},
+                  ),
+                  ZakoVideoCard(
+                    data: const ZakoVideoCardData(
+                      id: 's2',
+                      title: '无源名卡片',
+                      author: '演示作者C',
+                      duration: '08:00',
+                    ),
+                    variant: ZakoVideoCardVariant.list,
+                    onTap: () {},
+                  ),
+                  SizedBox(
+                    width: 180,
+                    height: 250,
+                    child: ZakoVideoCard(
+                      data: const ZakoVideoCardData(
+                        id: 's3',
+                        title: '网格源名卡片',
+                        subtitle: '演示作者B',
+                        dateLabel: '12-01',
+                        duration: '12:34',
+                        sourceId: 'demo_a',
+                        sourceName: '演示数据源',
+                      ),
+                      variant: ZakoVideoCardVariant.grid,
+                      onTap: () {},
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(
+          find.byWidgetPredicate(
+            (w) =>
+                w is RichText &&
+                w.text.toPlainText() == '演示数据源 · 演示作者A · 1.1万',
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.byWidgetPredicate(
+            (w) => w is RichText && w.text.toPlainText() == '演示作者C',
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('演示数据源 · 演示作者B'), findsOneWidget);
+        expect(find.textContaining('来自'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      '360px narrow cards with long source names render with zero overflow',
+      (tester) async {
+        addTearDown(tester.view.reset);
+        tester.view
+          ..devicePixelRatio = 1.0
+          ..physicalSize = const Size(360, 640);
+
+        await tester.pumpWidget(
+          _wrapThemed(
+            home: Scaffold(
+              body: Column(
+                children: [
+                  ZakoVideoCard(
+                    data: const ZakoVideoCardData(
+                      id: 'n1',
+                      title: '窄屏长标题视频卡片示例文本继续延伸',
+                      author: '演示作者名称较长示例',
+                      viewsLabel: '123.4万',
+                      duration: '12:34',
+                      sizeLabel: '1.2 GB',
+                      isLocalCached: true,
+                      sourceName: '演示数据源名称较长示例',
+                      extraMetaSegments: ['1080P', '已看至 12:34'],
+                    ),
+                    variant: ZakoVideoCardVariant.list,
+                    onTap: () {},
+                  ),
+                  SizedBox(
+                    height: 230,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: ZakoVideoCard(
+                            data: const ZakoVideoCardData(
+                              id: 'n2',
+                              title: '窄屏网格卡片一',
+                              subtitle: '演示作者名称较长示例',
+                              dateLabel: '12-01',
+                              duration: '12:34',
+                              sourceName: '演示数据源名称较长示例',
+                            ),
+                            variant: ZakoVideoCardVariant.grid,
+                            onTap: () {},
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: ZakoVideoCard(
+                            data: const ZakoVideoCardData(
+                              id: 'n3',
+                              title: '窄屏网格卡片二',
+                              subtitle: '演示作者B',
+                              dateLabel: '12-01',
+                              duration: '08:00',
+                              sourceName: '另一演示源名称较长',
+                            ),
+                            variant: ZakoVideoCardVariant.grid,
+                            onTap: () {},
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(find.textContaining('演示数据源名称较长示例'), findsWidgets);
+        expect(find.textContaining('来自'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }

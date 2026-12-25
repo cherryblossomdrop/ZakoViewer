@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -15,57 +14,22 @@ import 'package:zako_viewer/core/webview/webview_api.dart';
 import '../source_filter_catalog.dart';
 import '../video_data_source.dart';
 import 'file_js_plugin_kv_store.dart';
+import 'js_plugin_clearance_sync.dart';
+import 'js_plugin_loader.dart';
 import 'js_plugin_models.dart';
+import 'js_plugin_providers.dart';
 import 'js_plugin_storage_helper.dart';
 
-/// Bundled default MSN news plugin identifier (removable by user).
-const String kBundledMsnPluginId = 'msn_news';
-
-/// Flutter asset path for the bundled default MSN news JS plugin.
-const String kBundledMsnAssetPath = 'assets/plugins/msn_news.js';
-
-final jsPluginNetworkGuardProvider = Provider<JsNetworkGuard>(
-  (ref) => JsNetworkGuard(),
-);
-
-final jsPluginExecutorFactoryProvider = Provider<JsEngineExecutorFactory>(
-  (ref) => QuickJsIsolateExecutor.new,
-);
-
-final jsPluginBundledAssetLoaderProvider = Provider<JsBundledAssetLoader>(
-  (ref) => defaultBundledPluginAssetLoader,
-);
-
-final jsPluginClipboardTextReaderProvider = Provider<PluginClipboardTextReader>(
-  (ref) => defaultPluginClipboardTextReader,
-);
-
-final jsPluginKvStoreProvider = Provider<FileJsPluginKvStore>((ref) {
-  final pluginsDir = ref.watch(storagePathsProvider.select((p) => p.pluginsDir));
-  return FileJsPluginKvStore(pluginsDir: pluginsDir);
-});
-
-final jsPluginWebViewTransportProvider = Provider<JsWebViewTransport?>((ref) {
-  if (!ref.watch(liveNetworkModeProvider)) return null;
-  final transport = PlatformJsWebViewTransport(
-    storagePaths: ref.watch(storagePathsProvider),
-    capabilitiesBridge: ref.watch(platformCapabilitiesBridgeProvider),
-  );
-  ref.onDispose(() => unawaited(transport.dispose()));
-  return transport;
-});
-
-final jsPluginRuntimeProvider = Provider<JsSandboxRuntime>((ref) {
-  final runtime = JsSandboxRuntime(
-    executorFactory: ref.watch(jsPluginExecutorFactoryProvider),
-    networkGuard: ref.watch(jsPluginNetworkGuardProvider),
-    kvStore: ref.watch(jsPluginKvStoreProvider),
-    webViewTransport: ref.watch(jsPluginWebViewTransportProvider),
-    onLog: createSourceLogForwarder(ref),
-  );
-  ref.onDispose(() => unawaited(runtime.disposeAll()));
-  return runtime;
-});
+export 'js_plugin_providers.dart'
+    show
+        jsPluginBundledAssetLoaderProvider,
+        jsPluginClipboardTextReaderProvider,
+        jsPluginExecutorFactoryProvider,
+        jsPluginKvStoreProvider,
+        jsPluginNetworkGuardProvider,
+        jsPluginRuntimeProvider,
+        kBundledMsnAssetPath,
+        kBundledMsnPluginId;
 
 /// Manages JS plugin lifecycle: bundled default seeding (respecting removal),
 /// zero-execution pre-flight & diff preview, atomic commit + rollback on failed
@@ -78,6 +42,17 @@ class JsPluginManager extends Notifier<JsPluginManagerState> {
   String get _pluginsDir => ref.read(storagePathsProvider).pluginsDir.trim();
   JsSandboxRuntime get _runtime => ref.read(jsPluginRuntimeProvider);
   FileJsPluginKvStore get _kvStore => ref.read(jsPluginKvStoreProvider);
+  JsPluginClearanceSync get _clearance =>
+      JsPluginClearanceSync(ref: ref, runtime: _runtime);
+  JsPluginLoader get _loader => JsPluginLoader(
+    runtime: _runtime,
+    clearance: _clearance,
+    inMemorySources: _inMemorySources,
+    loadBundledBytes: () =>
+        ref.read(jsPluginBundledAssetLoaderProvider)(kBundledMsnAssetPath),
+    findRecord: state.findById,
+    updateRecord: _updateRecord,
+  );
 
   @override
   JsPluginManagerState build() {
@@ -101,57 +76,48 @@ class JsPluginManager extends Notifier<JsPluginManagerState> {
 
     var nextState = loaded;
     final existingBundled = loaded.findById(kBundledMsnPluginId);
-    final hasBundled = existingBundled != null;
     final wasRemoved = loaded.removedBundledIds.contains(kBundledMsnPluginId);
 
-    if (!hasBundled && !wasRemoved) {
+    if (!wasRemoved) {
       final bundledBytes = await ref
           .read(jsPluginBundledAssetLoaderProvider)(kBundledMsnAssetPath);
       if (!ref.mounted) return;
       if (bundledBytes != null && bundledBytes.isNotEmpty) {
-        final record = await stageBundledPluginRecord(
-          pluginsDir: _pluginsDir,
-          rawBytes: bundledBytes,
-          policy: _runtime.policy,
-          onInMemory: (id, bytes) => _inMemorySources[id] = bytes,
-        );
+        void onInMemory(String id, Uint8List bytes) =>
+            _inMemorySources[id] = bytes;
+        final record = existingBundled == null
+            ? await stageBundledPluginRecord(
+                pluginsDir: _pluginsDir,
+                rawBytes: bundledBytes,
+                policy: _runtime.policy,
+                onInMemory: onInMemory,
+              )
+            : await upgradeBundledPluginRecordIfNeeded(
+                existing: existingBundled,
+                pluginsDir: _pluginsDir,
+                rawBytes: bundledBytes,
+                policy: _runtime.policy,
+                onInMemory: onInMemory,
+              );
         if (!ref.mounted) return;
         if (record != null) {
           nextState = nextState.copyWith(
-            records: List<JsPluginRecord>.unmodifiable([
-              ...nextState.records,
-              record,
-            ]),
+            records: List<JsPluginRecord>.unmodifiable(
+              existingBundled == null
+                  ? [...nextState.records, record]
+                  : [
+                      for (final rec in nextState.records)
+                        if (rec.id == record.id) record else rec,
+                    ],
+            ),
           );
           await writePluginManagerStateAtomic(_pluginsDir, nextState);
-        }
-      }
-    } else if (hasBundled && !wasRemoved) {
-      final bundledBytes = await ref
-          .read(jsPluginBundledAssetLoaderProvider)(kBundledMsnAssetPath);
-      if (!ref.mounted) return;
-      if (bundledBytes != null && bundledBytes.isNotEmpty) {
-        final upgraded = await upgradeBundledPluginRecordIfNeeded(
-          existing: existingBundled,
-          pluginsDir: _pluginsDir,
-          rawBytes: bundledBytes,
-          policy: _runtime.policy,
-          onInMemory: (id, bytes) => _inMemorySources[id] = bytes,
-        );
-        if (!ref.mounted) return;
-        if (upgraded != null) {
-          final updatedRecords = [
-            for (final rec in nextState.records)
-              if (rec.id == upgraded.id) upgraded else rec,
-          ];
-          nextState = nextState.copyWith(
-            records: List<JsPluginRecord>.unmodifiable(updatedRecords),
-          );
-          await writePluginManagerStateAtomic(_pluginsDir, nextState);
-          _log(
-            ZakoLogLevel.info,
-            'Bundled plugin upgraded in-place: ${formatLogFields({'pluginId': upgraded.id, 'from': existingBundled.manifest.version, 'to': upgraded.manifest.version, 'rating': upgraded.manifest.contentRating.wireValue, 'enabled': upgraded.enabled})}',
-          );
+          if (existingBundled != null) {
+            _log(
+              ZakoLogLevel.info,
+              'Bundled plugin upgraded in-place: ${formatLogFields({'pluginId': record.id, 'from': existingBundled.manifest.version, 'to': record.manifest.version, 'rating': record.manifest.contentRating.wireValue, 'enabled': record.enabled})}',
+            );
+          }
         }
       }
     }
@@ -318,19 +284,7 @@ class JsPluginManager extends Notifier<JsPluginManagerState> {
           supportsHomeSections: health.supportsHomeSections,
           supportsPaginatedComments: health.supportsPaginatedComments,
         );
-        final nextRecords = [
-          for (final r in previousState.records)
-            if (r.id != manifest.id) r,
-          verifiedRecord,
-        ];
-        final nextRemoved = Set<String>.of(previousState.removedBundledIds)
-          ..remove(manifest.id);
-        final committedState = previousState.copyWith(
-          records: List<JsPluginRecord>.unmodifiable(nextRecords),
-          removedBundledIds: Set<String>.unmodifiable(nextRemoved),
-          revision: previousState.revision + 1,
-          lastInvalidatedPluginId: manifest.id,
-        );
+        final committedState = _stateWithRecord(previousState, verifiedRecord);
         await writePluginManagerStateAtomic(_pluginsDir, committedState);
         if (verifiedRecord.enabled) {
           _applyPersistedClearance(manifest.id, manifest);
@@ -375,119 +329,15 @@ class JsPluginManager extends Notifier<JsPluginManagerState> {
     await _runtime.loadPlugin(rawBytes, expectedSha256: manifest.sha256);
     final rawExports = await _runtime.invoke(manifest.id, '__zakoInspectExports');
     validatePluginExports(rawExports, manifest);
-    final hasHomeSections =
-        rawExports is List &&
-        rawExports.any((e) => e?.toString() == 'getHomeSections');
-    final hasComments =
-        rawExports is List &&
-        rawExports.any((e) => e?.toString() == 'getComments');
-    return (
-      supportsHomeSections: hasHomeSections,
-      supportsPaginatedComments: hasComments,
-    );
+    return pluginExportCaps(rawExports);
   }
 
   /// Lazily loads [pluginId] into [JsSandboxRuntime] verifying SHA-256 first.
   Future<void> ensurePluginLoaded(String pluginId) {
     return _enqueue(() async {
       await ensureInitialized();
-      final record = state.findById(pluginId);
-      if (record == null) {
-        throw JsSandboxException(code: 'PLUGIN_NOT_INSTALLED', pluginId: pluginId, message: '插件 "$pluginId" 未安装');
-      }
-      if (!record.enabled) {
-        throw JsSandboxException(code: 'PLUGIN_DISABLED', pluginId: pluginId, message: '插件 "$pluginId" 已禁用');
-      }
-      if (record.quarantined) {
-        throw JsSandboxException(code: 'PLUGIN_QUARANTINED', pluginId: pluginId, message: '插件 "$pluginId" 已被安全隔离');
-      }
-      if (record.manifest.apiVersion !=
-          JsPluginManifestParser.kSupportedApiVersion) {
-        const msg = '该插件为旧版 v1 契约，请升级至适配 ZakoViewer v4 的 apiVersion: 2 插件';
-        await _updateRecord(
-          record.copyWith(lastError: msg),
-          bumpRevision: true,
-        );
-        throw JsSandboxException(
-          code: 'UNSUPPORTED_API_VERSION',
-          pluginId: pluginId,
-          message: msg,
-        );
-      }
-      final loaded = _runtime.loadedManifest(pluginId);
-      if (loaded != null && loaded.sha256 == record.sha256) {
-        return;
-      }
-
-      try {
-        final bytes = await _readPluginBytes(record);
-        await _runtime.loadPlugin(bytes, expectedSha256: record.sha256);
-        _applyPersistedClearance(record.id, record.manifest);
-        var detectedHomeSections = record.supportsHomeSections;
-        var detectedPaginatedComments = record.supportsPaginatedComments;
-        try {
-          final rawExports = await _runtime.invoke(
-            record.id,
-            '__zakoInspectExports',
-          );
-          if (rawExports is List) {
-            detectedHomeSections = rawExports.any(
-              (e) => e?.toString() == 'getHomeSections',
-            );
-            detectedPaginatedComments = rawExports.any(
-              (e) => e?.toString() == 'getComments',
-            );
-          }
-        } catch (_) {
-          // Optional export inspection on cold load; keep persisted capability flag.
-        }
-        final capsChanged =
-            detectedHomeSections != record.supportsHomeSections ||
-            detectedPaginatedComments != record.supportsPaginatedComments;
-        if (record.lastError != null || capsChanged) {
-          await _updateRecord(
-            record.copyWith(
-              clearLastError: true,
-              supportsHomeSections: detectedHomeSections,
-              supportsPaginatedComments: detectedPaginatedComments,
-            ),
-            bumpRevision: capsChanged,
-          );
-        }
-      } catch (e) {
-        await _updateRecord(
-          record.copyWith(lastError: e.toString()),
-          bumpRevision: true,
-        );
-        rethrow;
-      }
+      await _loader.ensureLoaded(pluginId);
     });
-  }
-
-  Future<Uint8List> _readPluginBytes(JsPluginRecord record) async {
-    if (record.filePath.isNotEmpty) {
-      final file = File(record.filePath);
-      if (!await file.exists()) {
-        throw JsSandboxException(
-          code: 'PLUGIN_FILE_MISSING',
-          pluginId: record.id,
-          message: '插件脚本文件不存在: ${record.filePath}',
-        );
-      }
-      return file.readAsBytes();
-    }
-    final mem = _inMemorySources[record.id];
-    if (mem != null) return mem;
-    if (record.id == kBundledMsnPluginId) {
-      final bundled = await ref
-          .read(jsPluginBundledAssetLoaderProvider)(kBundledMsnAssetPath);
-      if (bundled != null) return bundled;
-    }
-    throw JsSandboxException(
-      code: 'PLUGIN_FILE_MISSING',
-      pluginId: record.id,
-      message: '未找到插件源码字节',
-    );
   }
 
   Future<void> setEnabled(String pluginId, bool enabled) {
@@ -533,26 +383,11 @@ class JsPluginManager extends Notifier<JsPluginManagerState> {
     if (trimmedId.isEmpty || !result.hasClearance) return;
     await ensureInitialized();
     if (!ref.mounted) return;
-    ref.read(settingsProvider.notifier).saveSourceClearance(
-      sourceId: trimmedId,
-      cookie: result.cookie,
-      userAgent: result.userAgent,
-      clientHints: result.clientHints,
-    );
-    final record = state.findById(trimmedId);
-    final targetHost = targetUrl == null
-        ? ''
-        : (Uri.tryParse(targetUrl.trim())?.host ?? '');
-    final domains = <String>{
-      if (targetHost.isNotEmpty) targetHost,
-      if (record != null) ...record.manifest.allowedDomains,
-    };
-    _runtime.applyPluginClearance(
+    _clearance.applyResult(
       trimmedId,
-      cookie: result.cookie,
-      userAgent: result.userAgent,
-      clientHints: result.clientHints,
-      domains: domains,
+      result,
+      record: state.findById(trimmedId),
+      targetUrl: targetUrl,
     );
   }
 
@@ -560,31 +395,17 @@ class JsPluginManager extends Notifier<JsPluginManagerState> {
   void clearWebChallengeResult(String pluginId) {
     final trimmedId = pluginId.trim();
     if (trimmedId.isEmpty) return;
-    _runtime.clearPluginClearance(trimmedId);
-    ref.read(settingsProvider.notifier).clearSourceClearance(trimmedId);
+    _clearance.clear(trimmedId);
   }
 
-  void _applyPersistedClearance(String pluginId, JsPluginManifest manifest) {
-    final settings = ref.read(settingsProvider);
-    final cookie = settings.sourceCookies[pluginId] ?? '';
-    final ua = settings.sourceUserAgents[pluginId] ?? '';
-    final clientHints = settings.sourceClientHints[pluginId] ?? const {};
-    if (cookie.trim().isEmpty && ua.trim().isEmpty && clientHints.isEmpty) return;
-    _runtime.applyPluginClearance(
-      pluginId,
-      cookie: cookie,
-      userAgent: ua,
-      clientHints: clientHints,
-      domains: manifest.allowedDomains,
-    );
-  }
+  void _applyPersistedClearance(String pluginId, JsPluginManifest manifest) =>
+      _clearance.applyPersisted(pluginId, manifest);
 
   Future<void> uninstallPlugin(String pluginId) {
     return _enqueue(() async {
       await ensureInitialized();
       final existing = state.findById(pluginId);
-      _runtime.clearPluginClearance(pluginId);
-      ref.read(settingsProvider.notifier).clearSourceClearance(pluginId);
+      _clearance.clear(pluginId);
       await _runtime.disposePlugin(pluginId);
       _runtime.resetPluginCircuit(pluginId);
       _invalidatePluginDerivedCaches(pluginId);
@@ -656,22 +477,10 @@ class JsPluginManager extends Notifier<JsPluginManagerState> {
         installedAtMs: nowMs,
         updatedAtMs: nowMs,
       );
-      final nextRecords = [
-        for (final r in state.records)
-          if (r.id != manifest.id) r,
-        record,
-      ];
-      final nextRemoved = Set<String>.of(state.removedBundledIds)
-        ..remove(manifest.id);
       await _runtime.disposePlugin(manifest.id);
       _runtime.resetPluginCircuit(manifest.id);
       _invalidatePluginDerivedCaches(manifest.id);
-      final nextState = state.copyWith(
-        records: List<JsPluginRecord>.unmodifiable(nextRecords),
-        removedBundledIds: Set<String>.unmodifiable(nextRemoved),
-        revision: state.revision + 1,
-        lastInvalidatedPluginId: manifest.id,
-      );
+      final nextState = _stateWithRecord(state, record);
       await writePluginManagerStateAtomic(_pluginsDir, nextState);
       state = nextState;
       return record;
@@ -691,6 +500,24 @@ class JsPluginManager extends Notifier<JsPluginManagerState> {
     ref.read(sourceCoverHeadersProvider.notifier).removeSourceHeaders(trimmed);
     ref.read(cdnSmartRouterProvider).invalidateHostCache();
   }
+
+  /// State after installing/restoring [record]: replaces any same-id record,
+  /// clears its removed-bundled mark, and invalidates derived caches.
+  static JsPluginManagerState _stateWithRecord(
+    JsPluginManagerState base,
+    JsPluginRecord record,
+  ) => base.copyWith(
+    records: List<JsPluginRecord>.unmodifiable([
+      for (final r in base.records)
+        if (r.id != record.id) r,
+      record,
+    ]),
+    removedBundledIds: Set<String>.unmodifiable(
+      Set<String>.of(base.removedBundledIds)..remove(record.id),
+    ),
+    revision: base.revision + 1,
+    lastInvalidatedPluginId: record.id,
+  );
 
   Future<void> _updateRecord(
     JsPluginRecord updated, {

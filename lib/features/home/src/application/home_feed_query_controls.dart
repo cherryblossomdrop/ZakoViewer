@@ -1,0 +1,136 @@
+part of 'home_feed_notifier.dart';
+
+/// Query-entry transitions for [HomeFeedNotifier]: section `moreQuery`,
+/// external route query, entity filter, search text, and history panel.
+/// Section exit and snapshot restore stay in `_HomeFeedControls`.
+mixin _HomeFeedQueryControls on Notifier<HomeFeedState> {
+  Future<void> refreshLiveFeed({
+    int direction = 1,
+    int? restorePageOnBackwardEmpty,
+    List<VideoItem>? restoreRawOnBackwardEmpty,
+  });
+
+  /// Transitions from a `HomeHorizontalRailSection`'s `moreQuery` into a paginated `getFeed`.
+  ///
+  /// [sectionTitle] records the originating section so the sub-view can
+  /// show its title bar and exit back to the cached initial sections.
+  void applyFeedQuery(FeedQuery query, {String? sectionTitle}) {
+    final catalog = ref.read(activeSourceFilterCatalogProvider);
+    var nextCategory = state.selectedCategory;
+    if (query.category.trim().isNotEmpty) {
+      final matched = catalog.categories.where(
+        (c) => c.value == query.category.trim() || c.label == query.category.trim(),
+      ).firstOrNull;
+      nextCategory = matched?.label ?? query.category.trim();
+    }
+    final nextSort = sanitizeRemoteSortOrder(query.sort, catalog);
+    final rawFilters = <String, List<String>>{};
+    for (final entry in query.filters.entries) {
+      if (entry.value is String && (entry.value as String).trim().isNotEmpty) {
+        rawFilters[entry.key] = [(entry.value as String).trim()];
+      } else if (entry.value is List) {
+        rawFilters[entry.key] = [
+          for (final v in entry.value as List)
+            if (v.toString().trim().isNotEmpty) v.toString().trim(),
+        ];
+      }
+    }
+    final trimmedTitle = sectionTitle?.trim() ?? '';
+    state = state.copyWith(
+      selectedCategory: nextCategory,
+      searchQuery: query.keyword.trim(),
+      selectedFilters: sanitizeSelectedFilterGroups(rawFilters, catalog),
+      entityFilter: query.entityFilter,
+      clearEntityFilter: query.entityFilter == null,
+      selectedRemoteOrder: nextSort,
+      clearSelectedRemoteOrder: nextSort == null,
+      isRemoteOrderFromCategoryDefault: false,
+      homeSections: const [],
+      cachedHomeSections: state.homeSections.isNotEmpty
+          ? state.homeSections
+          : state.cachedHomeSections,
+      activeSectionTitle: trimmedTitle.isEmpty ? null : trimmedTitle,
+      clearActiveSectionTitle: trimmedTitle.isEmpty,
+      currentPage: 1,
+      showHistoryPanel: false,
+      canContinueProbeForward: false,
+      probeLastPage: 0,
+    );
+    if (ref.read(liveNetworkModeProvider)) unawaited(refreshLiveFeed());
+  }
+
+  /// Applies an external route query parameter without touching search history.
+  void applyExternalQuery(String rawQuery) {
+    if (rawQuery.isEmpty) return;
+    state = state.copyWith(
+      searchQuery: rawQuery,
+      clearActiveSectionTitle: true,
+      clearEntityFilter: true,
+      homeSections: const [],
+      currentPage: 1,
+      showHistoryPanel: false,
+      canContinueProbeForward: false,
+      probeLastPage: 0,
+    );
+    if (ref.read(liveNetworkModeProvider)) unawaited(refreshLiveFeed());
+  }
+
+  /// Activates a structured entity aggregation view navigated from detail chips.
+  void applyEntityFilter(VideoEntityFilter filter) {
+    final trimmedValue = filter.value.trim();
+    if (trimmedValue.isEmpty) return;
+    final normalized = VideoEntityFilter(
+      kind: filter.kind.trim(),
+      value: trimmedValue,
+      label: filter.label.trim(),
+      title: filter.title.trim(),
+    );
+    state = state.copyWith(
+      searchQuery: '',
+      clearActiveSectionTitle: true,
+      entityFilter: normalized,
+      homeSections: const [],
+      currentPage: 1,
+      showHistoryPanel: false,
+      canContinueProbeForward: false,
+      probeLastPage: 0,
+    );
+    if (ref.read(liveNetworkModeProvider)) unawaited(refreshLiveFeed());
+  }
+
+  /// Clears the active structured entity aggregation banner and reloads feed.
+  void clearEntityFilter() {
+    if (state.entityFilter == null) return;
+    state = state.copyWith(
+      clearEntityFilter: true,
+      homeSections: const [],
+      currentPage: 1,
+      canContinueProbeForward: false,
+      probeLastPage: 0,
+    );
+    if (ref.read(liveNetworkModeProvider)) unawaited(refreshLiveFeed());
+  }
+
+  /// Updates live search input text and resets pagination to page 1.
+  void setSearchQuery(String query) {
+    final wasNonEmpty = state.searchQuery.isNotEmpty;
+    if (state.searchQuery == query && state.currentPage == 1) return;
+    state = state.copyWith(
+      searchQuery: query,
+      clearActiveSectionTitle: true,
+      homeSections: const [],
+      currentPage: 1,
+      canContinueProbeForward: false,
+      probeLastPage: 0,
+    );
+    if (ref.read(liveNetworkModeProvider) && wasNonEmpty && query.isEmpty) {
+      unawaited(refreshLiveFeed());
+    }
+  }
+
+  void setShowHistoryPanel(bool visible) {
+    if (state.showHistoryPanel != visible) {
+      state = state.copyWith(showHistoryPanel: visible);
+    }
+  }
+}

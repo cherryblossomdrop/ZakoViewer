@@ -16,10 +16,12 @@ class CompletedDownloadItemCard extends StatelessWidget {
     super.key,
     required this.task,
     this.sourceId = '',
+    this.sourceName = '',
     this.author = '',
     this.sizeLabel = '',
     this.coverUrl = '',
     this.localCoverPath = '',
+    this.isMissingFile = false,
     required this.isSelectionMode,
     required this.isSelected,
     required this.onTap,
@@ -28,10 +30,15 @@ class CompletedDownloadItemCard extends StatelessWidget {
 
   final DownloadTask task;
   final String sourceId;
+  final String sourceName;
   final String author;
   final String sizeLabel;
   final String coverUrl;
   final String localCoverPath;
+
+  /// The completed record's physical file was found missing by the scan;
+  /// renders a danger badge above the card without covering its title.
+  final bool isMissingFile;
   final bool isSelectionMode;
   final bool isSelected;
   final VoidCallback onTap;
@@ -42,36 +49,95 @@ class CompletedDownloadItemCard extends StatelessWidget {
     final resolvedCoverUrl = coverUrl.isNotEmpty ? coverUrl : task.coverUrl;
     final resolvedSize = sizeLabel.isNotEmpty ? sizeLabel : task.sizeLabel;
     final resolvedAuthor = author.isNotEmpty ? author : task.author;
+    final tokens = AppTokens.of(context);
     return ZakoSelectableListItem(
       isSelectionMode: isSelectionMode,
       isSelected: isSelected,
       onToggleSelect: onTap,
-      child: ZakoVideoCard(
-        data: ZakoVideoCardData(
-          id: task.videoId,
-          title: task.title,
-          author: resolvedAuthor,
-          viewsLabel: '',
-          dateLabel: task.resolution,
-          duration: task.duration,
-          sizeLabel: resolvedSize,
-          category: '离线',
-          isLocalCached: true,
-          posterSeed: task.posterSeed,
-          coverUrl: resolvedCoverUrl,
-          sourceId: sourceId.isNotEmpty ? sourceId : task.sourceId,
-          localCoverPath: localCoverPath,
-          extraMetaSegments: [
-            if (task.resolution.trim().isNotEmpty) task.resolution.trim(),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (isMissingFile) ...[
+            const Align(
+              alignment: Alignment.centerLeft,
+              child: _MissingFileBadge(),
+            ),
+            SizedBox(height: tokens.xs),
+          ],
+          ZakoVideoCard(
+            data: ZakoVideoCardData(
+              id: task.videoId,
+              title: task.title,
+              author: resolvedAuthor,
+              viewsLabel: '',
+              dateLabel: task.resolution,
+              duration: task.duration,
+              sizeLabel: resolvedSize,
+              category: '离线',
+              isLocalCached: true,
+              posterSeed: task.posterSeed,
+              coverUrl: resolvedCoverUrl,
+              sourceId: sourceId.isNotEmpty ? sourceId : task.sourceId,
+              sourceName: sourceName,
+              localCoverPath: localCoverPath,
+              extraMetaSegments: [
+                if (task.resolution.trim().isNotEmpty) task.resolution.trim(),
+              ],
+            ),
+            variant: ZakoVideoCardVariant.list,
+            listConfig: const ZakoVideoCardListConfig(
+              showDownloadedTag: false,
+              showViews: false,
+            ),
+            onTap: onTap,
+            onContextMenu: onContextMenu,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Danger badge marking a completed record whose physical file is lost.
+/// Sits in its own row above the card so it never covers the title.
+class _MissingFileBadge extends StatelessWidget {
+  const _MissingFileBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
+    final icons = AppIcons.of(context);
+    final theme = Theme.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: tokens.dangerColor,
+        borderRadius: BorderRadius.circular(tokens.pillRadius),
+      ),
+      child: Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: tokens.sm,
+          vertical: tokens.xxs,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              icons.warning,
+              size: tokens.iconSm,
+              color: tokens.onDangerColor,
+            ),
+            SizedBox(width: tokens.xs),
+            Text(
+              '已丢失',
+              maxLines: 1,
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: tokens.onDangerColor,
+                fontWeight: tokens.headingWeight,
+              ),
+            ),
           ],
         ),
-        variant: ZakoVideoCardVariant.list,
-        listConfig: const ZakoVideoCardListConfig(
-          showDownloadedTag: false,
-          showViews: false,
-        ),
-        onTap: onTap,
-        onContextMenu: onContextMenu,
       ),
     );
   }
@@ -84,6 +150,7 @@ class ActiveDownloadItemCard extends StatelessWidget {
     super.key,
     required this.task,
     this.sourceId = '',
+    this.sourceName = '',
     this.coverUrl = '',
     this.localCoverPath = '',
     required this.isSelectionMode,
@@ -95,6 +162,7 @@ class ActiveDownloadItemCard extends StatelessWidget {
 
   final DownloadTask task;
   final String sourceId;
+  final String sourceName;
   final String coverUrl;
   final String localCoverPath;
   final bool isSelectionMode;
@@ -138,6 +206,7 @@ class ActiveDownloadItemCard extends StatelessWidget {
           posterSeed: task.posterSeed,
           coverUrl: resolvedCoverUrl,
           sourceId: sourceId.isNotEmpty ? sourceId : task.sourceId,
+          sourceName: sourceName,
           localCoverPath: localCoverPath,
           extraMetaSegments: [metaStatus],
         ),

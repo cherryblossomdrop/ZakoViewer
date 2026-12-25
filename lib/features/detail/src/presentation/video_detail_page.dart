@@ -10,6 +10,8 @@ import '../../../../core/player/player_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
+import 'package:zako_viewer/data/source/source_api.dart'
+    show dataSourceRegistryProvider;
 import '../../../player/player_api.dart' show playerSessionProvider;
 import '../../../../shared/widgets/zako_button.dart';
 import '../../../../shared/widgets/zako_page_topbar.dart';
@@ -157,6 +159,7 @@ class _VideoDetailPageState extends ConsumerState<VideoDetailPage>
     }
 
     final completedDownloads = ref.watch(completedDownloadsProvider);
+    final dataSourceRegistry = ref.watch(dataSourceRegistryProvider);
     final sections = video.sections;
 
     return Scaffold(
@@ -213,6 +216,7 @@ class _VideoDetailPageState extends ConsumerState<VideoDetailPage>
                     sections: sections,
                     availableWidth: constraints.maxWidth,
                     completedDownloads: completedDownloads,
+                    dataSourceRegistry: dataSourceRegistry,
                   ),
                   SliverPadding(padding: EdgeInsets.only(bottom: tokens.xl)),
                 ],
@@ -262,6 +266,7 @@ class _VideoDetailPageState extends ConsumerState<VideoDetailPage>
                   sections: leftSections,
                   availableWidth: constraints.maxWidth * 0.6,
                   completedDownloads: completedDownloads,
+                  dataSourceRegistry: dataSourceRegistry,
                 ),
                 SliverPadding(
                   padding: EdgeInsets.only(bottom: tokens.xl),
@@ -299,6 +304,7 @@ class _VideoDetailPageState extends ConsumerState<VideoDetailPage>
                         sections: rightSections,
                         availableWidth: constraints.maxWidth * 0.4,
                         completedDownloads: completedDownloads,
+                        dataSourceRegistry: dataSourceRegistry,
                       ),
                       SliverPadding(
                         padding: EdgeInsets.only(bottom: tokens.xl),

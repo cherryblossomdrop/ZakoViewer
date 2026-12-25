@@ -1,22 +1,17 @@
 import 'dart:async';
-import 'dart:io';
-import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-
-import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/duration/duration_api.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
-import 'package:zako_viewer/core/platform/platform_api.dart';
+import 'hls_playlist_rewriter.dart' show isHlsStreamUrl;
 import 'local_stream_proxy.dart';
 import 'media_kit_player_kernel.dart';
 import 'playback_source_coordinator.dart';
 import 'player_diagnostic_logger.dart';
 import 'player_history_helper.dart';
+import 'player_kernel_factory.dart';
+import 'player_resume_tracker.dart';
 import 'player_session_models.dart';
 import 'player_video_surface.dart';
-import 'system_player_kernel.dart';
 
 export 'media_kit_player_kernel.dart'
     show MediaKitPlayerKernel, PlayerKernel, PlayerKernelFactory;
@@ -30,6 +25,13 @@ export 'player_history_helper.dart'
         PlayerDiagnosticLogger,
         persistWatchHistoryProgress,
         resolveSavedPlaybackSeconds;
+export 'player_kernel_factory.dart'
+    show
+        buildProductionPlayerKernelFactory,
+        createConfiguredPlayerKernel,
+        playerKernelFactoryProvider,
+        resolvePlayerKernelEngineId,
+        resolvePlayerKernelLogTag;
 export 'player_session_models.dart';
 
 /// Shared lifecycle controller binding a [PlayerKernel] to a Riverpod notifier.
@@ -85,6 +87,33 @@ class PlayerKernelSessionController implements AudioExcludableSession {
       onStartupPlaybackFailure: (reason) =>
           _callbacks?.onStartupPlaybackFailure?.call(reason),
     );
+    _resume = InitialResumeTracker(
+      retryDelay: initialResumeRetryDelay,
+      clampTarget: _clampedResumeTarget,
+      isReady: () =>
+          _openCompleted &&
+          _hasValidDuration &&
+          (_isPrepared || _hasMediaProgress || _diagnostics.hasFirstFrame),
+      isDisposed: () => _disposed,
+      generation: () => _openGeneration,
+      onLanded: (targetSec, actualSec, retries) {
+        _pendingSeekSeconds = null;
+        _log(
+          ZakoLogLevel.info,
+          'resumeSeekLanded: ${formatLogFields({'session': sessionId, 'videoId': _videoId, 'targetSec': targetSec.toStringAsFixed(1), 'actualSec': actualSec.toStringAsFixed(1), 'retries': retries})}',
+        );
+      },
+      onRetry: (attempt, targetSec, actualSec) => _log(
+        ZakoLogLevel.warn,
+        'resumeSeekRetry: ${formatLogFields({'session': sessionId, 'videoId': _videoId, 'attempt': attempt, 'targetSec': targetSec.toStringAsFixed(1), 'actualSec': actualSec.toStringAsFixed(1)})}',
+      ),
+      onPosition: (seconds) => _callbacks?.onPosition(seconds),
+      onPendingSeekFlushed: (seconds) =>
+          _callbacks?.onPendingSeekFlushed?.call(seconds),
+      seekTo: (seconds) => unawaited(
+        _kernel?.seek(Duration(milliseconds: (seconds * 1000).round())),
+      ),
+    );
     _bindKernelStreams(kernel);
   }
 
@@ -100,23 +129,25 @@ class PlayerKernelSessionController implements AudioExcludableSession {
         if (completed) _callbacks?.onCompleted();
       }),
       kernel.videoSizeStream.listen(_handleVideoSize),
-      if (kernel is PlayerKernelDiagnostics) ...[
-        (kernel as PlayerKernelDiagnostics).errorStream.listen(
-          _diagnostics.onKernelError,
-        ),
-        (kernel as PlayerKernelDiagnostics).logStream.listen(
-          _diagnostics.onKernelLog,
-        ),
-      ],
     ]);
+    if (kernel case final PlayerKernelDiagnostics diagnostics) {
+      _subs.addAll([
+        diagnostics.errorStream.listen(_diagnostics.onKernelError),
+        diagnostics.logStream.listen(_diagnostics.onKernelLog),
+      ]);
+    }
   }
 
   static const String _tag = 'PlayerKernel';
   static const double kMinResumeConfirmSeconds = 3.0;
-  static const double kResumeLandingToleranceSeconds = 5.0;
-  static const double kSmallTargetLandingToleranceSeconds = 1.5;
-  static const double kResumeDeviatedLowThresholdSeconds = 2.0;
-  static const int kMaxInitialResumeRetries = 2;
+  static const double kResumeLandingToleranceSeconds =
+      InitialResumeTracker.kLandingToleranceSeconds;
+  static const double kSmallTargetLandingToleranceSeconds =
+      InitialResumeTracker.kSmallTargetLandingToleranceSeconds;
+  static const double kResumeDeviatedLowThresholdSeconds =
+      InitialResumeTracker.kDeviatedLowThresholdSeconds;
+  static const int kMaxInitialResumeRetries =
+      InitialResumeTracker.kMaxInitialResumeRetries;
   static int _nextSessionSeq = 0;
 
   @override
@@ -147,13 +178,7 @@ class PlayerKernelSessionController implements AudioExcludableSession {
   bool? isLocalFile;
   String? activeNodeLabel;
   double? _pendingSeekSeconds;
-  double? _initialResumeTargetSeconds;
-  bool _initialResumeLanded = false;
-  int _initialResumeRetryCount = 0;
-  bool _initialResumeRetriesExhausted = false;
-  Timer? _initialResumeRetryTimer;
-  double? _lastObservedPositionSeconds;
-  bool _userManuallySought = false;
+  late final InitialResumeTracker _resume;
   double _probedDurationSeconds = 0.0;
   double _bufferedSeconds = 0.0;
   double playbackRate = 1.0;
@@ -166,13 +191,9 @@ class PlayerKernelSessionController implements AudioExcludableSession {
   bool get isPlaying => _isPlaying;
   bool get isBuffering => _isBuffering;
   bool get hasFirstFrame => _diagnostics.hasFirstFrame;
-  bool get userManuallySought => _userManuallySought;
-  bool get hasPendingInitialResume =>
-      _initialResumeTargetSeconds != null &&
-      !_initialResumeLanded &&
-      !_userManuallySought;
-  double? get pendingInitialResumeSeconds =>
-      hasPendingInitialResume ? _initialResumeTargetSeconds : null;
+  bool get userManuallySought => _resume.userManuallySought;
+  bool get hasPendingInitialResume => _resume.hasPending;
+  double? get pendingInitialResumeSeconds => _resume.pendingSeconds;
   double get bufferedSeconds => _bufferedSeconds;
   int? get bufferingSpeedBytesPerSec => _bufferingSpeedBytesPerSec;
   PlayerVideoSize? get videoSize => _videoSize;
@@ -199,117 +220,21 @@ class PlayerKernelSessionController implements AudioExcludableSession {
     }
   }
 
-  void _cancelInitialResumeRetryTimer() {
-    _initialResumeRetryTimer?.cancel();
-    _initialResumeRetryTimer = null;
-  }
+  double _clampedResumeTarget(double rawTarget) =>
+      clampPlayerSeekSeconds(rawTarget, _probedDurationSeconds);
 
-  void _resetInitialResumeState() {
-    _cancelInitialResumeRetryTimer();
-    _initialResumeTargetSeconds = null;
-    _initialResumeLanded = false;
-    _initialResumeRetryCount = 0;
-    _initialResumeRetriesExhausted = false;
-    _lastObservedPositionSeconds = null;
-    _userManuallySought = false;
-  }
-
-  double _clampedResumeTarget(double rawTarget) => _probedDurationSeconds > 0
-      ? rawTarget.clamp(0.0, _probedDurationSeconds)
-      : math.max(0.0, rawTarget);
-
-  bool _isResumePositionLanded(double actualSec, double targetSec) {
-    if (targetSec >= 5.0) {
-      return actualSec >= kResumeDeviatedLowThresholdSeconds &&
-          (actualSec - targetSec).abs() <= kResumeLandingToleranceSeconds;
-    }
-    return (actualSec - targetSec).abs() <= kSmallTargetLandingToleranceSeconds;
-  }
-
-  void _markInitialResumeLanded(double actualSec, double targetSec) {
-    _initialResumeLanded = true;
-    _initialResumeTargetSeconds = null;
-    _pendingSeekSeconds = null;
-    _cancelInitialResumeRetryTimer();
-    _log(
-      ZakoLogLevel.info,
-      'resumeSeekLanded: ${formatLogFields({'session': sessionId, 'videoId': _videoId, 'targetSec': targetSec.toStringAsFixed(1), 'actualSec': actualSec.toStringAsFixed(1), 'retries': _initialResumeRetryCount})}',
-    );
-  }
-
-  void _evaluateInitialResumeLanding(double actualSec) {
-    final rawTarget = _initialResumeTargetSeconds;
-    if (rawTarget == null || _initialResumeLanded || _userManuallySought) return;
-    final target = _clampedResumeTarget(rawTarget);
-    if (_isResumePositionLanded(actualSec, target)) {
-      _markInitialResumeLanded(actualSec, target);
-      return;
-    }
-    if (!_openCompleted ||
-        !_hasValidDuration ||
-        (!_isPrepared && !_hasMediaProgress && !_diagnostics.hasFirstFrame)) {
-      return;
-    }
-    if (_initialResumeRetryTimer != null) return;
-    if (_initialResumeRetryCount >= kMaxInitialResumeRetries) {
-      if (!_initialResumeRetriesExhausted) {
-        final gen = _openGeneration;
-        _initialResumeRetryTimer = Timer(initialResumeRetryDelay * 2, () {
-          _initialResumeRetryTimer = null;
-          if (_disposed || gen != _openGeneration || !hasPendingInitialResume) return;
-          final lastPos = _lastObservedPositionSeconds;
-          final latestTarget = _clampedResumeTarget(_initialResumeTargetSeconds!);
-          if (lastPos != null && _isResumePositionLanded(lastPos, latestTarget)) {
-            _markInitialResumeLanded(lastPos, latestTarget);
-            _callbacks?.onPosition(lastPos);
-            return;
-          }
-          _initialResumeRetriesExhausted = true;
-        });
-      }
-      return;
-    }
-    final gen = _openGeneration;
-    _initialResumeRetryTimer = Timer(initialResumeRetryDelay, () {
-      _initialResumeRetryTimer = null;
-      if (_disposed || gen != _openGeneration || !hasPendingInitialResume) return;
-      final latestTarget = _clampedResumeTarget(_initialResumeTargetSeconds!);
-      final lastPos = _lastObservedPositionSeconds;
-      if (lastPos != null && _isResumePositionLanded(lastPos, latestTarget)) {
-        _markInitialResumeLanded(lastPos, latestTarget);
-        _callbacks?.onPosition(lastPos);
-        return;
-      }
-      _initialResumeRetryCount++;
-      _callbacks?.onPendingSeekFlushed?.call(latestTarget);
-      _log(
-        ZakoLogLevel.warn,
-        'resumeSeekRetry: ${formatLogFields({'session': sessionId, 'videoId': _videoId, 'attempt': _initialResumeRetryCount, 'targetSec': latestTarget.toStringAsFixed(1), 'actualSec': (lastPos ?? actualSec).toStringAsFixed(1)})}',
-      );
-      unawaited(
-        _kernel?.seek(Duration(milliseconds: (latestTarget * 1000).round())),
-      );
-      if (_initialResumeRetryCount >= kMaxInitialResumeRetries) {
-        _initialResumeRetryTimer = Timer(initialResumeRetryDelay * 2, () {
-          _initialResumeRetryTimer = null;
-          if (_disposed || gen != _openGeneration || !hasPendingInitialResume) return;
-          final settledPos = _lastObservedPositionSeconds;
-          final settledTarget = _clampedResumeTarget(_initialResumeTargetSeconds!);
-          if (settledPos != null &&
-              _isResumePositionLanded(settledPos, settledTarget)) {
-            _markInitialResumeLanded(settledPos, settledTarget);
-            _callbacks?.onPosition(settledPos);
-            return;
-          }
-          _initialResumeRetriesExhausted = true;
-        });
-      }
-    });
+  void _resetPreparedState() {
+    _openCompleted = false;
+    _hasValidDuration = false;
+    _isPrepared = false;
+    _hasMediaProgress = false;
+    _bufferingSpeedBytesPerSec = null;
+    _resume.reset();
   }
 
   void _handlePosition(Duration pos) {
     final sec = pos.inMilliseconds / 1000.0;
-    _lastObservedPositionSeconds = sec;
+    _resume.lastObservedSeconds = sec;
     _diagnostics.updateMetrics(positionSeconds: sec);
     if (sec > 0) {
       _hasMediaProgress = true;
@@ -317,12 +242,12 @@ class PlayerKernelSessionController implements AudioExcludableSession {
       _tryMarkPrepared();
     }
     if (hasPendingInitialResume) {
-      _evaluateInitialResumeLanding(sec);
-      if (_initialResumeLanded) {
+      _resume.evaluate(sec);
+      if (_resume.landed) {
         _callbacks?.onPosition(sec);
         return;
       }
-      if (!_initialResumeRetriesExhausted) {
+      if (!_resume.retriesExhausted) {
         return;
       }
     }
@@ -390,12 +315,12 @@ class PlayerKernelSessionController implements AudioExcludableSession {
     _diagnostics.onFirstFrameCandidate();
     _callbacks?.onVideoSize?.call(size);
     _tryMarkPrepared();
-    final lastPos = _lastObservedPositionSeconds;
+    final lastPos = _resume.lastObservedSeconds;
     if (hasPendingInitialResume &&
         _openCompleted &&
         _hasValidDuration &&
         lastPos != null) {
-      _evaluateInitialResumeLanding(lastPos);
+      _resume.evaluate(lastPos);
     }
   }
 
@@ -413,9 +338,9 @@ class PlayerKernelSessionController implements AudioExcludableSession {
         _kernel?.seek(Duration(milliseconds: (clamped * 1000).round())),
       );
     }
-    final lastPos = _lastObservedPositionSeconds;
-    if (_initialResumeTargetSeconds != null && lastPos != null) {
-      _evaluateInitialResumeLanding(lastPos);
+    final lastPos = _resume.lastObservedSeconds;
+    if (_resume.targetSeconds != null && lastPos != null) {
+      _resume.evaluate(lastPos);
     }
   }
 
@@ -433,15 +358,10 @@ class PlayerKernelSessionController implements AudioExcludableSession {
     _audioExcluded = false;
     _opened = true;
     _usesProxy = source.usesProxy;
-    _openCompleted = false;
-    _hasValidDuration = false;
+    _resetPreparedState();
     _isBuffering = false;
-    _bufferingSpeedBytesPerSec = null;
-    _hasMediaProgress = false;
-    _isPrepared = false;
     _probedDurationSeconds = 0.0;
     _videoSize = null;
-    _resetInitialResumeState();
     _pendingSeekSeconds =
         (resumeSeconds != null && resumeSeconds > 0) ? resumeSeconds : null;
     final initialPosition =
@@ -449,15 +369,15 @@ class PlayerKernelSessionController implements AudioExcludableSession {
         ? Duration(milliseconds: (resumeSeconds * 1000).round())
         : null;
     if (initialPosition != null) {
-      _initialResumeTargetSeconds = resumeSeconds;
+      _resume.beginTarget(resumeSeconds!);
     }
     isLocalFile = source.isLocalFile;
     activeNodeLabel = source.selectedNode?.name;
     _isPlaying = autoPlay;
     final streamType = source.isLocalFile
         ? 'local'
-        : ((source.uriOrPath.toLowerCase().contains('.m3u8') ||
-                (source.selectedNode?.url.toLowerCase().contains('.m3u8') ?? false))
+        : (isHlsStreamUrl(source.uriOrPath) ||
+                isHlsStreamUrl(source.selectedNode?.url ?? '')
             ? 'hls'
             : 'direct');
     _detachProxyListener();
@@ -557,13 +477,8 @@ class PlayerKernelSessionController implements AudioExcludableSession {
     _openGeneration++;
     _detachProxyListener();
     _opened = false;
-    _openCompleted = false;
-    _hasValidDuration = false;
-    _isPrepared = false;
-    _hasMediaProgress = false;
-    _bufferingSpeedBytesPerSec = null;
+    _resetPreparedState();
     _pendingSeekSeconds = null;
-    _resetInitialResumeState();
     _callbacks?.onPreparedChanged?.call(false);
   }
 
@@ -624,20 +539,14 @@ class PlayerKernelSessionController implements AudioExcludableSession {
   }
 
   void seekSeconds(double seconds) {
-    final safe = math.max(0.0, seconds);
-    _userManuallySought = true;
-    _cancelInitialResumeRetryTimer();
-    _initialResumeTargetSeconds = null;
-    _initialResumeLanded = false;
-    _initialResumeRetriesExhausted = false;
+    final safe = clampPlayerSeekSeconds(seconds, 0);
+    _resume.markManualSeek();
     if (!_isPrepared) {
       _pendingSeekSeconds = safe;
       return;
     }
     _pendingSeekSeconds = null;
-    final clamped = _probedDurationSeconds > 0
-        ? safe.clamp(0.0, _probedDurationSeconds)
-        : safe;
+    final clamped = clampPlayerSeekSeconds(safe, _probedDurationSeconds);
     unawaited(_kernel?.seek(Duration(milliseconds: (clamped * 1000).round())));
   }
 
@@ -657,7 +566,7 @@ class PlayerKernelSessionController implements AudioExcludableSession {
     if (_disposed) return;
     _disposed = true;
     _openGeneration++;
-    _cancelInitialResumeRetryTimer();
+    _resume.cancelTimer();
     _detachProxyListener();
     _diagnostics.dispose();
     _coordinator?.unregisterSession(sessionId);
@@ -687,42 +596,3 @@ class PlayerKernelSessionController implements AudioExcludableSession {
   }
 }
 
-/// Returns the diagnostic engine identifier emitted in `PlayerKernel: open`.
-String resolvePlayerKernelEngineId(PlayerKernel kernel) =>
-    kernel is SystemPlayerKernel ? SystemPlayerKernel.kEngineId : 'libmpv';
-
-/// Returns the diagnostic log tag for forwarded messages from [kernel].
-String resolvePlayerKernelLogTag(PlayerKernel kernel) =>
-    kernel is SystemPlayerKernel ? SystemPlayerKernel.kLogTag : 'Libmpv';
-
-/// Creates the configured [PlayerKernel] for the active platform.
-///
-/// Only instantiates [SystemPlayerKernel] on Android when the user explicitly
-/// selects the system engine option; all other cases use [MediaKitPlayerKernel].
-PlayerKernel createConfiguredPlayerKernel({
-  required String configuredEngine,
-  @visibleForTesting bool? isAndroidOverride,
-  PlayerKernel Function()? createMediaKitKernel,
-  PlayerKernel Function()? createSystemKernel,
-}) {
-  final isAndroid = isAndroidOverride ?? (!kIsWeb && Platform.isAndroid);
-  if (isAndroid && isSystemPlayerEngine(configuredEngine)) {
-    return (createSystemKernel ?? SystemPlayerKernel.new)();
-  }
-  return (createMediaKitKernel ?? MediaKitPlayerKernel.new)();
-}
-
-/// Builds the production [PlayerKernelFactory] wired into `main.dart`.
-PlayerKernelFactory buildProductionPlayerKernelFactory(Ref ref) => () {
-  final normalized = normalizePlayerEngineForPlatform(
-    ref.read(settingsProvider).defaultEngine,
-    ref.read(effectivePlayerEnginesProvider),
-  );
-  return createConfiguredPlayerKernel(configuredEngine: normalized);
-};
-
-/// Lazy player kernel factory; `null` by default so widget tests stay hermetic
-/// and never load native `libmpv` libraries. Overridden in production `main.dart`.
-final playerKernelFactoryProvider = Provider<PlayerKernelFactory?>(
-  (ref) => null,
-);

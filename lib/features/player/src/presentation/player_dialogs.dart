@@ -266,7 +266,13 @@ Future<void> promptAndEnqueueVideoDownload({
     aliasIndex: ref.read(videoIdAliasIndexProvider),
     sourceId: video.sourceId,
   );
-  if (existing != null) {
+  // A completed record whose physical file is missing is re-downloadable:
+  // fall through to the confirm/enqueue flow instead of dead-ending.
+  final existingFileMissing =
+      existing != null &&
+      existing.isCompleted &&
+      !localFileExistsSync(existing.savePath.trim());
+  if (existing != null && !existingFileMissing) {
     ZakoToast.show(
       context,
       existing.isCompleted ? '该视频已下载完成' : '视频正在下载队列中',

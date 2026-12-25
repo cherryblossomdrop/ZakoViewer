@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -204,6 +205,35 @@ Widget _wrapRouterApp(ProviderContainer container) {
       routerConfig: container.read(appRouterProvider),
     ),
   );
+}
+
+Future<void> _pumpDetailActions(
+  WidgetTester tester,
+  ProviderContainer container,
+  VideoItem video,
+) async {
+  final scheme = AppThemeBuilder.resolveColorScheme(
+    brightness: Brightness.light,
+  );
+  final theme = AppThemeBuilder.buildMaterialTheme(
+    colorScheme: scheme,
+    visualStyle: AppVisualStyle.material3,
+    supportsNativeWindowEffects: false,
+  );
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        theme: theme,
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: DetailInfoAndActionsSection(video: video),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pump();
 }
 
 void main() {
@@ -577,11 +607,16 @@ void main() {
             expectCleanContainer(label, tokens);
           }
 
+          // Completed label requires the physical file to actually exist.
+          final completedDir = Directory.systemTemp.createTempSync('zako_done_');
+          addTearDown(() => completedDir.deleteSync(recursive: true));
+          final completedFile = File('${completedDir.path}/v1.mp4')
+            ..writeAsBytesSync(const [0]);
           final completedContainer = _makeContainer(
-            downloads: const [
+            downloads: [
               DownloadTask(
                 videoId: 'vid_1', title: '测试视频一', duration: '10:00', sizeLabel: '120 MB',
-                savePath: './data/cache/v1.mp4', resolution: '1080P', progress: 1.0,
+                savePath: completedFile.path, resolution: '1080P', progress: 1.0,
                 speedLabel: '已完成', isCompleted: true, isPaused: false, posterSeed: 1,
               ),
             ],
@@ -596,6 +631,125 @@ void main() {
 
         await verifyForStyle(AppVisualStyle.material3);
         await verifyForStyle(AppVisualStyle.fluentMica);
+      },
+    );
+
+    testWidgets(
+      '4b. Completed record with missing file shows 重新下载 and re-enqueues preserving metadata and sourceId',
+      (tester) async {
+        final dir = Directory.systemTemp.createTempSync('zako_missing_');
+        addTearDown(() => dir.deleteSync(recursive: true));
+        final container = _makeContainer(
+          downloads: [
+            DownloadTask(
+              videoId: 'vid_1', title: '旧标题', duration: '09:00',
+              sizeLabel: '120 MB', savePath: '${dir.path}/gone.mp4',
+              resolution: '720P', quality: '720P', progress: 1.0,
+              speedLabel: '已完成', isCompleted: true, isPaused: false,
+              posterSeed: 7, coverUrl: 'https://cdn.example.com/cover.jpg',
+              author: '旧作者', viewsLabel: '1万次播放', totalBytes: 123456,
+              downloadedBytes: 123456, status: 'COMPLETED',
+              cdnUrls: const ['https://cdn.example.com/vid_1.mp4'],
+              sourceId: 'src_keep',
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        final video = _kVideos.first.copyWith(subtitle: '', coverUrl: '');
+        await _pumpDetailActions(tester, container, video);
+
+        expect(find.text('重新下载'), findsOneWidget);
+        expect(find.text('已经下载'), findsNothing);
+        await tester.tap(find.text('重新下载'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(find.text('该视频已下载完成'), findsNothing);
+        expect(find.text('开始下载'), findsOneWidget);
+        await tester.tap(find.text('开始下载'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+
+        final tasks = container.read(downloadsStoreProvider).tasks;
+        expect(tasks, hasLength(1));
+        expect(tasks.single.isCompleted, isFalse);
+        expect(tasks.single.sourceId, 'src_keep');
+        expect(tasks.single.quality, '720P');
+        expect(tasks.single.coverUrl, 'https://cdn.example.com/cover.jpg');
+        expect(tasks.single.author, '旧作者');
+        expect(tasks.single.totalBytes, 123456);
+        expect(find.text('正在下载'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 5));
+      },
+    );
+
+    testWidgets(
+      '4c. Completed record with intact file still shows 已经下载 and does not re-enqueue',
+      (tester) async {
+        final dir = Directory.systemTemp.createTempSync('zako_intact_');
+        addTearDown(() => dir.deleteSync(recursive: true));
+        final file = File('${dir.path}/kept.mp4')..writeAsBytesSync(const [0]);
+        final container = _makeContainer(
+          downloads: [
+            DownloadTask(
+              videoId: 'vid_1', title: '测试视频一', duration: '10:00',
+              sizeLabel: '120 MB', savePath: file.path, resolution: '1080P',
+              progress: 1.0, speedLabel: '已完成', isCompleted: true,
+              isPaused: false, posterSeed: 1, status: 'COMPLETED',
+              sourceId: 'src_keep',
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        await _pumpDetailActions(tester, container, _kVideos.first);
+
+        expect(find.text('已经下载'), findsOneWidget);
+        expect(find.text('重新下载'), findsNothing);
+        await tester.tap(find.text('已经下载'));
+        await tester.pump();
+        expect(find.text('该视频已下载完成'), findsOneWidget);
+        expect(find.text('开始下载'), findsNothing);
+        final tasks = container.read(downloadsStoreProvider).tasks;
+        expect(tasks, hasLength(1));
+        expect(tasks.single.isCompleted, isTrue);
+        expect(tasks.single.savePath, file.path);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 5));
+      },
+    );
+
+    test(
+      '4d. addDownload replaces alias-ID completed record whose file is missing',
+      () {
+        final dir = Directory.systemTemp.createTempSync('zako_alias_');
+        addTearDown(() => dir.deleteSync(recursive: true));
+        final container = _makeContainer(
+          downloads: [
+            DownloadTask(
+              videoId: 'vid_1_alias', title: '旧标题', duration: '09:00',
+              sizeLabel: '120 MB', savePath: '${dir.path}/gone.mp4',
+              resolution: '720P', quality: '720P', progress: 1.0,
+              speedLabel: '已完成', isCompleted: true, isPaused: false,
+              posterSeed: 7, status: 'COMPLETED', sourceId: 'src_keep',
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        container
+            .read(videoIdAliasIndexProvider.notifier)
+            .registerAlias(
+              requestedId: 'vid_1_alias',
+              canonicalId: 'vid_1',
+              sourceId: 'src_keep',
+            );
+        container
+            .read(downloadsStoreProvider.notifier)
+            .addDownload(_kVideos.first);
+        final tasks = container.read(downloadsStoreProvider).tasks;
+        expect(tasks, hasLength(1));
+        expect(tasks.single.videoId, 'vid_1');
+        expect(tasks.single.isCompleted, isFalse);
+        expect(tasks.single.sourceId, 'src_keep');
       },
     );
 

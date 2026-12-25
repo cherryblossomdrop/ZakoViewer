@@ -137,20 +137,7 @@ class JsPayloadValve {
       raw,
       sourceId: sourceId,
       sourceIsNsfw: sourceIsNsfw,
-      sanitizeVideoList:
-          (
-            listRaw, {
-            required String sourceId,
-            required bool sourceIsNsfw,
-            required int maxItems,
-            required bool allowNested,
-          }) => sanitizeVideoList(
-            listRaw,
-            sourceId: sourceId,
-            sourceIsNsfw: sourceIsNsfw,
-            maxItems: maxItems,
-            allowNested: allowNested,
-          ),
+      sanitizeVideoList: sanitizeVideoList,
     );
   }
 
@@ -266,20 +253,7 @@ class JsPayloadValve {
             currentVideoId: id,
             sanitizeUrlOrNull: sanitizeUrlOrNull,
             safeIdOrNull: _safeIdOrNull,
-            sanitizeVideoList:
-                (
-                  listRaw, {
-                  required String sourceId,
-                  required bool sourceIsNsfw,
-                  required int maxItems,
-                  required bool allowNested,
-                }) => sanitizeVideoList(
-                  listRaw,
-                  sourceId: sourceId,
-                  sourceIsNsfw: sourceIsNsfw,
-                  maxItems: maxItems,
-                  allowNested: allowNested,
-                ),
+            sanitizeVideoList: sanitizeVideoList,
           )
         : const <DetailSection>[];
 
@@ -337,13 +311,9 @@ class JsPayloadValve {
             label: qLabel.isEmpty ? qId : qLabel,
             url: qUrl,
             headers: qHeaders,
-            height: qMap['height'] is num ? (qMap['height']! as num).toInt() : null,
-            bandwidth: qMap['bandwidth'] is num
-                ? (qMap['bandwidth']! as num).toInt()
-                : null,
-            estimatedBytes: qMap['estimatedBytes'] is num
-                ? (qMap['estimatedBytes']! as num).toInt()
-                : null,
+            height: _intOrNull(qMap['height']),
+            bandwidth: _intOrNull(qMap['bandwidth']),
+            estimatedBytes: _intOrNull(qMap['estimatedBytes']),
             isAuto: qMap['isAuto'] == true,
           ),
         );
@@ -370,9 +340,7 @@ class JsPayloadValve {
       headers: headers,
       qualities: List<StreamQualityOption>.unmodifiable(qualities),
       capabilities: capabilities,
-      estimatedBytes: map['estimatedBytes'] is num
-          ? (map['estimatedBytes']! as num).toInt()
-          : null,
+      estimatedBytes: _intOrNull(map['estimatedBytes']),
     );
   }
 
@@ -603,6 +571,8 @@ class JsPayloadValve {
       sanitizeUrlOrNull: sanitizeUrlOrNull,
     );
   }
+
+  int? _intOrNull(Object? raw) => raw is num ? raw.toInt() : null;
 
   int _asInt(Object? raw, {int fallback = 0}) {
     if (raw is int) return raw;

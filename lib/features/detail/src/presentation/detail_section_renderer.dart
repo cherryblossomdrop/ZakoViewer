@@ -10,6 +10,7 @@ import '../../../../core/player/player_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
+import 'package:zako_viewer/data/source/source_api.dart';
 import '../../../../shared/widgets/zako_button.dart';
 import '../../../../shared/widgets/zako_controls.dart';
 import '../../../../shared/widgets/zako_glass_surface.dart';
@@ -31,6 +32,7 @@ List<Widget> buildDetailSectionSlivers({
   required List<DetailSection> sections,
   required double availableWidth,
   required CompletedDownloadsIndex completedDownloads,
+  DataSourceRegistry? dataSourceRegistry,
 }) {
   final tokens = AppTokens.of(context);
   final slivers = <Widget>[];
@@ -102,6 +104,7 @@ List<Widget> buildDetailSectionSlivers({
               child: _DetailMediaRailBlock(
                 section: section,
                 completedDownloads: completedDownloads,
+                dataSourceRegistry: dataSourceRegistry,
                 onTapItem: (item) => _openRelatedVideo(
                   context,
                   ref,
@@ -156,6 +159,12 @@ List<Widget> buildDetailSectionSlivers({
                       item,
                       completedTask,
                       aspectRatioOverride: aspectRatio,
+                      sourceName:
+                          dataSourceRegistry?.displayNameForVideo(
+                            sourceId: item.sourceId,
+                            videoId: item.id,
+                          ) ??
+                          '',
                     ),
                     variant: ZakoVideoCardVariant.grid,
                     onTap: () => _openRelatedVideo(
@@ -218,6 +227,7 @@ ZakoVideoCardData _toCardData(
   VideoItem item,
   DownloadTask? completedTask, {
   double? aspectRatioOverride,
+  String sourceName = '',
 }) {
   final parts = item.publishDate.split('-');
   final shortDate =
@@ -235,6 +245,7 @@ ZakoVideoCardData _toCardData(
     posterSeed: item.posterSeed,
     coverUrl: item.coverUrl,
     sourceId: item.sourceId,
+    sourceName: sourceName,
     coverHeaders: item.coverHeaders,
   );
 }
@@ -415,11 +426,13 @@ class _DetailMediaRailBlock extends StatelessWidget {
   const _DetailMediaRailBlock({
     required this.section,
     required this.completedDownloads,
+    this.dataSourceRegistry,
     required this.onTapItem,
   });
 
   final DetailMediaRailSection section;
   final CompletedDownloadsIndex completedDownloads;
+  final DataSourceRegistry? dataSourceRegistry;
   final ValueChanged<VideoItem> onTapItem;
 
   @override
@@ -464,6 +477,12 @@ class _DetailMediaRailBlock extends StatelessWidget {
                     item,
                     completedTask,
                     aspectRatioOverride: aspectRatio,
+                    sourceName:
+                        dataSourceRegistry?.displayNameForVideo(
+                          sourceId: item.sourceId,
+                          videoId: item.id,
+                        ) ??
+                        '',
                   ),
                   variant: ZakoVideoCardVariant.grid,
                   onTap: () => onTapItem(item),

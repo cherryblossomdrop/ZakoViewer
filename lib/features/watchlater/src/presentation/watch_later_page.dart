@@ -289,6 +289,10 @@ class WatchLaterPage extends ConsumerWidget {
                 posterSeed: video.posterSeed,
                 coverUrl: meta.coverUrl,
                 sourceId: resolvedSourceId,
+                sourceName: dataSourceRegistry.displayNameForVideo(
+                  sourceId: resolvedSourceId,
+                  videoId: video.id,
+                ),
                 coverHeaders: resolvedCoverHeaders,
                 localCoverPath: meta.localCoverPath,
               ),

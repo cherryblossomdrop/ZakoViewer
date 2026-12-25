@@ -92,6 +92,13 @@ class _DownloadsPageState extends ConsumerState<DownloadsPage> {
                     ?.id ??
                 '');
 
+  String _resolveTaskSourceName(DownloadTask task) => ref
+      .read(dataSourceRegistryProvider)
+      .displayNameForVideo(
+        sourceId: _resolveTaskSourceId(task),
+        videoId: task.videoId,
+      );
+
   /// Completed record whose physical file is gone: explain honestly and
   /// offer the detail page (online playback / re-download) instead of
   /// blindly pushing the player. Long-press still offers file info and
@@ -108,6 +115,37 @@ class _DownloadsPageState extends ConsumerState<DownloadsPage> {
     if (!goDetail || !mounted) return;
     _syncDownloadsQueue(ref);
     context.push('/video/${task.videoId}');
+  }
+
+  /// Scans completed downloads for lost physical files; when some are
+  /// missing, asks before re-enqueueing them through the repair chain.
+  Future<void> _scanAndRepairMissing() async {
+    final scanNotifier = ref.read(missingDownloadScanProvider.notifier);
+    if (ref.read(missingDownloadScanProvider).isScanning) return;
+    final missing = await scanNotifier.scan();
+    if (!mounted) return;
+    if (missing.isEmpty) {
+      ZakoToast.show(context, '扫描完成，全部文件完好');
+      return;
+    }
+    final confirmed = await showZakoConfirmDialog(
+      context: context,
+      title: '发现丢失文件',
+      message:
+          '共 ${missing.length} 个已完成文件已丢失，是否重新下载修复？修复期间将保留原有标题、封面与画质信息。',
+      cancelLabel: '取消操作',
+      confirmLabel: '立即修复',
+      isDestructive: false,
+    );
+    if (!confirmed || !mounted) return;
+    final repaired = scanNotifier.repairMissingDownloads();
+    if (!mounted) return;
+    if (repaired > 0) {
+      ref.read(downloadsViewProvider.notifier).selectTab(1);
+      ZakoToast.show(context, '已开始修复 $repaired 个丢失文件');
+    } else {
+      ZakoToast.show(context, '暂无可修复的丢失文件');
+    }
   }
 
   void _syncDownloadsQueue(WidgetRef ref) {
@@ -282,6 +320,7 @@ class _DownloadsPageState extends ConsumerState<DownloadsPage> {
     final colorScheme = theme.colorScheme;
     final viewState = ref.watch(downloadsViewProvider);
     final viewNotifier = ref.read(downloadsViewProvider.notifier);
+    final missingScan = ref.watch(missingDownloadScanProvider);
     final completed = ref.watch(completedDownloadTasksProvider);
     final active = ref.watch(activeDownloadTasksProvider);
     final displayPath = ref.watch(resolvedDownloadDirProvider);
@@ -377,11 +416,27 @@ class _DownloadsPageState extends ConsumerState<DownloadsPage> {
               ),
             ),
             SizedBox(height: tokens.md),
-            DownloadTabSwitcher(
-              selectedIndex: viewState.selectedTab,
-              completedCount: completed.length,
-              activeCount: active.length,
-              onSelect: viewNotifier.selectTab,
+            Row(
+              children: [
+                Expanded(
+                  child: DownloadTabSwitcher(
+                    selectedIndex: viewState.selectedTab,
+                    completedCount: completed.length,
+                    activeCount: active.length,
+                    onSelect: viewNotifier.selectTab,
+                  ),
+                ),
+                SizedBox(width: tokens.sm),
+                ZakoButton(
+                  label: missingScan.isScanning ? '正在扫描' : '扫描修复',
+                  icon: icons.refresh,
+                  variant: ZakoButtonVariant.tonal,
+                  compact: true,
+                  onPressed: missingScan.isScanning
+                      ? null
+                      : () => unawaited(_scanAndRepairMissing()),
+                ),
+              ],
             ),
           ],
         ),
@@ -420,10 +475,14 @@ class _DownloadsPageState extends ConsumerState<DownloadsPage> {
             return CompletedDownloadItemCard(
               task: task,
               sourceId: _resolveTaskSourceId(task),
+              sourceName: _resolveTaskSourceName(task),
               author: meta.author,
               sizeLabel: meta.sizeLabel,
               coverUrl: meta.coverUrl,
               localCoverPath: meta.localCoverPath,
+              isMissingFile: missingScan.missingVideoIds.contains(
+                task.videoId,
+              ),
               isSelectionMode: viewState.isSelectionMode,
               isSelected: isSelected,
               onTap: () {
@@ -468,6 +527,7 @@ class _DownloadsPageState extends ConsumerState<DownloadsPage> {
           return ActiveDownloadItemCard(
             task: task,
             sourceId: _resolveTaskSourceId(task),
+            sourceName: _resolveTaskSourceName(task),
             coverUrl: meta.coverUrl,
             localCoverPath: meta.localCoverPath,
             isSelectionMode: viewState.isSelectionMode,

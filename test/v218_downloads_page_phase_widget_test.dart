@@ -32,6 +32,67 @@ class _StreamingDownloadsRepo extends InMemoryDownloadsRepository {
   }
 }
 
+DownloadTask _completedTask(String id, String savePath) => DownloadTask(
+  videoId: id,
+  title: 'Title $id',
+  duration: '05:00',
+  sizeLabel: '100.0 MB',
+  savePath: savePath,
+  resolution: '720P',
+  quality: '720P',
+  progress: 1,
+  speedLabel: '已完成',
+  isCompleted: true,
+  isPaused: false,
+  posterSeed: 3,
+  coverUrl: 'https://example.invalid/cover.jpg',
+  author: '作者甲',
+  totalBytes: 1000,
+  downloadedBytes: 1000,
+  status: 'COMPLETED',
+  cdnUrls: const ['https://example.invalid/video.mp4'],
+  sourceId: 'source-a',
+);
+
+ProviderContainer _scanContainer(
+  _StreamingDownloadsRepo repo,
+  bool Function(String path) fileExists,
+) {
+  return ProviderContainer(
+    overrides: [
+      windowBridgeProvider.overrideWithValue(NoopWindowBridge()),
+      storageBridgeProvider.overrideWithValue(NoopStorageBridge()),
+      storagePathsProvider.overrideWithValue(_kTestPaths),
+      downloadsRepositoryProvider.overrideWithValue(repo),
+      liveNetworkModeProvider.overrideWithValue(false),
+      downloadFileExistsProvider.overrideWithValue(fileExists),
+    ],
+  );
+}
+
+Future<void> _pumpDownloadsPage(
+  WidgetTester tester,
+  ProviderContainer container,
+) async {
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        theme: AppThemeBuilder.buildMaterialTheme(
+          colorScheme: AppThemeBuilder.resolveColorScheme(
+            brightness: Brightness.dark,
+          ),
+          visualStyle: AppVisualStyle.material3,
+          supportsNativeWindowEffects: false,
+        ),
+        home: const DownloadsPage(),
+      ),
+    ),
+  );
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 100));
+}
+
 void main() {
   testWidgets(
     'DownloadsPage renders distinct phase labels, never 等待中 in downloading, and uses tabularFigures',
@@ -207,6 +268,249 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
       expect(find.text('本地文件缺失'), findsNothing);
+    },
+  );
+
+  test('missing scan judges only completed tasks with a gone file', () {
+    final tasks = [
+      _completedTask('keep', '/dl/keep.mp4'),
+      _completedTask('lost', '/dl/lost.mp4'),
+      _completedTask('empty_path', ''),
+      _completedTask('active', '/dl/active.mp4').copyWith(
+        isCompleted: false,
+        status: 'DOWNLOADING',
+        phase: DownloadTaskPhase.downloading,
+      ),
+      _completedTask('failed', '/dl/failed.mp4').copyWith(
+        isCompleted: false,
+        status: 'FAILED',
+        errorMessage: '下载失败',
+        phase: DownloadTaskPhase.failed,
+      ),
+    ];
+    final missing = scanMissingCompletedDownloadIds(
+      tasks,
+      fileExists: (path) => path == '/dl/keep.mp4',
+    );
+    expect(missing, {'lost', 'empty_path'});
+
+    // Pruning drops restored and no-longer-completed ids, keeps still-lost.
+    final pruned = pruneMissingDownloadIds(
+      {'lost', 'restored', 'repairing'},
+      [
+        _completedTask('lost', '/dl/lost.mp4'),
+        _completedTask('restored', '/dl/restored.mp4'),
+        _completedTask('repairing', '/dl/repairing.mp4').copyWith(
+          isCompleted: false,
+          status: 'DOWNLOADING',
+          phase: DownloadTaskPhase.downloading,
+        ),
+      ],
+      fileExists: (path) => path == '/dl/restored.mp4',
+    );
+    expect(pruned, {'lost'});
+  });
+
+  test('missing scan is re-entrancy safe and rescan overwrites', () async {
+    var existing = <String>{'/dl/b.mp4'};
+    var existsCalls = 0;
+    final repo = _StreamingDownloadsRepo(
+      seedTasks: [
+        _completedTask('a', '/dl/a.mp4'),
+        _completedTask('b', '/dl/b.mp4'),
+      ],
+    );
+    final container = _scanContainer(repo, (path) {
+      existsCalls++;
+      return existing.contains(path);
+    });
+    addTearDown(() async {
+      container.dispose();
+      await repo._ctrl.close();
+    });
+
+    final initial = container.read(missingDownloadScanProvider);
+    expect(initial.hasScanned, isTrue);
+    expect(initial.missingVideoIds, {'a'});
+    expect(existsCalls, 2);
+
+    existing = {'/dl/a.mp4'};
+    final notifier = container.read(missingDownloadScanProvider.notifier);
+    final firstScan = notifier.scan();
+    expect(container.read(missingDownloadScanProvider).isScanning, isTrue);
+    final reentrant = await notifier.scan();
+    expect(reentrant, {'a'});
+    final rescanned = await firstScan;
+    expect(rescanned, {'b'});
+    final settled = container.read(missingDownloadScanProvider);
+    expect(settled.isScanning, isFalse);
+    expect(settled.missingVideoIds, {'b'});
+    // Initial scan + one rescan; the re-entrant call never scanned.
+    expect(existsCalls, 4);
+  });
+
+  test(
+    'repair re-enqueues missing task preserving metadata and badge clears live',
+    () async {
+      final existing = <String>{'/dl/keep.mp4'};
+      final repo = _StreamingDownloadsRepo(
+        seedTasks: [
+          _completedTask('lost', '/dl/lost.mp4'),
+          _completedTask('keep', '/dl/keep.mp4'),
+        ],
+      );
+      final container = _scanContainer(repo, existing.contains);
+      addTearDown(() async {
+        container.dispose();
+        await repo._ctrl.close();
+      });
+      final scanNotifier = container.read(
+        missingDownloadScanProvider.notifier,
+      );
+      expect(container.read(missingDownloadScanProvider).missingVideoIds, {
+        'lost',
+      });
+
+      // File restored externally + a task-stream emission clears the badge.
+      existing.add('/dl/lost.mp4');
+      await container
+          .read(downloadsStoreProvider.notifier)
+          .updateTaskSavePath('lost', '/dl/lost.mp4');
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        container.read(missingDownloadScanProvider).missingVideoIds,
+        isEmpty,
+      );
+
+      // Lost again: rescan marks it, repair flips it to downloading.
+      existing.remove('/dl/lost.mp4');
+      expect(await scanNotifier.scan(), {'lost'});
+      expect(scanNotifier.repairMissingDownloads(), 1);
+      expect(
+        container.read(missingDownloadScanProvider).missingVideoIds,
+        isEmpty,
+      );
+      final repairing = container
+          .read(downloadsStoreProvider)
+          .tasks
+          .firstWhere((t) => t.videoId == 'lost');
+      expect(repairing.isCompleted, isFalse);
+      expect(repairing.status, 'PENDING');
+      expect(repairing.phase, DownloadTaskPhase.queued);
+      expect(repairing.progress, 0);
+      expect(repairing.downloadedBytes, 0);
+      expect(repairing.title, 'Title lost');
+      expect(repairing.author, '作者甲');
+      expect(repairing.coverUrl, 'https://example.invalid/cover.jpg');
+      expect(repairing.sourceId, 'source-a');
+      expect(repairing.quality, '720P');
+      expect(repairing.cdnUrls, ['https://example.invalid/video.mp4']);
+      expect(repairing.savePath, endsWith('lost.mp4.part'));
+
+      // Repair completes with the file present: badge must not return.
+      existing.add('/dl/lost.mp4');
+      container.read(downloadsStoreProvider.notifier).completeTask('lost');
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+      final completed = container
+          .read(downloadsStoreProvider)
+          .tasks
+          .firstWhere((t) => t.videoId == 'lost');
+      expect(completed.isCompleted, isTrue);
+      expect(
+        container.read(missingDownloadScanProvider).missingVideoIds,
+        isEmpty,
+      );
+      expect(scanNotifier.repairMissingDownloads(), 0);
+    },
+  );
+
+  testWidgets(
+    'DownloadsPage badges lost file, scan dialog cancels then repairs',
+    (tester) async {
+      addTearDown(tester.view.reset);
+      tester.view
+        ..devicePixelRatio = 1.0
+        ..physicalSize = const Size(360, 640);
+      final repo = _StreamingDownloadsRepo(
+        seedTasks: [_completedTask('lost', '/dl/lost.mp4')],
+      );
+      final container = _scanContainer(repo, (_) => false);
+      addTearDown(() async {
+        container.dispose();
+        await repo._ctrl.close();
+      });
+      await _pumpDownloadsPage(tester, container);
+
+      expect(find.text('已丢失'), findsOneWidget);
+      expect(find.text('Title lost'), findsOneWidget);
+      expect(find.text('扫描修复'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.text('扫描修复'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.text('发现丢失文件'), findsOneWidget);
+      expect(find.textContaining('共 1 个'), findsOneWidget);
+      expect(find.text('取消操作'), findsOneWidget);
+      expect(find.text('立即修复'), findsOneWidget);
+
+      await tester.tap(find.text('取消操作'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.text('发现丢失文件'), findsNothing);
+      expect(find.text('已丢失'), findsOneWidget);
+      expect(
+        container.read(downloadsStoreProvider).tasks.single.isCompleted,
+        isTrue,
+      );
+
+      await tester.tap(find.text('扫描修复'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.tap(find.text('立即修复'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.text('已丢失'), findsNothing);
+      expect(find.text('下载中 (1)'), findsOneWidget);
+      expect(find.textContaining('已开始修复'), findsOneWidget);
+      expect(
+        container.read(downloadsStoreProvider).tasks.single.isCompleted,
+        isFalse,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pump(const Duration(milliseconds: 2200));
+      await tester.pump(const Duration(milliseconds: 400));
+    },
+  );
+
+  testWidgets(
+    'DownloadsPage scan with no missing files reports all intact',
+    (tester) async {
+      addTearDown(tester.view.reset);
+      tester.view
+        ..devicePixelRatio = 1.0
+        ..physicalSize = const Size(360, 640);
+      final repo = _StreamingDownloadsRepo(
+        seedTasks: [_completedTask('keep', '/dl/keep.mp4')],
+      );
+      final container = _scanContainer(repo, (_) => true);
+      addTearDown(() async {
+        container.dispose();
+        await repo._ctrl.close();
+      });
+      await _pumpDownloadsPage(tester, container);
+
+      expect(find.text('已丢失'), findsNothing);
+      await tester.tap(find.text('扫描修复'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.textContaining('全部文件完好'), findsOneWidget);
+      expect(find.text('立即修复'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pump(const Duration(milliseconds: 2200));
+      await tester.pump(const Duration(milliseconds: 400));
     },
   );
 }

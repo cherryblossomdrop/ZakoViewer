@@ -12,6 +12,12 @@ export 'src/download_keep_alive_coordinator.dart'
         DownloadKeepAliveCoordinator,
         buildDownloadNotificationPayload,
         downloadKeepAliveCoordinatorProvider;
+export 'src/download_missing_scan_notifier.dart'
+    show
+        downloadFileExistsProvider,
+        missingDownloadScanProvider,
+        pruneMissingDownloadIds,
+        scanMissingCompletedDownloadIds;
 export 'src/download_probe_service.dart'
     show
         DownloadProbeResult,
@@ -24,19 +30,12 @@ export 'src/downloads_store_notifier.dart'
     show
         completedDownloadsProvider,
         downloadsStoreProvider;
+export 'src/drift_history_repository.dart' show DriftHistoryRepository;
 export 'src/drift_library_repositories.dart'
-    show
-        DriftDownloadsRepository,
-        DriftFavoritesRepository,
-        DriftHistoryRepository;
+    show DriftDownloadsRepository, DriftFavoritesRepository;
+export 'src/favorites_store_notifier.dart' show favoritesStoreProvider;
 export 'src/library_notifiers.dart'
-    show
-        WatchHistoryStoreNotifier,
-        favoritesStoreProvider,
-        resolveVideoForWatchHistory,
-        searchHistoryProvider,
-        watchHistoryStoreProvider,
-        watchLaterStoreProvider;
+    show searchHistoryProvider, watchLaterStoreProvider;
 export 'src/library_repositories.dart'
     show
         HistoryRepository,
@@ -61,3 +60,8 @@ export 'src/video_id_alias_index.dart'
         videoIdAliasIndexProvider;
 export 'src/video_metadata_resolver.dart'
     show VideoMetadataResolver, videoCoverFallbackMapProvider;
+export 'src/watch_history_store_notifier.dart'
+    show
+        WatchHistoryStoreNotifier,
+        resolveVideoForWatchHistory,
+        watchHistoryStoreProvider;

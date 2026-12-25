@@ -361,6 +361,10 @@ class WatchHistoryPage extends ConsumerWidget {
                         posterSeed: entry.posterSeed,
                         coverUrl: meta.coverUrl,
                         sourceId: resolvedSourceId,
+                        sourceName: dataSourceRegistry.displayNameForVideo(
+                          sourceId: resolvedSourceId,
+                          videoId: entry.videoId,
+                        ),
                         coverHeaders: video?.coverHeaders ?? const {},
                         localCoverPath: meta.localCoverPath,
                         extraMetaSegments: [

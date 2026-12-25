@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -13,8 +12,6 @@ import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
-import '../../../../shared/widgets/zako_button.dart';
-import '../../../../shared/widgets/zako_empty_state.dart';
 import '../../../../shared/widgets/zako_filter_bar.dart';
 import '../../../../shared/widgets/zako_glass_surface.dart';
 import '../../../../shared/widgets/zako_pagination_bar.dart';
@@ -22,14 +19,12 @@ import '../../../../shared/widgets/zako_search_bar.dart';
 import '../../../../shared/widgets/zako_shell_scaffold.dart';
 import '../../../../shared/widgets/zako_style_selector_group.dart';
 import '../../../../shared/widgets/zako_toast.dart';
-import '../../../../shared/widgets/zako_video_card.dart';
 import 'package:zako_viewer/features/news/news_api.dart';
 import '../application/home_feed_notifier.dart';
 import 'home_action_helper.dart';
 import 'home_chrome_widgets.dart';
+import 'home_feed_body.dart';
 import 'home_section_renderer.dart';
-
-const int _kPageSize = 6;
 
 /// Full Home feed screen backed by [homeFeedProvider] state machine.
 class HomePage extends ConsumerStatefulWidget {
@@ -182,267 +177,6 @@ class _HomePageState extends ConsumerState<HomePage> {
     }
   }
 
-  Widget _buildStatusBody(BuildContext context, HomeFeedState feedState, double bottomInset) {
-    final tokens = AppTokens.of(context);
-    if (feedState.status == HomeFeedStatus.ready) {
-      return _buildReadyFeed(context, feedState, bottomInset);
-    }
-    return Padding(
-      padding: EdgeInsets.only(
-        top: _headerHeight + tokens.md,
-        left: tokens.lg,
-        right: tokens.lg,
-        bottom: bottomInset + tokens.lg,
-      ),
-      child: HomeFeedStatusPlaceholder(
-        status: feedState.status,
-        errorMessage: feedState.errorMessage,
-        loadingMessage: feedState.loadingHint,
-        onRetry: () => ref.read(homeFeedProvider.notifier).retry(),
-        onVerifyChallenge: () =>
-            HomeFeedHelpers.handleVerifyChallenge(context, ref, feedState),
-      ),
-    );
-  }
-
-  Widget _buildEmptyHint(BuildContext context, HomeFeedState feedState) {
-    return HomeFeedStatusPlaceholder(
-      status: HomeFeedStatus.ready,
-      searchQuery: feedState.searchQuery,
-      canContinueProbeForward: feedState.canContinueProbeForward,
-      probeLastPage: feedState.probeLastPage,
-      onContinueProbeForward: () =>
-          ref.read(homeFeedProvider.notifier).continueForwardProbe(),
-    );
-  }
-
-  Widget _buildReadyFeed(
-    BuildContext context,
-    HomeFeedState feedState,
-    double bottomInset,
-  ) {
-    final tokens = AppTokens.of(context);
-    final completedDownloads = ref.watch(completedDownloadsProvider);
-    final isLiveMode = ref.watch(liveNetworkModeProvider);
-    final filteredVideos = isLiveMode
-        ? feedState.remoteItems
-        : ref.watch(homeFilteredVideosProvider(feedState.query));
-
-    final remotePageSize = math.max(1, feedState.remotePageSize);
-    final totalPages = isLiveMode
-        ? math.max(1, (feedState.remoteTotalCount / remotePageSize).ceil())
-        : math.max(1, (filteredVideos.length / _kPageSize).ceil());
-    final safePage = feedState.currentPage.clamp(1, totalPages);
-    final displayVideos = (!isLiveMode && feedState.isPaginatedMode)
-        ? filteredVideos
-            .skip((safePage - 1) * _kPageSize)
-            .take(_kPageSize)
-            .toList()
-        : filteredVideos;
-
-    return LayoutBuilder(
-      builder: (_, constraints) {
-        if (isLiveMode && feedState.isShowingHomeSections) {
-          final sectionSlivers = buildHomeSectionSlivers(
-            context: context,
-            sections: feedState.homeSections,
-            constraints: constraints,
-            topOffset: _headerHeight,
-            completedDownloads: completedDownloads,
-            onTapVideo: _openVideoDetail,
-            onVideoContextMenu: (item, completedTask, queueVideos, pos) =>
-                HomeFeedHelpers.openVideoMenu(
-                  context: context,
-                  ref: ref,
-                  item: item,
-                  completedTask: completedTask,
-                  onOpenDetail: () => _openVideoDetail(item, queueVideos),
-                  globalPosition: pos,
-                ),
-            onOpenMore: (query) {
-              String? sectionTitle;
-              for (final section in feedState.homeSections) {
-                if (section is HomeHorizontalRailSection &&
-                    identical(section.moreQuery, query)) {
-                  sectionTitle = section.title;
-                  break;
-                }
-              }
-              // Reset the section scroll offset before swapping to the
-              // sub-view feed so PageStorage cannot restore the scrolled
-              // section position when the sub-view later exits.
-              if (_scrollController.hasClients) _scrollController.jumpTo(0);
-              ref
-                  .read(homeFeedProvider.notifier)
-                  .applyFeedQuery(query, sectionTitle: sectionTitle);
-            },
-          );
-          return CustomScrollView(
-            key: const PageStorageKey<String>('home_sections_feed'),
-            controller: _scrollController,
-            scrollCacheExtent: ScrollCacheExtent.pixels(
-              tokens.scrollCacheExtent,
-            ),
-            slivers: [
-              ...sectionSlivers,
-              if (feedState.isLoadingMore)
-                SliverPadding(
-                  padding: EdgeInsets.symmetric(horizontal: tokens.md),
-                  sliver: SliverToBoxAdapter(
-                    child: HomeWaterfallLoadMoreFooter(
-                      message: feedState.loadingMoreHint ?? '正在加载更多内容...',
-                    ),
-                  ),
-                ),
-              SliverPadding(
-                padding: EdgeInsets.only(bottom: bottomInset + tokens.lg),
-              ),
-            ],
-          );
-        }
-        final layout = AppLayoutSpec.fromSize(constraints.biggest);
-        final crossAxisCount = layout.gridColumns(minItemWidth: tokens.gridMinItemWidth);
-        final horizontalPadding = tokens.md * 2;
-        final spacingTotal = tokens.intermediate * (crossAxisCount - 1);
-        final cardWidth = math.max(
-          1.0,
-          (constraints.maxWidth - horizontalPadding - spacingTotal) / crossAxisCount,
-        );
-        final mainAxisExtent =
-            (cardWidth / tokens.cardThumbAspectRatio) + tokens.gridCardFooterExtent;
-        final feedPadding = EdgeInsets.only(
-          top: _headerHeight + tokens.md,
-          left: tokens.md,
-          right: tokens.md,
-          bottom: bottomInset + tokens.lg,
-        );
-
-        if (!feedState.isPaginatedMode && displayVideos.isEmpty) {
-          return ListView(
-            controller: _scrollController,
-            scrollCacheExtent: ScrollCacheExtent.pixels(tokens.scrollCacheExtent),
-            padding: feedPadding,
-            children: [
-              SizedBox(height: tokens.xl * 2),
-              _buildEmptyHint(context, feedState),
-            ],
-          );
-        }
-
-        return CustomScrollView(
-          key: PageStorageKey<String>(
-            feedState.isPaginatedMode ? 'home_paginated_feed' : 'home_waterfall_feed',
-          ),
-          controller: _scrollController,
-          scrollCacheExtent: ScrollCacheExtent.pixels(tokens.scrollCacheExtent),
-          slivers: [
-            SliverPadding(
-              padding: feedPadding.copyWith(bottom: tokens.md),
-              sliver: displayVideos.isEmpty
-                  ? SliverToBoxAdapter(
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(vertical: tokens.xl * 2),
-                        child: _buildEmptyHint(context, feedState),
-                      ),
-                    )
-                  : SliverGrid(
-                      delegate: SliverChildBuilderDelegate(
-                        (_, index) {
-                          final item = displayVideos[index];
-                          final completedTask = completedDownloads[item.id];
-                          return ZakoVideoCard(
-                            data: HomeFeedHelpers.toVideoCardData(
-                              item,
-                              completedTask != null,
-                              completedTask: completedTask,
-                            ),
-                            variant: ZakoVideoCardVariant.grid,
-                            onTap: () => _openVideoDetail(item, displayVideos),
-                            onContextMenu: (pos) => HomeFeedHelpers.openVideoMenu(
-                              context: context,
-                              ref: ref,
-                              item: item,
-                              completedTask: completedTask,
-                              onOpenDetail: () => _openVideoDetail(item, displayVideos),
-                              globalPosition: pos,
-                            ),
-                          );
-                        },
-                        childCount: displayVideos.length,
-                      ),
-                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: crossAxisCount,
-                        crossAxisSpacing: tokens.intermediate,
-                        mainAxisSpacing: tokens.intermediate,
-                        mainAxisExtent: mainAxisExtent,
-                      ),
-                    ),
-            ),
-            if (feedState.isPaginatedMode)
-              SliverPadding(
-                padding: EdgeInsets.only(
-                  left: tokens.md,
-                  right: tokens.md,
-                  bottom: bottomInset + tokens.lg,
-                ),
-                sliver: SliverToBoxAdapter(
-                  child: ZakoPaginationBar(
-                    currentPage: safePage,
-                    totalPages: totalPages,
-                    onPreviousPage: () =>
-                        _jumpToPage(safePage - 1, totalPages, direction: -1),
-                    onNextPage: () =>
-                        _jumpToPage(safePage + 1, totalPages, direction: 1),
-                    onOpenJumpDialog: () => _openJumpDialog(safePage, totalPages),
-                  ),
-                ),
-              )
-            else ...[
-              if (feedState.isLoadingMore)
-                SliverPadding(
-                  padding: EdgeInsets.symmetric(horizontal: tokens.md),
-                  sliver: SliverToBoxAdapter(
-                    child: HomeWaterfallLoadMoreFooter(
-                      message: feedState.loadingMoreHint ?? '正在加载更多视频...',
-                    ),
-                  ),
-                ),
-              SliverPadding(padding: EdgeInsets.only(bottom: bottomInset + tokens.lg)),
-            ],
-          ],
-        );
-      },
-    );
-  }
-
-  Widget _buildNoActiveSourceBody(BuildContext context, double bottomInset) {
-    final tokens = AppTokens.of(context);
-    final icons = AppIcons.of(context);
-    return Padding(
-      padding: EdgeInsets.only(
-        top: _headerHeight + tokens.md,
-        left: tokens.lg,
-        right: tokens.lg,
-        bottom: bottomInset + tokens.lg,
-      ),
-      child: Center(
-        child: ZakoEmptyState(
-          icon: icons.dataSource,
-          message: '当前未启用数据源插件',
-          subtitle: '可在插件与数据源管理中启用、安装或恢复默认插件',
-          actions: [
-            ZakoButton(
-              label: '插件管理',
-              icon: icons.dataSource,
-              variant: ZakoButtonVariant.filled,
-              onPressed: () => context.push('/settings/datasource'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final tokens = AppTokens.of(context);
@@ -525,15 +259,24 @@ class _HomePageState extends ConsumerState<HomePage> {
           children: [
             Positioned.fill(
               child: switch (contentKind) {
-                ActiveContentSourceKind.video =>
-                  _buildStatusBody(context, feedState, bottomInset),
+                ActiveContentSourceKind.video => HomeFeedBody(
+                  feedState: feedState,
+                  bottomInset: bottomInset,
+                  headerHeight: _headerHeight,
+                  scrollController: _scrollController,
+                  onOpenVideoDetail: _openVideoDetail,
+                  onJumpToPage: _jumpToPage,
+                  onOpenJumpDialog: _openJumpDialog,
+                ),
                 ActiveContentSourceKind.article => MsnNewsHomeBody(
                   scrollController: _scrollController,
                   topOffset: _headerHeight,
                   bottomInset: bottomInset,
                 ),
-                ActiveContentSourceKind.none =>
-                  _buildNoActiveSourceBody(context, bottomInset),
+                ActiveContentSourceKind.none => HomeNoActiveSourceBody(
+                  headerHeight: _headerHeight,
+                  bottomInset: bottomInset,
+                ),
               },
             ),
             Positioned(

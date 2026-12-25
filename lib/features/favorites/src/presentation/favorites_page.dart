@@ -421,6 +421,11 @@ class FavoritesPage extends ConsumerWidget {
                             posterSeed: video?.posterSeed ?? 0,
                             coverUrl: meta.coverUrl,
                             sourceId: resolvedSourceId,
+                            sourceName: dataSourceRegistry
+                                .displayNameForVideo(
+                                  sourceId: resolvedSourceId,
+                                  videoId: favItem.videoId,
+                                ),
                             coverHeaders: video?.coverHeaders ?? const {},
                             localCoverPath: meta.localCoverPath,
                           ),

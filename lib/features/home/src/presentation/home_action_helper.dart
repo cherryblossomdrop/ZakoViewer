@@ -33,6 +33,7 @@ abstract final class HomeFeedHelpers {
     bool isLocalCached, {
     DownloadTask? completedTask,
     double? aspectRatioOverride,
+    String sourceName = '',
   }) {
     final subtitle = VideoMetadataResolver.sanitizeSubtitle(item.subtitle);
     return ZakoVideoCardData(
@@ -55,6 +56,7 @@ abstract final class HomeFeedHelpers {
       posterSeed: item.posterSeed,
       coverUrl: item.coverUrl,
       sourceId: item.sourceId,
+      sourceName: sourceName,
       coverHeaders: item.coverHeaders,
     );
   }

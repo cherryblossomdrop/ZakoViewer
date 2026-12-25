@@ -1,12 +1,11 @@
 export 'src/download_content_validator.dart'
     show InvalidDownloadContentException, kDefaultMinValidMediaBytes;
 export 'src/download_migration_helper.dart'
+    show DownloadMigrationHelper, MigrationProgress, MigrationResult;
+export 'src/download_path_resolver.dart'
     show
-        DownloadMigrationHelper,
-        MigrationProgress,
-        MigrationResult,
-        migrationPathsAreSamePhysicalLocation,
         ensureNomediaFile,
+        migrationPathsAreSamePhysicalLocation,
         resolveDownloadTargetPath,
         resolveHlsTempDirectory,
         resolveSafeDownloadFile;

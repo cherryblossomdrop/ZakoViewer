@@ -1,23 +1,20 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/cover/cover_api.dart';
 import 'package:zako_viewer/core/download/download_api.dart';
-import 'package:zako_viewer/core/duration/duration_api.dart';
-import 'package:zako_viewer/core/js_engine/js_engine_api.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/network/network_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
-import 'package:zako_viewer/core/webview/webview_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
 import 'download_candidate_refresh.dart';
 import 'download_keep_alive_coordinator.dart';
+import 'download_launch_coordinator.dart';
 import 'download_line_backoff.dart';
 import 'download_resolve_diagnostics.dart';
 import 'download_runtime_helpers.dart';
@@ -48,14 +45,25 @@ class DownloadsStoreState {
 
 /// Manages active, paused, and completed offline download tasks.
 class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
-  final Map<String, int> _launchEpochs = {};
-  final Map<String, CancelToken> _resolveTokens = {};
   final Map<String, DownloadLiveOverlay> _liveOverlays = {};
   final DownloadLineBackoffTracker _lineBackoff = DownloadLineBackoffTracker();
-  int _challengeSeq = 0;
+  late final DownloadLaunchCoordinator _launcher;
+  bool _launcherReady = false;
 
   @override
   DownloadsStoreState build() {
+    if (!_launcherReady) {
+      _launcherReady = true;
+      _launcher = DownloadLaunchCoordinator(
+        ref: ref,
+        liveOverlays: _liveOverlays,
+        lineBackoff: _lineBackoff,
+        updateTask: _updateTask,
+        onPendingChallenge: (challenge) =>
+            state = state.copyWith(pendingChallenge: challenge),
+        resolveTaskSource: _resolveTaskSource,
+      );
+    }
     final repo = ref.watch(downloadsRepositoryProvider);
     final keepAlive = ref.read(downloadKeepAliveCoordinatorProvider);
     final sub = repo.watchTasks()?.listen((tasks) {
@@ -65,11 +73,7 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
     });
     ref.onDispose(() {
       sub?.cancel();
-      for (final token in _resolveTokens.values) {
-        if (!token.isCancelled) token.cancel('Notifier disposed');
-      }
-      _resolveTokens.clear();
-      _launchEpochs.clear();
+      _launcher.dispose();
       _liveOverlays.clear();
       _lineBackoff.clearAll();
       keepAlive.syncTasks(const []);
@@ -86,15 +90,6 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
       resolveDownloadVideoSource(ref.read(dataSourceRegistryProvider), videoId, persistedSourceId);
 
   void _logInfo(String message) => ref.read(logsProvider.notifier).info('DownloadsStore', message);
-
-  void _cancelPendingResolve(String videoId) {
-    _launchEpochs[videoId] = (_launchEpochs[videoId] ?? 0) + 1;
-    final token = _resolveTokens.remove(videoId);
-    if (token != null && !token.isCancelled) {
-      token.cancel('Download paused or removed');
-      _logInfo(formatDownloadTransitionLog('cancel', videoId: videoId, extra: const {'reason': 'paused_or_removed'}));
-    }
-  }
 
   void _commit(List<DownloadTask> nextTasks) {
     state = state.copyWith(tasks: nextTasks);
@@ -128,329 +123,6 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
     if (target.isError || target.isPaused) togglePause(videoId);
   }
 
-  void _launchLiveDownload(
-    DownloadTask task,
-    File outputFile, {
-    bool forceRefreshStream = false,
-    String? initialSelectedUrl,
-    Map<String, String> initialHeaders = const {},
-  }) {
-    unawaited(
-      _launchLiveDownloadAsync(
-        task,
-        outputFile,
-        forceRefreshStream: forceRefreshStream,
-        initialSelectedUrl: initialSelectedUrl,
-        initialHeaders: initialHeaders,
-      ),
-    );
-  }
-
-  Future<void> _launchLiveDownloadAsync(
-    DownloadTask task, File outputFile, {
-    bool forceRefreshStream = false, String? initialSelectedUrl,
-    Map<String, String> initialHeaders = const {},
-  }) async {
-    final epoch = (_launchEpochs[task.videoId] ?? 0) + 1;
-    _launchEpochs[task.videoId] = epoch;
-    final prevToken = _resolveTokens.remove(task.videoId);
-    if (prevToken != null && !prevToken.isCancelled) {
-      prevToken.cancel('Superseded by newer download launch');
-    }
-    final resolveToken = CancelToken();
-    _resolveTokens[task.videoId] = resolveToken;
-
-    final logs = ref.read(logsProvider.notifier);
-    final downloader = ref.read(multiNodeDownloaderProvider);
-    final settings = ref.read(settingsProvider);
-    final source = _resolveTaskSource(task.videoId, task.sourceId);
-    final effectiveSourceId = source?.id ?? task.sourceId.trim();
-    final baseHeaders = buildSourceBaseHeaders(
-      settings: settings,
-      sourceId: effectiveSourceId,
-      source: source,
-    );
-
-    final resolver = source?.streamResolver;
-    final parsedDur = parsePlaybackDurationSeconds(task.duration);
-    final durationHint = parsedDur > 0 ? parsedDur : null;
-    final preferredNode = settings.preferredNodeForSource(effectiveSourceId);
-    var currentTask = task;
-    var currentCdnUrls = task.cdnUrls;
-    var currentOrderedLines = buildOrderedCandidateLines(
-      currentCdnUrls,
-      preferredNode: preferredNode,
-    );
-    var currentDirectNonHls = <String>[
-      for (final u in currentCdnUrls)
-        if (isDirectMediaUrl(u) && !u.toLowerCase().contains('.m3u8')) u,
-    ];
-    var candidateDetailRefreshed = false;
-    var failoverSwitchesUsed = 0;
-    var hlsSingleLineRefreshCount = 0;
-
-    void setOverlayStage(
-      DownloadTaskPhase phase, String speedLabel, {
-      int speedBps = 0, int? downloadedBytes, int? totalBytes,
-      double? progress, String? sizeLabel, String? lastLineName, bool persist = false,
-    }) {
-      final prev = _liveOverlays[task.videoId];
-      final nextDownloaded = downloadedBytes ?? prev?.downloadedBytes ?? task.downloadedBytes;
-      final nextTotal = totalBytes ?? prev?.totalBytes ?? task.totalBytes;
-      final nextProgress = progress ?? prev?.progress ?? task.progress;
-      final nextSize = sizeLabel ?? prev?.sizeLabel ?? task.sizeLabel;
-      final nextLastLine = lastLineName ?? prev?.lastLineName ?? currentTask.lastLineName;
-      _liveOverlays[task.videoId] = DownloadLiveOverlay(
-        phase: phase, downloadedBytes: nextDownloaded, totalBytes: nextTotal,
-        progress: nextProgress, speedBytesPerSec: speedBps,
-        sizeLabel: nextSize, speedLabel: speedLabel, lastLineName: nextLastLine,
-      );
-      _updateTask(
-        task.videoId,
-        (t) => t.copyWith(
-          phase: phase, speedBytesPerSec: speedBps, speedLabel: speedLabel,
-          downloadedBytes: nextDownloaded, totalBytes: nextTotal,
-          progress: nextProgress, sizeLabel: nextSize, lastLineName: nextLastLine,
-          isPaused: false, status: 'DOWNLOADING', errorMessage: '', sourceId: effectiveSourceId,
-        ),
-        persist: persist,
-      );
-    }
-
-    void applyRefreshedCandidateUrls(List<String> urls) {
-      currentCdnUrls = urls;
-      currentTask = currentTask.copyWith(cdnUrls: urls, clearLastLineName: true);
-      currentOrderedLines = buildOrderedCandidateLines(urls, preferredNode: preferredNode);
-      currentDirectNonHls = [for (final u in urls) if (isDirectMediaUrl(u) && !u.toLowerCase().contains('.m3u8')) u];
-      _lineBackoff.clear(task.videoId);
-      _updateTask(task.videoId, (t) => t.copyWith(cdnUrls: urls, clearLastLineName: true));
-    }
-
-    void failWithResolveSummary(StreamResolveFailureSummary failure) {
-      _liveOverlays.remove(task.videoId);
-      final update = buildStreamResolveFailureUpdate(
-        task: currentTask, effectiveSourceId: effectiveSourceId,
-        candidateCount: currentOrderedLines.length, failure: failure,
-        nextChallengeSeq: failure.challenge != null ? ++_challengeSeq : 0,
-      );
-      logs.warn('DownloadsStore', update.logMessage);
-      _updateTask(task.videoId, (_) => update.failedTask);
-      if (update.challenge != null) {
-        state = state.copyWith(pendingChallenge: update.challenge);
-      }
-    }
-
-    bool isCurrentEpoch() =>
-        ref.mounted && _launchEpochs[task.videoId] == epoch && !resolveToken.isCancelled;
-
-    try {
-      for (var attempt = 0; attempt < 8; attempt++) {
-        if (!isCurrentEpoch()) return;
-        final useInitialUrl = attempt == 0 && !forceRefreshStream &&
-            initialSelectedUrl != null && isHttpUrl(initialSelectedUrl);
-        final effectiveForceRefresh = forceRefreshStream || attempt > 0;
-        var effectiveUrls = currentCdnUrls;
-        final attemptHeaders = Map<String, String>.from(baseHeaders);
-        VideoStreamLine? selectedLine;
-
-        if (useInitialUrl) {
-          effectiveUrls = [initialSelectedUrl];
-          attemptHeaders.addAll(initialHeaders);
-          selectedLine = findMatchingCandidateLine(currentOrderedLines, initialSelectedUrl);
-        } else {
-          final filtered = _lineBackoff.filterCandidates(task.videoId, currentOrderedLines);
-          if (filtered.resetAll) {
-            logs.info('DownloadsStore', 'All candidates were backed off, resetting exclusions: ${formatLogFields({'videoId': task.videoId, 'sourceId': effectiveSourceId, 'candidates': currentOrderedLines.length})}');
-          } else if (filtered.excluded.isNotEmpty) {
-            logs.info('DownloadsStore', 'Skipping backed-off lines: ${formatLogFields({'videoId': task.videoId, 'sourceId': effectiveSourceId, 'excludedLines': filtered.excluded.map((l) => l.name).join('|'), 'remainingCandidates': filtered.eligible.length})}');
-          }
-          final eligibleLines = filtered.eligible;
-          final hasResumeAssets = currentTask.downloadedBytes > 0 || (_liveOverlays[task.videoId]?.downloadedBytes ?? 0) > 0 || hasDownloadedHlsSegments(outputFile, videoId: task.videoId);
-          final preferredResumeLine = selectPreferredResumeLine(hasResumeAssets: hasResumeAssets, lastLineName: currentTask.lastLineName, eligibleLines: eligibleLines);
-          if (resolver != null && currentCdnUrls.isNotEmpty) {
-            setOverlayStage(DownloadTaskPhase.resolving, '正在解析下载地址…');
-            if (preferredResumeLine == null) {
-              logs.info('DownloadsStore', 'Resolving stream: ${formatLogFields({'videoId': task.videoId, 'sourceId': effectiveSourceId, 'candidates': eligibleLines.length, 'excluded': filtered.excluded.length, 'quality': task.quality, 'forceRefresh': effectiveForceRefresh})}');
-            }
-            final refreshed = await resolveDownloadStreamWithCandidateRefresh(
-              source: source, videoId: task.videoId, effectiveSourceId: effectiveSourceId,
-              currentCdnUrls: currentCdnUrls, orderedLines: eligibleLines,
-              preferredNode: preferredNode, resolver: resolver, targetQuality: task.quality,
-              forceRefresh: effectiveForceRefresh, alreadyRefreshed: candidateDetailRefreshed,
-              durationSeconds: durationHint, cancelToken: resolveToken, isStillCurrent: isCurrentEpoch,
-              onPersistLogInfo: (m) => logs.info('DownloadsStore', m),
-              onPersistLogWarn: (m) => logs.warn('DownloadsStore', m),
-              onPersistCandidateUrls: applyRefreshedCandidateUrls,
-              preferredResumeLine: preferredResumeLine, backoff: _lineBackoff,
-            );
-            if (!isCurrentEpoch()) return;
-            candidateDetailRefreshed = refreshed.candidateDetailRefreshed;
-            final won = refreshed.outcome.stream;
-            if (won == null) {
-              final failure = refreshed.outcome.failure ??
-                  classifyStreamResolveFailure(candidateCount: eligibleLines.length, errors: const []);
-              if (filtered.excluded.isNotEmpty &&
-                  failure.category != StreamResolveFailureCategory.challengeRequired &&
-                  failure.category != StreamResolveFailureCategory.pluginQuarantined) {
-                _lineBackoff.clear(task.videoId);
-              }
-              failWithResolveSummary(failure);
-              return;
-            }
-            selectedLine = won.line;
-            logs.info('DownloadsStore', 'Resolved stream in ${won.elapsedMs}ms: ${formatLogFields({'videoId': task.videoId, 'line': won.line.name, 'quality': task.quality, 'matchedQuality': won.matchedQuality})}');
-            effectiveUrls = won.isDirectMp4
-                ? [won.selectedUrl, for (final u in currentDirectNonHls) if (u != won.selectedUrl && !_lineBackoff.isUrlExcluded(task.videoId, u)) u]
-                : [won.selectedUrl];
-            attemptHeaders.addAll(won.resolved.headers);
-            attemptHeaders.addAll(won.selectedHeaders);
-          } else {
-            if (preferredResumeLine != null) {
-              logs.info('DownloadsStore', 'Resolving stream (preferring lastLine=${preferredResumeLine.name} for resume): ${formatLogFields({'videoId': task.videoId, 'sourceId': effectiveSourceId, 'lastLine': preferredResumeLine.name, 'candidates': eligibleLines.length})}');
-            }
-            selectedLine = preferredResumeLine ?? eligibleLines.firstOrNull;
-            effectiveUrls = preferredResumeLine != null ? [preferredResumeLine.url] : [for (final l in eligibleLines) l.url];
-          }
-        }
-
-        if (!isCurrentEpoch()) return;
-        final firstUrl = effectiveUrls.firstOrNull ?? '';
-        final streamKind = firstUrl.toLowerCase().contains('.m3u8') ? 'hls' : 'direct';
-        setOverlayStage(DownloadTaskPhase.connecting, '正在连接…');
-        logs.info('DownloadsStore', 'Starting download: ${formatLogFields({'videoId': task.videoId, 'sourceId': effectiveSourceId, 'stream': streamKind, 'urls': effectiveUrls.length, 'line': selectedLine?.name ?? '', 'quality': task.quality, 'hasHeaders': attemptHeaders.isNotEmpty, 'headerKeys': attemptHeaders.keys.join('|')})}');
-
-        final persistWatch = Stopwatch()..start();
-        final startBytes = _liveOverlays[task.videoId]?.downloadedBytes ?? task.downloadedBytes;
-        final activeLineName = selectedLine?.name.trim().isNotEmpty == true ? selectedLine!.name.trim() : null;
-        var persistedLineName = currentTask.lastLineName;
-        var lastPersistMs = 0;
-        var lastPersistedBytes = startBytes;
-        var hasEnteredDownloading = false;
-        var completed = false;
-        Object? downloadError;
-
-        await downloader.startDownload(
-          videoId: task.videoId, title: task.title, cdnUrls: effectiveUrls,
-          outputFile: outputFile, threadCount: settings.downloadThreads.clamp(1, 32),
-          sourceId: effectiveSourceId, headers: attemptHeaders,
-          targetQuality: task.quality, durationSeconds: durationHint,
-          initialEstimatedBytes: task.totalBytes > 0 ? task.totalBytes : 0,
-          onOptimalThreadsDetected: (optimal) {
-            if (!ref.mounted || _launchEpochs[task.videoId] != epoch) return;
-            ref.read(settingsProvider.notifier).recordOptimalDownloadThreads(effectiveSourceId, optimal);
-          },
-        onProgress: (downloaded, total, speedBps, _) {
-          if (!ref.mounted || _launchEpochs[task.videoId] != epoch) return;
-          var lineChanged = false;
-          if (!hasEnteredDownloading && (speedBps > 0 || downloaded > startBytes)) {
-            hasEnteredDownloading = true;
-            _lineBackoff.clear(task.videoId);
-            if (activeLineName != null && activeLineName != persistedLineName) {
-              persistedLineName = activeLineName;
-              currentTask = currentTask.copyWith(lastLineName: activeLineName);
-              lineChanged = true;
-            }
-          }
-          final m = computeDownloadProgressMetrics(
-            hasEnteredDownloading: hasEnteredDownloading,
-            downloaded: downloaded, reportedTotal: total,
-            fallbackTotal: _liveOverlays[task.videoId]?.totalBytes ?? task.totalBytes,
-            speedBps: speedBps,
-          );
-          final nowMs = persistWatch.elapsedMilliseconds;
-          final persistNow = lineChanged || (lastPersistMs == 0 && downloaded > 0) || (nowMs - lastPersistMs >= 1800) ||
-              ((downloaded - lastPersistedBytes).abs() >= 2 * 1024 * 1024 && nowMs - lastPersistMs >= 1000);
-          if (persistNow) {
-            lastPersistMs = nowMs;
-            lastPersistedBytes = downloaded;
-          }
-          setOverlayStage(m.phase, m.speedLabel, speedBps: m.speedBps, downloadedBytes: downloaded, totalBytes: m.totalBytes, progress: m.progress, sizeLabel: m.sizeLabel, lastLineName: persistedLineName, persist: persistNow);
-        },
-        onComplete: (file) {
-          if (!ref.mounted || _launchEpochs[task.videoId] != epoch) return;
-          completed = true;
-          _liveOverlays.remove(task.videoId);
-          _lineBackoff.clear(task.videoId);
-          final bytes = file.existsSync() ? file.lengthSync() : task.totalBytes;
-          logs.info('DownloadsStore', 'Download complete: ${formatLogFields({'videoId': task.videoId, 'sourceId': effectiveSourceId, 'bytes': bytes, 'path': file.path})}');
-          _updateTask(task.videoId, (t) => buildCompletedDownloadTask(t, filePath: file.path, bytes: bytes, sourceId: effectiveSourceId, lastLineName: activeLineName ?? persistedLineName));
-        },
-          onError: (error) => downloadError = error,
-        );
-
-        if (!isCurrentEpoch()) return;
-        if (completed || downloadError == null) return;
-
-        final error = downloadError!;
-        if (error is CloudflareChallengeException || isJsPluginQuarantineError(error)) {
-          failWithResolveSummary(classifyStreamResolveFailure(
-            candidateCount: currentOrderedLines.length, errors: [error],
-            challenge: error is CloudflareChallengeException ? error : null,
-          ));
-          return;
-        }
-
-        final decision = evaluateDownloadFailover(
-          backoff: _lineBackoff, taskKey: task.videoId,
-          allCandidates: currentOrderedLines, selectedLine: selectedLine,
-          attemptedUrl: firstUrl, error: error, streamKind: streamKind,
-          hasResolver: resolver != null, usedInitialUrl: useInitialUrl,
-          failoverSwitchesUsed: failoverSwitchesUsed,
-          hlsSingleLineRefreshCount: hlsSingleLineRefreshCount,
-          canRefreshDetail: !candidateDetailRefreshed && source != null && resolver != null,
-        );
-        final reason = formatDownloadErrorReason(error);
-        switch (decision.action) {
-          case DownloadFailoverAction.switchCandidate:
-            failoverSwitchesUsed++;
-            logs.warn('DownloadsStore', 'Download line failed, excluding and switching: ${formatLogFields({'videoId': task.videoId, 'sourceId': effectiveSourceId, 'excludedLine': decision.excludedLabel, 'reason': reason, 'remainingCandidates': decision.remainingCandidates, 'attempt': failoverSwitchesUsed, 'maxAttempts': decision.maxFailoverSwitches})}');
-            continue;
-          case DownloadFailoverAction.refreshSingleLineHls:
-            hlsSingleLineRefreshCount++;
-            _lineBackoff.clear(task.videoId);
-            logs.warn('DownloadsStore', 'HLS 403 detected, refreshing stream: ${formatLogFields({'videoId': task.videoId, 'sourceId': effectiveSourceId, 'quality': task.quality, 'attempt': hlsSingleLineRefreshCount})}');
-            continue;
-          case DownloadFailoverAction.refreshDetailCandidates:
-            candidateDetailRefreshed = true;
-            final detailRefresh = await refreshDownloadCandidateUrlsFromDetail(
-              source: source!, videoId: task.videoId, effectiveSourceId: effectiveSourceId,
-              currentCdnUrls: currentCdnUrls, candidateCount: currentOrderedLines.length,
-              reasonLabel: reason, cancelToken: resolveToken, isStillCurrent: isCurrentEpoch,
-              onPersistLogInfo: (m) => logs.info('DownloadsStore', m),
-              onPersistLogWarn: (m) => logs.warn('DownloadsStore', m),
-              onPersistCandidateUrls: applyRefreshedCandidateUrls,
-            );
-            if (!isCurrentEpoch()) return;
-            if (detailRefresh.terminalFailure != null) {
-              _lineBackoff.clear(task.videoId);
-              failWithResolveSummary(detailRefresh.terminalFailure!);
-              return;
-            }
-            if (detailRefresh.refreshedUrls != null) {
-              failoverSwitchesUsed = 0;
-              hlsSingleLineRefreshCount = 0;
-              continue;
-            }
-            _lineBackoff.clear(task.videoId);
-          case DownloadFailoverAction.failExhausted:
-            _lineBackoff.clear(task.videoId);
-          case DownloadFailoverAction.failKeepBackoff:
-          case DownloadFailoverAction.failNonRetryable:
-            break;
-        }
-
-        _liveOverlays.remove(task.videoId);
-        logs.error('DownloadsStore', 'Download failed: ${formatLogFields({'videoId': task.videoId, 'sourceId': effectiveSourceId, 'reason': reason, 'excludedLine': decision.excludedLabel, 'remainingCandidates': decision.remainingCandidates, 'errorType': error.runtimeType, 'error': error})}');
-        _updateTask(task.videoId, (t) => buildFailedDownloadTask(t, reason: reason, sourceId: effectiveSourceId));
-        return;
-      }
-    } finally {
-      if (identical(_resolveTokens[task.videoId], resolveToken)) {
-        _resolveTokens.remove(task.videoId);
-      }
-    }
-  }
-
   void togglePause(String videoId) {
     final target = state.tasks.where((t) => t.videoId == videoId).firstOrNull;
     if (target == null || target.isCompleted) return;
@@ -463,7 +135,7 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
     if (isLive) {
       if (!shouldResume) {
         _liveOverlays.remove(videoId);
-        _cancelPendingResolve(videoId);
+        _launcher.cancelPendingResolve(videoId);
         ref.read(multiNodeDownloaderProvider).pauseDownload(videoId);
         _updateTask(videoId, (t) => t.copyWith(phase: DownloadTaskPhase.paused, speedBytesPerSec: 0, isPaused: true, speedLabel: '已暂停', status: 'PAUSED', errorMessage: ''));
       } else {
@@ -475,7 +147,7 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
         final resumed = target.copyWith(phase: initialPhase, speedBytesPerSec: 0, isPaused: false, speedLabel: initialLabel, status: 'DOWNLOADING', errorMessage: '', sourceId: effectiveSourceId, savePath: '${safeTarget.path}.part');
         _liveOverlays[videoId] = DownloadLiveOverlay(phase: initialPhase, downloadedBytes: resumed.downloadedBytes, totalBytes: resumed.totalBytes, progress: resumed.progress, speedBytesPerSec: 0, sizeLabel: resumed.sizeLabel, speedLabel: initialLabel);
         _updateTask(videoId, (_) => resumed);
-        _launchLiveDownload(resumed, safeTarget, forceRefreshStream: true);
+        _launcher.launch(resumed, safeTarget, forceRefreshStream: true);
       }
       return;
     }
@@ -509,6 +181,99 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
   Future<void> updateTaskSavePath(String videoId, String newSavePath) async =>
       _updateTask(videoId, (t) => t.copyWith(savePath: newSavePath));
 
+  /// Re-enqueues completed tasks whose physical file was lost, reusing the
+  /// same live launch chain as a fresh enqueue / resume: metadata, quality,
+  /// candidate lines, and sourceId are preserved, progress resets, and the
+  /// task flips back to the downloading state. Returns the repaired count.
+  int repairMissingDownloads(Set<String> videoIds) {
+    if (videoIds.isEmpty) return 0;
+    final live = ref.read(liveNetworkModeProvider);
+    final repaired = <({DownloadTask task, File target})>[];
+    final nextTasks = <DownloadTask>[];
+    for (final task in state.tasks) {
+      if (!videoIds.contains(task.videoId) || !task.isCompleted) {
+        nextTasks.add(task);
+        continue;
+      }
+      final preservedSourceId = task.sourceId.trim().isNotEmpty
+          ? task.sourceId.trim()
+          : (_resolveTaskSource(task.videoId, task.sourceId)?.id ?? '');
+      final trimmedPath = task.savePath.trim();
+      final File target;
+      if (trimmedPath.isNotEmpty) {
+        target = resolveSafeDownloadFile(
+          File(trimmedPath.replaceFirst(RegExp(r'\.part$'), '')),
+          videoId: task.videoId,
+        );
+      } else {
+        final paths = ref.read(storagePathsProvider);
+        target = File(
+          resolveDownloadTargetPath(
+            customDownloadDir: ref.read(settingsProvider).customDownloadDir,
+            cacheDir: paths.cacheDir,
+            defaultDownloadsDir: paths.defaultDownloadsDir,
+            fileKey: task.videoId,
+          ),
+        );
+      }
+      final needsResolve = task.cdnUrls.isEmpty ||
+          task.cdnUrls.any(
+            (u) => !isDirectMediaUrl(u) || u.toLowerCase().contains('.m3u8'),
+          );
+      final phase = !live
+          ? DownloadTaskPhase.queued
+          : (needsResolve
+                ? DownloadTaskPhase.resolving
+                : DownloadTaskPhase.connecting);
+      final speedLabel = !live
+          ? '排队等待'
+          : (needsResolve ? '正在解析下载地址…' : '正在连接…');
+      final enqueued = task.copyWith(
+        phase: phase,
+        progress: 0.0,
+        downloadedBytes: 0,
+        speedBytesPerSec: 0,
+        speedLabel: speedLabel,
+        sizeLabel: '0 B',
+        isCompleted: false,
+        isPaused: false,
+        status: live ? 'DOWNLOADING' : 'PENDING',
+        errorMessage: '',
+        savePath: '${target.path}.part',
+        sourceId: preservedSourceId,
+      );
+      if (live) {
+        _liveOverlays[task.videoId] = DownloadLiveOverlay(
+          phase: phase,
+          downloadedBytes: 0,
+          totalBytes: enqueued.totalBytes,
+          progress: 0.0,
+          speedBytesPerSec: 0,
+          sizeLabel: enqueued.sizeLabel,
+          speedLabel: speedLabel,
+          lastLineName: enqueued.lastLineName,
+        );
+      }
+      repaired.add((task: enqueued, target: target));
+      nextTasks.add(enqueued);
+    }
+    if (repaired.isEmpty) return 0;
+    _commit(nextTasks);
+    _logInfo(
+      'Missing-file repair enqueue: ${formatLogFields({'count': repaired.length, 'ids': repaired.map((r) => r.task.videoId).take(5).join('|'), 'live': live})}',
+    );
+    if (live) {
+      for (final entry in repaired) {
+        _launcher.launch(
+          entry.task,
+          entry.target,
+          forceRefreshStream: true,
+        );
+      }
+    }
+    return repaired.length;
+  }
+
   void deleteTasks(Set<String> videoIds) {
     if (videoIds.isNotEmpty) {
       _logInfo('Task delete: ${formatLogFields({'count': videoIds.length, 'ids': videoIds.take(5).join('|')})}');
@@ -516,7 +281,7 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
     for (final id in videoIds) {
       _liveOverlays.remove(id);
       _lineBackoff.clear(id);
-      _cancelPendingResolve(id);
+      _launcher.cancelPendingResolve(id);
     }
     if (ref.read(liveNetworkModeProvider)) {
       final downloader = ref.read(multiNodeDownloaderProvider);
@@ -532,18 +297,74 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
     String resolution = '1080P', String? qualityLabel, String? selectedQualityUrl,
     Map<String, String> extraHeaders = const {}, int? estimatedBytes,
   }) {
-    if (state.tasks.any((t) => t.videoId == video.id)) return;
-    final cdnUrls = extractVideoCandidateUrls(video);
+    // Re-enqueue is allowed when every matching record is a completed
+    // download whose physical file is gone; such stale records (including
+    // alias IDs) are replaced below instead of blocking forever. Any
+    // intact completed or in-flight match still blocks duplicates.
+    final aliasIds = ref
+        .read(videoIdAliasIndexProvider)
+        .expandAll(
+          [video.id, video.effectiveCanonicalId, ...video.aliasIds],
+          sourceId: video.sourceId,
+        );
+    final staleMissingIds = <String>{};
+    DownloadTask? staleMissing;
+    for (final t in state.tasks) {
+      if (!aliasIds.contains(t.videoId.trim())) continue;
+      final sourceCompatible =
+          video.sourceId.trim().isEmpty ||
+          t.sourceId.trim().isEmpty ||
+          t.sourceId.trim() == video.sourceId.trim();
+      if (t.isCompleted && !localFileExistsSync(t.savePath.trim())) {
+        if (sourceCompatible || t.videoId == video.id) {
+          staleMissingIds.add(t.videoId);
+          staleMissing ??= t;
+        }
+        continue;
+      }
+      if (sourceCompatible || t.videoId == video.id) return;
+    }
+    final extractedUrls = extractVideoCandidateUrls(video);
+    final cdnUrls = extractedUrls.isNotEmpty
+        ? extractedUrls
+        : (staleMissing?.cdnUrls ?? const <String>[]);
+    final staleQuality = staleMissing?.quality.trim() ?? '';
     final effectiveQuality =
         (qualityLabel != null && qualityLabel.trim().isNotEmpty)
         ? qualityLabel.trim()
-        : resolution;
+        : (staleQuality.isNotEmpty ? staleQuality : resolution);
     final liveDownload = ref.read(liveNetworkModeProvider) &&
         (cdnUrls.any(isHttpUrl) ||
             (selectedQualityUrl != null && isHttpUrl(selectedQualityUrl)));
     final effectiveSourceId =
         _resolveTaskSource(video.id, video.sourceId)?.id ??
-        video.sourceId.trim();
+        (video.sourceId.trim().isNotEmpty
+            ? video.sourceId.trim()
+            : (staleMissing?.sourceId.trim() ?? ''));
+    // Preserve stale-record metadata wherever the incoming item is sparse.
+    final stale = staleMissing;
+    final effectiveVideo = stale == null
+        ? video
+        : video.copyWith(
+            title: video.title.trim().isNotEmpty ? video.title : stale.title,
+            coverUrl: video.coverUrl.trim().isNotEmpty
+                ? video.coverUrl
+                : stale.coverUrl,
+            duration: video.duration.trim().isNotEmpty
+                ? video.duration
+                : stale.duration,
+            subtitle: video.subtitle.trim().isNotEmpty
+                ? video.subtitle
+                : stale.author,
+            badges: video.badges.isNotEmpty
+                ? video.badges
+                : [if (stale.viewsLabel.trim().isNotEmpty) stale.viewsLabel],
+            posterSeed: video.posterSeed != 0
+                ? video.posterSeed
+                : stale.posterSeed,
+            isNsfw: video.isNsfw || stale.isNsfw,
+            sourceId: effectiveSourceId,
+          );
     final paths = ref.read(storagePathsProvider);
     final fileKey = video.effectiveCanonicalId;
     final targetPath = liveDownload
@@ -555,26 +376,31 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
           )
         : './data/cache/downloads/${CoverCacheManager.sanitizeVideoId(fileKey)}.mp4';
     final built = buildEnqueuedDownloadTask(
-      video: video, effectiveQuality: effectiveQuality, liveDownload: liveDownload,
+      video: effectiveVideo, effectiveQuality: effectiveQuality, liveDownload: liveDownload,
       effectiveSourceId: effectiveSourceId, targetPath: targetPath, cdnUrls: cdnUrls,
-      estimatedBytes: estimatedBytes, selectedQualityUrl: selectedQualityUrl,
+      estimatedBytes: estimatedBytes ??
+          ((stale?.totalBytes ?? 0) > 0 ? stale!.totalBytes : null),
+      selectedQualityUrl: selectedQualityUrl,
     );
     final task = built.task;
     if (built.overlay != null) _liveOverlays[video.id] = built.overlay!;
-    _commit([task, ...state.tasks]);
+    _commit([
+      task,
+      ...state.tasks.where((t) => !staleMissingIds.contains(t.videoId)),
+    ]);
     _logInfo(formatDownloadTransitionLog(
       'enqueue', videoId: video.id, sourceId: effectiveSourceId,
       extra: {'quality': effectiveQuality, 'candidates': cdnUrls.length, 'live': liveDownload},
     ));
     if (liveDownload) {
-      if (isHttpUrl(video.coverUrl)) {
+      if (isHttpUrl(effectiveVideo.coverUrl)) {
         final settings = ref.read(settingsProvider);
         final sourceDefaults =
             ref.read(sourceCoverHeadersProvider)[effectiveSourceId] ??
                 const <String, String>{};
         final coverHeaders = CoverCacheManager.buildRequestHeaders(
           videoId: video.id,
-          coverUrl: video.coverUrl,
+          coverUrl: effectiveVideo.coverUrl,
           sourceId: effectiveSourceId,
           sourceCookies: settings.sourceCookies,
           sourceUserAgents: settings.sourceUserAgents,
@@ -582,10 +408,10 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
           itemCoverHeaders: video.coverHeaders,
         );
         unawaited(ref.read(coverCacheManagerProvider).ensureCoverPersisted(
-          video.id, video.coverUrl, headers: coverHeaders,
+          video.id, effectiveVideo.coverUrl, headers: coverHeaders,
         ));
       }
-      _launchLiveDownload(task, File(targetPath), initialSelectedUrl: selectedQualityUrl, initialHeaders: extraHeaders);
+      _launcher.launch(task, File(targetPath), initialSelectedUrl: selectedQualityUrl, initialHeaders: extraHeaders);
     }
   }
 }

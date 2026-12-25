@@ -48,6 +48,7 @@ class ZakoVideoCardData {
     this.posterSeed = 0,
     this.coverUrl = '',
     this.sourceId = '',
+    this.sourceName = '',
     this.coverHeaders = const {},
     this.localCoverPath = '',
     this.extraMetaSegments = const [],
@@ -69,6 +70,12 @@ class ZakoVideoCardData {
   final int posterSeed;
   final String coverUrl;
   final String sourceId;
+
+  /// Owning data source display name, shown plainly as the first meta
+  /// segment (no prefix). Empty when unresolved: nothing is rendered.
+  /// Callers resolve it via the data source registry, since this shared
+  /// layer must not depend on the data/source module.
+  final String sourceName;
   final Map<String, String> coverHeaders;
   final String localCoverPath;
   final List<String> extraMetaSegments;
@@ -168,6 +175,10 @@ class ZakoVideoCard extends StatelessWidget {
     final leftLabel = subtitleText.isNotEmpty
         ? subtitleText
         : (views.isEmpty ? data.category.trim() : views);
+    final sourceName = data.sourceName.trim();
+    final metaLabel = sourceName.isEmpty || sourceName == leftLabel
+        ? leftLabel
+        : (leftLabel.isEmpty ? sourceName : '$sourceName · $leftLabel');
     final dateLabel = data.dateLabel.trim();
 
     return Column(
@@ -222,7 +233,7 @@ class ZakoVideoCard extends StatelessWidget {
                   children: [
                     Flexible(
                       child: Text(
-                        leftLabel,
+                        metaLabel,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.bodySmall?.copyWith(
@@ -260,14 +271,20 @@ class ZakoVideoCard extends StatelessWidget {
     final primarySub = data.subtitle.trim().isNotEmpty
         ? data.subtitle.trim()
         : _cleanAuthor(data.author);
+    final sourceName = data.sourceName.trim();
     final segments = <String>[
-      if (listConfig.showAuthor && primarySub.isNotEmpty) primarySub,
+      if (sourceName.isNotEmpty) sourceName,
+      if (listConfig.showAuthor &&
+          primarySub.isNotEmpty &&
+          primarySub != sourceName)
+        primarySub,
       if (listConfig.showViews && _cleanViews(data.viewsLabel).isNotEmpty)
         _cleanViews(data.viewsLabel),
       if (listConfig.showSize && _cleanSize(data.sizeLabel).isNotEmpty)
         _cleanSize(data.sizeLabel),
       for (final extra in data.extraMetaSegments)
-        if (extra.trim().isNotEmpty) extra.trim(),
+        if (extra.trim().isNotEmpty && extra.trim() != sourceName)
+          extra.trim(),
     ];
     final showDownloadedPrefix =
         listConfig.showDownloadedTag && data.isLocalCached;

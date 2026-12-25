@@ -213,6 +213,21 @@ class DataSourceRegistry {
     String videoId, {
     VideoDataSource? fallback,
   }) => resolveForVideoId(videoId, fallback: fallback);
+
+  /// Display name of the source owning a video, for card meta lines.
+  ///
+  /// An explicit [sourceId] is authoritative: when it is not registered
+  /// (for example its plugin was removed) the result is empty rather than
+  /// borrowing another source that merely claims [videoId]. Ownership
+  /// inference from [videoId] only applies when [sourceId] is empty.
+  /// Empty means unresolved and callers must render no placeholder.
+  String displayNameForVideo({String sourceId = '', String videoId = ''}) {
+    final id = sourceId.trim();
+    if (id.isNotEmpty) return findById(id)?.displayName.trim() ?? '';
+    final vid = videoId.trim();
+    if (vid.isEmpty) return '';
+    return resolveSourceForVideoId(vid)?.displayName.trim() ?? '';
+  }
 }
 
 /// Creates a log forwarder callback bound to [logsProvider].

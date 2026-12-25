@@ -130,6 +130,12 @@ class DetailInfoAndActionsSection extends ConsumerWidget {
         );
       }),
     );
+    // A completed record whose physical file is gone must not dead-end on
+    // the "already downloaded" toast: it is re-downloadable instead.
+    final completedFileMissing =
+        downloadTask != null &&
+        downloadTask.isCompleted &&
+        !localFileExistsSync(downloadTask.savePath.trim());
     final candidateIds = <String>{
       ...expandedIds,
       if (downloadTask != null && downloadTask.videoId.trim().isNotEmpty)
@@ -327,17 +333,19 @@ class DetailInfoAndActionsSection extends ConsumerWidget {
               SizedBox(width: tokens.sm),
               Expanded(
                 child: _CoreActionButton(
-                  icon: downloadTask == null
+                  icon: downloadTask == null || completedFileMissing
                       ? icons.downloadOffline
                       : (downloadTask.isCompleted
                             ? icons.downloadDone
                             : icons.downloading),
                   label: downloadTask == null
                       ? '离线下载'
+                      : completedFileMissing
+                      ? '重新下载'
                       : (downloadTask.isCompleted ? '已经下载' : '正在下载'),
-                  active: downloadTask != null,
+                  active: downloadTask != null && !completedFileMissing,
                   onTap: () {
-                    if (downloadTask != null) {
+                    if (downloadTask != null && !completedFileMissing) {
                       ZakoToast.show(
                         context,
                         downloadTask.isCompleted ? '该视频已下载完成' : '视频正在下载队列中',
@@ -350,10 +358,20 @@ class DetailInfoAndActionsSection extends ConsumerWidget {
                             ).notifier,
                           )
                           .activeResolvedSource;
+                      // Keep the stale record's source identity when the
+                      // detail item itself carries none.
+                      final enqueueVideo =
+                          video.sourceId.trim().isNotEmpty ||
+                              downloadTask == null ||
+                              downloadTask.sourceId.trim().isEmpty
+                          ? video
+                          : video.copyWith(
+                              sourceId: downloadTask.sourceId.trim(),
+                            );
                       promptAndEnqueueVideoDownload(
                         context: context,
                         ref: ref,
-                        video: video,
+                        video: enqueueVideo,
                         preResolvedSource: preResolved,
                         aliasVideoId: sid,
                       );

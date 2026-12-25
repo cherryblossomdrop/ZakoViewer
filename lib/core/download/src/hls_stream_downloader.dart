@@ -10,9 +10,10 @@ import 'package:zako_viewer/core/js_engine/js_engine_api.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'download_chunk_checkpoint.dart';
 import 'download_content_validator.dart';
-import 'download_migration_helper.dart';
+import 'download_path_resolver.dart';
 import 'download_security_guard.dart';
 import 'download_speed_meter.dart';
+import 'hls_fetch_client.dart';
 import 'hls_playlist_parser.dart';
 
 /// Downloads HLS (`.m3u8`) streams by resolving Master/Media playlists, fetching
@@ -46,6 +47,14 @@ class HlsStreamDownloader {
     onLog?.call(level, _tag, message);
   }
 
+  late final HlsFetchClient _fetchClient = HlsFetchClient(
+    dio: dio,
+    securityGuard: securityGuard,
+    streamIdleTimeout: streamIdleTimeout,
+    retryBaseDelay: retryBaseDelay,
+    onLog: onLog,
+  );
+
   /// Downloads [playlistUrl] into [outputFile] using [partFile] and a temp segment dir.
   Future<int> download({
     required String videoId,
@@ -75,7 +84,7 @@ class HlsStreamDownloader {
     bool isEffectivelyCancelled() =>
         isCancelled() || cancelToken.isCancelled || sessionToken.isCancelled;
     try {
-      final resolvedMedia = await _resolveMediaPlaylist(
+      final resolvedMedia = await _fetchClient.resolveMediaPlaylist(
         playlistUrl: playlistUrl,
         headers: headers,
         cancelToken: sessionToken,
@@ -117,7 +126,7 @@ class HlsStreamDownloader {
         if (spec != null &&
             spec.method == 'AES-128' &&
             !keyBytesByUri.containsKey(spec.keyUri)) {
-          keyBytesByUri[spec.keyUri] = await _fetchBytes(
+          keyBytesByUri[spec.keyUri] = await _fetchClient.fetchBytes(
             spec.keyUri,
             headers: headers,
             cancelToken: sessionToken,
@@ -131,7 +140,7 @@ class HlsStreamDownloader {
       if (plan.initMapUrl != null) {
         final initFile = File(path.join(tmpDir.path, 'init.bin'));
         if (!await initFile.exists() || await initFile.length() == 0) {
-          final bytes = await _fetchBytes(
+          final bytes = await _fetchClient.fetchBytes(
             plan.initMapUrl!,
             headers: headers,
             cancelToken: sessionToken,
@@ -229,7 +238,7 @@ class HlsStreamDownloader {
           final seg = plan.segments[idx];
           final segFile = File(segmentPaths[idx]);
           try {
-            final bytes = await _fetchSegmentWithRetry(
+            final bytes = await _fetchClient.fetchSegmentWithRetry(
               seg.url,
               headers: headers,
               cancelToken: sessionToken,
@@ -346,236 +355,6 @@ class HlsStreamDownloader {
     }
   }
 
-  Future<({String url, String body, int? variantBandwidth})> _resolveMediaPlaylist({
-    required String playlistUrl,
-    required Map<String, String> headers,
-    required CancelToken cancelToken,
-    String targetQuality = '',
-  }) async {
-    var currentUrl = playlistUrl;
-    int? selectedBandwidth;
-    for (var depth = 0; depth < 3; depth++) {
-      final fetched = await _fetchPlaylistText(currentUrl, headers: headers, cancelToken: cancelToken);
-      if (!fetched.body.contains('#EXT-X-STREAM-INF')) {
-        return (
-          url: fetched.url,
-          body: fetched.body,
-          variantBandwidth: selectedBandwidth,
-        );
-      }
-      final variant = HlsPlaylistParser.selectVariantForQuality(
-        fetched.url,
-        fetched.body,
-        targetQuality: targetQuality,
-      );
-      if (variant == null) {
-        throw const InvalidDownloadContentException('HLS 主列表无可用线路', detail: 'No variant URL found in master playlist');
-      }
-      if (variant.bandwidth > 0) selectedBandwidth = variant.bandwidth;
-      currentUrl = variant.url;
-    }
-    throw const InvalidDownloadContentException('HLS 重定向层级过深', detail: 'Exceeded master playlist depth');
-  }
-
-  Future<({String url, String body})> _fetchPlaylistText(
-    String url, {
-    required Map<String, String> headers,
-    required CancelToken cancelToken,
-  }) async {
-    final res = await securityGuard.sendGuarded<String>(
-      dio: dio, method: 'GET', url: url, responseType: ResponseType.plain,
-      headers: headers, cancelToken: cancelToken, receiveTimeout: streamIdleTimeout,
-    );
-    final resp = res.response;
-    final finalUrl = res.finalUrl;
-    final status = resp.statusCode ?? 0;
-    final contentType = resp.headers.value('content-type') ?? '';
-    if (status == 401 || status == 403 || status == 410) {
-      throw DioException.badResponse(
-        statusCode: status, requestOptions: resp.requestOptions,
-        response: Response(requestOptions: resp.requestOptions, statusCode: status, headers: resp.headers),
-      );
-    }
-    if (status < 200 || status >= 400) {
-      validateDirectResponse(statusCode: status, contentType: contentType, url: finalUrl.toString());
-    }
-    final text = resp.data ?? '';
-    if (!text.trimLeft().startsWith('#EXTM3U')) {
-      throw InvalidDownloadContentException(
-        isHtmlOrErrorContentType(contentType) ? '链接返回无效网页' : 'HLS 列表无效',
-        detail: 'Expected #EXTM3U from $finalUrl (status=$status, ct=$contentType)',
-      );
-    }
-    securityGuard.auditPlaylistContent(text, finalUrl);
-    return (url: finalUrl.toString(), body: text);
-  }
-
-  static int? _httpStatusOf(Object error) =>
-      error is DioException ? error.response?.statusCode : null;
-
-  Future<Uint8List> _fetchSegmentWithRetry(
-    String url, {
-    required Map<String, String> headers,
-    required CancelToken cancelToken,
-    required bool Function() isCancelled,
-    required void Function(int chunkBytes) onChunkBytes,
-    required void Function(int rollbackBytes) onAttemptRollback,
-  }) async {
-    Object? lastError;
-    var maxAttempts = 3;
-    for (var attempt = 0; attempt < maxAttempts; attempt++) {
-      if (isCancelled()) return Uint8List(0);
-      try {
-        return await _fetchSegmentStream(
-          url,
-          headers: headers,
-          cancelToken: cancelToken,
-          isCancelled: isCancelled,
-          onChunkBytes: onChunkBytes,
-          onAttemptRollback: onAttemptRollback,
-        );
-      } catch (e) {
-        if (e is JsSecurityViolationException ||
-            isCancelled() ||
-            (e is DioException && CancelToken.isCancel(e))) {
-          rethrow;
-        }
-        if (e is DioException && e.error is JsSecurityViolationException) {
-          throw e.error! as JsSecurityViolationException;
-        }
-        final status = _httpStatusOf(e);
-        // Fail fast on expired/unauthorized links so outer coordinator can refresh playlist.
-        if (status == 401 || status == 403 || status == 410) {
-          rethrow;
-        }
-        lastError = e;
-        final isRateLimit = status == 429 || status == 503;
-        if (isRateLimit) maxAttempts = 4;
-        if (attempt + 1 < maxAttempts) {
-          final delayMs = isRateLimit
-              ? math.min(5000, retryBaseDelay.inMilliseconds * (1 << attempt))
-              : retryBaseDelay.inMilliseconds * (attempt + 1);
-          await Future<void>.delayed(Duration(milliseconds: delayMs));
-        }
-      }
-    }
-    _log(
-      ZakoLogLevel.warn,
-      'HLS segment retries exhausted: ${formatLogFields({'attempts': maxAttempts, 'host': extractLogHost(url), 'status': _httpStatusOf(lastError ?? Object()) ?? 0, 'errorType': lastError?.runtimeType})}',
-    );
-    throw lastError ?? StateError('Segment fetch failed');
-  }
-
-  Future<Uint8List> _fetchSegmentStream(
-    String url, {
-    required Map<String, String> headers,
-    required CancelToken cancelToken,
-    required bool Function() isCancelled,
-    required void Function(int chunkBytes) onChunkBytes,
-    required void Function(int rollbackBytes) onAttemptRollback,
-  }) async {
-    final res = await securityGuard.sendGuarded<ResponseBody>(
-      dio: dio,
-      method: 'GET',
-      url: url,
-      responseType: ResponseType.stream,
-      headers: headers,
-      cancelToken: cancelToken,
-      receiveTimeout: streamIdleTimeout,
-    );
-    final resp = res.response;
-    final status = resp.statusCode ?? 0;
-    if (status < 200 || status >= 400) {
-      await resp.data?.stream.drain<void>().catchError((_) {});
-      throw DioException.badResponse(
-        statusCode: status,
-        requestOptions: resp.requestOptions,
-        response: Response(
-          requestOptions: resp.requestOptions,
-          statusCode: status,
-          headers: resp.headers,
-        ),
-      );
-    }
-    final body = resp.data;
-    if (body == null) {
-      throw HttpException('Empty HLS segment response from $url');
-    }
-
-    final builder = BytesBuilder(copy: false);
-    var receivedInAttempt = 0;
-    try {
-      await for (final packet in body.stream.timeout(streamIdleTimeout)) {
-        if (isCancelled()) {
-          if (receivedInAttempt > 0) {
-            onAttemptRollback(receivedInAttempt);
-            receivedInAttempt = 0;
-          }
-          return Uint8List(0);
-        }
-        if (packet.isEmpty) continue;
-        builder.add(packet);
-        receivedInAttempt += packet.length;
-        onChunkBytes(packet.length);
-      }
-    } on TimeoutException {
-      if (receivedInAttempt > 0) {
-        onAttemptRollback(receivedInAttempt);
-        receivedInAttempt = 0;
-      }
-      throw DioException.receiveTimeout(
-        timeout: streamIdleTimeout,
-        requestOptions: resp.requestOptions,
-      );
-    } catch (_) {
-      if (receivedInAttempt > 0) {
-        onAttemptRollback(receivedInAttempt);
-        receivedInAttempt = 0;
-      }
-      rethrow;
-    }
-
-    final bytes = builder.takeBytes();
-    if (bytes.isEmpty) {
-      throw HttpException('Empty HLS segment response from $url');
-    }
-    return bytes;
-  }
-
-  Future<Uint8List> _fetchBytes(
-    String url, {
-    required Map<String, String> headers,
-    required CancelToken cancelToken,
-    required String label,
-  }) async {
-    final res = await securityGuard.sendGuarded<List<int>>(
-      dio: dio,
-      method: 'GET',
-      url: url,
-      responseType: ResponseType.bytes,
-      headers: headers,
-      cancelToken: cancelToken,
-      receiveTimeout: streamIdleTimeout,
-    );
-    final resp = res.response;
-    final status = resp.statusCode ?? 0;
-    if (status < 200 || status >= 400) {
-      throw DioException.badResponse(
-        statusCode: status,
-        requestOptions: resp.requestOptions,
-        response: Response(
-          requestOptions: resp.requestOptions,
-          statusCode: status,
-          headers: resp.headers,
-        ),
-      );
-    }
-    final data = resp.data;
-    if (data == null || data.isEmpty) {
-      throw HttpException('Empty HLS $label response from $url');
-    }
-    return Uint8List.fromList(data);
-  }
 
   static Future<void> _writeBytesAtomic(File target, Uint8List bytes) async {
     final tmpFile = File('${target.path}.tmp');

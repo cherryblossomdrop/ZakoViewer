@@ -81,14 +81,12 @@ enum JsPluginContentType {
 
   final String wireValue;
 
-  static JsPluginContentType? tryParse(Object? raw) {
-    if (raw is! String) return null;
-    final normalized = raw.trim().toLowerCase();
-    for (final value in values) {
-      if (value.wireValue == normalized) return value;
-    }
-    return null;
-  }
+  static JsPluginContentType? tryParse(Object? raw) => _tryParseWireValue(
+    values,
+    raw,
+    (value) => value.wireValue,
+    (text) => text.trim().toLowerCase(),
+  );
 }
 
 /// Content rating declared by a plugin manifest.
@@ -123,14 +121,26 @@ enum JsPluginPermission {
 
   final String wireValue;
 
-  static JsPluginPermission? tryParse(Object? raw) {
-    if (raw is! String) return null;
-    final normalized = raw.trim();
-    for (final value in values) {
-      if (value.wireValue == normalized) return value;
-    }
-    return null;
+  static JsPluginPermission? tryParse(Object? raw) => _tryParseWireValue(
+    values,
+    raw,
+    (value) => value.wireValue,
+    (text) => text.trim(),
+  );
+}
+
+T? _tryParseWireValue<T>(
+  List<T> values,
+  Object? raw,
+  String Function(T value) wireOf,
+  String Function(String text) normalize,
+) {
+  if (raw is! String) return null;
+  final normalized = normalize(raw);
+  for (final value in values) {
+    if (wireOf(value) == normalized) return value;
   }
+  return null;
 }
 
 /// Resource, timeout, and anti-amplification quotas enforced by the host.
@@ -467,26 +477,21 @@ class JsPluginManifestParser {
 
 /// Validates [pattern] against catastrophic ReDoS backtracking patterns.
 void validateSafeRegexPattern(String pattern, {String? pluginId}) {
+  Never reject(String message) => throw JsManifestException(
+    message,
+    code: 'REDOS_PATTERN_REJECTED',
+    pluginId: pluginId,
+  );
   if (pattern.length > JsPluginManifestParser.kMaxVideoIdPatternLength) {
-    throw JsManifestException(
+    reject(
       '正则长度 ${pattern.length} 超过 ${JsPluginManifestParser.kMaxVideoIdPatternLength} 上限',
-      code: 'REDOS_PATTERN_REJECTED',
-      pluginId: pluginId,
     );
   }
   if (RegExp(r'\\[1-9]|\\k<').hasMatch(pattern)) {
-    throw JsManifestException(
-      '正则禁止使用反向引用以防 ReDoS',
-      code: 'REDOS_PATTERN_REJECTED',
-      pluginId: pluginId,
-    );
+    reject('正则禁止使用反向引用以防 ReDoS');
   }
   if (pattern.contains('(?<=') || pattern.contains('(?<!')) {
-    throw JsManifestException(
-      '正则禁止使用后行断言',
-      code: 'REDOS_PATTERN_REJECTED',
-      pluginId: pluginId,
-    );
+    reject('正则禁止使用后行断言');
   }
 
   final frames = <_RegexGroupFrame>[];
@@ -521,22 +526,12 @@ void validateSafeRegexPattern(String pattern, {String? pluginId}) {
       continue;
     }
     if (ch == ')') {
-      if (frames.isEmpty) {
-        throw JsManifestException(
-          '正则括号不匹配',
-          code: 'REDOS_PATTERN_REJECTED',
-          pluginId: pluginId,
-        );
-      }
+      if (frames.isEmpty) reject('正则括号不匹配');
       final closed = frames.removeLast();
       final quantEnd = _consumeQuantifier(pattern, i + 1);
       if (quantEnd > i + 1 &&
           (closed.hasQuantifier || closed.hasAlternation)) {
-        throw JsManifestException(
-          '检测到潜在 ReDoS 嵌套量词或带量词分支组: "$pattern"',
-          code: 'REDOS_PATTERN_REJECTED',
-          pluginId: pluginId,
-        );
+        reject('检测到潜在 ReDoS 嵌套量词或带量词分支组: "$pattern"');
       }
       if (quantEnd > i + 1 && frames.isNotEmpty) {
         frames.last.hasQuantifier = true;
@@ -558,21 +553,13 @@ void validateSafeRegexPattern(String pattern, {String? pluginId}) {
   }
 
   if (RegExp(r'\.[+*]\s*\.[+*]').hasMatch(pattern)) {
-    throw JsManifestException(
-      '检测到相邻无限通配量词以防回溯爆炸: "$pattern"',
-      code: 'REDOS_PATTERN_REJECTED',
-      pluginId: pluginId,
-    );
+    reject('检测到相邻无限通配量词以防回溯爆炸: "$pattern"');
   }
 
   try {
     RegExp(pattern);
   } on FormatException catch (e) {
-    throw JsManifestException(
-      '正则语法无效: ${e.message}',
-      code: 'REDOS_PATTERN_REJECTED',
-      pluginId: pluginId,
-    );
+    reject('正则语法无效: ${e.message}');
   }
 }
 

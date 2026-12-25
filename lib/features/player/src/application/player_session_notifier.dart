@@ -16,6 +16,7 @@ import 'package:zako_viewer/data/source/source_api.dart'
     show StreamQualityOption, dataSourceRegistryProvider;
 
 part 'player_session_controls.dart';
+part 'player_session_kernel_history.dart';
 
 /// Honest error shown when an explicitly requested offline file is gone
 /// and no online line can take over.
@@ -50,11 +51,12 @@ String resolveNoSourcePlaybackError({
 /// so entering/exiting fullscreen reuses the exact same kernel & surface with
 /// zero reload, zero ownership handoff, and zero orphan audio.
 class PlayerSessionNotifier extends Notifier<PlayerSessionState>
-    with _PlayerSessionControls {
+    with _PlayerSessionControls, _PlayerSessionKernelHistory {
   PlayerSessionNotifier(this.args);
 
   static const String _tag = 'PlayerSession';
 
+  @override
   final PlayerSessionArgs args;
   final StartupFailoverTracker _startupFailover = StartupFailoverTracker();
   final Map<PlayerViewHost, int> _attachedCounts = <PlayerViewHost, int>{};
@@ -62,25 +64,29 @@ class PlayerSessionNotifier extends Notifier<PlayerSessionState>
   bool _hasAttached(PlayerViewHost host) => (_attachedCounts[host] ?? 0) > 0;
   bool get _hasAnyAttached => _attachedCounts.values.any((c) => c > 0);
 
-  late HistoryRepository _historyRepo;
+  @override
   VideoItem? _activeVideo;
   ResolvedPlaybackSource? _activeResolvedSource;
-  List<WatchHistoryEntry> _cachedHistoryEntries = const [];
-  Set<String> _cachedAliasIds = const {};
   RequestCancelToken? _detailCancelToken;
   RequestCancelToken? _resolveCancelToken;
 
+  @override
   double _lastTrackedTotalSeconds = 0.0;
   double? _pendingInitialSeconds;
   int _resolveGeneration = 0;
 
+  @override
   bool _hasKernelAtSession = false;
+  @override
   bool _startupFailedAtSession = false;
+  @override
   bool _incognitoAtSession = false;
+  @override
   bool _hasSavedPosition = false;
   bool _hasStartedPlayback = false;
   bool _isTransitioningToFullscreen = false;
   bool _isOpeningSource = false;
+  @override
   bool _isDisposed = false;
 
   PlayerVideoHandle? get videoController => _kernelController?.videoController;
@@ -92,26 +98,12 @@ class PlayerSessionNotifier extends Notifier<PlayerSessionState>
               ? PlayerViewHost.inline
               : null);
 
-  Set<String> _collectAliasIds([VideoItem? video]) => <String>{
-    ..._cachedAliasIds,
-    if (args.videoId.trim().isNotEmpty) args.videoId.trim(),
-    if (video != null && video.id.trim().isNotEmpty) video.id.trim(),
-    if (_activeVideo != null && _activeVideo!.id.trim().isNotEmpty)
-      _activeVideo!.id.trim(),
-  };
-
-  void _refreshAliasIds([VideoItem? video]) {
-    if (!ref.mounted) return;
-    _cachedAliasIds = ref.read(videoIdAliasIndexProvider).expandAll(
-      [args.videoId, ?video?.id, ?_activeVideo?.id],
-      sourceId: video?.sourceId ?? _activeVideo?.sourceId ?? '',
-    );
-  }
-
+  @override
   void _log(ZakoLogLevel level, String message) => Future.microtask(() {
     if (ref.mounted) ref.read(logsProvider.notifier).appendLog(level.label, _tag, message);
   });
 
+  @override
   PlayerDiagnosticLogger _kernelLogger() => (level, tag, message) => Future.microtask(() {
     if (ref.mounted) ref.read(logsProvider.notifier).appendLog(level.label, tag, message);
   });
@@ -594,114 +586,6 @@ class PlayerSessionNotifier extends Notifier<PlayerSessionState>
       if (identical(_resolveCancelToken, resolveToken)) _resolveCancelToken = null;
       if (gen == _resolveGeneration) _isOpeningSource = false;
     }
-  }
-
-  @override
-  void _onPlaybackCompleted() {
-    if (_isDisposed || !ref.mounted) return;
-    if (state.playbackError != null || state.isAccessLocked) return;
-    if (state.hasKernel && !state.isPrepared) return;
-    state = state.copyWith(playbackCompletedSeq: state.playbackCompletedSeq + 1);
-  }
-
-  PlayerKernelCallbacks _buildKernelCallbacks() => buildPlayerKernelCallbacks(
-    isMounted: () => ref.mounted,
-    shouldIgnorePosition: () => state.isHorizontalSeeking || state.scrubSeconds != null,
-    onPosition: (sec) {
-      if (_seekBounceGuard.shouldIgnore(sec)) return;
-      _lastTrackedPositionSeconds = sec;
-      state = state.copyWith(currentSeconds: sec);
-    },
-    onDuration: _onProbedDuration,
-    onBuffer: (buf) => state = state.copyWith(bufferedSeconds: buf),
-    onPlaying: (playing) => state = state.copyWith(isPlaying: playing),
-    onBuffering: (b) => state = state.copyWith(isBuffering: b, clearBufferingSpeed: !b),
-    onBufferingSpeed: (bps) => state = state.copyWith(
-      bufferingSpeedBytesPerSec: bps, clearBufferingSpeed: bps == null,
-    ),
-    onVideoSize: (size) => state = state.copyWith(videoSize: size),
-    onPreparedChanged: (prepared) => state = state.copyWith(isPrepared: prepared),
-    onPendingSeekFlushed: _seekBounceGuard.arm,
-    onAudioExcluded: () {
-      _timers..cancelPlayback()..cancelOverlayHide();
-      if (state.isPlaying) state = state.copyWith(isPlaying: false);
-    },
-    onCompleted: () {
-      _timers.cancelOverlayHide();
-      state = state.copyWith(isPlaying: false, showControls: true);
-      _onPlaybackCompleted();
-    },
-    onStartupPlaybackFailure: _onStartupPlaybackFailure,
-  );
-
-  void _persistWatch(
-    VideoItem video,
-    double posSec,
-    double totalSec, {
-    WatchHistoryStoreNotifier? notifier,
-    bool isManualSeek = false,
-    bool isStartupAutoRecord = false,
-  }) {
-    final ctrl = _kernelController;
-    final hasPendingResume = ctrl?.hasPendingInitialResume ?? false;
-    final hasFirstFrame = !_hasKernelAtSession || (ctrl?.hasFirstFrame ?? false);
-    final startupFailed = _startupFailedAtSession && !hasFirstFrame;
-    final allowZeroOverwrite =
-        isManualSeek || _hasUserManuallySought || (ctrl?.userManuallySought ?? false);
-    persistWatchHistoryProgress(
-      incognitoMode: notifier != null
-          ? ref.read(settingsProvider).incognitoMode
-          : _incognitoAtSession,
-      video: alignVideoIdForWatchHistory(
-        video: video, requestedVideoId: args.videoId, currentEntries: _cachedHistoryEntries,
-      ),
-      positionSeconds: posSec, totalSeconds: totalSec,
-      watchHistoryNotifier: notifier, currentEntries: _cachedHistoryEntries,
-      aliasVideoIds: _collectAliasIds(video), historyRepository: _historyRepo,
-      onLog: _kernelLogger(), allowZeroOverwrite: allowZeroOverwrite,
-      hasPendingInitialResume: hasPendingResume, isStartupAutoRecord: isStartupAutoRecord,
-      hasFirstFrame: hasFirstFrame, startupFailed: startupFailed,
-    );
-  }
-
-  @override
-  void recordSessionProgress(
-    double seconds, {
-    bool isManualSeek = false,
-    bool isStartupAutoRecord = false,
-  }) {
-    if (isManualSeek) _hasUserManuallySought = true;
-    final ctrl = _kernelController;
-    final hasPendingResume = ctrl?.hasPendingInitialResume ?? false;
-    final hasFirstFrame = !_hasKernelAtSession || (ctrl?.hasFirstFrame ?? false);
-    final startupFailed = (_startupFailedAtSession || state.playbackError != null) && !hasFirstFrame;
-    final allowZeroOverwrite =
-        isManualSeek || _hasUserManuallySought || (ctrl?.userManuallySought ?? false);
-    final protectTracked =
-        !allowZeroOverwrite &&
-        seconds < 3.0 &&
-        _lastTrackedPositionSeconds >= 3.0 &&
-        (isStartupAutoRecord || hasPendingResume || startupFailed || !hasFirstFrame);
-    if (!protectTracked) _lastTrackedPositionSeconds = seconds;
-    _lastTrackedTotalSeconds = state.totalSeconds;
-    _hasSavedPosition = true;
-    _hasUserInteracted = true;
-    final video = resolveVideoForWatchHistory(
-          ref, args.videoId, primary: _activeVideo, localPath: args.localPath,
-        ) ??
-        (ref.read(liveNetworkModeProvider) ? null : ref.read(catalogVideosProvider).firstOrNull);
-    if (video == null) {
-      _log(ZakoLogLevel.warn, 'WatchHistory skipped: reason=missing_video, videoId=${args.videoId}');
-      return;
-    }
-    _activeVideo = video;
-    _refreshAliasIds(video);
-    _cachedHistoryEntries = ref.read(watchHistoryStoreProvider);
-    _persistWatch(
-      video, protectTracked ? _lastTrackedPositionSeconds : seconds, state.totalSeconds,
-      notifier: ref.read(watchHistoryStoreProvider.notifier),
-      isManualSeek: isManualSeek, isStartupAutoRecord: isStartupAutoRecord,
-    );
   }
 }
 

@@ -16,65 +16,13 @@ import 'package:zako_viewer/core/js_engine/js_engine_api.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/network/network_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
-import 'local_hls_proxy_helper.dart';
+import 'hls_playlist_rewriter.dart';
 import 'local_stream_proxy.dart';
+import 'playback_line_validator.dart';
 import 'player_security_guard.dart';
+import 'resolved_playback_source.dart';
 
-/// Resolved media target returned by [PlaybackSourceCoordinator].
-@immutable
-class ResolvedPlaybackSource {
-  const ResolvedPlaybackSource({
-    required this.uriOrPath,
-    required this.isLocalFile,
-    required this.selectedNode,
-    this.headers = const {},
-    this.usesProxy = false,
-    this.proxyReason = '',
-    this.candidateUrls = const [],
-    this.resolvedDurationSeconds,
-    this.qualities = const [],
-    this.capabilities = const StreamLineCapabilities(),
-    this.estimatedBytes,
-  });
-
-  final String uriOrPath;
-  final bool isLocalFile;
-  final CdnNode? selectedNode;
-  final Map<String, String> headers;
-  final bool usesProxy;
-  final String proxyReason;
-  final List<String> candidateUrls;
-  final double? resolvedDurationSeconds;
-  final List<StreamQualityOption> qualities;
-  final StreamLineCapabilities capabilities;
-  final int? estimatedBytes;
-
-  ResolvedPlaybackSource copyWith({
-    String? uriOrPath,
-    bool? isLocalFile,
-    CdnNode? selectedNode,
-    Map<String, String>? headers,
-    bool? usesProxy,
-    String? proxyReason,
-    List<String>? candidateUrls,
-    double? resolvedDurationSeconds,
-    List<StreamQualityOption>? qualities,
-    StreamLineCapabilities? capabilities,
-    int? estimatedBytes,
-  }) => ResolvedPlaybackSource(
-    uriOrPath: uriOrPath ?? this.uriOrPath,
-    isLocalFile: isLocalFile ?? this.isLocalFile,
-    selectedNode: selectedNode ?? this.selectedNode,
-    headers: headers ?? this.headers,
-    usesProxy: usesProxy ?? this.usesProxy,
-    proxyReason: proxyReason ?? this.proxyReason,
-    candidateUrls: candidateUrls ?? this.candidateUrls,
-    resolvedDurationSeconds: resolvedDurationSeconds ?? this.resolvedDurationSeconds,
-    qualities: qualities ?? this.qualities,
-    capabilities: capabilities ?? this.capabilities,
-    estimatedBytes: estimatedBytes ?? this.estimatedBytes,
-  );
-}
+export 'resolved_playback_source.dart' show ResolvedPlaybackSource;
 
 /// Coordinates local offline cache lookup, CDN node selection/probing, embed
 /// stream resolution, and optional [LocalStreamProxy] registration.
@@ -94,7 +42,11 @@ class PlaybackSourceCoordinator {
     this.onLog,
     this.probeDio,
     @visibleForTesting this.allowLoopbackForTest = false,
-  });
+  }) : _validator = PlaybackLineValidator(
+         allowLoopbackForTest: allowLoopbackForTest,
+       );
+
+  final PlaybackLineValidator _validator;
 
   final CompletedDownloadsIndex Function() _readCompletedDownloads;
   final AppSettingsState Function() _readSettings;
@@ -220,7 +172,7 @@ class PlaybackSourceCoordinator {
       }
     }
 
-    final allLines = _filterLines(
+    final allLines = _validator.filterLines(
       collectCandidateStreamLines(video, allowLoopbackForTest: allowLoopbackForTest),
     );
     final lines = [
@@ -282,7 +234,7 @@ class PlaybackSourceCoordinator {
       );
       if (cancelToken?.isCancelled == true) return null;
     } else {
-      selectedNode = _selectPreferredNode(
+      selectedNode = PlaybackLineValidator.selectPreferredNode(
         lines,
         preferredNode,
         headersList: headersList,
@@ -445,9 +397,9 @@ class PlaybackSourceCoordinator {
       );
       if (cancelToken?.isCancelled == true || quarantined) return null;
       if (won == null) continue;
-      final safeResolvedUrl = _tryValidateUrl(won.resolved.url);
+      final safeResolvedUrl = _validator.tryValidateUrl(won.resolved.url);
       if (safeResolvedUrl == null) continue;
-      final safeHeaders = _trySanitizeHeaders(won.resolved.headers);
+      final safeHeaders = _validator.trySanitizeHeaders(won.resolved.headers);
 
       final selectedNode = CdnNode(
         index: won.idx,
@@ -507,7 +459,7 @@ class PlaybackSourceCoordinator {
       ...currentSource.headers,
       ...quality.headers,
     });
-    final orderedUrls = _validateOrderedUrls([
+    final orderedUrls = _validator.validateOrderedUrls([
       safeQualityUrl,
       ...currentSource.candidateUrls,
     ]);
@@ -564,7 +516,7 @@ class PlaybackSourceCoordinator {
   }) async {
     final safeSelectedUrl = JsNetworkGuard.validateDownstreamUrl(selectedNode.url, allowLoopbackForTest: allowLoopbackForTest).toString();
     final safeHeaders = sanitizeHttpHeaders(headers);
-    final safeUrls = _validateOrderedUrls([safeSelectedUrl, ...orderedUrls]);
+    final safeUrls = _validator.validateOrderedUrls([safeSelectedUrl, ...orderedUrls]);
     final safeNode = selectedNode.copyWith(url: safeSelectedUrl, headers: safeHeaders);
     final autoHls = !shouldUseProxy && allowAutoHlsProxy &&
         shouldEnableHlsProxy(url: safeSelectedUrl, headers: safeHeaders);
@@ -586,74 +538,6 @@ class PlaybackSourceCoordinator {
     );
   }
 
-  List<VideoStreamLine> _filterLines(List<VideoStreamLine> lines) {
-    final safe = <VideoStreamLine>[];
-    for (final line in lines) {
-      final validUrl = _tryValidateUrl(line.url);
-      if (validUrl == null) continue;
-      safe.add(VideoStreamLine(
-        id: line.id,
-        name: line.name,
-        url: validUrl,
-        headers: _trySanitizeHeaders(line.headers),
-        isDirect: line.isDirect,
-      ));
-    }
-    return safe;
-  }
-
-  List<String> _validateOrderedUrls(List<String> urls) {
-    final seen = <String>{};
-    final out = <String>[];
-    for (final u in urls) {
-      final valid = _tryValidateUrl(u);
-      if (valid != null && seen.add(valid)) out.add(valid);
-    }
-    return out;
-  }
-
-  String? _tryValidateUrl(String raw) {
-    try {
-      return JsNetworkGuard.validateDownstreamUrl(
-        raw,
-        allowLoopbackForTest: allowLoopbackForTest,
-      ).toString();
-    } catch (_) {
-      return null;
-    }
-  }
-
-  Map<String, String> _trySanitizeHeaders(Map<String, String> headers) {
-    try {
-      return sanitizeHttpHeaders(headers);
-    } catch (_) {
-      return const {};
-    }
-  }
-
-  CdnNode _selectPreferredNode(
-    List<VideoStreamLine> lines,
-    String preferredLabel, {
-    required List<Map<String, String>> headersList,
-  }) {
-    final normalized = preferredLabel.trim();
-    for (var i = 0; i < lines.length; i++) {
-      if (normalized == lines[i].name || normalized == lines[i].url) {
-        return CdnNode(
-          index: i,
-          name: lines[i].name,
-          url: lines[i].url,
-          headers: headersList[i],
-        );
-      }
-    }
-    return CdnNode(
-      index: 0,
-      name: lines.first.name,
-      url: lines.first.url,
-      headers: headersList.first,
-    );
-  }
 }
 
 /// Lazily creates [PlaybackSourceCoordinator] reading live Riverpod dependencies.

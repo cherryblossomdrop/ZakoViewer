@@ -8,171 +8,32 @@ import 'package:dio/dio.dart';
 import 'package:zako_viewer/core/js_engine/js_engine_api.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/network/network_api.dart';
+import 'hls_playlist_rewriter.dart';
+import 'http_byte_range.dart';
 import 'player_security_guard.dart';
 
-/// Kind of upstream asset mapped under a loopback `/hls/<videoId>/<assetId>` URL.
-enum HlsProxyAssetKind { playlist, segment, key, initMap }
-
-/// Immutable upstream asset record referenced by a rewritten HLS playlist.
-class HlsProxyAsset {
-  const HlsProxyAsset({
-    required this.url,
-    required this.kind,
-    this.encrypted = false,
-    this.hasInitMap = false,
-  });
-
-  final String url;
-  final HlsProxyAssetKind kind;
-  final bool encrypted;
-  final bool hasInitMap;
-}
+export 'hls_playlist_rewriter.dart'
+    show
+        HlsProxyAsset,
+        HlsProxyAssetKind,
+        HlsProxySessionState,
+        hasAntiHotlinkHeaders,
+        hlsAssetExtension,
+        isHlsStreamUrl,
+        kMaxSpoofedTsPreambleScanBytes,
+        rewriteHlsPlaylistForProxy,
+        shouldEnableHlsProxy,
+        stripSpoofedTsPreamble;
+export 'http_byte_range.dart'
+    show HttpByteRangeResult, parseHttpByteRange, parseRequestedRangeStart;
 
 /// Callback invoked whenever an HLS proxy segment fetch finishes with an HTTP status.
 typedef ProxySegmentStatusListener =
     void Function(int statusCode, int consecutive403Count);
 
-const int _kTsSyncByte = 0x47;
-const int _kTsPacketSize = 188;
-const int kMaxSpoofedTsPreambleScanBytes = 2048;
 const int _kMaxBufferedSegmentBytes = 16 * 1024 * 1024;
 const Duration _kHlsUpstreamIdleTimeout = Duration(seconds: 15);
 const int _kMaxHlsUpstreamAttempts = 2;
-
-final RegExp _kUriAttrRe = RegExp(r'URI="([^"]+)"');
-final RegExp _kRangeHeaderRe = RegExp(
-  r'^bytes\s*=\s*(\d*)-(\d*)$',
-  caseSensitive: false,
-);
-final RegExp _kContentRangeRe = RegExp(
-  r'^bytes\s+(\d+)-(\d+)/(\d+|\*)$',
-  caseSensitive: false,
-);
-final Set<String> _kAntiHotlinkHeaderKeys = {
-  'referer',
-  'origin',
-  'cookie',
-  'authorization',
-};
-
-/// Parsed RFC 7233 single byte-range request result.
-class HttpByteRangeResult {
-  const HttpByteRangeResult({
-    required this.isSatisfiable,
-    required this.start,
-    required this.end,
-  });
-
-  final bool isSatisfiable;
-  final int start;
-  final int end;
-}
-
-/// Parses a single `Range: bytes=...` header against [totalLength].
-///
-/// Returns `null` when [rawHeader] is absent or malformed/multi-range.
-HttpByteRangeResult? parseHttpByteRange(String? rawHeader, int totalLength) {
-  final trimmed = rawHeader?.trim() ?? '';
-  if (trimmed.isEmpty) return null;
-  final match = _kRangeHeaderRe.firstMatch(trimmed);
-  if (match == null) return null;
-  final startRaw = match.group(1)!;
-  final endRaw = match.group(2)!;
-  if (startRaw.isEmpty && endRaw.isEmpty) return null;
-  if (totalLength <= 0) {
-    return const HttpByteRangeResult(isSatisfiable: false, start: 0, end: -1);
-  }
-  if (startRaw.isEmpty) {
-    final suffix = int.tryParse(endRaw);
-    if (suffix == null || suffix <= 0) {
-      return const HttpByteRangeResult(isSatisfiable: false, start: 0, end: -1);
-    }
-    final start = totalLength > suffix ? totalLength - suffix : 0;
-    return HttpByteRangeResult(isSatisfiable: true, start: start, end: totalLength - 1);
-  }
-  final start = int.tryParse(startRaw);
-  if (start == null || start < 0 || start >= totalLength) {
-    return const HttpByteRangeResult(isSatisfiable: false, start: 0, end: -1);
-  }
-  final end = endRaw.isEmpty ? (totalLength - 1) : int.tryParse(endRaw);
-  if (end == null || end < start) {
-    return const HttpByteRangeResult(isSatisfiable: false, start: 0, end: -1);
-  }
-  final clampedEnd = end >= totalLength ? (totalLength - 1) : end;
-  return HttpByteRangeResult(isSatisfiable: true, start: start, end: clampedEnd);
-}
-
-/// Extracts the requested starting offset from a `Range: bytes=<start>-...` header.
-int? parseRequestedRangeStart(String? rawHeader) {
-  final match = _kRangeHeaderRe.firstMatch(rawHeader?.trim() ?? '');
-  if (match == null) return null;
-  final startRaw = match.group(1)!;
-  return startRaw.isEmpty ? null : int.tryParse(startRaw);
-}
-
-int? _expectedUpstreamBodyLength(Response<ResponseBody> upstream, int status) {
-  if (status == HttpStatus.partialContent) {
-    final cr = upstream.headers.value(HttpHeaders.contentRangeHeader)?.trim();
-    final match = cr == null ? null : _kContentRangeRe.firstMatch(cr);
-    if (match != null) {
-      final s = int.tryParse(match.group(1)!);
-      final e = int.tryParse(match.group(2)!);
-      if (s != null && e != null && e >= s) return e - s + 1;
-    }
-  }
-  final rawLen = upstream.headers.value(HttpHeaders.contentLengthHeader);
-  final parsed = rawLen != null ? int.tryParse(rawLen.trim()) : null;
-  return (parsed != null && parsed >= 0) ? parsed : null;
-}
-
-Future<void> _sendRangeNotSatisfiable(
-  HttpResponse response,
-  int totalLength,
-  Future<void> Function(HttpResponse response) safeClose,
-) async {
-  response.statusCode = HttpStatus.requestedRangeNotSatisfiable;
-  response.headers.set(HttpHeaders.contentRangeHeader, 'bytes */$totalLength');
-  response.contentLength = 0;
-  await safeClose(response);
-}
-
-Future<void> _writeExactAssetResponse({
-  required HttpResponse response,
-  required Uint8List bytes,
-  required String method,
-  required String? rangeHeader,
-  required void Function(int bytes) onBytesRelayed,
-  required Future<void> Function(HttpResponse response) safeClose,
-}) async {
-  final total = bytes.length;
-  final parsed = parseHttpByteRange(rangeHeader, total);
-  if (parsed != null && !parsed.isSatisfiable) {
-    await _sendRangeNotSatisfiable(response, total, safeClose);
-    return;
-  }
-  response.headers.set(HttpHeaders.acceptRangesHeader, 'bytes');
-  if (parsed != null) {
-    final sliceLen = parsed.end - parsed.start + 1;
-    response.statusCode = HttpStatus.partialContent;
-    response.headers.set(
-      HttpHeaders.contentRangeHeader,
-      'bytes ${parsed.start}-${parsed.end}/$total',
-    );
-    response.contentLength = sliceLen;
-    if (method != 'HEAD') {
-      response.add(Uint8List.sublistView(bytes, parsed.start, parsed.end + 1));
-      onBytesRelayed(sliceLen);
-    }
-  } else {
-    response.statusCode = HttpStatus.ok;
-    response.contentLength = total;
-    if (method != 'HEAD') {
-      response.add(bytes);
-      onBytesRelayed(total);
-    }
-  }
-  await safeClose(response);
-}
 
 void _applyAssetContentType(
   HttpResponse response,
@@ -205,196 +66,6 @@ bool _isRetryableUpstreamError(Object error, CancelToken cancelToken) {
   }
   return error is DioException && !CancelToken.isCancel(error);
 }
-
-/// Returns `true` when [url] or [contentType] identifies an HLS playlist.
-bool isHlsStreamUrl(String url, {String? contentType}) {
-  final lowerUrl = url.toLowerCase();
-  final lowerCt = (contentType ?? '').toLowerCase();
-  return lowerUrl.contains('.m3u8') || lowerCt.contains('mpegurl');
-}
-
-/// Returns `true` when [headers] carry anti-hotlink or custom headers that
-/// `libmpv` frequently drops on HLS sub-playlist or segment requests.
-bool hasAntiHotlinkHeaders(Map<String, String> headers) {
-  for (final entry in headers.entries) {
-    final key = entry.key.trim().toLowerCase();
-    final value = entry.value.trim();
-    if (key.isEmpty || value.isEmpty) continue;
-    if (_kAntiHotlinkHeaderKeys.contains(key)) return true;
-    if (key == 'user-agent') {
-      if (value != kDefaultNetworkUserAgent) return true;
-      continue;
-    }
-    return true;
-  }
-  return false;
-}
-
-/// Returns `true` when an online HLS stream should route through `LocalStreamProxy`.
-bool shouldEnableHlsProxy({
-  required String url,
-  required Map<String, String> headers,
-}) => isHlsStreamUrl(url) && hasAntiHotlinkHeaders(headers);
-
-/// Strips a spoofed non-MPEG-TS preamble (e.g. PNG/JPEG decoy bytes) before the
-/// first valid `0x47` sync byte sequence spaced by 188-byte packet boundaries.
-({Uint8List bytes, int strippedBytes}) stripSpoofedTsPreamble(
-  Uint8List payload,
-) {
-  if (payload.isEmpty || payload[0] == _kTsSyncByte) {
-    return (bytes: payload, strippedBytes: 0);
-  }
-  final scanLimit = payload.length < kMaxSpoofedTsPreambleScanBytes
-      ? payload.length
-      : kMaxSpoofedTsPreambleScanBytes;
-  for (var i = 1; i < scanLimit; i++) {
-    if (payload[i] != _kTsSyncByte) continue;
-    final next1 = i + _kTsPacketSize;
-    if (next1 >= payload.length || payload[next1] != _kTsSyncByte) continue;
-    final next2 = i + (_kTsPacketSize * 2);
-    if (next2 < payload.length && payload[next2] != _kTsSyncByte) continue;
-    return (bytes: Uint8List.sublistView(payload, i), strippedBytes: i);
-  }
-  return (bytes: payload, strippedBytes: 0);
-}
-
-/// Audits [content] against SSRF via [JsNetworkGuard] and rewrites every sub-URI
-/// to an opaque loopback proxy URI returned by [registerAsset].
-String rewriteHlsPlaylistForProxy({
-  required String content,
-  required Uri baseUri,
-  required bool allowLoopbackForTest,
-  required String Function(HlsProxyAsset asset) registerAsset,
-}) {
-  JsNetworkGuard.validatePlaylistForDownstream(
-    content,
-    baseUri,
-    allowLoopbackForTest: allowLoopbackForTest,
-  );
-  final lines = const LineSplitter().convert(content);
-  final out = StringBuffer();
-  var encrypted = false;
-  var hasInitMap = false;
-  var expectVariantUri = false;
-
-  String rewriteUri(String rawUri, HlsProxyAssetKind kind) {
-    final resolved = baseUri.resolve(rawUri.trim());
-    final safeUri = JsNetworkGuard.validateDownstreamUrl(
-      resolved.toString(),
-      allowLoopbackForTest: allowLoopbackForTest,
-    );
-    return registerAsset(
-      HlsProxyAsset(
-        url: safeUri.toString(),
-        kind: kind,
-        encrypted: encrypted,
-        hasInitMap: hasInitMap,
-      ),
-    );
-  }
-
-  for (var i = 0; i < lines.length; i++) {
-    final raw = lines[i];
-    final trimmed = raw.trim();
-    if (i > 0) out.writeln();
-    if (trimmed.isEmpty) {
-      out.write(raw);
-      continue;
-    }
-    if (trimmed.startsWith('#EXT-X-KEY:')) {
-      encrypted = !trimmed.toUpperCase().contains('METHOD=NONE');
-      out.write(
-        trimmed.replaceAllMapped(
-          _kUriAttrRe,
-          (m) => 'URI="${rewriteUri(m.group(1)!, HlsProxyAssetKind.key)}"',
-        ),
-      );
-      continue;
-    }
-    if (trimmed.startsWith('#EXT-X-MAP:')) {
-      hasInitMap = true;
-      out.write(
-        trimmed.replaceAllMapped(
-          _kUriAttrRe,
-          (m) => 'URI="${rewriteUri(m.group(1)!, HlsProxyAssetKind.initMap)}"',
-        ),
-      );
-      continue;
-    }
-    if (trimmed.startsWith('#EXT-X-MEDIA:')) {
-      out.write(
-        trimmed.replaceAllMapped(
-          _kUriAttrRe,
-          (m) => 'URI="${rewriteUri(m.group(1)!, HlsProxyAssetKind.playlist)}"',
-        ),
-      );
-      continue;
-    }
-    if (trimmed.startsWith('#EXT-X-STREAM-INF:')) {
-      expectVariantUri = true;
-      out.write(raw);
-      continue;
-    }
-    if (trimmed.startsWith('#')) {
-      out.write(raw);
-      continue;
-    }
-    final kind = expectVariantUri || isHlsStreamUrl(trimmed)
-        ? HlsProxyAssetKind.playlist
-        : HlsProxyAssetKind.segment;
-    expectVariantUri = false;
-    out.write(rewriteUri(trimmed, kind));
-  }
-  return out.toString();
-}
-
-/// Per-session mutable registry for rewritten HLS proxy assets and stats.
-class HlsProxySessionState {
-  final Map<String, HlsProxyAsset> assets = {};
-  final Map<String, String> assetIdsByKey = {};
-  int status403Count = 0;
-  int consecutiveSegment403Count = 0;
-  int tsPreambleStrippedBytes = 0;
-
-  void resetForMaster(String masterUrl) {
-    assets['master.m3u8'] = HlsProxyAsset(
-      url: masterUrl,
-      kind: HlsProxyAssetKind.playlist,
-    );
-  }
-
-  String registerAsset({
-    required String videoId,
-    required String token,
-    required int port,
-    required HlsProxyAsset asset,
-  }) {
-    final key =
-        '${asset.kind.name}|${asset.encrypted}|${asset.hasInitMap}|${asset.url}';
-    final existing = assetIdsByKey[key];
-    final assetId =
-        existing ?? 'a${assets.length}${hlsAssetExtension(asset.kind)}';
-    if (existing == null) {
-      assetIdsByKey[key] = assetId;
-      assets[assetId] = asset;
-    }
-    return Uri(
-      scheme: 'http',
-      host: InternetAddress.loopbackIPv4.address,
-      port: port,
-      path: '/hls/${Uri.encodeComponent(videoId)}/$assetId',
-      queryParameters: {'token': token},
-    ).toString();
-  }
-}
-
-/// Extension suffix for opaque loopback HLS proxy assets so `libmpv` detects format cleanly.
-String hlsAssetExtension(HlsProxyAssetKind kind) => switch (kind) {
-  HlsProxyAssetKind.playlist => '.m3u8',
-  HlsProxyAssetKind.segment => '.ts',
-  HlsProxyAssetKind.key => '.key',
-  HlsProxyAssetKind.initMap => '.mp4',
-};
 
 /// Relays one upstream HLS playlist, key, init map, or media segment request
 /// through [dio] while forwarding custom headers, enforcing exact `Content-Length`
@@ -504,9 +175,9 @@ Future<void> serveHlsProxyAsset({
         await safeClose(response);
         return;
       }
-      final expectedLen = _expectedUpstreamBodyLength(upstream, status);
+      final expectedLen = expectedUpstreamBodyLength(upstream, status);
       if (isPlaylist) {
-        final buf = await _readCappedUpstream(upstream.data, expectedLen, null, cancelToken);
+        final buf = await _readUpstreamBody(upstream.data, expectedLen, cancelToken);
         final rewritten = rewriteHlsPlaylistForProxy(
           content: utf8.decode(buf.takeBytes(), allowMalformed: true),
           baseUri: result.finalUrl,
@@ -555,7 +226,7 @@ Future<void> serveHlsProxyAsset({
         final check = parseHttpByteRange(rangeHeader, expectedLen);
         if (check != null && !check.isSatisfiable) {
           if (!cancelToken.isCancelled) cancelToken.cancel('Range not satisfiable');
-          await _sendRangeNotSatisfiable(response, expectedLen, safeClose);
+          await sendRangeNotSatisfiable(response, expectedLen, safeClose);
           completed = true;
           return;
         }
@@ -633,7 +304,7 @@ Future<void> serveHlsProxyAsset({
         await safeClose(response);
         return;
       }
-      await _writeExactAssetResponse(
+      await writeExactAssetResponse(
         response: response,
         bytes: payload,
         method: method,
@@ -675,10 +346,9 @@ Future<void> serveHlsProxyAsset({
   }
 }
 
-Future<BytesBuilder> _readCappedUpstream(
+Future<BytesBuilder> _readUpstreamBody(
   ResponseBody? body,
   int? expectedLen,
-  int? maxBytes,
   CancelToken cancelToken,
 ) async {
   final out = BytesBuilder(copy: false);
@@ -691,7 +361,6 @@ Future<BytesBuilder> _readCappedUpstream(
         final chunk = iter.current;
         total += chunk.length;
         out.add(chunk);
-        if (maxBytes != null && total > maxBytes) break;
       }
     } finally {
       await iter.cancel();
@@ -743,7 +412,7 @@ Future<bool> _streamOverflowHlsAsset({
       head = Uint8List(0);
       while (toSkip > 0) {
         if (!await iter.moveNext().timeout(_kHlsUpstreamIdleTimeout)) {
-          await _sendRangeNotSatisfiable(response, skipped, safeClose);
+          await sendRangeNotSatisfiable(response, skipped, safeClose);
           return true;
         }
         if (isDisconnected() || cancelToken.isCancelled) return false;

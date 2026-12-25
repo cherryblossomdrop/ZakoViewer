@@ -6,8 +6,11 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:zako_viewer/core/network/network_api.dart';
 
+import 'js_memory_cookie_jar.dart';
 import 'js_output_sanitizer.dart';
 import 'js_plugin_manifest.dart';
+
+export 'js_memory_cookie_jar.dart' show JsMemoryCookieJar;
 
 /// Injectable DNS lookup signature used for atomic anti-DNS-rebinding checks.
 typedef JsDnsLookup = Future<List<InternetAddress>> Function(String host);
@@ -57,82 +60,6 @@ class JsGuardHttpResponse {
   final Uint8List bodyBytes;
 
   String get bodyText => utf8.decode(bodyBytes, allowMalformed: true);
-}
-
-/// Per-plugin isolated in-memory cookie jar (never persisted or shared across plugins).
-class JsMemoryCookieJar {
-  final Map<String, Map<String, String>> _cookiesByHost = {};
-
-  void storeFromHeaders(String host, List<String> setCookieHeaders) {
-    final normalizedHost = normalizeHost(host);
-    if (normalizedHost.isEmpty || setCookieHeaders.isEmpty) return;
-    final jar = _cookiesByHost.putIfAbsent(normalizedHost, () => <String, String>{});
-    for (final rawHeader in setCookieHeaders) {
-      final firstSegment = rawHeader.split(';').first.trim();
-      final eqIdx = firstSegment.indexOf('=');
-      if (eqIdx <= 0) continue;
-      final name = firstSegment.substring(0, eqIdx).trim();
-      final value = firstSegment.substring(eqIdx + 1).trim();
-      if (name.isEmpty) continue;
-      if (value.isEmpty) {
-        jar.remove(name);
-      } else {
-        jar[name] = value;
-      }
-    }
-  }
-
-  void storeCookieHeader(String host, String cookieHeader) {
-    final normalizedHost = normalizeHost(host);
-    if (normalizedHost.isEmpty || cookieHeader.trim().isEmpty) return;
-    final jar = _cookiesByHost.putIfAbsent(normalizedHost, () => <String, String>{});
-    for (final part in cookieHeader.split(';')) {
-      final trimmed = part.trim();
-      final eqIdx = trimmed.indexOf('=');
-      if (eqIdx <= 0) continue;
-      final name = trimmed.substring(0, eqIdx).trim();
-      final value = trimmed.substring(eqIdx + 1).trim();
-      if (name.isEmpty) continue;
-      if (value.isEmpty) {
-        jar.remove(name);
-      } else {
-        jar[name] = value;
-      }
-    }
-  }
-
-  void storeCookieHeaderForDomains(
-    Iterable<String> domains,
-    String cookieHeader,
-  ) {
-    if (cookieHeader.trim().isEmpty) return;
-    for (final domain in domains) {
-      final normalized = normalizeHost(domain);
-      if (normalized.isNotEmpty) {
-        storeCookieHeader(normalized, cookieHeader);
-      }
-    }
-  }
-
-  String buildCookieHeader(String host) {
-    final normalizedHost = normalizeHost(host);
-    if (normalizedHost.isEmpty || _cookiesByHost.isEmpty) return '';
-    final matchingHosts = <String>[
-      for (final domain in _cookiesByHost.keys)
-        if (normalizedHost == domain || normalizedHost.endsWith('.$domain'))
-          domain,
-    ]..sort((a, b) => a.length.compareTo(b.length));
-    if (matchingHosts.isEmpty) return '';
-    final merged = <String, String>{};
-    for (final domain in matchingHosts) {
-      final entries = _cookiesByHost[domain];
-      if (entries != null) merged.addAll(entries);
-    }
-    if (merged.isEmpty) return '';
-    return merged.entries.map((e) => '${e.key}=${e.value}').join('; ');
-  }
-
-  void clear() => _cookiesByHost.clear();
 }
 
 /// Zero-trust outbound HTTP guard enforcing URL canonicalization, domain

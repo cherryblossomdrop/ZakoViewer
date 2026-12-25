@@ -1,13 +1,10 @@
 import 'dart:convert';
 
-import 'package:html/parser.dart' as html_parser;
-import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/network/network_api.dart';
 import 'package:zako_viewer/core/webview/webview_api.dart';
 
 import 'js_host_codec.dart';
-import 'js_host_crypto.dart';
-import 'js_host_hls.dart';
+import 'js_host_primitive_ops.dart';
 import 'js_network_guard.dart';
 import 'js_output_sanitizer.dart';
 import 'js_plugin_kv_store.dart';
@@ -15,11 +12,8 @@ import 'js_plugin_manifest.dart';
 import 'js_quota_pool.dart';
 import 'js_webview_transport.dart';
 
+export 'js_host_primitive_ops.dart' show JsPluginLogCallback;
 export 'js_plugin_kv_store.dart';
-
-/// Callback invoked when a sandboxed plugin emits a sanitized log line.
-typedef JsPluginLogCallback =
-    void Function(ZakoLogLevel level, String tag, String message);
 
 /// Host bridge implementing quota-protected `host.*` operations for JS plugins.
 class JsHostBridge {
@@ -110,6 +104,13 @@ class JsHostCallSession {
   final Map<String, String> clearanceClientHints;
   final Set<String> clearanceDomains;
   final JsHostQuotaPool _quota;
+  late final JsHostPrimitiveOps _primitives = JsHostPrimitiveOps(
+    manifest: manifest,
+    policy: bridge.policy,
+    quota: _quota,
+    kvStore: bridge._kvStore,
+    onLog: bridge._onLog,
+  );
 
   JsSandboxPolicy get _policy => bridge.policy;
   String get _pluginId => manifest.id;
@@ -145,24 +146,24 @@ class JsHostCallSession {
 
     final Object? result = switch (op) {
       'http.request' => await _handleHttpRequest(args),
-      'html.select' => _handleHtmlSelect(args, attr: null),
-      'html.selectAttr' => _handleHtmlSelect(
+      'html.select' => _primitives.handleHtmlSelect(args, attr: null),
+      'html.selectAttr' => _primitives.handleHtmlSelect(
         args,
-        attr: _requireString(args, 'attr', maxBytes: 128),
+        attr: _primitives.requireString(args, 'attr', maxBytes: 128),
       ),
-      'crypto.md5' => _handleHash(args, isSha256: false),
-      'crypto.sha256' => _handleHash(args, isSha256: true),
-      'crypto.hmacSha256' => _handleHmacSha256(args),
-      'crypto.randomHex' => _handleRandomHex(args),
-      'crypto.base64Encode' => _handleBase64Encode(args),
-      'crypto.base64Decode' => _handleBase64Decode(args),
-      'crypto.aesDecrypt' => _handleAesDecrypt(args),
-      'codec.base64Encode' => _handleCodecSingleText(
+      'crypto.md5' => _primitives.handleHash(args, isSha256: false),
+      'crypto.sha256' => _primitives.handleHash(args, isSha256: true),
+      'crypto.hmacSha256' => _primitives.handleHmacSha256(args),
+      'crypto.randomHex' => _primitives.handleRandomHex(args),
+      'crypto.base64Encode' => _primitives.handleBase64Encode(args),
+      'crypto.base64Decode' => _primitives.handleBase64Decode(args),
+      'crypto.aesDecrypt' => _primitives.handleAesDecrypt(args),
+      'codec.base64Encode' => _primitives.handleCodecSingleText(
         args,
         'text',
         JsHostCodec.base64EncodeText,
       ),
-      'codec.base64Decode' => _handleCodecSingleText(
+      'codec.base64Decode' => _primitives.handleCodecSingleText(
         args,
         'input',
         (v) => JsHostCodec.base64DecodeText(
@@ -171,12 +172,12 @@ class JsHostCallSession {
           pluginId: _pluginId,
         ),
       ),
-      'codec.base64UrlEncode' => _handleCodecSingleText(
+      'codec.base64UrlEncode' => _primitives.handleCodecSingleText(
         args,
         'text',
         JsHostCodec.base64UrlEncodeText,
       ),
-      'codec.base64UrlDecode' => _handleCodecSingleText(
+      'codec.base64UrlDecode' => _primitives.handleCodecSingleText(
         args,
         'input',
         (v) => JsHostCodec.base64UrlDecodeText(
@@ -185,7 +186,7 @@ class JsHostCallSession {
           pluginId: _pluginId,
         ),
       ),
-      'codec.base64ToHex' => _handleCodecSingleText(
+      'codec.base64ToHex' => _primitives.handleCodecSingleText(
         args,
         'input',
         (v) => JsHostCodec.base64ToHex(
@@ -194,7 +195,7 @@ class JsHostCallSession {
           pluginId: _pluginId,
         ),
       ),
-      'codec.hexToBase64' => _handleCodecSingleText(
+      'codec.hexToBase64' => _primitives.handleCodecSingleText(
         args,
         'hex',
         (v) => JsHostCodec.hexToBase64(
@@ -203,19 +204,20 @@ class JsHostCallSession {
           pluginId: _pluginId,
         ),
       ),
-      'codec.decodeHtmlEntities' => _handleCodecSingleText(
+      'codec.decodeHtmlEntities' => _primitives.handleCodecSingleText(
         args,
         'html',
         JsHostCodec.decodeHtmlEntities,
       ),
-      'codec.parseSetCookies' => _handleCodecParseSetCookies(args),
-      'codec.mergeCookieHeader' => _handleCodecMergeCookieHeader(args),
-      'codec.resolveUrl' => _handleCodecResolveUrl(args),
-      'hls.parseM3u8' => _handleHlsParseM3u8(args),
-      'log' => _handleLog(args),
-      'kv.get' => _handleKvGet(args),
-      'kv.set' => _handleKvSet(args),
-      'kv.remove' => _handleKvRemove(args),
+      'codec.parseSetCookies' => _primitives.handleCodecParseSetCookies(args),
+      'codec.mergeCookieHeader' =>
+          _primitives.handleCodecMergeCookieHeader(args),
+      'codec.resolveUrl' => _primitives.handleCodecResolveUrl(args),
+      'hls.parseM3u8' => _primitives.handleHlsParseM3u8(args),
+      'log' => _primitives.handleLog(args),
+      'kv.get' => _primitives.handleKvGet(args),
+      'kv.set' => _primitives.handleKvSet(args),
+      'kv.remove' => _primitives.handleKvRemove(args),
       'challenge.throw' => _handleThrowChallenge(args),
       _ => throw JsSecurityViolationException(
         '未知宿主接口操作: "$op"',
@@ -259,7 +261,7 @@ class JsHostCallSession {
 
     // Shared 12-request quota pool across both HTTP and WebView transports.
     _quota.consumeHttp();
-    final url = _requireString(args, 'url', maxBytes: 4096);
+    final url = _primitives.requireString(args, 'url', maxBytes: 4096);
     final method = (args['method'] is String ? args['method'] as String : 'GET')
         .trim()
         .toUpperCase();
@@ -417,292 +419,6 @@ class JsHostCallSession {
     };
   }
 
-  List<String> _handleHtmlSelect(
-    Map<String, Object?> args, {
-    required String? attr,
-  }) {
-    _quota.consumeHtml();
-    final html = _requireString(
-      args,
-      'html',
-      maxBytes: _policy.maxHtmlInputBytes,
-      allowEmpty: true,
-    );
-    final css = _requireString(
-      args,
-      'css',
-      maxBytes: _policy.maxCssSelectorChars * 4,
-    );
-    if (css.length > _policy.maxCssSelectorChars) {
-      throw JsSecurityViolationException(
-        'CSS 选择器长度 ${css.length} 超过上限 ${_policy.maxCssSelectorChars}',
-        code: 'CSS_SELECTOR_TOO_LONG',
-        pluginId: _pluginId,
-      );
-    }
-    final doc = html_parser.parse(html);
-    final elements = doc.querySelectorAll(css);
-    final limit = elements.length > _policy.maxHtmlNodesPerCall
-        ? _policy.maxHtmlNodesPerCall
-        : elements.length;
-    final out = <String>[];
-    for (var i = 0; i < limit; i++) {
-      final el = elements[i];
-      if (attr == null) {
-        out.add(el.text);
-      } else {
-        out.add(el.attributes[attr] ?? '');
-      }
-    }
-    return out;
-  }
-
-  String _handleHash(Map<String, Object?> args, {required bool isSha256}) {
-    _bumpCryptoQuota();
-    final input = _requireString(
-      args,
-      'input',
-      maxBytes: _policy.maxCryptoInputBytes,
-      allowEmpty: true,
-    );
-    return isSha256 ? JsHostCrypto.sha256Hex(input) : JsHostCrypto.md5Hex(input);
-  }
-
-  String _handleHmacSha256(Map<String, Object?> args) {
-    _bumpCryptoQuota();
-    final key = _requireString(
-      args,
-      'key',
-      maxBytes: _policy.maxCryptoInputBytes,
-      allowEmpty: true,
-    );
-    final message = _requireString(
-      args,
-      'message',
-      maxBytes: _policy.maxCryptoInputBytes,
-      allowEmpty: true,
-    );
-    return JsHostCrypto.hmacSha256Hex(key, message);
-  }
-
-  String _handleRandomHex(Map<String, Object?> args) {
-    _bumpCryptoQuota();
-    final rawLen = args['byteLength'];
-    final byteLength = switch (rawLen) {
-      int v => v,
-      num v when v.isFinite && v == v.roundToDouble() => v.toInt(),
-      _ => throw JsSecurityViolationException(
-        '宿主接口缺少整数参数 "byteLength"',
-        code: 'INVALID_HOST_ARG',
-        pluginId: _pluginId,
-      ),
-    };
-    return JsHostCrypto.randomHex(byteLength, pluginId: _pluginId);
-  }
-
-  String _handleBase64Encode(Map<String, Object?> args) {
-    _bumpCryptoQuota();
-    final input = _requireString(
-      args,
-      'input',
-      maxBytes: _policy.maxCryptoInputBytes,
-      allowEmpty: true,
-    );
-    return JsHostCrypto.base64EncodeText(input);
-  }
-
-  String _handleBase64Decode(Map<String, Object?> args) {
-    _bumpCryptoQuota();
-    final input = _requireString(
-      args,
-      'input',
-      maxBytes: _policy.maxCryptoInputBytes * 2,
-      allowEmpty: true,
-    );
-    return JsHostCrypto.base64DecodeText(
-      input,
-      maxOutputBytes: _policy.maxCryptoInputBytes,
-      pluginId: _pluginId,
-    );
-  }
-
-  String _handleAesDecrypt(Map<String, Object?> args) {
-    _bumpCryptoQuota();
-    final cipherText = _requireString(
-      args,
-      'cipherBase64',
-      maxBytes: _policy.maxCryptoInputBytes * 2,
-    );
-    final keyStr = _requireString(args, 'key', maxBytes: 256);
-    final ivStr = args['iv'] is String ? args['iv']! as String : '';
-    final mode = args['mode'] is String ? args['mode']! as String : 'cbc';
-    final opts = args['options'] is Map
-        ? args['options']! as Map
-        : const <Object?, Object?>{};
-    String optStr(String name, String fallback) =>
-        opts[name] is String ? opts[name]! as String : fallback;
-    final tagBits = opts['tagLengthBits'] is num
-        ? (opts['tagLengthBits']! as num).toInt()
-        : 128;
-
-    return JsHostCrypto.aesDecrypt(
-      cipherText: cipherText,
-      key: keyStr,
-      iv: ivStr,
-      mode: mode,
-      cipherEncoding: optStr('cipherEncoding', 'base64'),
-      keyEncoding: optStr('keyEncoding', 'utf8'),
-      ivEncoding: optStr('ivEncoding', 'utf8'),
-      outputEncoding: optStr('outputEncoding', 'utf8'),
-      aad: optStr('aad', ''),
-      aadEncoding: optStr('aadEncoding', 'utf8'),
-      tagLengthBits: tagBits,
-      maxOutputBytes: _policy.maxCryptoInputBytes,
-      pluginId: _pluginId,
-    );
-  }
-
-  String _handleCodecSingleText(
-    Map<String, Object?> args,
-    String key,
-    String Function(String value) transform,
-  ) {
-    _quota.consumeCodec();
-    final value = _requireString(
-      args,
-      key,
-      maxBytes: _policy.maxCodecInputBytes,
-      allowEmpty: true,
-    );
-    return transform(value);
-  }
-
-  Map<String, String> _handleCodecParseSetCookies(Map<String, Object?> args) {
-    _quota.consumeCodec();
-    final header = _requireString(
-      args,
-      'setCookieHeader',
-      maxBytes: _policy.maxCodecInputBytes,
-      allowEmpty: true,
-    );
-    return JsHostCodec.parseSetCookies(header);
-  }
-
-  String _handleCodecMergeCookieHeader(Map<String, Object?> args) {
-    _quota.consumeCodec();
-    final existing = _requireString(
-      args,
-      'existingCookie',
-      maxBytes: _policy.maxCodecInputBytes,
-      allowEmpty: true,
-    );
-    final incoming = _requireString(
-      args,
-      'setCookieHeader',
-      maxBytes: _policy.maxCodecInputBytes,
-      allowEmpty: true,
-    );
-    return JsHostCodec.mergeCookieHeader(existing, incoming);
-  }
-
-  String _handleCodecResolveUrl(Map<String, Object?> args) {
-    _quota.consumeCodec();
-    final baseUrl = _requireString(
-      args,
-      'baseUrl',
-      maxBytes: 4096,
-      allowEmpty: true,
-    );
-    final relativeUrl = _requireString(
-      args,
-      'relativeUrl',
-      maxBytes: 4096,
-      allowEmpty: true,
-    );
-    return JsHostCodec.resolveUrl(baseUrl, relativeUrl);
-  }
-
-  Map<String, Object?> _handleHlsParseM3u8(Map<String, Object?> args) {
-    _quota.consumeHls();
-    final content = _requireString(
-      args,
-      'content',
-      maxBytes: _policy.maxHlsInputBytes,
-      allowEmpty: true,
-    );
-    final baseUrl = _requireString(
-      args,
-      'baseUrl',
-      maxBytes: 4096,
-      allowEmpty: true,
-    );
-    final rawDuration = args['durationSec'];
-    final durationHint = rawDuration is num && rawDuration.isFinite && rawDuration > 0
-        ? rawDuration.toDouble()
-        : null;
-    return JsHostHls.parseM3u8(
-      content,
-      baseUrl,
-      durationSecHint: durationHint,
-    ).toJson();
-  }
-
-  void _bumpCryptoQuota() => _quota.consumeCrypto();
-
-  bool _handleLog(Map<String, Object?> args) {
-    _quota.consumeLog();
-    final rawLevel = args['level'] is String ? args['level'] as String : 'INFO';
-    final rawMsg = args['msg'] == null ? '' : args['msg'].toString();
-    final safeMsg = JsOutputSanitizer.sanitizeLogText(
-      rawMsg,
-      maxLength: _policy.maxLogEntryBytes,
-    );
-    bridge._onLog?.call(
-      ZakoLogLevel.fromLabel(rawLevel),
-      '[JsPlugin:$_pluginId]',
-      safeMsg,
-    );
-    return true;
-  }
-
-  String? _handleKvGet(Map<String, Object?> args) {
-    _requireKvPermission();
-    final key = _requireString(args, 'key', maxBytes: _policy.maxKvKeyBytes);
-    return bridge._kvStore.get(_pluginId, key);
-  }
-
-  bool _handleKvSet(Map<String, Object?> args) {
-    _requireKvPermission();
-    final key = _requireString(args, 'key', maxBytes: _policy.maxKvKeyBytes);
-    final rawVal = args['value'];
-    if (rawVal is! String) {
-      throw JsSecurityViolationException(
-        'KV 值必须为字符串',
-        code: 'KV_VALUE_INVALID',
-        pluginId: _pluginId,
-      );
-    }
-    bridge._kvStore.set(_pluginId, key, rawVal);
-    return true;
-  }
-
-  bool _handleKvRemove(Map<String, Object?> args) {
-    _requireKvPermission();
-    final key = _requireString(args, 'key', maxBytes: _policy.maxKvKeyBytes);
-    bridge._kvStore.remove(_pluginId, key);
-    return true;
-  }
-
-  void _requireKvPermission() {
-    if (!manifest.hasPermission(JsPluginPermission.kvStorage)) {
-      throw JsSecurityViolationException(
-        '插件未声明 kvStorage 权限，禁止访问持久化存储',
-        code: 'PERMISSION_DENIED',
-        pluginId: _pluginId,
-      );
-    }
-  }
-
   Never _handleThrowChallenge(Map<String, Object?> args) {
     if (!manifest.hasPermission(JsPluginPermission.webviewChallenge)) {
       throw JsSecurityViolationException(
@@ -711,7 +427,7 @@ class JsHostCallSession {
         pluginId: _pluginId,
       );
     }
-    final rawUrl = _requireString(args, 'url', maxBytes: 4096);
+    final rawUrl = _primitives.requireString(args, 'url', maxBytes: 4096);
     final uri = JsNetworkGuard.normalizeAndValidateUrl(
       rawUrl,
       allowedDomains: manifest.allowedDomains,
@@ -746,35 +462,4 @@ class JsHostCallSession {
     });
   }
 
-  String _requireString(
-    Map<String, Object?> args,
-    String key, {
-    required int maxBytes,
-    bool allowEmpty = false,
-  }) {
-    final val = args[key];
-    if (val is! String) {
-      throw JsSecurityViolationException(
-        '宿主接口缺少字符串参数 "$key"',
-        code: 'INVALID_HOST_ARG',
-        pluginId: _pluginId,
-      );
-    }
-    if (!allowEmpty && val.isEmpty) {
-      throw JsSecurityViolationException(
-        '宿主接口参数 "$key" 不能为空',
-        code: 'INVALID_HOST_ARG',
-        pluginId: _pluginId,
-      );
-    }
-    final byteLen = utf8.encode(val).length;
-    if (byteLen > maxBytes) {
-      throw JsSecurityViolationException(
-        '宿主接口参数 "$key" 体积 $byteLen 字节超过上限 $maxBytes 字节',
-        code: 'HOST_ARG_TOO_LARGE',
-        pluginId: _pluginId,
-      );
-    }
-    return val;
-  }
 }

@@ -15,6 +15,7 @@ import '../../../../shared/widgets/web_challenge_dialog.dart';
 import '../../../../shared/widgets/zako_button.dart';
 import '../../../../shared/widgets/zako_confirm_dialog.dart';
 import '../../../../shared/widgets/zako_toast.dart';
+import 'datasource_cdn_section.dart';
 import 'plugin_batch_install_dialog.dart';
 import 'plugin_detail_sheet.dart';
 import 'plugin_install_review_dialog.dart';
@@ -576,73 +577,8 @@ class _DataSourceSettingsPageState
                 ),
             ],
           ),
-        if (activeSource.isVideo) _buildCdnSection(context, settings, notifier),
-      ],
-    );
-  }
-
-  Widget _buildCdnSection(
-    BuildContext context,
-    AppSettingsState settings,
-    AppSettingsNotifier notifier,
-  ) {
-    final tokens = AppTokens.of(context);
-    final lineOptions = ref.watch(dynamicCdnLineOptionsProvider);
-    final isFetchingLines = ref.watch(
-      fetchingSourceLinesProvider.select(
-        (set) => set.contains(settings.activeSourceId),
-      ),
-    );
-    final preferredNode = settings.preferredNodeForSource(
-      settings.activeSourceId,
-    );
-
-    return SettingsGroupColumn(
-      title: '流媒体线路',
-      children: [
-        SettingsSwitchTile(
-          title: '自动测速选优',
-          subtitle: settings.autoCdnRoute
-              ? '起播时自动测速并选择延迟最低的流媒体节点'
-              : '固定使用下方选定的默认优先节点',
-          value: settings.autoCdnRoute,
-          borderRadius: segmentedSettingsRadius(
-            tokens,
-            0,
-            settings.autoCdnRoute ? 1 : 2,
-          ),
-          onChanged: notifier.setAutoCdnRoute,
-        ),
-        if (!settings.autoCdnRoute)
-          SettingsOptionSelectorTile<String>(
-            title: '默认优先节点',
-            subtitle: isFetchingLines
-                ? '正在从当前数据源获取可用线路并写入缓存…'
-                : (lineOptions.isNotEmpty
-                      ? '关闭自动选优后优先使用的流媒体线路（随数据源缓存自动切换）'
-                      : '暂未获取到该源线路，请检查网络或完成上方人机验证'),
-            borderRadius: segmentedSettingsRadius(tokens, 1, 2),
-            selectedValue: lineOptions.isNotEmpty
-                ? (lineOptions.contains(preferredNode)
-                      ? preferredNode
-                      : lineOptions.first)
-                : '',
-            options: lineOptions.isNotEmpty
-                ? [
-                    for (final line in lineOptions)
-                      SettingsChoiceOption(value: line, label: line),
-                  ]
-                : const [
-                    SettingsChoiceOption(value: '', label: '暂无缓存线路'),
-                  ],
-            onSelected: (val) {
-              if (val.isEmpty) return;
-              notifier.setPreferredCdnNode(
-                val,
-                sourceId: settings.activeSourceId,
-              );
-            },
-          ),
+        if (activeSource.isVideo)
+          DatasourceCdnSection(settings: settings, notifier: notifier),
       ],
     );
   }

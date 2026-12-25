@@ -281,9 +281,28 @@ File resolveRepairTitleTarget({
     );
     preferred = File(path.join(path.dirname(current.path), fileName));
   }
+  _migrateDownloadResumeAssets(
+    fromPath: current.path,
+    toPath: preferred.path,
+    onFailed: onAssetMigrateFailed,
+  );
+  onRenamed?.call();
+  return preferred;
+}
+
+/// Moves resume assets (`.part`, `.meta`, `.meta.tmp`, `.hls_tmp`)
+/// from [fromPath] to [toPath] so chunk/segment reuse stays attached
+/// to the renamed save path. An asset whose destination already exists
+/// is left behind; failures report through [onFailed] and never throw,
+/// so one stuck asset cannot block the rename itself.
+void _migrateDownloadResumeAssets({
+  required String fromPath,
+  required String toPath,
+  void Function(String suffix, Object error)? onFailed,
+}) {
   for (final suffix in const ['.part', '.meta', '.meta.tmp', '.hls_tmp']) {
-    final from = '${current.path}$suffix';
-    final to = '${preferred.path}$suffix';
+    final from = '$fromPath$suffix';
+    final to = '$toPath$suffix';
     try {
       if (suffix == '.hls_tmp') {
         final dir = Directory(from);
@@ -297,11 +316,38 @@ File resolveRepairTitleTarget({
         }
       }
     } catch (e) {
-      onAssetMigrateFailed?.call(suffix, e);
+      onFailed?.call(suffix, e);
     }
   }
-  onRenamed?.call();
-  return preferred;
+}
+
+/// Renames a completed download [current] file to [target] in the same
+/// directory, migrating resume assets alongside (see
+/// [_migrateDownloadResumeAssets]). Unlike [resolveRepairTitleTarget],
+/// which only prepares a target for a lost file, the main file itself
+/// moves here. Throws when [target] already exists or the main rename
+/// fails; on failure the assets are rolled back next to [current] on a
+/// best-effort basis so the record and its assets stay consistent.
+File renameCompletedDownloadFile({
+  required File current,
+  required File target,
+  void Function(String suffix, Object error)? onAssetMigrateFailed,
+}) {
+  if (current.path == target.path) return current;
+  if (target.existsSync()) {
+    throw FileSystemException('Rename target already exists', target.path);
+  }
+  _migrateDownloadResumeAssets(
+    fromPath: current.path,
+    toPath: target.path,
+    onFailed: onAssetMigrateFailed,
+  );
+  try {
+    return current.renameSync(target.path);
+  } catch (_) {
+    _migrateDownloadResumeAssets(fromPath: target.path, toPath: current.path);
+    rethrow;
+  }
 }
 
 /// Normalizes [outputFile] so its basename stays safely within filesystem segment limits.

@@ -208,7 +208,12 @@ class ZakoVideoCard extends StatelessWidget {
         ),
         Expanded(
           child: Padding(
-            padding: EdgeInsets.all(tokens.intermediate),
+            padding: EdgeInsets.fromLTRB(
+              tokens.intermediate,
+              tokens.sm,
+              tokens.intermediate,
+              tokens.sm,
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -220,7 +225,7 @@ class ZakoVideoCard extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     strutStyle: const StrutStyle(
                       forceStrutHeight: true,
-                      height: 1.42,
+                      height: 1.3,
                     ),
                     style: theme.textTheme.titleSmall?.copyWith(
                       fontWeight: tokens.emphasisWeight,
@@ -243,12 +248,15 @@ class ZakoVideoCard extends StatelessWidget {
                     ),
                     if (dateLabel.isNotEmpty) ...[
                       SizedBox(width: tokens.xs),
-                      Text(
-                        dateLabel,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
+                      Flexible(
+                        child: Text(
+                          dateLabel,
+                          maxLines: 1,
+                          textAlign: TextAlign.end,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
+                          ),
                         ),
                       ),
                     ],

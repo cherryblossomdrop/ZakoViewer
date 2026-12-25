@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -5,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
+
 import '../../../../shared/widgets/zako_button.dart';
 import '../../../../shared/widgets/zako_card.dart';
 import '../../../../shared/widgets/zako_video_card.dart';
@@ -12,17 +14,18 @@ import '../../../../shared/widgets/zako_video_cover.dart';
 import 'home_action_helper.dart';
 
 /// Callback when a user taps a video item inside a [HomeSection].
-typedef HomeSectionVideoTap =
-    void Function(VideoItem item, List<VideoItem> queueVideos);
+typedef HomeSectionVideoTap = void Function(
+  VideoItem item,
+  List<VideoItem> queueVideos,
+);
 
 /// Callback when a user opens the context menu on a video item.
-typedef HomeSectionVideoContextMenu =
-    void Function(
-      VideoItem item,
-      DownloadTask? completedTask,
-      List<VideoItem> queueVideos,
-      Offset? globalPosition,
-    );
+typedef HomeSectionVideoContextMenu = void Function(
+  VideoItem item,
+  DownloadTask? completedTask,
+  List<VideoItem> queueVideos,
+  Offset? globalPosition,
+);
 
 /// Builds lazy Slivers for the v4.0.0 controlled Home section engine.
 ///
@@ -53,12 +56,7 @@ List<Widget> buildHomeSectionSlivers({
       case HomeCarouselSection():
         slivers.add(
           SliverPadding(
-            padding: EdgeInsets.fromLTRB(
-              tokens.md,
-              0,
-              tokens.md,
-              tokens.lg,
-            ),
+            padding: EdgeInsets.fromLTRB(tokens.md, 0, tokens.md, tokens.md),
             sliver: SliverToBoxAdapter(
               child: _HomeCarouselBlock(
                 section: section,
@@ -73,10 +71,11 @@ List<Widget> buildHomeSectionSlivers({
       case HomeHorizontalRailSection():
         slivers.add(
           SliverPadding(
-            padding: EdgeInsets.only(bottom: tokens.lg),
+            padding: EdgeInsets.only(bottom: tokens.md),
             sliver: SliverToBoxAdapter(
               child: _HomeHorizontalRailBlock(
                 section: section,
+                viewportWidth: constraints.maxWidth,
                 completedDownloads: completedDownloads,
                 dataSourceRegistry: dataSourceRegistry,
                 onTapVideo: onTapVideo,
@@ -94,7 +93,7 @@ List<Widget> buildHomeSectionSlivers({
                 tokens.md,
                 0,
                 tokens.md,
-                tokens.sm,
+                tokens.compact,
               ),
               sliver: SliverToBoxAdapter(
                 child: HomeSectionHeader(title: section.title),
@@ -119,42 +118,34 @@ List<Widget> buildHomeSectionSlivers({
             (cardWidth / aspectRatio) + tokens.gridCardFooterExtent;
         slivers.add(
           SliverPadding(
-            padding: EdgeInsets.fromLTRB(
-              tokens.md,
-              0,
-              tokens.md,
-              tokens.md,
-            ),
+            padding: EdgeInsets.fromLTRB(tokens.md, 0, tokens.md, tokens.md),
             sliver: SliverGrid(
-              delegate: SliverChildBuilderDelegate(
-                (_, index) {
-                  final item = section.items[index];
-                  final completedTask = completedDownloads[item.id];
-                  return ZakoVideoCard(
-                    data: HomeFeedHelpers.toVideoCardData(
-                      item,
-                      completedTask != null,
-                      completedTask: completedTask,
-                      aspectRatioOverride: aspectRatio,
-                      sourceName:
-                          dataSourceRegistry?.displayNameForVideo(
-                            sourceId: item.sourceId,
-                            videoId: item.id,
-                          ) ??
-                          '',
-                    ),
-                    variant: ZakoVideoCardVariant.grid,
-                    onTap: () => onTapVideo(item, section.items),
-                    onContextMenu: (pos) => onVideoContextMenu(
-                      item,
-                      completedTask,
-                      section.items,
-                      pos,
-                    ),
-                  );
-                },
-                childCount: section.items.length,
-              ),
+              delegate: SliverChildBuilderDelegate((_, index) {
+                final item = section.items[index];
+                final completedTask = completedDownloads[item.id];
+                return ZakoVideoCard(
+                  data: HomeFeedHelpers.toVideoCardData(
+                    item,
+                    completedTask != null,
+                    completedTask: completedTask,
+                    aspectRatioOverride: aspectRatio,
+                    sourceName:
+                        dataSourceRegistry?.displayNameForVideo(
+                          sourceId: item.sourceId,
+                          videoId: item.id,
+                        ) ??
+                        '',
+                  ),
+                  variant: ZakoVideoCardVariant.grid,
+                  onTap: () => onTapVideo(item, section.items),
+                  onContextMenu: (pos) => onVideoContextMenu(
+                    item,
+                    completedTask,
+                    section.items,
+                    pos,
+                  ),
+                );
+              }, childCount: section.items.length),
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: crossAxisCount,
                 crossAxisSpacing: tokens.intermediate,
@@ -197,7 +188,7 @@ class HomeSectionHeader extends StatelessWidget {
             title,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.titleMedium?.copyWith(
+            style: theme.textTheme.titleSmall?.copyWith(
               fontWeight: tokens.headingWeight,
             ),
           ),
@@ -243,14 +234,88 @@ class _HomeCarouselBlock extends StatefulWidget {
   State<_HomeCarouselBlock> createState() => _HomeCarouselBlockState();
 }
 
-class _HomeCarouselBlockState extends State<_HomeCarouselBlock> {
+class _HomeCarouselBlockState extends State<_HomeCarouselBlock>
+    with WidgetsBindingObserver {
   late final PageController _pageController = PageController(
     viewportFraction: widget.section.items.length > 1 ? 0.92 : 1.0,
   );
+  Timer? _autoPlayTimer;
   int _activeIndex = 0;
+  bool _isForeground = true;
+  bool _isUserInteracting = false;
+
+  bool get _canAutoPlay =>
+      mounted &&
+      _isForeground &&
+      !_isUserInteracting &&
+      widget.section.items.length > 1;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _restartAutoPlay();
+  }
+
+  @override
+  void didUpdateWidget(covariant _HomeCarouselBlock oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.section.items.length != widget.section.items.length) {
+      if (_activeIndex >= widget.section.items.length) _activeIndex = 0;
+      _restartAutoPlay();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _isForeground = state == AppLifecycleState.resumed;
+    if (_isForeground) {
+      _restartAutoPlay();
+    } else {
+      _autoPlayTimer?.cancel();
+      _autoPlayTimer = null;
+    }
+  }
+
+  void _restartAutoPlay() {
+    _autoPlayTimer?.cancel();
+    _autoPlayTimer = null;
+    if (!_canAutoPlay) return;
+    _autoPlayTimer = Timer.periodic(
+      AppMotion.carouselAutoPlay,
+      (_) => _advance(),
+    );
+  }
+
+  void _advance() {
+    if (!_canAutoPlay || !_pageController.hasClients) return;
+    if (ModalRoute.of(context)?.isCurrent == false) return;
+    final next = (_activeIndex + 1) % widget.section.items.length;
+    _pageController.animateToPage(
+      next,
+      duration: AppMotion.slow,
+      curve: AppMotion.standard,
+    );
+  }
+
+  bool _onScrollNotification(ScrollNotification notification) {
+    if (notification is ScrollStartNotification &&
+        notification.dragDetails != null) {
+      _isUserInteracting = true;
+      _autoPlayTimer?.cancel();
+      _autoPlayTimer = null;
+    } else if (notification is ScrollEndNotification && _isUserInteracting) {
+      _isUserInteracting = false;
+      _restartAutoPlay();
+    }
+    return false;
+  }
 
   @override
   void dispose() {
+    _autoPlayTimer?.cancel();
+    _autoPlayTimer = null;
+    WidgetsBinding.instance.removeObserver(this);
     _pageController.dispose();
     super.dispose();
   }
@@ -269,103 +334,109 @@ class _HomeCarouselBlockState extends State<_HomeCarouselBlock> {
       children: [
         SizedBox(
           height: height,
-          child: PageView.builder(
-            controller: _pageController,
-            itemCount: items.length,
-            onPageChanged: (index) => setState(() => _activeIndex = index),
-            itemBuilder: (context, index) {
-              final item = items[index];
-              final completedTask = widget.completedDownloads[item.id];
-              final subtitle = item.subtitle.trim();
-              return Padding(
-                padding: EdgeInsets.only(
-                  right: items.length > 1 ? tokens.sm : 0,
-                ),
-                child: ZakoCard(
-                  onTap: () => widget.onTapVideo(item, items),
-                  onContextMenu: (pos) => widget.onVideoContextMenu(
-                    item,
-                    completedTask,
-                    items,
-                    pos,
+          child: NotificationListener<ScrollNotification>(
+            onNotification: _onScrollNotification,
+            child: PageView.builder(
+              controller: _pageController,
+              itemCount: items.length,
+              onPageChanged: (index) => setState(() => _activeIndex = index),
+              itemBuilder: (context, index) {
+                final item = items[index];
+                final completedTask = widget.completedDownloads[item.id];
+                final subtitle = item.subtitle.trim();
+                return Padding(
+                  padding: EdgeInsets.only(
+                    right: items.length > 1 ? tokens.sm : 0,
                   ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(
-                      math.max(0.0, tokens.cardRadius - tokens.cardBorderWidth),
+                  child: ZakoCard(
+                    onTap: () => widget.onTapVideo(item, items),
+                    onContextMenu: (pos) => widget.onVideoContextMenu(
+                      item,
+                      completedTask,
+                      items,
+                      pos,
                     ),
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        ZakoVideoCover(
-                          videoId: item.id,
-                          sourceId: item.sourceId,
-                          coverUrl: item.coverUrl,
-                          coverHeaders: item.coverHeaders,
-                          posterSeed: item.posterSeed,
-                          duration: item.duration,
-                          accessLockBadge: item.accessLock?.effectiveBadge,
-                          badges: item.badges,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(
+                        math.max(
+                          0.0,
+                          tokens.cardRadius - tokens.cardBorderWidth,
                         ),
-                        Positioned(
-                          left: 0,
-                          right: 0,
-                          bottom: 0,
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                colors: [
-                                  tokens.badgeBgColor.withValues(alpha: 0),
-                                  tokens.badgeBgColor.withValues(alpha: 0.88),
-                                ],
+                      ),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          ZakoVideoCover(
+                            videoId: item.id,
+                            sourceId: item.sourceId,
+                            coverUrl: item.coverUrl,
+                            coverHeaders: item.coverHeaders,
+                            posterSeed: item.posterSeed,
+                            duration: item.duration,
+                            accessLockBadge: item.accessLock?.effectiveBadge,
+                            badges: item.badges,
+                          ),
+                          Positioned(
+                            left: 0,
+                            right: 0,
+                            bottom: 0,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    tokens.badgeBgColor.withValues(alpha: 0),
+                                    tokens.badgeBgColor.withValues(alpha: 0.88),
+                                  ],
+                                ),
                               ),
-                            ),
-                            child: Padding(
-                              padding: EdgeInsets.fromLTRB(
-                                tokens.md,
-                                tokens.lg,
-                                tokens.md,
-                                tokens.sm,
-                              ),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    item.title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.titleMedium
-                                        ?.copyWith(
-                                          color: tokens.badgeFgColor,
-                                          fontWeight: tokens.headingWeight,
-                                        ),
-                                  ),
-                                  if (subtitle.isNotEmpty) ...[
-                                    SizedBox(height: tokens.xxs),
+                              child: Padding(
+                                padding: EdgeInsets.fromLTRB(
+                                  tokens.md,
+                                  tokens.lg,
+                                  tokens.md,
+                                  tokens.sm,
+                                ),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
                                     Text(
-                                      subtitle,
-                                      maxLines: 1,
+                                      item.title,
+                                      maxLines: 2,
                                       overflow: TextOverflow.ellipsis,
-                                      style: theme.textTheme.bodySmall
+                                      style: theme.textTheme.titleMedium
                                           ?.copyWith(
-                                            color: tokens.badgeFgColor
-                                                .withValues(alpha: 0.85),
+                                            color: tokens.badgeFgColor,
+                                            fontWeight: tokens.headingWeight,
                                           ),
                                     ),
+                                    if (subtitle.isNotEmpty) ...[
+                                      SizedBox(height: tokens.xxs),
+                                      Text(
+                                        subtitle,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.bodySmall
+                                            ?.copyWith(
+                                              color: tokens.badgeFgColor
+                                                  .withValues(alpha: 0.85),
+                                            ),
+                                      ),
+                                    ],
                                   ],
-                                ],
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
-                ),
-              );
-            },
+                );
+              },
+            ),
           ),
         ),
         if (items.length > 1) ...[
@@ -397,6 +468,7 @@ class _HomeCarouselBlockState extends State<_HomeCarouselBlock> {
 class _HomeHorizontalRailBlock extends StatelessWidget {
   const _HomeHorizontalRailBlock({
     required this.section,
+    required this.viewportWidth,
     required this.completedDownloads,
     this.dataSourceRegistry,
     required this.onTapVideo,
@@ -405,6 +477,7 @@ class _HomeHorizontalRailBlock extends StatelessWidget {
   });
 
   final HomeHorizontalRailSection section;
+  final double viewportWidth;
   final CompletedDownloadsIndex completedDownloads;
   final DataSourceRegistry? dataSourceRegistry;
   final HomeSectionVideoTap onTapVideo;
@@ -415,7 +488,17 @@ class _HomeHorizontalRailBlock extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = AppTokens.of(context);
     final isPortrait = section.cardAspect == MediaCardAspect.portrait;
-    final cardWidth = isPortrait ? 138.0 : 216.0;
+    final cardWidth = AppLayoutSpec.railCardWidth(
+      viewportWidth: viewportWidth,
+      horizontalPadding: tokens.md,
+      spacing: tokens.intermediate,
+      visibleTarget: isPortrait
+          ? tokens.railPortraitVisibleTarget
+          : tokens.railLandscapeVisibleTarget,
+      maxCardWidth: isPortrait
+          ? tokens.railPortraitCardMaxWidth
+          : tokens.railLandscapeCardMaxWidth,
+    );
     final aspectRatio = section.cardAspect.aspectRatio;
     final cardHeight = (cardWidth / aspectRatio) + tokens.gridCardFooterExtent;
 
@@ -433,7 +516,7 @@ class _HomeHorizontalRailBlock extends StatelessWidget {
                   : () => onOpenMore(section.moreQuery!),
             ),
           ),
-          SizedBox(height: tokens.sm),
+          SizedBox(height: tokens.compact),
         ],
         SizedBox(
           height: cardHeight,

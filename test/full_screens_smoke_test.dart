@@ -108,6 +108,8 @@ void main() {
             )
             .first,
       );
+      await tester.ensureVisible(find.text('WinUI 3 原生 Mica 与亚克力合成体验演示'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('WinUI 3 原生 Mica 与亚克力合成体验演示'));
       await tester.pumpAndSettle();
       expect(find.byType(VideoDetailPage), findsOneWidget);
@@ -309,7 +311,10 @@ void main() {
       await tester.pump(const Duration(milliseconds: 120));
 
       // Invalid proxy shows inline validation error
-      await tester.enterText(find.byType(TextField).first, 'socks5://127.0.0.1:1080');
+      await tester.enterText(
+        find.byType(TextField).first,
+        'socks5://127.0.0.1:1080',
+      );
       await tester.tap(find.text('保存配置'));
       await tester.pump(const Duration(milliseconds: 120));
       expect(find.textContaining('仅支持 HTTP/HTTPS 代理'), findsOneWidget);
@@ -352,8 +357,7 @@ void main() {
         sections: [
           DetailTextSection(
             title: '简介',
-            content:
-                '第一行简介内容用于验证三行折叠展开交互效果。第二行继续填充更多文字内容以确保在窄屏手机宽度下必定超出三行限制，同时确保字符长度超过一百二十字以稳定触发折叠开关。第三行继续补充详细信息说明，第四行测试文字应该在默认收起时被隐藏，仅在点击展开后完整显示。',
+            content: '第一行简介内容用于验证三行折叠展开交互效果。第二行继续填充更多文字内容以确保在窄屏手机宽度下必定超出三行限制，同时确保字符长度超过一百二十字以稳定触发折叠开关。第三行继续补充详细信息说明，第四行测试文字应该在默认收起时被隐藏，仅在点击展开后完整显示。',
           ),
           DetailGallerySection(
             title: '预览图集',
@@ -372,7 +376,11 @@ void main() {
           DetailChipsSection(
             title: '系列',
             items: [
-              DetailChipItem(kind: 'series', label: '示例系列', value: 'series_demo'),
+              DetailChipItem(
+                kind: 'series',
+                label: '示例系列',
+                value: 'series_demo',
+              ),
             ],
           ),
         ],

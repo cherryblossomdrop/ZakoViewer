@@ -3,7 +3,9 @@ export 'src/download_artifact_cleanup.dart'
         DownloadArtifactCleanupResult,
         OrphanArtifactSweepResult,
         cleanupCompletedDownloadArtifacts,
-        sweepOrphanDownloadArtifacts;
+        cleanupCompletedDownloadArtifactsAsync,
+        sweepOrphanDownloadArtifacts,
+        sweepOrphanDownloadArtifactsAsync;
 export 'src/download_content_validator.dart'
     show InvalidDownloadContentException, kDefaultMinValidMediaBytes;
 export 'src/download_migration_helper.dart'
@@ -12,6 +14,7 @@ export 'src/download_path_resolver.dart'
     show
         ensureNomediaFile,
         migrationPathsAreSamePhysicalLocation,
+        renameCompletedDownloadFile,
         resolveDownloadDirectory,
         resolveDownloadFileName,
         resolveDownloadTargetPath,

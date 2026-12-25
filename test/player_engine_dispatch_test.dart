@@ -606,4 +606,79 @@ void main() {
       );
     });
   });
+
+  group('surface gate and hwdec degradation (206 crash regression)', () {
+    test('cold start without a surface never opens', () {
+      expect(
+        resolvePlayerOpenGate(surfaceReady: false, disposed: false),
+        PlayerOpenGate.waitForSurface,
+      );
+      expect(
+        resolvePlayerOpenGate(surfaceReady: true, disposed: false),
+        PlayerOpenGate.openNow,
+      );
+      expect(
+        resolvePlayerOpenGate(surfaceReady: true, disposed: true),
+        PlayerOpenGate.blockedDisposed,
+      );
+      expect(
+        resolvePlayerOpenGate(surfaceReady: false, disposed: true),
+        PlayerOpenGate.blockedDisposed,
+      );
+    });
+
+    test('android auto-safe uses copy-back, never direct surface decode', () {
+      expect(
+        resolveSafeHwDecMode(
+          requestedMode: 'auto-safe',
+          surfaceReady: true,
+          hwDecFailedBefore: false,
+          isAndroid: true,
+        ),
+        'mediacodec-copy',
+      );
+      expect(
+        resolveSafeHwDecMode(
+          requestedMode: 'mediacodec',
+          surfaceReady: true,
+          hwDecFailedBefore: false,
+          isAndroid: true,
+        ),
+        'mediacodec',
+      );
+      expect(
+        resolveSafeHwDecMode(
+          requestedMode: 'auto-safe',
+          surfaceReady: true,
+          hwDecFailedBefore: false,
+          isAndroid: false,
+        ),
+        'auto-safe',
+      );
+    });
+
+    test('missing surface or prior hwdec failure degrades to software', () {
+      expect(
+        resolveSafeHwDecMode(
+          requestedMode: 'mediacodec',
+          surfaceReady: false,
+          hwDecFailedBefore: false,
+          isAndroid: true,
+        ),
+        'no',
+      );
+      expect(
+        resolveSafeHwDecMode(
+          requestedMode: 'mediacodec',
+          surfaceReady: true,
+          hwDecFailedBefore: true,
+          isAndroid: true,
+        ),
+        'no',
+      );
+      expect(isHwDecFailureError('ff_mediacodec_surface_ref failed'), isTrue);
+      expect(isHwDecFailureError('mediacodec dec_init error'), isTrue);
+      expect(isHwDecFailureError('HTTP 403 forbidden'), isFalse);
+    });
+  });
 }

@@ -6,7 +6,9 @@ import 'package:flutter/foundation.dart';
 import 'package:zako_viewer/core/duration/duration_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
-import 'package:zako_viewer/data/source/source_api.dart' show StreamQualityOption;
+import 'package:zako_viewer/data/source/source_api.dart'
+    show StreamQualityOption;
+
 import 'playback_source_coordinator.dart' show PlaybackSourceCoordinator;
 
 /// View surface host attached to a shared player session.
@@ -41,7 +43,9 @@ class PlayerVideoSize {
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is PlayerVideoSize && width == other.width && height == other.height;
+      other is PlayerVideoSize &&
+          width == other.width &&
+          height == other.height;
 
   @override
   int get hashCode => Object.hash(width, height);
@@ -106,8 +110,8 @@ String formatPlaybackTimestamp(
 /// when [totalSeconds] is `<= 0` (before duration probe completes).
 double clampPlayerSeekSeconds(double seconds, double totalSeconds) =>
     totalSeconds > 0
-        ? seconds.clamp(0.0, totalSeconds)
-        : math.max(0.0, seconds);
+    ? seconds.clamp(0.0, totalSeconds)
+    : math.max(0.0, seconds);
 
 /// Advances a simulated offline playback ticker by one 1s * [speed] step.
 ({double nextSeconds, bool completed}) advanceOfflinePlaybackTick({
@@ -295,7 +299,11 @@ enum PlayerHudKind {
 
 @immutable
 class PlayerHudState {
-  const PlayerHudState({required this.kind, required this.label, this.progress});
+  const PlayerHudState({
+    required this.kind,
+    required this.label,
+    this.progress,
+  });
 
   final PlayerHudKind kind;
   final String label;
@@ -406,11 +414,13 @@ class PlayerSessionState {
 
   bool get isAccessLocked => accessLock != null;
   String? get activeQualityLabel => activeQuality?.label;
-  double get videoAspectRatio =>
-      (videoSize != null && videoSize!.isValid) ? videoSize!.aspectRatio : (16.0 / 9.0);
+  double get videoAspectRatio => (videoSize != null && videoSize!.isValid)
+      ? videoSize!.aspectRatio
+      : (16.0 / 9.0);
   double get displaySeconds => scrubSeconds ?? currentSeconds;
   bool get isLocalPlayback =>
-      isLocalFileOverride ?? (args.localPath.trim().isNotEmpty && !args.forceOnline);
+      isLocalFileOverride ??
+      (args.localPath.trim().isNotEmpty && !args.forceOnline);
   String get aspectLabel =>
       kPlayerAspectRatioLabels[aspectIndex % kPlayerAspectRatioLabels.length];
   double get progress =>
@@ -423,7 +433,9 @@ class PlayerSessionState {
     if (totalSeconds > 0) return formattedTotal;
     final normalized = DurationFormatter.format(fallbackDuration);
     if (normalized.isNotEmpty) return normalized;
-    return fallbackDuration.trim().isNotEmpty ? fallbackDuration.trim() : '--:--';
+    return fallbackDuration.trim().isNotEmpty
+        ? fallbackDuration.trim()
+        : '--:--';
   }
 
   PlayerSessionState copyWith({
@@ -512,4 +524,58 @@ class PlayerSessionState {
       activeHost: clearActiveHost ? null : (activeHost ?? this.activeHost),
     );
   }
+}
+
+/// Whether a real video kernel may open now, must wait for its surface,
+/// or must not open at all. Cold start / session creation without an
+/// attached view never opens (and therefore never auto-plays): the open
+/// is deferred until a surface mounts, so a process kill followed by a
+/// re-entry cannot race decoder init against a missing surface.
+enum PlayerOpenGate { openNow, waitForSurface, blockedDisposed }
+
+/// Pure open-gate decision for surface-bound kernels (libmpv/MediaCodec).
+PlayerOpenGate resolvePlayerOpenGate({
+  required bool surfaceReady,
+  required bool disposed,
+}) {
+  if (disposed) return PlayerOpenGate.blockedDisposed;
+  return surfaceReady ? PlayerOpenGate.openNow : PlayerOpenGate.waitForSurface;
+}
+
+/// Whether [errorText] from the kernel implicates hardware decoding, in
+/// which case the next open must degrade to software decoding instead of
+/// retrying the same crashing decoder path.
+bool isHwDecFailureError(String errorText) {
+  final lower = errorText.toLowerCase();
+  return lower.contains('mediacodec') ||
+      lower.contains('hwdec') ||
+      lower.contains('hardware decoding') ||
+      lower.contains('ff_mediacodec');
+}
+
+/// Resolves the effective hardware-decoding mode label to hand the kernel.
+///
+/// - A previous hwdec failure degrades to software (`no`) for the rest of
+///   the kernel's life; retrying the crashing path is never attempted.
+/// - Without a ready surface, direct-to-surface decoding is unsafe, so
+///   software decoding is used if an open proceeds at all.
+/// - On Android, `auto-safe` means copy-back MediaCodec
+///   (`mediacodec-copy`), which never references the render surface from
+///   the decoder; direct `mediacodec` is kept only when explicitly chosen
+///   with a ready surface.
+/// - Other platforms/modes pass through unchanged.
+String resolveSafeHwDecMode({
+  required String requestedMode,
+  required bool surfaceReady,
+  required bool hwDecFailedBefore,
+  required bool isAndroid,
+}) {
+  final mode = requestedMode.trim().toLowerCase();
+  if (hwDecFailedBefore) return 'no';
+  if (mode.startsWith('no') || mode == 'software') return 'no';
+  if (!surfaceReady) return 'no';
+  if (isAndroid && (mode == 'auto-safe' || mode == 'auto')) {
+    return 'mediacodec-copy';
+  }
+  return mode.isEmpty ? 'auto-safe' : mode;
 }

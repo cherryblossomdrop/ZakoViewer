@@ -48,6 +48,24 @@ class AppLayoutSpec {
   bool get isSplitDetail =>
       width >= AppTokens.expandedMinWidth || (isShortWide && width >= 540.0);
 
+  /// Responsive horizontal-rail card width: fits [visibleTarget] cards
+  /// (whole cards plus a peek of the next) inside [viewportWidth] after
+  /// side padding and inter-card [spacing], capped at [maxCardWidth] so
+  /// wider viewports show more cards instead of stretching one card.
+  static double railCardWidth({
+    required double viewportWidth,
+    required double horizontalPadding,
+    required double spacing,
+    required double visibleTarget,
+    required double maxCardWidth,
+  }) {
+    if (!viewportWidth.isFinite || visibleTarget <= 0) return maxCardWidth;
+    final available = math.max(0.0, viewportWidth - horizontalPadding * 2);
+    if (available <= 0) return maxCardWidth;
+    final fitted = (available + spacing) / visibleTarget - spacing;
+    return fitted.clamp(0.0, maxCardWidth);
+  }
+
   int gridColumns({double minItemWidth = 184.0}) {
     if (width < 320.0) return 1;
     if (isCompact) return 2;

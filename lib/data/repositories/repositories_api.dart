@@ -12,13 +12,23 @@ export 'src/download_keep_alive_coordinator.dart'
         DownloadKeepAliveCoordinator,
         buildDownloadNotificationPayload,
         downloadKeepAliveCoordinatorProvider;
+export 'src/download_legacy_rename.dart'
+    show
+        LegacyDownloadRenamer,
+        LegacyRenameFailure,
+        LegacyRenameItem,
+        LegacyRenamePlan,
+        LegacyRenameResult,
+        planLegacyDownloadRenamesAsync;
 export 'src/download_missing_scan_notifier.dart'
     show
+        MissingDownloadScanState,
         downloadFileExistsProvider,
         missingDownloadScanProvider,
         missingScanToastMessage,
         pruneMissingDownloadIds,
         scanMissingCompletedDownloadIds,
+        scanMissingCompletedDownloadIdsAsync,
         scanRepairingDownloadIds;
 export 'src/download_probe_service.dart'
     show

@@ -32,7 +32,7 @@ AppTokens _buildAppTokensFromScheme({
   final rawNavHeight = ((isFluent ? 64.0 : 72.0) * v).roundToDouble();
   final navBarHeight = rawNavHeight.clamp(isFluent ? 54.0 : 56.0, 78.0);
   final gridCardFooterExtent =
-      (104.0 * v).roundToDouble().clamp(88.0, 114.0);
+      (84.0 * v).roundToDouble().clamp(80.0, 88.0);
   final fluentControlRadius =
       (6.0 * s).roundToDouble().clamp(4.0, 6.0);
   final fluentInnerRadius =
@@ -101,6 +101,10 @@ AppTokens _buildAppTokensFromScheme({
     minTapTarget: density.minTapTarget,
     compactControlHeight: compactControlHeight,
     gridCardFooterExtent: gridCardFooterExtent,
+    railLandscapeCardMaxWidth: 240.0,
+    railPortraitCardMaxWidth: 150.0,
+    railLandscapeVisibleTarget: 2.15,
+    railPortraitVisibleTarget: 3.15,
     fontScale: density.fontScale,
     emphasisWeight: usesDesktopTypography ? FontWeight.w400 : FontWeight.w600,
     headingWeight: FontWeight.w700,
@@ -272,6 +276,10 @@ AppTokens _copyAppTokens(
     minTapTarget: source.minTapTarget,
     compactControlHeight: source.compactControlHeight,
     gridCardFooterExtent: source.gridCardFooterExtent,
+    railLandscapeCardMaxWidth: source.railLandscapeCardMaxWidth,
+    railPortraitCardMaxWidth: source.railPortraitCardMaxWidth,
+    railLandscapeVisibleTarget: source.railLandscapeVisibleTarget,
+    railPortraitVisibleTarget: source.railPortraitVisibleTarget,
     fontScale: source.fontScale,
     emphasisWeight: source.emphasisWeight,
     headingWeight: source.headingWeight,
@@ -424,6 +432,14 @@ AppTokens _lerpAppTokens(AppTokens a, ThemeExtension<AppTokens>? other, double t
     minTapTarget: d(a.minTapTarget, other.minTapTarget),
     compactControlHeight: d(a.compactControlHeight, other.compactControlHeight),
     gridCardFooterExtent: d(a.gridCardFooterExtent, other.gridCardFooterExtent),
+    railLandscapeCardMaxWidth:
+        d(a.railLandscapeCardMaxWidth, other.railLandscapeCardMaxWidth),
+    railPortraitCardMaxWidth:
+        d(a.railPortraitCardMaxWidth, other.railPortraitCardMaxWidth),
+    railLandscapeVisibleTarget:
+        d(a.railLandscapeVisibleTarget, other.railLandscapeVisibleTarget),
+    railPortraitVisibleTarget:
+        d(a.railPortraitVisibleTarget, other.railPortraitVisibleTarget),
     fontScale: d(a.fontScale, other.fontScale),
     emphasisWeight:
         FontWeight.lerp(a.emphasisWeight, other.emphasisWeight, t) ??

@@ -39,6 +39,7 @@ export 'src/player_session_coordinator.dart'
 export 'src/player_session_models.dart'
     show
         PlayerFullscreenReturnPayload,
+        PlayerOpenGate,
         PlayerHudKind,
         PlayerHudState,
         PlayerKernelCallbacks,
@@ -52,6 +53,9 @@ export 'src/player_session_models.dart'
         buildPlayerKernelCallbacks,
         clampPlayerSeekSeconds,
         hasPlayablePlayerStreams,
+        isHwDecFailureError,
+        resolvePlayerOpenGate,
+        resolveSafeHwDecMode,
         kPlayerAspectRatioLabels,
         syncInitialDeviceMedia;
 export 'src/player_video_surface.dart'

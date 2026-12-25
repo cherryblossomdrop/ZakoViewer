@@ -73,6 +73,10 @@ class AppTokens extends ThemeExtension<AppTokens> {
     required this.minTapTarget,
     required this.compactControlHeight,
     required this.gridCardFooterExtent,
+    required this.railLandscapeCardMaxWidth,
+    required this.railPortraitCardMaxWidth,
+    required this.railLandscapeVisibleTarget,
+    required this.railPortraitVisibleTarget,
     required this.fontScale,
     required this.emphasisWeight,
     required this.headingWeight,
@@ -183,6 +187,8 @@ class AppTokens extends ThemeExtension<AppTokens> {
   final double navPillWidth, navPillHeight, navAccentThickness, navAccentLength;
   final double navMediumTileWidth, navMediumTileHeight, navExpandedItemHeight;
   final double minTapTarget, compactControlHeight, gridCardFooterExtent, fontScale;
+  final double railLandscapeCardMaxWidth, railPortraitCardMaxWidth;
+  final double railLandscapeVisibleTarget, railPortraitVisibleTarget;
   final FontWeight emphasisWeight, headingWeight;
   final double heroCardHeight, borderWidth, cardBorderWidth;
   final double chromeBorderWidth, controlBorderWidth, focusUnderlineWidth;

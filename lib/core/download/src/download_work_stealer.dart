@@ -8,10 +8,7 @@ import 'download_chunk_checkpoint.dart';
 
 /// Result returned when slow or stalled chunks are split for idle workers.
 class WorkStealResult {
-  const WorkStealResult({
-    required this.newChunks,
-    required this.stolenBytes,
-  });
+  const WorkStealResult({required this.newChunks, required this.stolenBytes});
 
   final List<DownloadChunk> newChunks;
   final int stolenBytes;
@@ -202,16 +199,25 @@ class DownloadWorkStealer {
         error is TlsException;
   }
 
-  /// Steps down from the real active concurrency `min(currentLimit, activeChunks)`
-  /// so tail-end rejections step down immediately without phantom reductions.
+  /// Unified step-down: halve both the limit rung and the real effective
+  /// concurrency `min(currentLimit, activeChunks)`, taking the smaller.
+  ///
+  /// Full-flight rejections keep the classic rungs (16 -> 8 -> 4) because
+  /// the effective half is rounded up, so a chunk finishing just before
+  /// the rejection (15 active of 16) still lands on 8, never a skipped
+  /// rung. Tail-end rejections step straight to the halved effective
+  /// concurrency instead of a phantom limit half: 2 active under a limit
+  /// of 16 steps to 1, and a lone stalled chunk under a limit of 8 steps
+  /// to 1. The recorded safe concurrency therefore always reflects the
+  /// concurrency the server actually rejected.
   static int stepDownEffectiveThreads({
     required int currentLimit,
     required int activeChunks,
   }) {
     final clampedLimit = currentLimit.clamp(1, 32);
     final effective = math.min(clampedLimit, math.max(1, activeChunks));
-    if (effective > 16) return 16;
-    return math.max(1, effective ~/ 2);
+    final halvedEffective = (effective + 1) ~/ 2;
+    return math.max(1, math.min(clampedLimit ~/ 2, halvedEffective));
   }
 
   /// Computes exponential retry delay with bounded random jitter for timeouts
@@ -281,7 +287,9 @@ class DownloadWorkStealer {
               ? 'unknown: ${inner.runtimeType}'
               : 'unknown: ${inner.runtimeType}: $summary';
         }
-        final msg = (error.message ?? '').replaceAll(RegExp(r'\s+'), ' ').trim();
+        final msg = (error.message ?? '')
+            .replaceAll(RegExp(r'\s+'), ' ')
+            .trim();
         return msg.isEmpty ? 'unknown' : 'unknown: $msg';
       }
       if (status != null) {

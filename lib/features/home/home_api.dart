@@ -14,3 +14,5 @@ export 'src/presentation/adaptive_shell.dart' show AdaptiveShell;
 export 'src/presentation/home_filter_sheet.dart'
     show HomeFilterResult, showHomeFilterDialog;
 export 'src/presentation/home_page.dart' show HomePage;
+export 'src/presentation/home_section_renderer.dart'
+    show buildHomeSectionSlivers;

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -8,6 +9,8 @@ import 'package:zako_viewer/core/download/download_api.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
+
+import 'download_legacy_rename.dart';
 import 'downloads_store_notifier.dart';
 
 /// Physical-existence predicate for a completed download's [DownloadTask.savePath].
@@ -36,6 +39,33 @@ Set<String> scanMissingCompletedDownloadIds(
           (task.savePath.trim().isEmpty || !fileExists(task.savePath)))
         task.videoId,
   });
+}
+
+/// Chunked async variant of [scanMissingCompletedDownloadIds]: existence
+/// checks run in batches with event-loop yields so a library of thousands
+/// of completed downloads never blocks the UI isolate in one pass.
+/// [onProgress] reports (checked, total) once per batch.
+Future<Set<String>> scanMissingCompletedDownloadIdsAsync(
+  List<DownloadTask> tasks, {
+  required bool Function(String path) fileExists,
+  int batchSize = 64,
+  void Function(int checked, int total)? onProgress,
+}) async {
+  final missing = <String>{};
+  final safeBatch = batchSize < 1 ? 1 : batchSize;
+  var checked = 0;
+  for (final task in tasks) {
+    if (task.isCompleted &&
+        (task.savePath.trim().isEmpty || !fileExists(task.savePath))) {
+      missing.add(task.videoId);
+    }
+    if (++checked % safeBatch == 0) {
+      onProgress?.call(checked, tasks.length);
+      await Future<void>.delayed(Duration.zero);
+    }
+  }
+  onProgress?.call(tasks.length, tasks.length);
+  return Set<String>.unmodifiable(missing);
 }
 
 /// Returns the videoIds currently being repaired: marked by a missing-file
@@ -101,6 +131,9 @@ class MissingDownloadScanState {
     this.missingVideoIds = const <String>{},
     this.repairingVideoIds = const <String>{},
     this.hasScanned = false,
+    this.scanCheckedCount = 0,
+    this.scanTotalCount = 0,
+    this.isRenaming = false,
   });
 
   /// Whether a scan is currently running; re-entrant scans are ignored.
@@ -117,11 +150,24 @@ class MissingDownloadScanState {
   /// Whether at least one scan has produced [missingVideoIds].
   final bool hasScanned;
 
+  /// Entries checked so far by the running scan (progress display).
+  final int scanCheckedCount;
+
+  /// Entries the running scan expects to check; 0 when unknown/idle.
+  final int scanTotalCount;
+
+  /// Whether a legacy numeric-name rename batch is currently running;
+  /// scans and further renames are ignored until it finishes.
+  final bool isRenaming;
+
   MissingDownloadScanState copyWith({
     bool? isScanning,
     Set<String>? missingVideoIds,
     Set<String>? repairingVideoIds,
     bool? hasScanned,
+    int? scanCheckedCount,
+    int? scanTotalCount,
+    bool? isRenaming,
   }) {
     return MissingDownloadScanState(
       isScanning: isScanning ?? this.isScanning,
@@ -132,6 +178,9 @@ class MissingDownloadScanState {
           ? Set<String>.unmodifiable(repairingVideoIds)
           : this.repairingVideoIds,
       hasScanned: hasScanned ?? this.hasScanned,
+      scanCheckedCount: scanCheckedCount ?? this.scanCheckedCount,
+      scanTotalCount: scanTotalCount ?? this.scanTotalCount,
+      isRenaming: isRenaming ?? this.isRenaming,
     );
   }
 
@@ -141,6 +190,9 @@ class MissingDownloadScanState {
       other is MissingDownloadScanState &&
           isScanning == other.isScanning &&
           hasScanned == other.hasScanned &&
+          scanCheckedCount == other.scanCheckedCount &&
+          scanTotalCount == other.scanTotalCount &&
+          isRenaming == other.isRenaming &&
           setEquals(missingVideoIds, other.missingVideoIds) &&
           setEquals(repairingVideoIds, other.repairingVideoIds);
 
@@ -148,6 +200,9 @@ class MissingDownloadScanState {
   int get hashCode => Object.hash(
     isScanning,
     hasScanned,
+    scanCheckedCount,
+    scanTotalCount,
+    isRenaming,
     Object.hashAllUnordered(missingVideoIds),
     Object.hashAllUnordered(repairingVideoIds),
   );
@@ -161,22 +216,28 @@ class MissingDownloadScanState {
 /// a repair starts downloading, completes, or the file is restored, while
 /// the repairing set tracks repairs still in flight.
 class MissingDownloadScanNotifier extends Notifier<MissingDownloadScanState> {
+  bool _pruneInFlight = false;
+  List<DownloadTask>? _pendingPruneTasks;
+  int _scanGeneration = 0;
+  bool _explicitScanInFlight = false;
+  final LegacyDownloadRenamer _legacyRenamer = LegacyDownloadRenamer();
+
   @override
   MissingDownloadScanState build() {
     ref.listen(downloadsStoreProvider.select((s) => s.tasks), (_, tasks) {
       _pruneAgainst(tasks);
     });
     final store = ref.read(downloadsStoreProvider);
+    // Never stat thousands of files synchronously in build(): the first
+    // missing-file pass runs chunked off the first frame instead.
+    Future.microtask(() => unawaited(_refreshMissingChunked()));
     return MissingDownloadScanState(
-      missingVideoIds: scanMissingCompletedDownloadIds(
-        store.tasks,
-        fileExists: ref.read(downloadFileExistsProvider),
-      ),
+      isScanning: true,
       repairingVideoIds: scanRepairingDownloadIds(
         store.tasks,
         repairingVideoIds: store.repairingVideoIds,
       ),
-      hasScanned: true,
+      scanTotalCount: store.tasks.length,
     );
   }
 
@@ -191,21 +252,112 @@ class MissingDownloadScanNotifier extends Notifier<MissingDownloadScanState> {
     return scanRepairingDownloadIds(tasks, repairingVideoIds: marked);
   }
 
-  void _pruneAgainst(List<DownloadTask> tasks) {
-    final prunedMissing = pruneMissingDownloadIds(
-      state.missingVideoIds,
-      tasks,
-      fileExists: ref.read(downloadFileExistsProvider),
-    );
+  /// Synchronous prune transition, no file stats: a missing id whose
+  /// task was deleted or left the completed state (repair re-enqueued)
+  /// drops its badge and marks repairing in the same turn, so the UI
+  /// never shows a lost badge for a task already downloading again.
+  void _applyPruneSync(List<DownloadTask> tasks) {
     final repairing = _repairingAgainst(tasks);
-    if (identical(prunedMissing, state.missingVideoIds) &&
-        setEquals(repairing, state.repairingVideoIds)) {
+    final completedIds = {
+      for (final task in tasks)
+        if (task.isCompleted) task.videoId,
+    };
+    final nextMissing = state.missingVideoIds
+        .where(completedIds.contains)
+        .toSet();
+    if (!setEquals(nextMissing, state.missingVideoIds) ||
+        !setEquals(repairing, state.repairingVideoIds)) {
+      state = state.copyWith(
+        missingVideoIds: nextMissing,
+        repairingVideoIds: repairing,
+      );
+    }
+  }
+
+  /// Coalesced, chunked prune: the state transition above is immediate,
+  /// while restored-file verification (stat per still-missing id) runs
+  /// in batches so task-stream emissions during downloads never re-stat
+  /// every missing file synchronously per emission.
+  void _pruneAgainst(List<DownloadTask> tasks) {
+    if (_explicitScanInFlight) return;
+    _applyPruneSync(tasks);
+    if (_pruneInFlight) {
+      _pendingPruneTasks = tasks;
       return;
     }
-    state = state.copyWith(
-      missingVideoIds: prunedMissing,
-      repairingVideoIds: repairing,
-    );
+    _pruneInFlight = true;
+    unawaited(() async {
+      var current = tasks;
+      try {
+        while (true) {
+          _pendingPruneTasks = null;
+          if (!ref.mounted) return;
+          final missingBefore = state.missingVideoIds;
+          final stillMissing = missingBefore.isEmpty
+              ? missingBefore
+              : await scanMissingCompletedDownloadIdsAsync(
+                  current
+                      .where((t) => missingBefore.contains(t.videoId))
+                      .toList(),
+                  fileExists: ref.read(downloadFileExistsProvider),
+                );
+          if (!ref.mounted) return;
+          // Removal-only merge: ids dropped by a synchronous transition
+          // (repair/delete) or added by a newer scan while this pass
+          // statted must not be resurrected or clobbered.
+          final restored = missingBefore.difference(stillMissing);
+          final nextMissing = state.missingVideoIds.difference(restored);
+          final repairing = _repairingAgainst(_pendingPruneTasks ?? current);
+          if (!setEquals(nextMissing, state.missingVideoIds) ||
+              !setEquals(repairing, state.repairingVideoIds)) {
+            state = state.copyWith(
+              missingVideoIds: nextMissing,
+              repairingVideoIds: repairing,
+            );
+          }
+          final pending = _pendingPruneTasks;
+          if (pending == null) break;
+          current = pending;
+        }
+      } finally {
+        _pruneInFlight = false;
+      }
+    }());
+  }
+
+  /// First-read missing pass (no orphan sweep): chunked, progress-bearing,
+  /// and superseded by an explicit [scan] via the generation guard.
+  Future<void> _refreshMissingChunked() async {
+    // The first-read refresh is scheduled from build() as a microtask; an
+    // explicit scan() started in the same turn must win. Bumping the
+    // generation here would supersede that scan before it reconciles.
+    if (_explicitScanInFlight) return;
+    final gen = ++_scanGeneration;
+    try {
+      final tasks = ref.read(downloadsStoreProvider).tasks;
+      final missing = await scanMissingCompletedDownloadIdsAsync(
+        tasks,
+        fileExists: ref.read(downloadFileExistsProvider),
+        onProgress: (checked, total) {
+          if (ref.mounted && gen == _scanGeneration && state.isScanning) {
+            state = state.copyWith(
+              scanCheckedCount: checked,
+              scanTotalCount: total,
+            );
+          }
+        },
+      );
+      if (!ref.mounted || gen != _scanGeneration) return;
+      state = MissingDownloadScanState(
+        missingVideoIds: missing,
+        repairingVideoIds: _repairingAgainst(tasks),
+        hasScanned: true,
+      );
+    } catch (_) {
+      if (ref.mounted && gen == _scanGeneration) {
+        state = state.copyWith(isScanning: false);
+      }
+    }
   }
 
   /// Scans completed tasks for missing physical files, overwriting the
@@ -217,33 +369,68 @@ class MissingDownloadScanNotifier extends Notifier<MissingDownloadScanState> {
   /// from the download directory, so residual garbage cannot accumulate
   /// across move-out / move-back repair cycles.
   Future<Set<String>> scan() async {
-    if (state.isScanning) return state.missingVideoIds;
-    state = state.copyWith(isScanning: true);
-    // Yield once so the scanning state can paint before the synchronous
-    // existence checks run.
-    await Future<void>.delayed(Duration.zero);
-    if (!ref.mounted) return state.missingVideoIds;
-    // A non-completed task whose final file is back complete (moved back
-    // after a failed repair) reconciles to COMPLETED here, so the scan
-    // never reports "all intact" while such a task stays stuck.
-    ref.read(downloadsStoreProvider.notifier).reconcileRestoredDownloads();
-    if (!ref.mounted) return state.missingVideoIds;
-    _sweepOrphanArtifacts();
-    if (!ref.mounted) return state.missingVideoIds;
-    final tasks = ref.read(downloadsStoreProvider).tasks;
-    final missing = scanMissingCompletedDownloadIds(
-      tasks,
-      fileExists: ref.read(downloadFileExistsProvider),
+    // Re-entrant calls share the running scan; an explicit scan may
+    // supersede the chunked first-read refresh (generation guard).
+    if (_explicitScanInFlight || _legacyRenamer.isRunning) {
+      return state.missingVideoIds;
+    }
+    _explicitScanInFlight = true;
+    final gen = ++_scanGeneration;
+    state = state.copyWith(
+      isScanning: true,
+      scanCheckedCount: 0,
+      scanTotalCount: ref.read(downloadsStoreProvider).tasks.length,
     );
-    state = MissingDownloadScanState(
-      missingVideoIds: missing,
-      repairingVideoIds: _repairingAgainst(tasks),
-      hasScanned: true,
-    );
-    return missing;
+    try {
+      // Yield once so the scanning state can paint before any work runs.
+      await Future<void>.delayed(Duration.zero);
+      if (!ref.mounted || gen != _scanGeneration) {
+        return state.missingVideoIds;
+      }
+      // A non-completed task whose final file is back complete (moved back
+      // after a failed repair) reconciles to COMPLETED here, so the scan
+      // never reports "all intact" while such a task stays stuck.
+      ref.read(downloadsStoreProvider.notifier).reconcileRestoredDownloads();
+      await Future<void>.delayed(Duration.zero);
+      if (!ref.mounted || gen != _scanGeneration) {
+        return state.missingVideoIds;
+      }
+      await _sweepOrphanArtifactsAsync(gen);
+      if (!ref.mounted || gen != _scanGeneration) {
+        return state.missingVideoIds;
+      }
+      final tasks = ref.read(downloadsStoreProvider).tasks;
+      final missing = await scanMissingCompletedDownloadIdsAsync(
+        tasks,
+        fileExists: ref.read(downloadFileExistsProvider),
+        onProgress: (checked, total) {
+          if (ref.mounted && gen == _scanGeneration) {
+            state = state.copyWith(
+              scanCheckedCount: checked,
+              scanTotalCount: total,
+            );
+          }
+        },
+      );
+      if (!ref.mounted || gen != _scanGeneration) {
+        return state.missingVideoIds;
+      }
+      state = MissingDownloadScanState(
+        missingVideoIds: missing,
+        repairingVideoIds: _repairingAgainst(tasks),
+        hasScanned: true,
+      );
+      return missing;
+    } finally {
+      _explicitScanInFlight = false;
+      // Never leave the UI stuck in "scanning" after a failure.
+      if (ref.mounted && state.isScanning && gen == _scanGeneration) {
+        state = state.copyWith(isScanning: false);
+      }
+    }
   }
 
-  void _sweepOrphanArtifacts() {
+  Future<void> _sweepOrphanArtifactsAsync(int gen) async {
     final logs = ref.read(logsProvider.notifier);
     try {
       final tasks = ref.read(downloadsStoreProvider).tasks;
@@ -260,6 +447,7 @@ class MissingDownloadScanNotifier extends Notifier<MissingDownloadScanState> {
       final protectedBases = <String>{};
       final completedBases = <String>{};
       final protectedArtifacts = <String>{};
+      var sinceYield = 0;
       for (final task in tasks) {
         final savePath = task.savePath.trim();
         if (savePath.isEmpty) continue;
@@ -269,10 +457,7 @@ class MissingDownloadScanNotifier extends Notifier<MissingDownloadScanState> {
         final bases = <String>{basePath};
         try {
           bases.add(
-            resolveSafeDownloadFile(
-              File(basePath),
-              videoId: task.videoId,
-            ).path,
+            resolveSafeDownloadFile(File(basePath), videoId: task.videoId).path,
           );
         } catch (_) {}
         if (task.isCompleted) {
@@ -282,12 +467,25 @@ class MissingDownloadScanNotifier extends Notifier<MissingDownloadScanState> {
           // resume assets and must survive the sweep.
           protectedBases.addAll(bases);
         }
+        if (++sinceYield >= 256) {
+          sinceYield = 0;
+          await Future<void>.delayed(Duration.zero);
+          if (!ref.mounted || gen != _scanGeneration) return;
+        }
       }
-      final result = sweepOrphanDownloadArtifacts(
+      final result = await sweepOrphanDownloadArtifactsAsync(
         directories: directories,
         protectedBasePaths: protectedBases,
         completedBasePaths: completedBases,
         protectedArtifactPaths: protectedArtifacts,
+        onProgress: (scanned, removed) {
+          if (ref.mounted && gen == _scanGeneration) {
+            state = state.copyWith(
+              scanCheckedCount: scanned,
+              scanTotalCount: 0,
+            );
+          }
+        },
         onWarn: (m) => logs.warn('MissingDownloadScan', m),
       );
       logs.info(
@@ -296,6 +494,68 @@ class MissingDownloadScanNotifier extends Notifier<MissingDownloadScanState> {
       );
     } catch (e) {
       logs.warn('MissingDownloadScan', 'Orphan artifact sweep failed: $e');
+    }
+  }
+
+  /// Plans renames for completed downloads still carrying a legacy
+  /// numeric/id file name, chunked so a large library stays smooth.
+  /// The caller confirms with the user before [renameLegacyDownloads].
+  Future<LegacyRenamePlan> planLegacyRenames() =>
+      planLegacyDownloadRenamesAsync(
+        ref.read(downloadsStoreProvider).tasks,
+        fileExists: ref.read(downloadFileExistsProvider),
+      );
+
+  /// Executes a confirmed legacy rename [plan]: files and their
+  /// resume assets move to the title name in batches, save paths sync
+  /// to the database per batch, and per-item failures are logged and
+  /// returned without stopping the rest. Returns null when a scan or
+  /// another rename batch is already running.
+  Future<LegacyRenameResult?> renameLegacyDownloads(
+    LegacyRenamePlan plan,
+  ) async {
+    if (state.isScanning || _legacyRenamer.isRunning) return null;
+    final logs = ref.read(logsProvider.notifier);
+    state = state.copyWith(isRenaming: true);
+    try {
+      final result = await _legacyRenamer.renameAll(
+        plan,
+        syncSavePaths: (paths) => ref
+            .read(downloadsStoreProvider.notifier)
+            .updateTaskSavePaths(paths),
+        onAssetMigrateFailed: (videoId, suffix, error) => logs.warn(
+          'LegacyRename',
+          'Asset migrate failed: ${formatLogFields({
+            'videoId': videoId,
+            'suffix': suffix,
+            'error': '$error',
+          })}',
+        ),
+      );
+      if (result != null) {
+        for (final failure in result.failures) {
+          logs.warn(
+            'LegacyRename',
+            'Rename failed: ${formatLogFields({
+              'videoId': failure.videoId,
+              'from': failure.fromName,
+              'error': failure.error,
+            })}',
+          );
+        }
+        logs.info(
+          'LegacyRename',
+          'Legacy rename finished: ${formatLogFields({
+            'renamed': result.renamedCount,
+            'collisions': result.collisionCount,
+            'failed': result.failedCount,
+            'skippedEmptyTitle': result.skippedEmptyTitleCount,
+          })}',
+        );
+      }
+      return result;
+    } finally {
+      if (ref.mounted) state = state.copyWith(isRenaming: false);
     }
   }
 
@@ -309,8 +569,11 @@ class MissingDownloadScanNotifier extends Notifier<MissingDownloadScanState> {
         .read(downloadsStoreProvider.notifier)
         .repairMissingDownloads(requested);
     // Repaired tasks are no longer completed, so pruning against the fresh
-    // task list clears their badges and marks them repairing immediately.
-    _pruneAgainst(ref.read(downloadsStoreProvider).tasks);
+    // task list clears their badges and marks them repairing immediately,
+    // even while an explicit scan is still in flight.
+    final tasks = ref.read(downloadsStoreProvider).tasks;
+    _applyPruneSync(tasks);
+    _pruneAgainst(tasks);
     return repaired;
   }
 }

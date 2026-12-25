@@ -5,6 +5,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
 import 'package:zako_viewer/core/network/network_api.dart';
+
 import 'player_diagnostic_logger.dart';
 import 'player_security_guard.dart';
 import 'player_session_models.dart';
@@ -49,6 +50,7 @@ class MediaKitPlayerKernel implements PlayerKernel, PlayerKernelDiagnostics {
     ensureInitialized();
     _player = Player(configuration: buildPlayerConfiguration());
     _controller = VideoController(_player);
+    PlayerSurfaceReadyRegistry.register(_controller, _onSurfaceReady);
     _widthSub = _player.stream.width.listen((w) {
       _lastWidth = w;
       _emitVideoSize();
@@ -63,6 +65,7 @@ class MediaKitPlayerKernel implements PlayerKernel, PlayerKernelDiagnostics {
       }
     });
     _errorSub = _player.stream.error.listen((err) {
+      if (isHwDecFailureError(err)) _degradeToSoftwareDecoding(err);
       if (!_disposed && !_errorController.isClosed) {
         _errorController.add(err);
       }
@@ -233,7 +236,11 @@ class MediaKitPlayerKernel implements PlayerKernel, PlayerKernelDiagnostics {
   /// Splits outgoing HTTP headers so `User-Agent` and `Referer` map to native
   /// `libmpv` properties (`user-agent` / `referrer`) while remaining headers go
   /// through `Media.httpHeaders`.
-  static ({String userAgent, String? referrer, Map<String, String> extraHeaders})
+  static ({
+    String userAgent,
+    String? referrer,
+    Map<String, String> extraHeaders,
+  })
   splitMpvHeaders(Map<String, String> headers) {
     var userAgent = kDefaultNetworkUserAgent;
     String? referrer;
@@ -280,6 +287,54 @@ class MediaKitPlayerKernel implements PlayerKernel, PlayerKernelDiagnostics {
   Future<void>? _configureFuture;
   bool _disposed = false;
   bool _observingCacheSpeed = false;
+  bool _surfaceReady = false;
+  bool _hwDecFailed = false;
+  String _requestedHwDecMode = 'auto-safe';
+  Completer<void>? _surfaceReadyCompleter;
+
+  void _onSurfaceReady() {
+    _surfaceReady = true;
+    final completer = _surfaceReadyCompleter;
+    _surfaceReadyCompleter = null;
+    if (completer != null && !completer.isCompleted) completer.complete();
+  }
+
+  /// Waits until the surface mounts (or the kernel is disposed). A
+  /// session created without a view therefore never opens/auto-plays.
+  Future<void> _waitForSurface() async {
+    final gate = resolvePlayerOpenGate(
+      surfaceReady: _surfaceReady,
+      disposed: _disposed,
+    );
+    if (gate != PlayerOpenGate.waitForSurface) return;
+    _surfaceReadyCompleter ??= Completer<void>();
+    await _surfaceReadyCompleter!.future;
+  }
+
+  void _degradeToSoftwareDecoding(String reason) {
+    if (_hwDecFailed) return;
+    _hwDecFailed = true;
+    if (!_logController.isClosed) {
+      _logController.add(
+        PlayerKernelLogEntry(
+          prefix: 'hwdec',
+          level: 'warn',
+          text: 'Hardware decoding failed, degrading to software: $reason',
+        ),
+      );
+    }
+    final platform = _player.platform;
+    if (!_disposed && platform is NativePlayer) {
+      unawaited(platform.setProperty('hwdec', 'no').catchError((_) {}));
+    }
+  }
+
+  String get _effectiveHwDecMode => resolveSafeHwDecMode(
+    requestedMode: _requestedHwDecMode,
+    surfaceReady: _surfaceReady,
+    hwDecFailedBefore: _hwDecFailed,
+    isAndroid: defaultTargetPlatform == TargetPlatform.android,
+  );
 
   void _emitVideoSize() {
     if (_disposed) return;
@@ -322,11 +377,13 @@ class MediaKitPlayerKernel implements PlayerKernel, PlayerKernelDiagnostics {
   void _handleCacheSpeedRaw(String raw) {
     if (_disposed) return;
     final parsed = double.tryParse(raw.trim());
-    final speed =
-        (parsed != null && parsed.isFinite && parsed > 0) ? parsed.round() : null;
+    final speed = (parsed != null && parsed.isFinite && parsed > 0)
+        ? parsed.round()
+        : null;
     final now = DateTime.now();
     final last = _lastSpeedEmitAt;
-    if (last == null || now.difference(last) >= const Duration(milliseconds: 450)) {
+    if (last == null ||
+        now.difference(last) >= const Duration(milliseconds: 450)) {
       _speedThrottleTimer?.cancel();
       _speedThrottleTimer = null;
       _hasPendingSpeed = false;
@@ -395,9 +452,25 @@ class MediaKitPlayerKernel implements PlayerKernel, PlayerKernelDiagnostics {
     final validated = sanitizeOpenRequest(uriOrPath, headers: headers);
     await _configureFuture;
     if (_disposed) return;
+    // Decoder init must never race a missing render surface.
+    await _waitForSurface();
+    if (_disposed) return;
+    final platformForHwDec = _player.platform;
+    if (platformForHwDec is NativePlayer) {
+      try {
+        await platformForHwDec.setProperty(
+          'hwdec',
+          mapHwDecModeToMpv(_effectiveHwDecMode),
+        );
+      } catch (e) {
+        _degradeToSoftwareDecoding('$e');
+      }
+    }
+    if (_disposed) return;
     final platform = _player.platform;
-    Map<String, String>? mediaHeaders =
-        validated.headers.isEmpty ? null : validated.headers;
+    Map<String, String>? mediaHeaders = validated.headers.isEmpty
+        ? null
+        : validated.headers;
     if (platform is NativePlayer) {
       final openProps = buildOpenProperties(
         isLocalFile: validated.isLocalFile,
@@ -463,9 +536,13 @@ class MediaKitPlayerKernel implements PlayerKernel, PlayerKernelDiagnostics {
   @override
   Future<void> setHardwareDecoding(String hwDecMode) async {
     if (_disposed) return;
+    _requestedHwDecMode = hwDecMode;
     final platform = _player.platform;
     if (platform is NativePlayer) {
-      await platform.setProperty('hwdec', mapHwDecModeToMpv(hwDecMode));
+      await platform.setProperty(
+        'hwdec',
+        mapHwDecModeToMpv(_effectiveHwDecMode),
+      );
     }
   }
 
@@ -473,6 +550,8 @@ class MediaKitPlayerKernel implements PlayerKernel, PlayerKernelDiagnostics {
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
+    PlayerSurfaceReadyRegistry.unregister(_controller);
+    _onSurfaceReady();
     _speedThrottleTimer?.cancel();
     _speedThrottleTimer = null;
     _hasPendingSpeed = false;

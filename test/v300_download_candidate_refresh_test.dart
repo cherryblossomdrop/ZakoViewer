@@ -244,7 +244,9 @@ void main() {
             .map((r) => r.message)
             .join('\n');
         expect(infoLogs, contains('Refreshing stale candidate lines via getVideoDetail'));
-        expect(infoLogs, contains('Updated download candidate lines from detail'));
+        expect(infoLogs, contains('Candidate refresh adopted detail lines'));
+        expect(infoLogs, contains('idsChanged'));
+        expect(infoLogs, contains('urlsChanged'));
       },
     );
 
@@ -486,6 +488,192 @@ void main() {
           container.read(downloadsStoreProvider).tasks.single.errorMessage,
           '解析失败（无可用线路）',
         );
+      },
+    );
+
+    test(
+      'adopts detail lines with same URL but new encoded id and headers, then resolves and starts',
+      () async {
+        final dir = Directory.systemTemp.createTempSync('zako_rf_same_url_');
+        addTearDown(() {
+          if (dir.existsSync()) dir.deleteSync(recursive: true);
+        });
+
+        final downloader = _RecordingFakeDownloader();
+        const sameUrl = 'https://example.com/embed/same?token=secret';
+        const encodedId = 'encoded-video-id';
+        const streamUrl = 'https://cdn.example.com/hls/same.m3u8';
+        final repo = InMemoryDownloadsRepository(
+          seedTasks: [
+            DownloadTask(
+              videoId: 'rf_same',
+              title: 'Same URL Task',
+              duration: '01:00',
+              sizeLabel: '0 B',
+              savePath: path.join(dir.path, 'downloads', 'rf_same.mp4.part'),
+              resolution: '1080P',
+              progress: 0.0,
+              speedLabel: '解析失败（无可用线路）',
+              isCompleted: false,
+              isPaused: false,
+              posterSeed: 5,
+              status: 'FAILED',
+              errorMessage: '解析失败（无可用线路）',
+              cdnUrls: const [sameUrl],
+              sourceId: 'video.refresh',
+              phase: DownloadTaskPhase.failed,
+            ),
+          ],
+        );
+        final seenIds = <String>[];
+        final seenHeaders = <Map<String, String>>[];
+        final resolver = _CallbackResolver((line, forceRefresh) async {
+          seenIds.add(line.effectiveId);
+          seenHeaders.add(line.headers);
+          // A forced resolve requires the encoded id; the stale candidate
+          // whose id is the URL itself is rejected, as in production.
+          if (line.effectiveId != encodedId) {
+            throw StateError('[400] line id must encode the video id');
+          }
+          if (!forceRefresh || line.headers['Referer'] == null) return null;
+          return ResolvedStreamResult(url: streamUrl);
+        });
+        final source = _RefreshableVideoSource(
+          id: 'video.refresh',
+          resolver: resolver,
+          onDetail: (id) async => VideoItem(
+            id: id,
+            title: 'Same URL Detail',
+            subtitle: 'Tester',
+            publishDate: '2026-12-20',
+            duration: '01:00',
+            posterSeed: 5,
+            lines: const [
+              VideoStreamLine(
+                id: encodedId,
+                name: 'LINE 1',
+                url: sameUrl,
+                headers: {'Referer': 'https://example.com/'},
+              ),
+            ],
+            sourceId: 'video.refresh',
+          ),
+        );
+
+        final container = ProviderContainer(
+          overrides: [
+            downloadsRepositoryProvider.overrideWithValue(repo),
+            liveNetworkModeProvider.overrideWithValue(true),
+            storagePathsProvider.overrideWithValue(_testPaths(dir)),
+            dataSourceRegistryProvider.overrideWithValue(
+              DataSourceRegistry([source]),
+            ),
+            multiNodeDownloaderProvider.overrideWithValue(downloader),
+            appPreferencesStoreProvider.overrideWithValue(
+              InMemoryAppPreferencesStore(const AppPreferencesSnapshot()),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        container.read(downloadsStoreProvider.notifier).togglePause('rf_same');
+        await _waitUntil(() {
+          final t = container.read(downloadsStoreProvider).tasks.single;
+          return t.isCompleted;
+        });
+
+        final task = container.read(downloadsStoreProvider).tasks.single;
+        expect(source.detailCallCount, 1);
+        expect(seenIds.first, sameUrl);
+        expect(seenIds.last, encodedId);
+        expect(seenHeaders.last['Referer'], 'https://example.com/');
+        expect(task.cdnUrls, const [sameUrl]);
+        expect(repo.loadTasks().single.cdnUrls, const [sameUrl]);
+        expect(downloader.startedUrlLists, const [
+          [streamUrl],
+        ]);
+        final adoptedLog = container
+            .read(logsProvider)
+            .map((r) => r.message)
+            .firstWhere(
+              (m) => m.contains('Candidate refresh adopted detail lines'),
+            );
+        expect(adoptedLog, contains('adoptedCount'));
+        expect(adoptedLog, contains('idsChanged'));
+        expect(adoptedLog, isNot(contains(encodedId)));
+        expect(adoptedLog, isNot(contains('token=secret')));
+      },
+    );
+
+    test(
+      'detail returning empty lines adopts nothing and fails honestly',
+      () async {
+        final dir = Directory.systemTemp.createTempSync('zako_rf_empty_');
+        addTearDown(() {
+          if (dir.existsSync()) dir.deleteSync(recursive: true);
+        });
+
+        final downloader = _RecordingFakeDownloader();
+        const staleUrl = 'https://example.com/embed/stale_empty';
+        final repo = InMemoryDownloadsRepository(
+          seedTasks: [
+            DownloadTask(
+              videoId: 'rf_empty',
+              title: 'Empty Detail Task',
+              duration: '01:00',
+              sizeLabel: '0 B',
+              savePath: path.join(dir.path, 'downloads', 'rf_empty.mp4.part'),
+              resolution: '1080P',
+              progress: 0.0,
+              speedLabel: '已暂停',
+              isCompleted: false,
+              isPaused: true,
+              posterSeed: 6,
+              status: 'PAUSED',
+              cdnUrls: const [staleUrl],
+              sourceId: 'video.refresh',
+              phase: DownloadTaskPhase.paused,
+            ),
+          ],
+        );
+        final source = _RefreshableVideoSource(
+          id: 'video.refresh',
+          resolver: _CallbackResolver((_, _) async => null),
+          onDetail: (id) async => _makeVideo(id, lines: const []),
+        );
+
+        final container = ProviderContainer(
+          overrides: [
+            downloadsRepositoryProvider.overrideWithValue(repo),
+            liveNetworkModeProvider.overrideWithValue(true),
+            storagePathsProvider.overrideWithValue(_testPaths(dir)),
+            dataSourceRegistryProvider.overrideWithValue(
+              DataSourceRegistry([source]),
+            ),
+            multiNodeDownloaderProvider.overrideWithValue(downloader),
+            appPreferencesStoreProvider.overrideWithValue(
+              InMemoryAppPreferencesStore(const AppPreferencesSnapshot()),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        container.read(downloadsStoreProvider.notifier).togglePause('rf_empty');
+        await _waitUntil(() {
+          final t = container.read(downloadsStoreProvider).tasks.single;
+          return t.isError;
+        });
+
+        final task = container.read(downloadsStoreProvider).tasks.single;
+        expect(source.detailCallCount, 1);
+        expect(task.cdnUrls, const [staleUrl]);
+        expect(task.errorMessage, '解析失败（无可用线路）');
+        expect(downloader.startedUrlLists, isEmpty);
+        final infoLogs = container
+            .read(logsProvider)
+            .map((r) => r.message)
+            .join('\n');
+        expect(infoLogs, contains('Candidate refresh adopted no lines'));
       },
     );
   });

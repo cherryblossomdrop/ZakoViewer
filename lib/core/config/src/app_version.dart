@@ -1,3 +1,3 @@
 const String kAppVersionName = '4.0.0';
-const int kAppBuildNumber = 204;
+const int kAppBuildNumber = 205;
 const String kAppDisplayVersion = '版本 $kAppVersionName ($kAppBuildNumber)';

@@ -169,10 +169,15 @@ class DownloadLaunchCoordinator {
       );
     }
 
-    void applyRefreshedCandidateUrls(List<String> urls) {
+    void applyRefreshedCandidateLines(List<VideoStreamLine> lines) {
+      // Persist the adopted lines' URLs on the task, and keep the lines
+      // themselves (new ids/headers) as the live candidates for the retry;
+      // rebuilding candidates from URLs alone would restore id=URL and
+      // re-enter the stale-candidate resolve loop.
+      final urls = <String>{for (final l in lines) l.url}.toList();
       currentCdnUrls = urls;
       currentTask = currentTask.copyWith(cdnUrls: urls, clearLastLineName: true);
-      currentOrderedLines = buildOrderedCandidateLines(urls, preferredNode: preferredNode);
+      currentOrderedLines = orderCandidateLinesByPreferredNode(lines, preferredNode: preferredNode);
       currentDirectNonHls = [for (final u in urls) if (isDirectMediaUrl(u) && !u.toLowerCase().contains('.m3u8')) u];
       _lineBackoff.clear(task.videoId);
       _updateTask(task.videoId, (t) => t.copyWith(cdnUrls: urls, clearLastLineName: true));
@@ -229,12 +234,13 @@ class DownloadLaunchCoordinator {
         final detailRefresh = await refreshDownloadCandidateUrlsFromDetail(
           source: source, videoId: task.videoId,
           effectiveSourceId: effectiveSourceId,
-          currentCdnUrls: currentCdnUrls, candidateCount: 0,
+          currentCdnUrls: currentCdnUrls, currentLines: currentOrderedLines,
+          candidateCount: 0,
           reasonLabel: 'empty_candidates', cancelToken: resolveToken,
           isStillCurrent: isCurrentEpoch,
           onPersistLogInfo: (m) => logs.info('DownloadsStore', m),
           onPersistLogWarn: (m) => logs.warn('DownloadsStore', m),
-          onPersistCandidateUrls: applyRefreshedCandidateUrls,
+          onPersistCandidateLines: applyRefreshedCandidateLines,
         );
         if (!isCurrentEpoch()) return;
         if (detailRefresh.terminalFailure != null) {
@@ -285,7 +291,7 @@ class DownloadLaunchCoordinator {
               durationSeconds: durationHint, cancelToken: resolveToken, isStillCurrent: isCurrentEpoch,
               onPersistLogInfo: (m) => logs.info('DownloadsStore', m),
               onPersistLogWarn: (m) => logs.warn('DownloadsStore', m),
-              onPersistCandidateUrls: applyRefreshedCandidateUrls,
+              onPersistCandidateLines: applyRefreshedCandidateLines,
               preferredResumeLine: preferredResumeLine, backoff: _lineBackoff,
             );
             if (!isCurrentEpoch()) return;
@@ -445,11 +451,12 @@ class DownloadLaunchCoordinator {
             candidateDetailRefreshed = true;
             final detailRefresh = await refreshDownloadCandidateUrlsFromDetail(
               source: source!, videoId: task.videoId, effectiveSourceId: effectiveSourceId,
-              currentCdnUrls: currentCdnUrls, candidateCount: currentOrderedLines.length,
+              currentCdnUrls: currentCdnUrls, currentLines: currentOrderedLines,
+              candidateCount: currentOrderedLines.length,
               reasonLabel: reason, cancelToken: resolveToken, isStillCurrent: isCurrentEpoch,
               onPersistLogInfo: (m) => logs.info('DownloadsStore', m),
               onPersistLogWarn: (m) => logs.warn('DownloadsStore', m),
-              onPersistCandidateUrls: applyRefreshedCandidateUrls,
+              onPersistCandidateLines: applyRefreshedCandidateLines,
             );
             if (!isCurrentEpoch()) return;
             if (detailRefresh.terminalFailure != null) {
@@ -457,7 +464,7 @@ class DownloadLaunchCoordinator {
               failWithResolveSummary(detailRefresh.terminalFailure!);
               return;
             }
-            if (detailRefresh.refreshedUrls != null) {
+            if (detailRefresh.refreshedLines != null) {
               failoverSwitchesUsed = 0;
               hlsSingleLineRefreshCount = 0;
               continue;

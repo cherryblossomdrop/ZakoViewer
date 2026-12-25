@@ -24,6 +24,49 @@ List<String> extractVideoCandidateUrls(
   );
 }
 
+/// Extracts deduplicated HTTP candidate lines from [video.lines], preserving
+/// each line's id, name, headers, and direct flag. Lines sharing a URL but
+/// carrying distinct ids are all retained: a stale persisted candidate may
+/// hold the URL itself as its id, while the detail response carries the
+/// encoded id a forced stream resolve requires.
+List<VideoStreamLine> extractVideoCandidateLines(VideoItem video) {
+  final seen = <String>{};
+  final lines = <VideoStreamLine>[];
+  for (final line in video.lines) {
+    final url = line.url.trim();
+    if (!isHttpUrl(url)) continue;
+    final id = line.id.trim();
+    if (!seen.add('$id\n$url')) continue;
+    final name = line.name.trim();
+    lines.add(
+      VideoStreamLine(
+        id: id,
+        name: name.isEmpty ? 'STREAM ${lines.length + 1}' : name,
+        url: url,
+        headers: line.headers,
+        isDirect: line.isDirect,
+      ),
+    );
+  }
+  return lines;
+}
+
+/// Orders adopted detail [lines] with [preferredNode] first, matching by
+/// line name or URL, without dropping any line's id or headers.
+List<VideoStreamLine> orderCandidateLinesByPreferredNode(
+  List<VideoStreamLine> lines, {
+  String preferredNode = '',
+}) {
+  final preferred = preferredNode.trim();
+  if (preferred.isEmpty) return lines;
+  return [
+    for (final l in lines)
+      if (l.name == preferred || l.url == preferred) l,
+    for (final l in lines)
+      if (l.name != preferred && l.url != preferred) l,
+  ];
+}
+
 List<String> _normalizeCandidateUrls(
   List<String> urls, {
   bool httpOnly = false,
@@ -66,30 +109,41 @@ bool haveCandidateUrlsChanged(
 class CandidateDetailRefreshOutcome {
   const CandidateDetailRefreshOutcome({
     this.refreshedUrls,
+    this.refreshedLines,
     this.terminalFailure,
   });
 
-  /// Non-null when `getVideoDetail` yielded newer candidate URLs.
+  /// Non-null when detail lines were adopted; their deduplicated URLs.
   final List<String>? refreshedUrls;
+
+  /// Non-null when detail lines were adopted, with ids and headers intact.
+  /// Adoption is unconditional for non-empty detail lines, even when every
+  /// URL matches the stale candidates, because ids/headers may have changed.
+  final List<VideoStreamLine>? refreshedLines;
 
   /// Non-null when `getVideoDetail` hit a human challenge or plugin quarantine.
   final StreamResolveFailureSummary? terminalFailure;
 }
 
-/// Fetches `getVideoDetail` once to refresh stale download candidate URLs,
+/// Fetches `getVideoDetail` once to refresh stale download candidates,
 /// preserving terminal challenge/quarantine failures without swallowing them.
+/// Non-empty detail lines are adopted unconditionally (ids and headers
+/// included) via [onPersistCandidateLines], even when their URLs are
+/// unchanged; empty detail lines adopt nothing and fail honestly upstream.
 Future<CandidateDetailRefreshOutcome> refreshDownloadCandidateUrlsFromDetail({
   required VideoDataSource source,
   required String videoId,
   required String effectiveSourceId,
   required List<String> currentCdnUrls,
+  List<VideoStreamLine> currentLines = const [],
   required int candidateCount,
   required String reasonLabel,
   required CancelToken cancelToken,
   required bool Function() isStillCurrent,
   required void Function(String message) onPersistLogInfo,
   required void Function(String message) onPersistLogWarn,
-  required void Function(List<String> refreshedUrls) onPersistCandidateUrls,
+  required void Function(List<VideoStreamLine> refreshedLines)
+  onPersistCandidateLines,
 }) async {
   onPersistLogInfo(
     'Refreshing stale candidate lines via getVideoDetail: ${formatLogFields({'videoId': videoId, 'sourceId': effectiveSourceId, 'prevCandidates': candidateCount, 'prevCategory': reasonLabel})}',
@@ -133,21 +187,34 @@ Future<CandidateDetailRefreshOutcome> refreshDownloadCandidateUrlsFromDetail({
     return const CandidateDetailRefreshOutcome();
   }
 
-  final refreshedUrls = detail == null
-      ? const <String>[]
-      : extractVideoCandidateUrls(detail, httpOnly: true);
-  if (!haveCandidateUrlsChanged(currentCdnUrls, refreshedUrls)) {
+  final refreshedLines = detail == null
+      ? const <VideoStreamLine>[]
+      : extractVideoCandidateLines(detail);
+  if (refreshedLines.isEmpty) {
     onPersistLogInfo(
-      'Candidate line refresh returned no newer URLs: ${formatLogFields({'videoId': videoId, 'sourceId': effectiveSourceId, 'prevCount': currentCdnUrls.length, 'nextCount': refreshedUrls.length})}',
+      'Candidate refresh adopted no lines (detail returned empty): ${formatLogFields({'videoId': videoId, 'sourceId': effectiveSourceId, 'prevCount': currentCdnUrls.length, 'nextCount': 0, 'adopted': false})}',
     );
     return const CandidateDetailRefreshOutcome();
   }
 
+  // Adopt unconditionally: URL equality must not retain stale candidates,
+  // whose id may be the URL itself while detail carries the encoded id (and
+  // fresh headers) a forced resolve requires. Keeping the old lines here
+  // would loop forever on the same resolve failure. Log only counts and
+  // change booleans, never URL or id plaintext.
+  final refreshedUrls = _normalizeCandidateUrls([
+    for (final l in refreshedLines) l.url,
+  ]);
+  final prevIds = [for (final l in currentLines) l.effectiveId];
+  final nextIds = [for (final l in refreshedLines) l.effectiveId];
   onPersistLogInfo(
-    'Updated download candidate lines from detail: ${formatLogFields({'videoId': videoId, 'sourceId': effectiveSourceId, 'prevCount': currentCdnUrls.length, 'nextCount': refreshedUrls.length})}',
+    'Candidate refresh adopted detail lines: ${formatLogFields({'videoId': videoId, 'sourceId': effectiveSourceId, 'prevCount': currentCdnUrls.length, 'nextCount': refreshedUrls.length, 'adopted': true, 'adoptedCount': refreshedLines.length, 'idsChanged': !listEquals(prevIds, nextIds), 'urlsChanged': haveCandidateUrlsChanged(currentCdnUrls, refreshedUrls), 'headersPresent': refreshedLines.any((l) => l.headers.isNotEmpty)})}',
   );
-  onPersistCandidateUrls(refreshedUrls);
-  return CandidateDetailRefreshOutcome(refreshedUrls: refreshedUrls);
+  onPersistCandidateLines(refreshedLines);
+  return CandidateDetailRefreshOutcome(
+    refreshedUrls: refreshedUrls,
+    refreshedLines: refreshedLines,
+  );
 }
 
 /// Resolves candidate lines with at most one automatic `getVideoDetail`
@@ -177,7 +244,8 @@ resolveDownloadStreamWithCandidateRefresh({
   required bool Function() isStillCurrent,
   required void Function(String message) onPersistLogInfo,
   required void Function(String message) onPersistLogWarn,
-  required void Function(List<String> refreshedUrls) onPersistCandidateUrls,
+  required void Function(List<VideoStreamLine> refreshedLines)
+  onPersistCandidateLines,
   VideoStreamLine? preferredResumeLine,
   DownloadLineBackoffTracker? backoff,
 }) async {
@@ -283,13 +351,14 @@ resolveDownloadStreamWithCandidateRefresh({
     videoId: videoId,
     effectiveSourceId: effectiveSourceId,
     currentCdnUrls: currentCdnUrls,
+    currentLines: activeLines,
     candidateCount: activeLines.length,
     reasonLabel: failure.categoryLabel,
     cancelToken: cancelToken,
     isStillCurrent: isStillCurrent,
     onPersistLogInfo: onPersistLogInfo,
     onPersistLogWarn: onPersistLogWarn,
-    onPersistCandidateUrls: onPersistCandidateUrls,
+    onPersistCandidateLines: onPersistCandidateLines,
   );
   if (refreshOutcome.terminalFailure != null) {
     return (
@@ -300,7 +369,8 @@ resolveDownloadStreamWithCandidateRefresh({
     );
   }
   final refreshedUrls = refreshOutcome.refreshedUrls;
-  if (refreshedUrls == null) {
+  final refreshedLines = refreshOutcome.refreshedLines;
+  if (refreshedUrls == null || refreshedLines == null) {
     return (
       outcome: initialOutcome,
       effectiveCdnUrls: currentCdnUrls,
@@ -309,8 +379,10 @@ resolveDownloadStreamWithCandidateRefresh({
     );
   }
 
-  final nextOrderedLines = buildOrderedCandidateLines(
-    refreshedUrls,
+  // Retry with the adopted detail lines themselves so the new ids/headers
+  // reach the resolver; rebuilding lines from URLs would restore id=URL.
+  final nextOrderedLines = orderCandidateLinesByPreferredNode(
+    refreshedLines,
     preferredNode: preferredNode,
   );
   final retryOutcome = await resolveStreamLineFastWin(

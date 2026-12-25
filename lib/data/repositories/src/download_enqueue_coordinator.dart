@@ -118,6 +118,9 @@ class DownloadEnqueueCoordinator {
         errorMessage: '',
         savePath: '${target.path}.part',
         sourceId: preservedSourceId,
+        // Persisted repair marker: survives pause/restart until the
+        // repair completes or the record is deleted.
+        isRepairing: true,
       );
       if (live) {
         _liveOverlays[task.videoId] = DownloadLiveOverlay(
@@ -263,7 +266,9 @@ class DownloadEnqueueCoordinator {
           ((stale?.totalBytes ?? 0) > 0 ? stale!.totalBytes : null),
       selectedQualityUrl: selectedQualityUrl,
     );
-    final task = built.task;
+    // Re-downloading a lost completed file from the detail page is a
+    // repair too: stamp the persisted marker on the fresh task.
+    final task = built.task.copyWith(isRepairing: staleMissing != null);
     if (built.overlay != null) _liveOverlays[video.id] = built.overlay!;
     _commit(
       [task, ..._tasks().where((t) => !staleMissingIds.contains(t.videoId))],

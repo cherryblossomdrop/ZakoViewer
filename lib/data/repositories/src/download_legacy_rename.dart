@@ -111,15 +111,35 @@ class LegacyRenameResult {
   int get failedCount => failures.length;
 }
 
-/// Whether [baseName] (no extension) is a legacy fallback name: pure
-/// digits, the raw video id, or the sanitized id a title-less download
-/// would have been saved under.
+/// Whether [baseName] (no extension) is a legacy fallback name rather
+/// than a title name. Real legacy downloads show up as pure digits,
+/// digit groups with collision/quality suffixes (`123-2`, `123_720P`,
+/// `123 (1)`), the raw video id, the sanitized id a title-less
+/// download would have been saved under, or that id with a counter /
+/// repeated-id suffix (`abc-2`, `abc-abc`). A leading `_` (reserved
+/// name guard) is ignored. Title-named files match none of these.
 bool _isLegacyIdBaseName(String baseName, String videoId) {
-  if (RegExp(r'^\d+$').hasMatch(baseName)) return true;
-  if (baseName == videoId) return true;
-  final idFileName = resolveDownloadFileName(fileKey: videoId);
-  return baseName.toLowerCase() ==
-      path.basenameWithoutExtension(idFileName).toLowerCase();
+  final base = baseName.trim().replaceFirst(RegExp(r'^_+'), '');
+  if (base.isEmpty) return false;
+  if (RegExp(r'^\d+([\-_ ]\d+)*$').hasMatch(base)) return true;
+  if (RegExp(
+    r'^\d+[-_ ]?(360p|480p|720p|1080p|2160p|4k|hd|fhd)$',
+    caseSensitive: false,
+  ).hasMatch(base)) {
+    return true;
+  }
+  if (RegExp(r'^\d+\s*\(\d+\)$').hasMatch(base)) return true;
+  if (base == videoId) return true;
+  final idBase = path.basenameWithoutExtension(
+    resolveDownloadFileName(fileKey: videoId),
+  );
+  final lower = base.toLowerCase();
+  final idLower = idBase.toLowerCase();
+  if (lower == idLower) return true;
+  // Collision-counter and repeated-id forms of the sanitized id.
+  return RegExp(
+    '^${RegExp.escape(idLower)}([\\-_ ]\\d+|\\s*\\(\\d+\\)|[-_]${RegExp.escape(idLower)})\$',
+  ).hasMatch(lower);
 }
 
 class _LegacyRenamePlanner {
@@ -143,12 +163,22 @@ class _LegacyRenamePlanner {
 
   void add(DownloadTask task) {
     if (!task.isCompleted) return;
-    final savePath = task.savePath.trim();
-    if (savePath.isEmpty || savePath.endsWith('.part')) {
+    final rawSavePath = task.savePath.trim();
+    if (rawSavePath.isEmpty) {
       _skippedMissing++;
       return;
     }
-    final baseName = path.basenameWithoutExtension(savePath);
+    // A completed record may still carry the `.part` staging suffix in
+    // its stored path while the final file sits next to it; judge and
+    // rename the final file, not the staging name. Backslash paths
+    // from another platform still yield their real file name.
+    final savePath = rawSavePath.replaceFirst(
+      RegExp(r'\.part$', caseSensitive: false),
+      '',
+    );
+    final baseName = path.posix.basenameWithoutExtension(
+      savePath.replaceAll('\\', '/'),
+    );
     if (!_isLegacyIdBaseName(baseName, task.videoId)) {
       _skippedAlreadyTitled++;
       return;

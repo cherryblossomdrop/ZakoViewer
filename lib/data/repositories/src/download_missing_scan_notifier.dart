@@ -68,41 +68,22 @@ Future<Set<String>> scanMissingCompletedDownloadIdsAsync(
   return Set<String>.unmodifiable(missing);
 }
 
-/// Returns the videoIds currently being repaired: marked by a missing-file
-/// repair enqueue (or previously seen missing) and actively downloading
-/// again. Ordinary fresh downloads, paused/failed repairs, and completed
-/// tasks never count, so the scan can tell "repairing" apart from both
-/// "missing" and "all intact".
+/// Returns the videoIds with an unfinished missing-file repair:
+/// carrying the persisted [DownloadTask.isRepairing] marker (or in
+/// [repairingVideoIds] / previously seen missing) and not completed
+/// again. Paused and failed repairs count too: pausing a repair at
+/// 18% or restarting the app must never make the scan claim every
+/// file is intact. Ordinary fresh downloads never count.
 Set<String> scanRepairingDownloadIds(
   Iterable<DownloadTask> tasks, {
   required Set<String> repairingVideoIds,
 }) {
   return Set<String>.unmodifiable({
     for (final task in tasks)
-      if (repairingVideoIds.contains(task.videoId) &&
-          !task.isCompleted &&
-          !task.isPaused &&
-          !task.isError &&
-          (task.phase == DownloadTaskPhase.queued ||
-              task.phase == DownloadTaskPhase.resolving ||
-              task.phase == DownloadTaskPhase.connecting ||
-              task.phase == DownloadTaskPhase.downloading))
+      if (!task.isCompleted &&
+          (task.isRepairing || repairingVideoIds.contains(task.videoId)))
         task.videoId,
   });
-}
-
-/// Toast copy for a finished scan, or null when newly-missing files need
-/// the repair-confirmation dialog instead. Repairing files outrank the
-/// all-intact message: a repair still downloading is not "all intact".
-String? missingScanToastMessage({
-  required int missingCount,
-  required int repairingCount,
-}) {
-  if (missingCount > 0) return null;
-  if (repairingCount > 0) {
-    return '扫描完成，$repairingCount 个文件正在修复中';
-  }
-  return '扫描完成，全部文件完好';
 }
 
 /// Drops ids from [missingVideoIds] that no longer describe a lost file:
@@ -143,8 +124,9 @@ class MissingDownloadScanState {
   /// pruned live as tasks change state or files reappear.
   final Set<String> missingVideoIds;
 
-  /// Lost files whose repair download is currently in flight. Kept apart
-  /// from [missingVideoIds] so the UI never reports all-intact mid-repair.
+  /// Lost files with an unfinished repair (downloading, paused, or
+  /// failed), from the persisted per-task marker. Kept apart from
+  /// [missingVideoIds] so the UI never reports all-intact mid-repair.
   final Set<String> repairingVideoIds;
 
   /// Whether at least one scan has produced [missingVideoIds].
@@ -500,11 +482,17 @@ class MissingDownloadScanNotifier extends Notifier<MissingDownloadScanState> {
   /// Plans renames for completed downloads still carrying a legacy
   /// numeric/id file name, chunked so a large library stays smooth.
   /// The caller confirms with the user before [renameLegacyDownloads].
-  Future<LegacyRenamePlan> planLegacyRenames() =>
-      planLegacyDownloadRenamesAsync(
-        ref.read(downloadsStoreProvider).tasks,
-        fileExists: ref.read(downloadFileExistsProvider),
-      );
+  Future<LegacyRenamePlan> planLegacyRenames() async {
+    final plan = await planLegacyDownloadRenamesAsync(
+      ref.read(downloadsStoreProvider).tasks,
+      fileExists: ref.read(downloadFileExistsProvider),
+    );
+    ref.read(logsProvider.notifier).info(
+      'LegacyRename',
+      'Legacy rename plan: ${formatLogFields({'items': plan.items.length, 'skippedEmptyTitle': plan.skippedEmptyTitleCount, 'skippedAlreadyTitled': plan.skippedAlreadyTitledCount, 'skippedMissing': plan.skippedMissingCount})}',
+    );
+    return plan;
+  }
 
   /// Executes a confirmed legacy rename [plan]: files and their
   /// resume assets move to the title name in batches, save paths sync

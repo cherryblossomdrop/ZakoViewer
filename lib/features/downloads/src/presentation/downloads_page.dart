@@ -25,7 +25,7 @@ import '../../../../shared/widgets/zako_shell_scaffold.dart';
 import '../../../../shared/widgets/zako_toast.dart';
 import '../application/downloads_view_notifier.dart';
 import 'download_dir_picker_helper.dart';
-import 'download_legacy_rename_dialog.dart';
+import 'download_scan_repair_dialogs.dart';
 import 'download_task_items.dart';
 
 /// Offline download manager screen with Completed and Active task tabs.
@@ -118,63 +118,13 @@ class _DownloadsPageState extends ConsumerState<DownloadsPage> {
     context.push('/video/${task.videoId}');
   }
 
-  /// Scans completed downloads for lost physical files; when some are
-  /// missing, asks before re-enqueueing them through the repair chain.
-  /// Either way, legacy numeric-named downloads are then offered a
-  /// confirmed batch rename to their title name.
-  Future<void> _scanAndRepairMissing() async {
-    final scanNotifier = ref.read(missingDownloadScanProvider.notifier);
-    final scanState = ref.read(missingDownloadScanProvider);
-    if (scanState.isScanning || scanState.isRenaming) return;
-    final missing = await scanNotifier.scan();
-    if (!mounted) return;
-    final repairingCount =
-        ref.read(missingDownloadScanProvider).repairingVideoIds.length;
-    if (missing.isEmpty) {
-      final offered = await offerLegacyDownloadRename(
-        context,
-        ref,
-        repairingCount: repairingCount,
-      );
-      if (!mounted || offered) return;
-      // Repairing outranks all-intact in the summary toast.
-      ZakoToast.show(
-        context,
-        missingScanToastMessage(
-          missingCount: 0,
-          repairingCount: repairingCount,
-        )!,
-      );
-      return;
-    }
-    final confirmed = await showZakoConfirmDialog(
-      context: context,
-      title: '发现丢失文件',
-      message:
-          '共 ${missing.length} 个已完成文件已丢失，是否重新下载修复？'
-          '${repairingCount > 0 ? '另有 $repairingCount 个文件正在修复中。' : ''}'
-          '修复期间将保留原有标题、封面与画质信息。',
-      cancelLabel: '取消操作',
-      confirmLabel: '立即修复',
-      isDestructive: false,
-    );
-    if (confirmed && mounted) {
-      final repaired = scanNotifier.repairMissingDownloads();
-      if (!mounted) return;
-      if (repaired > 0) {
-        ref.read(downloadsViewProvider.notifier).selectTab(1);
-        ZakoToast.show(context, '已开始修复 $repaired 个丢失文件');
-      } else {
-        ZakoToast.show(context, '暂无可修复的丢失文件');
-      }
-    }
-    if (!mounted) return;
-    await offerLegacyDownloadRename(
-      context,
-      ref,
-      repairingCount: repairingCount,
-    );
-  }
+  /// Scan-repair entry: priority flow lives in the dialogs file.
+  Future<void> _scanAndRepairMissing() => runDownloadScanRepairFlow(
+    context,
+    ref,
+    onRepairStarted: () =>
+        ref.read(downloadsViewProvider.notifier).selectTab(1),
+  );
 
   void _syncDownloadsQueue(WidgetRef ref) {
     final sfwOnly = ref.read(sfwOnlyEnabledProvider);

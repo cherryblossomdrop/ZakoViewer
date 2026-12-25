@@ -447,6 +447,8 @@ void main() {
       expect(repairing.quality, '720P');
       expect(repairing.cdnUrls, ['https://example.invalid/video.mp4']);
       expect(repairing.savePath, endsWith('lost.mp4.part'));
+      // Persisted repair marker is stamped at enqueue time.
+      expect(repairing.isRepairing, isTrue);
 
       // Repair completes with the file present: badge must not return.
       existing.add('/dl/lost.mp4');
@@ -463,6 +465,7 @@ void main() {
           .tasks
           .firstWhere((t) => t.videoId == 'lost');
       expect(completed.isCompleted, isTrue);
+      expect(completed.isRepairing, isFalse);
       expect(
         container.read(missingDownloadScanProvider).missingVideoIds,
         isEmpty,
@@ -588,7 +591,20 @@ void main() {
         'done_repair',
       },
     );
-    expect(repairing, {'repairing'});
+    // Paused/failed repairs are unfinished, not intact; only the
+    // completed repair drops out. A persisted per-task marker counts
+    // even with an empty in-memory set (restart case).
+    expect(repairing, {'repairing', 'paused_repair', 'failed_repair'});
+    expect(
+      scanRepairingDownloadIds([
+        tasks[2].copyWith(isRepairing: true),
+      ], repairingVideoIds: const {}),
+      {'paused_repair'},
+    );
+    expect(
+      scanPausedRepairingDownloadIds(tasks, repairingVideoIds: repairing),
+      {'paused_repair'},
+    );
 
     // Newly missing still needs the dialog; repairing outranks intact.
     expect(missingScanToastMessage(missingCount: 1, repairingCount: 1), isNull);
@@ -601,6 +617,47 @@ void main() {
     expect(
       missingScanToastMessage(missingCount: 0, repairingCount: 0),
       contains('全部文件完好'),
+    );
+    // All-paused repairs get paused wording, never all-intact.
+    final pausedToast = missingScanToastMessage(
+      missingCount: 0,
+      repairingCount: 1,
+      pausedRepairingCount: 1,
+    );
+    expect(pausedToast, contains('1 个文件修复已暂停'));
+    expect(pausedToast, isNot(contains('全部文件完好')));
+    // Priority: missing dialog > repairing count > rename > intact.
+    expect(
+      resolveMissingScanOutcome(
+        missingCount: 1,
+        repairingCount: 1,
+        legacyRenameCount: 1,
+      ),
+      MissingScanOutcome.missingDialog,
+    );
+    expect(
+      resolveMissingScanOutcome(
+        missingCount: 0,
+        repairingCount: 1,
+        legacyRenameCount: 1,
+      ),
+      MissingScanOutcome.repairing,
+    );
+    expect(
+      resolveMissingScanOutcome(
+        missingCount: 0,
+        repairingCount: 0,
+        legacyRenameCount: 1,
+      ),
+      MissingScanOutcome.legacyRename,
+    );
+    expect(
+      resolveMissingScanOutcome(
+        missingCount: 0,
+        repairingCount: 0,
+        legacyRenameCount: 0,
+      ),
+      MissingScanOutcome.allIntact,
     );
   });
 
@@ -735,4 +792,148 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  test(
+    'restart with paused repair scans as repairing, never all intact',
+    () async {
+      DownloadTask pausedRepair(String id) =>
+          _completedTask(id, '/dl/Title $id.mp4.part').copyWith(
+            isCompleted: false,
+            isPaused: true,
+            status: 'PAUSED',
+            phase: DownloadTaskPhase.paused,
+            progress: 0.18,
+            downloadedBytes: 180,
+            isRepairing: true,
+          );
+      // Fresh container over persisted tasks only: no in-memory
+      // repairing set survives, the per-task marker must carry it.
+      final repo = _StreamingDownloadsRepo(
+        seedTasks: [
+          pausedRepair('lost'),
+          pausedRepair('gone'),
+          _completedTask('keep', '/dl/Title keep.mp4'),
+        ],
+      );
+      final container = _scanContainer(
+        repo,
+        (path) => path == '/dl/Title keep.mp4',
+      );
+      addTearDown(() async {
+        container.dispose();
+        await repo._ctrl.close();
+      });
+      final scanNotifier = container.read(missingDownloadScanProvider.notifier);
+      await _awaitScanSettled(container);
+      expect(container.read(downloadsStoreProvider).repairingVideoIds, {
+        'lost',
+        'gone',
+      });
+
+      expect(await scanNotifier.scan(), isEmpty);
+      final state = container.read(missingDownloadScanProvider);
+      expect(state.missingVideoIds, isEmpty);
+      expect(state.repairingVideoIds, {'lost', 'gone'});
+      final paused = scanPausedRepairingDownloadIds(
+        container.read(downloadsStoreProvider).tasks,
+        repairingVideoIds: state.repairingVideoIds,
+      );
+      expect(paused, {'lost', 'gone'});
+      final toast = missingScanToastMessage(
+        missingCount: state.missingVideoIds.length,
+        repairingCount: state.repairingVideoIds.length,
+        pausedRepairingCount: paused.length,
+      );
+      expect(toast, contains('2 个文件修复已暂停'));
+      expect(toast, isNot(contains('全部文件完好')));
+
+      // Resume then pause again: the marker is retained throughout.
+      final store = container.read(downloadsStoreProvider.notifier);
+      store.togglePause('lost');
+      var lost = container
+          .read(downloadsStoreProvider)
+          .tasks
+          .firstWhere((t) => t.videoId == 'lost');
+      expect(lost.isPaused, isFalse);
+      expect(lost.isRepairing, isTrue);
+      store.togglePause('lost');
+      lost = container
+          .read(downloadsStoreProvider)
+          .tasks
+          .firstWhere((t) => t.videoId == 'lost');
+      expect(lost.isPaused, isTrue);
+      expect(lost.isRepairing, isTrue);
+
+      // Deletion clears one marker, completion clears the other.
+      store.deleteTasks({'gone'});
+      expect(container.read(downloadsStoreProvider).repairingVideoIds, {
+        'lost',
+      });
+      store.completeTask('lost');
+      lost = container
+          .read(downloadsStoreProvider)
+          .tasks
+          .firstWhere((t) => t.videoId == 'lost');
+      expect(lost.isCompleted, isTrue);
+      expect(lost.isRepairing, isFalse);
+      await _awaitCondition(
+        () => container
+            .read(missingDownloadScanProvider)
+            .repairingVideoIds
+            .isEmpty,
+        'repairing clears after delete and completion',
+      );
+    },
+  );
+
+  testWidgets('paused repair scan offers legacy rename before all intact', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    tester.view
+      ..devicePixelRatio = 1.0
+      ..physicalSize = const Size(360, 640);
+    final repo = _StreamingDownloadsRepo(
+      seedTasks: [
+        _completedTask('lost', '/dl/Title lost.mp4.part').copyWith(
+          isCompleted: false,
+          isPaused: true,
+          status: 'PAUSED',
+          phase: DownloadTaskPhase.paused,
+          progress: 0.18,
+          isRepairing: true,
+        ),
+        _completedTask('111', '/dl/111.mp4'),
+      ],
+    );
+    final container = _scanContainer(repo, (path) => path == '/dl/111.mp4');
+    addTearDown(() async {
+      container.dispose();
+      await repo._ctrl.close();
+    });
+    await _pumpDownloadsPage(tester, container);
+
+    await tester.tap(find.text('扫描修复'));
+    await tester.pump();
+    await _settleScan(tester, container);
+    await tester.pump(const Duration(milliseconds: 350));
+    // Rename confirmation wins over all-intact, with the paused
+    // repair count noted inside the dialog.
+    expect(find.text('文件改名'), findsOneWidget);
+    expect(find.textContaining('111.mp4 → Title 111.mp4'), findsOneWidget);
+    expect(find.textContaining('1 个文件修复已暂停'), findsOneWidget);
+    expect(find.text('立即改名'), findsOneWidget);
+    expect(find.textContaining('全部文件完好'), findsNothing);
+
+    await tester.tap(find.text('取消操作'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.text('文件改名'), findsNothing);
+    // After cancelling, the paused-repair count is the summary.
+    expect(find.textContaining('1 个文件修复已暂停'), findsOneWidget);
+    expect(find.textContaining('全部文件完好'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pump(const Duration(milliseconds: 2200));
+    await tester.pump(const Duration(milliseconds: 400));
+  });
 }

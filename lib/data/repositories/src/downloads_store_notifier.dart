@@ -34,11 +34,12 @@ class DownloadsStoreState {
   final List<DownloadTask> tasks;
   final DownloadPendingChallenge? pendingChallenge;
 
-  /// Tasks re-enqueued by missing-file repair and not yet completed again.
-  /// The marker survives pause/failure so a later resume still counts as
-  /// repairing; it is pruned on completion or deletion. The missing-file
-  /// scan intersects it with actively-downloading tasks so it never
-  /// reports "all intact" while a repair is still in flight.
+  /// Tasks re-enqueued by missing-file repair and not yet completed
+  /// again, derived from each task's persisted
+  /// [DownloadTask.isRepairing] marker (plus any just-committed repair
+  /// ids). Pause/failure/restart keep it; completion or deletion
+  /// prunes it. The scan counts paused/failed repairs too, so it never
+  /// reports "all intact" while a repair is unfinished.
   final Set<String> repairingVideoIds;
 
   DownloadsStoreState copyWith({
@@ -99,7 +100,13 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
     final keepAlive = ref.read(downloadKeepAliveCoordinatorProvider);
     final sub = repo.watchTasks()?.listen((tasks) {
       final merged = mergeDbTasksWithLiveOverlays(tasks, _liveOverlays);
-      state = state.copyWith(tasks: merged);
+      // Re-derive repairing from the persisted per-task marker so a
+      // cold start (empty in-memory set) still knows a paused repair;
+      // keep just-committed ids the DB emission may not reflect yet.
+      state = state.copyWith(
+        tasks: merged,
+        repairingVideoIds: _repairingIdsOf(merged, state.repairingVideoIds),
+      );
       keepAlive.syncTasks(merged);
     });
     ref.onDispose(() {
@@ -109,7 +116,11 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
       _lineBackoff.clearAll();
       keepAlive.syncTasks(const []);
     });
-    return DownloadsStoreState(tasks: repo.loadTasks());
+    final initialTasks = repo.loadTasks();
+    return DownloadsStoreState(
+      tasks: initialTasks,
+      repairingVideoIds: _repairingIdsOf(initialTasks),
+    );
   }
 
   void _syncKeepAlive(List<DownloadTask> tasks) {
@@ -151,18 +162,36 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
     );
   }
 
+  /// Repairing ids among [tasks]: unfinished tasks carrying the
+  /// persisted marker, plus unfinished [extra] ids committed in the
+  /// same turn before their task flag was stamped.
+  static Set<String> _repairingIdsOf(
+    List<DownloadTask> tasks, [
+    Set<String> extra = const {},
+  ]) => {
+    for (final t in tasks)
+      if (!t.isCompleted && (t.isRepairing || extra.contains(t.videoId)))
+        t.videoId,
+  };
+
   void _commit(List<DownloadTask> nextTasks, {Set<String>? repairingVideoIds}) {
     final marked = repairingVideoIds ?? state.repairingVideoIds;
-    final prunedRepairing = <String>{
+    // Stamp the persisted marker onto just-enqueued repairs so the
+    // database write below carries it across pause and restart;
+    // completed/deleted tasks drop out of the derived set.
+    final stamped = [
       for (final t in nextTasks)
-        if (!t.isCompleted && marked.contains(t.videoId)) t.videoId,
-    };
+        if (!t.isCompleted && !t.isRepairing && marked.contains(t.videoId))
+          t.copyWith(isRepairing: true)
+        else
+          t,
+    ];
     state = state.copyWith(
-      tasks: nextTasks,
-      repairingVideoIds: prunedRepairing,
+      tasks: stamped,
+      repairingVideoIds: _repairingIdsOf(stamped, marked),
     );
-    _syncKeepAlive(nextTasks);
-    unawaited(ref.read(downloadsRepositoryProvider).saveTasks(nextTasks));
+    _syncKeepAlive(stamped);
+    unawaited(ref.read(downloadsRepositoryProvider).saveTasks(stamped));
   }
 
   void _updateTask(
@@ -177,7 +206,10 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
     if (persist) {
       _commit(next);
     } else {
-      state = state.copyWith(tasks: next);
+      state = state.copyWith(
+        tasks: next,
+        repairingVideoIds: _repairingIdsOf(next, state.repairingVideoIds),
+      );
       _syncKeepAlive(next);
     }
   }
@@ -428,6 +460,9 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
       videoId,
       (t) => t.copyWith(
         isPaused: !shouldResume,
+        phase: !shouldResume
+            ? DownloadTaskPhase.paused
+            : DownloadTaskPhase.queued,
         speedLabel: !shouldResume ? '已暂停' : '7.2 MB/s',
         status: !shouldResume ? 'PAUSED' : 'DOWNLOADING',
         errorMessage: '',

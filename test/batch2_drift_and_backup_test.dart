@@ -560,7 +560,7 @@ void main() {
 
       final db = ZakoDatabase.lazyFile(dbDir);
       addTearDown(db.close);
-      expect(db.schemaVersion, 10);
+      expect(db.schemaVersion, 11);
 
       final migratedFolders = await db.favoriteDao.getAllFolders();
       expect(migratedFolders.map((f) => (f.name, f.isNsfw)), [
@@ -605,6 +605,95 @@ void main() {
       final restoredFolders = await db2.favoriteDao.getAllFolders();
       expect(restoredFolders.singleWhere((f) => f.name == 'VR').isNsfw, isTrue);
       expect(restoredFolders.singleWhere((f) => f.parentId == null).isNsfw, isFalse);
+    });
+    test('migrates v10 -> v11 downloads.is_repairing and round-trips paused repair marker', () async {
+      final dir = await Directory.systemTemp.createTemp('zako_v11_repairing_');
+      addTearDown(() async {
+        if (await dir.exists()) await dir.delete(recursive: true);
+      });
+      final dbDir = path.join(dir.path, 'db');
+      await Directory(dbDir).create(recursive: true);
+      final raw = sq.sqlite3.open(path.join(dbDir, 'zakoviewer.db'));
+      try {
+        raw.execute('PRAGMA user_version = 10;');
+        raw.execute('''
+          CREATE TABLE favorite_folders (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            parentId INTEGER,
+            name TEXT NOT NULL,
+            createdAt INTEGER NOT NULL,
+            updatedAt INTEGER NOT NULL,
+            is_nsfw INTEGER NOT NULL DEFAULT 0
+          );
+          INSERT INTO favorite_folders (id, parentId, name, createdAt, updatedAt) VALUES (1, NULL, '根目录', 1000, 1000);
+          CREATE TABLE downloads (
+            videoId TEXT NOT NULL PRIMARY KEY,
+            title TEXT NOT NULL,
+            coverUrl TEXT NOT NULL DEFAULT '',
+            savePath TEXT NOT NULL,
+            totalBytes INTEGER NOT NULL DEFAULT 0,
+            downloadedBytes INTEGER NOT NULL DEFAULT 0,
+            status TEXT NOT NULL DEFAULT 'PENDING',
+            errorMessage TEXT,
+            speedBps INTEGER NOT NULL DEFAULT 0,
+            activeNodesCount INTEGER NOT NULL DEFAULT 0,
+            createdAt INTEGER NOT NULL,
+            completedAt INTEGER,
+            cdnUrlsJson TEXT NOT NULL DEFAULT '',
+            duration TEXT NOT NULL DEFAULT '',
+            author TEXT NOT NULL DEFAULT '',
+            viewsLabel TEXT NOT NULL DEFAULT '',
+            sourceId TEXT NOT NULL DEFAULT '',
+            quality TEXT NOT NULL DEFAULT '',
+            lastLineName TEXT,
+            is_nsfw INTEGER NOT NULL DEFAULT 1
+          );
+          INSERT INTO downloads (videoId, title, savePath, totalBytes, downloadedBytes, status, createdAt)
+            VALUES ('paused1', 'Paused Repair', '/dl/Title.mp4.part', 1000, 180, 'PAUSED', 1000);
+        ''');
+      } finally {
+        raw.close();
+      }
+
+      final db = ZakoDatabase.lazyFile(dbDir);
+      addTearDown(db.close);
+      expect(db.schemaVersion, 11);
+
+      // Pre-v11 rows migrate with the marker off, data intact.
+      var rows = await db.downloadDao.getAll();
+      expect(rows.single.videoId, 'paused1');
+      expect(rows.single.status, DownloadEntity.statusPaused);
+      expect(rows.single.downloadedBytes, 180);
+      expect(rows.single.isRepairing, isFalse);
+
+      // A paused repair marker round-trips through the DAO.
+      await db.downloadDao.insertOrUpdate(
+        rows.single.copyWith(isRepairing: true),
+      );
+      rows = await db.downloadDao.getAll();
+      expect(rows.single.isRepairing, isTrue);
+      expect(rows.single.status, DownloadEntity.statusPaused);
+
+      // Completion clears the marker at the DB layer.
+      await db.downloadDao.insertOrUpdate(
+        rows.single.copyWith(
+          status: DownloadEntity.statusCompleted,
+          isRepairing: true,
+        ),
+      );
+      rows = await db.downloadDao.getAll();
+      expect(rows.single.status, DownloadEntity.statusCompleted);
+      expect(rows.single.isRepairing, isFalse);
+
+      // Old backups without the field read as not repairing.
+      final legacy = DownloadEntity.fromJson({
+        'videoId': 'old1',
+        'title': 'Old',
+        'savePath': '/dl/old.mp4',
+        'status': 'PAUSED',
+        'createdAt': 1000,
+      });
+      expect(legacy.isRepairing, isFalse);
     });
   });
 

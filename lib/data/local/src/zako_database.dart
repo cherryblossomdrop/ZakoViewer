@@ -131,7 +131,7 @@ class ZakoDatabase extends GeneratedDatabase {
   late final SearchHistoryDao searchHistoryDao = SearchHistoryDao(this);
 
   @override
-  int get schemaVersion => 10;
+  int get schemaVersion => 11;
 
   @override
   Iterable<TableInfo<Table, dynamic>> get allTables => [
@@ -219,6 +219,14 @@ class ZakoDatabase extends GeneratedDatabase {
         if (from < 10) {
           await customStatement(
             'ALTER TABLE favorite_folders ADD COLUMN is_nsfw INTEGER NOT NULL DEFAULT 0',
+          );
+        }
+        if (from < 11) {
+          // Persisted missing-file repair marker; existing rows default
+          // to not-repairing, pause/failure keep the flag until the
+          // repair completes or the record is deleted.
+          await customStatement(
+            'ALTER TABLE downloads ADD COLUMN is_repairing INTEGER NOT NULL DEFAULT 0',
           );
         }
         _log(ZakoLogLevel.info, 'Schema migration v$from -> v$to completed');
@@ -342,7 +350,8 @@ class ZakoDatabase extends GeneratedDatabase {
       "sourceId TEXT NOT NULL DEFAULT '', "
       "quality TEXT NOT NULL DEFAULT '', "
       'lastLineName TEXT, '
-      'is_nsfw INTEGER NOT NULL DEFAULT 1)',
+      'is_nsfw INTEGER NOT NULL DEFAULT 1, '
+      'is_repairing INTEGER NOT NULL DEFAULT 0)',
     );
 
     await customStatement(

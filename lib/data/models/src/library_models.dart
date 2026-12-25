@@ -181,8 +181,12 @@ class DownloadTask {
     this.speedBytesPerSec = 0,
     this.lastLineName,
     this.isNsfw = false,
+    bool isRepairing = false,
     DownloadTaskPhase? phase,
   }) : quality = quality ?? resolution,
+       // A completed task is never still repairing: completion clears
+       // the persisted repair marker on every construction path.
+       isRepairing = isRepairing && !isCompleted,
        phase =
            phase ??
            (isCompleted
@@ -221,6 +225,11 @@ class DownloadTask {
   final int speedBytesPerSec;
   final String? lastLineName;
   final bool isNsfw;
+
+  /// Persisted missing-file repair marker: set when a lost completed
+  /// file is re-enqueued, kept across pause/failure/restart, cleared
+  /// on completion (see constructor) or deletion of the record.
+  final bool isRepairing;
   final DownloadTaskPhase phase;
 
   bool get isError =>
@@ -253,6 +262,7 @@ class DownloadTask {
     String? lastLineName,
     bool clearLastLineName = false,
     bool? isNsfw,
+    bool? isRepairing,
     DownloadTaskPhase? phase,
   }) {
     final nextQuality = quality ?? (resolution ?? this.quality);
@@ -299,6 +309,7 @@ class DownloadTask {
           ? null
           : (lastLineName ?? this.lastLineName),
       isNsfw: isNsfw ?? this.isNsfw,
+      isRepairing: isRepairing ?? this.isRepairing,
       phase: nextPhase,
     );
   }

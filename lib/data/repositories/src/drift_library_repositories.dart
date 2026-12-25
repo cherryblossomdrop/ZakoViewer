@@ -339,6 +339,7 @@ class DriftDownloadsRepository implements DownloadsRepository {
       speedBytesPerSec: (completed || failed || paused) ? 0 : e.speedBps,
       lastLineName: e.lastLineName,
       isNsfw: e.isNsfw,
+      isRepairing: e.isRepairing && !completed,
       phase: phase,
     );
   }
@@ -395,6 +396,11 @@ class DriftDownloadsRepository implements DownloadsRepository {
             quality: task.quality.trim().isNotEmpty ? task.quality.trim() : (prev?.quality ?? ''),
             lastLineName: (task.lastLineName?.trim().isNotEmpty ?? false) ? task.lastLineName!.trim() : null,
             isNsfw: task.isNsfw,
+            // Keep a persisted repair marker across flag-less task
+            // rebuilds; only completion (or deletion) clears it.
+            isRepairing:
+                !task.isCompleted &&
+                (task.isRepairing || (prev?.isRepairing ?? false)),
           ),
         );
       }

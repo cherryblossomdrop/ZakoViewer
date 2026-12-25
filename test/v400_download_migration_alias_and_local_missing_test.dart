@@ -860,5 +860,54 @@ void main() {
       expect(result!.renamedCount, 4);
       expect(renamer.isRunning, isFalse);
     });
+
+    test('plan covers real legacy name forms, keeps titled names', () async {
+      final existing = <String>{
+        for (final name in [
+          '111-2.mp4',
+          '222_720P.mp4',
+          '333 (1).mp4',
+          '_444.mp4',
+          'abc-2.mp4',
+          'xyz-xyz.mp4',
+          '777.mp4',
+          'Alpha-2.mp4',
+          '2024 Report.mp4',
+        ])
+          path.join(root.path, name),
+      };
+      final plan = await planLegacyDownloadRenamesAsync(
+        [
+          titled('111', '111-2.mp4', 'Alpha'),
+          titled('222', '222_720P.mp4', 'Beta'),
+          titled('333', '333 (1).mp4', 'Gamma'),
+          titled('444', '_444.mp4', 'Delta'),
+          titled('abc', 'abc-2.mp4', 'Epsilon'),
+          titled('xyz', 'xyz-xyz.mp4', 'Zeta'),
+          // Completed record still carrying the staging suffix while
+          // the final numeric file sits next to it.
+          titled('777', '777.mp4.part', 'Eta'),
+          titled('a9', 'Alpha-2.mp4', 'Alpha'),
+          titled('r1', '2024 Report.mp4', 'Report'),
+        ],
+        fileExists: existing.contains,
+      );
+      expect(plan.items.map((item) => item.toName), [
+        'Alpha.mp4',
+        'Beta.mp4',
+        'Gamma.mp4',
+        'Delta.mp4',
+        'Epsilon.mp4',
+        'Zeta.mp4',
+        'Eta.mp4',
+      ]);
+      expect(
+        plan.items.singleWhere((item) => item.videoId == '777').fromName,
+        '777.mp4',
+      );
+      expect(plan.skippedAlreadyTitledCount, 2);
+      expect(plan.skippedMissingCount, 0);
+      expect(plan.skippedEmptyTitleCount, 0);
+    });
   });
 }

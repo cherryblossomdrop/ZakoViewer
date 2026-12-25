@@ -400,6 +400,7 @@ class DownloadEntity {
     this.quality = '',
     this.lastLineName,
     this.isNsfw = true,
+    this.isRepairing = false,
   });
 
   static const String statusPending = 'PENDING';
@@ -429,6 +430,7 @@ class DownloadEntity {
     quality: readOptionalString(row, 'quality'),
     lastLineName: readOptionalNullableString(row, 'lastLineName'),
     isNsfw: readOptionalBool(row, 'is_nsfw', fallback: true),
+    isRepairing: readOptionalBool(row, 'is_repairing', fallback: false),
   );
 
   factory DownloadEntity.fromJson(Map<String, dynamic> json) {
@@ -459,6 +461,7 @@ class DownloadEntity {
       quality: (json['quality'] as String?) ?? '',
       lastLineName: normalizeOptionalString(json['lastLineName']),
       isNsfw: asBool(json['isNsfw'] ?? json['is_nsfw'], fallback: defaultNsfw),
+      isRepairing: asBool(json['isRepairing'] ?? json['is_repairing']),
     );
   }
 
@@ -482,6 +485,10 @@ class DownloadEntity {
   final String quality;
   final String? lastLineName;
   final bool isNsfw;
+
+  /// Persisted repair marker (schema v11 `is_repairing`); pre-v11 rows
+  /// and old backups read as false. Cleared when status completes.
+  final bool isRepairing;
 
   double get progress =>
       totalBytes > 0 ? (downloadedBytes / totalBytes).clamp(0.0, 1.0) : 0.0;
@@ -507,6 +514,7 @@ class DownloadEntity {
     'quality': quality,
     'lastLineName': lastLineName,
     'isNsfw': isNsfw,
+    'isRepairing': isRepairing,
   };
 
   DownloadEntity copyWith({
@@ -524,6 +532,7 @@ class DownloadEntity {
     String? lastLineName,
     bool clearLastLineName = false,
     bool? isNsfw,
+    bool? isRepairing,
   }) => DownloadEntity(
     videoId: videoId,
     title: title,
@@ -547,6 +556,7 @@ class DownloadEntity {
         ? null
         : (lastLineName ?? this.lastLineName),
     isNsfw: isNsfw ?? this.isNsfw,
+    isRepairing: isRepairing ?? this.isRepairing,
   );
 }
 

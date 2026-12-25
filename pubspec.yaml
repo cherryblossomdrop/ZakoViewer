@@ -2,7 +2,7 @@ name: zako_viewer
 description: "Cross-platform news and media feed client."
 publish_to: 'none'
 
-version: 4.0.0+207
+version: 4.0.0+208
 
 environment:
   sdk: ^3.14.0

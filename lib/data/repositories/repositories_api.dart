@@ -25,11 +25,16 @@ export 'src/download_missing_scan_notifier.dart'
         MissingDownloadScanState,
         downloadFileExistsProvider,
         missingDownloadScanProvider,
-        missingScanToastMessage,
         pruneMissingDownloadIds,
         scanMissingCompletedDownloadIds,
         scanMissingCompletedDownloadIdsAsync,
         scanRepairingDownloadIds;
+export 'src/download_scan_outcome.dart'
+    show
+        MissingScanOutcome,
+        missingScanToastMessage,
+        resolveMissingScanOutcome,
+        scanPausedRepairingDownloadIds;
 export 'src/download_probe_service.dart'
     show
         DownloadProbeResult,

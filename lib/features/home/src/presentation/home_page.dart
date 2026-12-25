@@ -428,7 +428,12 @@ class _HomePageState extends ConsumerState<HomePage> {
                               filter: feedState.entityFilter!,
                               onClear: () {
                                 feedNotifier.clearEntityFilter();
-                                GoRouter.maybeOf(context)?.go('/home');
+                                if (widget.isPushedEntityPage &&
+                                    context.canPop()) {
+                                  context.pop();
+                                } else {
+                                  GoRouter.maybeOf(context)?.go('/home');
+                                }
                               },
                             ),
                           if (isVideoMode &&
@@ -453,8 +458,8 @@ class _HomePageState extends ConsumerState<HomePage> {
 
     // Inside a section sub-view, system back / edge swipe and desktop Esc
     // exit the sub-view instead of popping (or exiting) the app. On a
-    // pushed entity page, back/Esc pops to the detail page underneath;
-    // clearing the aggregation banner exits to the Home sections.
+    // pushed entity page, back/Esc and the aggregation banner exit pop
+    // to the detail page underneath.
     final content = PopScope(
       canPop: !hasActiveHomeSubView,
       onPopInvokedWithResult: (bool didPop, Object? result) {

@@ -804,7 +804,7 @@ globalThis.plugin = { getFeed: function() { return { items: [] }; }, getDetail: 
           sourceA.calls.any((c) => c.contains('entity=tag:demo_tag')),
           isTrue,
         );
-        await tester.binding.handlePopRoute();
+        await tester.tap(find.text('退出聚合'));
         await tester.pumpAndSettle();
         expect(find.text('DetailStub'), findsOneWidget);
         expect(tester.takeException(), isNull);

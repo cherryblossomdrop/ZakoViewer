@@ -1,8 +1,8 @@
 # CODEBASE_INDEX.md (Symbolic Architecture DSL)
 
-`VERSION=4.0.0+209 | LAST_INDEXED_COMMIT=c68fed7 | TOTAL_FILES=388 | TOTAL_LOC=134937 | ALL_LIB<=800_TEST<=1000_LOC=TRUE | MODULES_ENCAPSULATED=29/29(100.0%)`
-`SUBTOTALS: @SEC1_ENTRY_HOST=14/2650 | @SEC2_CORE=120/33128 | @SEC3_DATA_SHARED=97/29429 | @SEC4_FEATURES=88/27321 | @SEC5_TESTS_SCRIPTS=69/42409`
-*(Note: `lib/main.dart` & `lib/app.dart` are listed under `@SEC1 ENTRY_HOST`, giving 307 `lib/` files = 90,470 LOC, 62 `test/` files = 40,642 LOC, 19 host/config/script files = 3,825 LOC; sum = 388 files / 134,937 LOC; lib_max=600/800, test_max=1000/1000, soft-limit warnings=0; pure zero-trust QuickJS-NG `apiVersion: 2` (`v4.0.0-sdk.2`) plugin host with only removable `assets/plugins/msn_news.js`.)*
+`VERSION=4.0.0+210 | LAST_INDEXED_COMMIT=c68fed7 | TOTAL_FILES=388 | TOTAL_LOC=134942 | ALL_LIB<=800_TEST<=1000_LOC=TRUE | MODULES_ENCAPSULATED=29/29(100.0%)`
+`SUBTOTALS: @SEC1_ENTRY_HOST=14/2650 | @SEC2_CORE=120/33128 | @SEC3_DATA_SHARED=97/29429 | @SEC4_FEATURES=88/27326 | @SEC5_TESTS_SCRIPTS=69/42409`
+*(Note: `lib/main.dart` & `lib/app.dart` are listed under `@SEC1 ENTRY_HOST`, giving 307 `lib/` files = 90,475 LOC, 62 `test/` files = 40,642 LOC, 19 host/config/script files = 3,825 LOC; sum = 388 files / 134,942 LOC; lib_max=600/800, test_max=1000/1000, soft-limit warnings=0; pure zero-trust QuickJS-NG `apiVersion: 2` (`v4.0.0-sdk.2`) plugin host with only removable `assets/plugins/msn_news.js`.)*
 
 ---
 
@@ -15,7 +15,7 @@
   - `features` (0): none
 
 ## @SEC1 ENTRY_HOST
-- `pubspec.yaml` | 98 | Deps[flutter_localizations,flutter_riverpod,go_router,fluent_ui,dynamic_color,flutter_acrylic,window_manager,drift,sqlite3,dio,media_kit,video_player,webview_flutter,webview_windows,archive,pointycastle,html,quickjs_engine]+Assets[assets/plugins/,logo.png] => Version[4.0.0+209]
+- `pubspec.yaml` | 98 | Deps[flutter_localizations,flutter_riverpod,go_router,fluent_ui,dynamic_color,flutter_acrylic,window_manager,drift,sqlite3,dio,media_kit,video_player,webview_flutter,webview_windows,archive,pointycastle,html,quickjs_engine]+Assets[assets/plugins/,logo.png] => Version[4.0.0+210]
 - `analysis_options.yaml` | 49 | FlutterLints+DeadCode/NullCheckRules => Excludes[native_build_dirs]
 - `lib/main.dart` | 158 | main => Init[StorageBridge,DownloadKeepAliveBridge,FileLogSink[SingleFileZakoLog+LegacyShardMerge],NetworkProxyRuntime,GlobalErrorHooks(FlutterError,PlatformDispatcher),ProviderObserver]>>ProviderScope[Overrides]>>ZakoViewerApp
 - `lib/app.dart` | 434 | ZakoViewerApp,_RootBackdropHost => SingleRoot[MaterialApp.router+FluentTheme+zh_CNLocalizations]>>Orthogonal[ThemeMode*AppVisualStyle]>>KeepAliveHandlers+OptInStartupUpdateCheck(2.5s)
@@ -290,7 +290,7 @@
 - `lib/features/home/src/presentation/home_feed_body.dart` | 325 | HomeFeedBody => Sections/Waterfall/PaginatedGrid+PaginationFooter+CardSourceName[displayNameForVideo];Chrome/Scroll/NavInHomePage
 - `lib/features/home/src/presentation/home_filter_groups_section.dart` | 486 | HomeFilterGroupsSection => SingleMultiSelectFilterGroups+PerGroupBadgeAndClear
 - `lib/features/home/src/presentation/home_filter_sheet.dart` | 340 | HomeFilterResult,showHomeFilterDialog => Category,Tag,FilterGroups,ConditionalTimeRange,VipToggle,DraftBadge
-- `lib/features/home/src/presentation/home_page.dart` | 485 | HomePage => ContentKindBody[MsnNewsHome|HomeFeedBody|NoPluginEmpty]+IntegratedHeader[ScrollTint,NoBlur]+SectionExitTitleBar[<Back]+PopScopeBackEscIntercept[PushedEntityPopToDetail]+EntitySourceIdSync+ScrollTopOnSectionSwitch+SkipNoticeToast
+- `lib/features/home/src/presentation/home_page.dart` | 490 | HomePage => ContentKindBody[MsnNewsHome|HomeFeedBody|NoPluginEmpty]+IntegratedHeader[ScrollTint,NoBlur]+SectionExitTitleBar[<Back]+PopScopeBackEscIntercept[PushedEntityPopToDetail]+EntityBannerExit[PushedPopToDetail|HomeGo]+EntitySourceIdSync+ScrollTopOnSectionSwitch+SkipNoticeToast
 - `lib/features/home/src/presentation/home_section_renderer.dart` | 562 | buildHomeSectionSlivers => ControlledHomeEngine[CarouselAutoPlay4.5sLoop+Gesture/LifecyclePause+Title2Line,ResponsiveRail2.15VisibleCap240/150+MoreQuery[activeSectionTitle],Grid+HasMore]+CompactSectionGap/Header+CardSourceName[Rail+Grid]+Landscape/PortraitAspect+0BackdropFilter
 - `lib/features/news/news_api.dart` | 7 | NewsModuleFacade => WhitelistExports[MsnNewsState,msnNewsProvider,MsnBookmarksView,MsnReadingHistoryView,MsnNewsDetailPage,MsnNewsHomeBody,showMsnFilterDialog,showMsnSortDialog]
 - `lib/features/news/src/application/msn_news_notifier.dart` | 309 | MsnNewsNotifier,msnNewsProvider,msnArticleDetailProvider => PluginDrivenFeed[activeArticleDataSourceProvider]+EmptyPluginState

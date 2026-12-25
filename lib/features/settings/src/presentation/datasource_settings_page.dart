@@ -380,7 +380,7 @@ class _DataSourceSettingsPageState
       context: context,
       title: '清除会话凭证',
       message:
-          '清除已保存的 ${source.displayName} Cookie 与 User-Agent 后，下次访问遇拦截时需重新通过人机验证。',
+          '清除已保存的 ${source.displayName} Cookie 与 User-Agent 后，下次访问遇拦截时需重新进行人机验证。',
       cancelLabel: '取消操作',
       confirmLabel: '确认清除',
     );

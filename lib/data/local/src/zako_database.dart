@@ -389,7 +389,7 @@ class ZakoDatabase extends GeneratedDatabase {
           await customUpdate(
             "UPDATE $table SET author = ? WHERE videoId = ? AND "
             "(TRIM(author) = '' OR LOWER(TRIM(author)) = 'zakoviewer' "
-            "OR TRIM(author) IN ('未知', '未知人物', '--'))",
+            "OR TRIM(author) LIKE '未知%' OR TRIM(author) = '--')",
             variables: [
               Variable.withString(cleanAuthor),
               Variable.withString(trimmedId),
@@ -430,8 +430,7 @@ class ZakoDatabase extends GeneratedDatabase {
     if (trimmed.isEmpty) return '';
     final lower = trimmed.toLowerCase();
     if (lower == 'zakoviewer' ||
-        trimmed == '未知' ||
-        trimmed == '未知人物' ||
+        trimmed.startsWith('未知') ||
         trimmed == '--') {
       return '';
     }

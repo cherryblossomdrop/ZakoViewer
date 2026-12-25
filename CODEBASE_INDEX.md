@@ -1,8 +1,8 @@
 # CODEBASE_INDEX.md (Symbolic Architecture DSL)
 
-`VERSION=4.0.0+210 | LAST_INDEXED_COMMIT=c68fed7 | TOTAL_FILES=388 | TOTAL_LOC=134994 | ALL_LIB<=800_TEST<=1000_LOC=TRUE | MODULES_ENCAPSULATED=29/29(100.0%)`
-`SUBTOTALS: @SEC1_ENTRY_HOST=14/2650 | @SEC2_CORE=120/33128 | @SEC3_DATA_SHARED=97/29429 | @SEC4_FEATURES=88/27326 | @SEC5_TESTS_SCRIPTS=69/42461`
-*(Note: `lib/main.dart` & `lib/app.dart` are listed under `@SEC1 ENTRY_HOST`, giving 307 `lib/` files = 90,475 LOC, 62 `test/` files = 40,642 LOC, 19 host/config/script files = 3,877 LOC; sum = 388 files / 134,994 LOC; lib_max=600/800, test_max=1000/1000, soft-limit warnings=0; pure zero-trust QuickJS-NG `apiVersion: 2` (`v4.0.0-sdk.2`) plugin host with only removable `assets/plugins/msn_news.js`.)*
+`VERSION=4.0.0+211 | LAST_INDEXED_COMMIT=c68fed7 | TOTAL_FILES=388 | TOTAL_LOC=134997 | ALL_LIB<=800_TEST<=1000_LOC=TRUE | MODULES_ENCAPSULATED=29/29(100.0%)`
+`SUBTOTALS: @SEC1_ENTRY_HOST=14/2650 | @SEC2_CORE=120/33128 | @SEC3_DATA_SHARED=97/29427 | @SEC4_FEATURES=88/27326 | @SEC5_TESTS_SCRIPTS=69/42466`
+*(Note: `lib/main.dart` & `lib/app.dart` are listed under `@SEC1 ENTRY_HOST`, giving 307 `lib/` files = 90,473 LOC, 62 `test/` files = 40,642 LOC, 19 host/config/script files = 3,882 LOC; sum = 388 files / 134,997 LOC; lib_max=600/800, test_max=1000/1000, soft-limit warnings=0; pure zero-trust QuickJS-NG `apiVersion: 2` (`v4.0.0-sdk.2`) plugin host with only removable `assets/plugins/msn_news.js`.)*
 
 ---
 
@@ -15,7 +15,7 @@
   - `features` (0): none
 
 ## @SEC1 ENTRY_HOST
-- `pubspec.yaml` | 98 | Deps[flutter_localizations,flutter_riverpod,go_router,fluent_ui,dynamic_color,flutter_acrylic,window_manager,drift,sqlite3,dio,media_kit,video_player,webview_flutter,webview_windows,archive,pointycastle,html,quickjs_engine]+Assets[assets/plugins/,logo.png] => Version[4.0.0+210]
+- `pubspec.yaml` | 98 | Deps[flutter_localizations,flutter_riverpod,go_router,fluent_ui,dynamic_color,flutter_acrylic,window_manager,drift,sqlite3,dio,media_kit,video_player,webview_flutter,webview_windows,archive,pointycastle,html,quickjs_engine]+Assets[assets/plugins/,logo.png] => Version[4.0.0+211]
 - `analysis_options.yaml` | 49 | FlutterLints+DeadCode/NullCheckRules => Excludes[native_build_dirs]
 - `lib/main.dart` | 158 | main => Init[StorageBridge,DownloadKeepAliveBridge,FileLogSink[SingleFileZakoLog+LegacyShardMerge],NetworkProxyRuntime,GlobalErrorHooks(FlutterError,PlatformDispatcher),ProviderObserver]>>ProviderScope[Overrides]>>ZakoViewerApp
 - `lib/app.dart` | 434 | ZakoViewerApp,_RootBackdropHost => SingleRoot[MaterialApp.router+FluentTheme+zh_CNLocalizations]>>Orthogonal[ThemeMode*AppVisualStyle]>>KeepAliveHandlers+OptInStartupUpdateCheck(2.5s)
@@ -162,12 +162,12 @@
 - `lib/data/local/src/favorite_dao.dart` | 241 | FavoriteDao => ReactiveStreams[Folders,Items]+SetFolderNsfw+CascadeMove+AuthorViews
 - `lib/data/local/src/library_daos.dart` | 375 | WatchHistoryDao,WatchLaterDao,DownloadDao,SearchHistoryDao => ReactiveStreams+BatchOps+AuthorViews
 - `lib/data/local/src/sqlite_loader.dart` | 25 | SqliteLoader => IdempotentDllPreload[sqlite3|winsqlite3]
-- `lib/data/local/src/zako_database.dart` | 505 | ZakoDatabase,zakoDatabaseProvider => LazyOpen[zakoviewer.db]+SchemaV11[FolderIsNsfw,DownloadsIsRepairing]+CrossTableBackfill
+- `lib/data/local/src/zako_database.dart` | 504 | ZakoDatabase,zakoDatabaseProvider => LazyOpen[zakoviewer.db]+SchemaV11[FolderIsNsfw,DownloadsIsRepairing]+CrossTableBackfill
 - `lib/data/local/src/zako_db_models.dart` | 598 | DbEntityModels[6Tables] => RoomV4BoundEntities[RowMap,JsonMap,AuthorViews];CoercionIn[zako_db_row_helpers],SchemaUnchanged
 - `lib/data/local/src/zako_db_row_helpers.dart` | 46 | readOptionalString,readOptionalBool,asInt,normalizeOptionalString => RoomV4RowCoercion[PreMigrationOptionalCols]+LenientBackupJsonDecode
 - `lib/data/models/models_api.dart` | 41 | ModelsModuleFacade => WhitelistExports[FavoriteFolder,FavoriteVideo,collectEffectiveNsfwFolderIds,resolveVisibleFavoriteFolderId,DownloadTask,DownloadTaskPhase,CompletedDownloadsIndex,WatchHistoryEntry,VideoItem,VideoStreamLine,CommentItem,VideoMetadataLinkKind,VideoMetadataLink,VideoEntityFilter,FilterEnums]
 - `lib/data/models/src/library_models.dart` | 448 | FavoriteFolder[isNsfw],collectEffectiveNsfwFolderIds,resolveVisibleFavoriteFolderId,FavoriteItem,DownloadTask[phase,speedBytesPerSec,quality,lastLineName,errorMessage,isError,isRepairingPersistedMarkerCompletionClears],CompletedIndex,HistoryEntry => ImmutableModels+AuthorViews
-- `lib/data/models/src/section_models.dart` | 285 | MediaCardAspect,MediaAccessLock,FeedQuery,HomeSection[Carousel,HorizontalRail,Grid],DetailSection[Metrics,Text,Chips,Playlist,Gallery,MediaRail,MediaGrid,Comments] => ApiV2SealedSectionModels+PersonMetricEntity[NeutralAuthorTitle]+ChipKindTitleMapping
+- `lib/data/models/src/section_models.dart` | 286 | MediaCardAspect,MediaAccessLock,FeedQuery,HomeSection[Carousel,HorizontalRail,Grid],DetailSection[Metrics,Text,Chips,Playlist,Gallery,MediaRail,MediaGrid,Comments] => ApiV2SealedSectionModels+PersonMetricEntity[NeutralAuthorTitle]+ChipKindTitleMapping
 - `lib/data/models/src/video_models.dart` | 456 | VideoStreamLine,VideoEntityFilter,VideoItem[subtitle,badges,accessLock,lines,sections,coverHeaders],VideoPlaylist,CommentItem => SlimApiV2MediaCoreModels
 - `lib/data/repositories/repositories_api.dart` | 86 | RepositoriesModuleFacade => WhitelistExports[Catalog,ActiveFilterCatalog,SourceLineLoader,DownloadKeepAliveCoordinator,DownloadProbe,Downloads,MissingDownloadScan[MissingDownloadScanState,missingDownloadScanProvider,scanMissingCompletedDownloadIdsAsync,pruneMissingDownloadIds],DriftRepos,LibraryNotifiers,LibraryRepos,MetadataResolver,RemoteDetailHelpers+OfflineDownloadFallback],LegacyRename[Plan,Item,Result,Failure,Renamer,planLegacyDownloadRenamesAsync]
 - `lib/data/repositories/src/catalog_repository.dart` | 244 | CatalogRepository,RemoteVideosCacheNotifier[aliasId+removeBySourceId+PluginListen],videosByIdProvider,relatedVideosProvider,trendingVideosProvider,activeSourceFilterCatalogProvider => O(1)Index+AliasCache+MergeRemote[PreserveVipUnlock]+EmptyRemoteRelatedGuard+ActiveFilterCatalog
@@ -191,7 +191,7 @@
 - `lib/data/repositories/src/source_line_loader.dart` | 236 | SourceLineLoader[invalidateSource+GenGuard],sourceLineLoaderProvider[PluginListen] => CacheFirstLineFetch[OnlyOnMiss]+AutoInvalidate
 - `lib/data/repositories/src/video_detail_remote_helper.dart` | 372 | RemoteDetailFetchResult[ChallengePassThrough],kOfflineDownloadDetailNotice,hasValidCompletedDownloadFile,findMatchingDownloadTask[AliasIndex],buildVideoItemFromDownloadTask,healVideoDurationOnProbe,fetchAndCacheRemoteVideoDetail => RemoteDetailCache[AliasId]+TimeoutGuard+DurationHeal+CrossTableBackfill+OfflineFallback+ChallengePassThrough
 - `lib/data/repositories/src/video_id_alias_index.dart` | 238 | VideoIdAliasIndex,VideoIdAliasIndexNotifier,videoIdAliasIndexProvider,discoverOfflineAliasIdsForVideo => SourceScopedBidirectionalAliasGroups+GenericOfflineAliasDiscovery
-- `lib/data/repositories/src/video_metadata_resolver.dart` | 235 | VideoMetadataResolver[resolveCardMetadata],videoCoverFallbackMapProvider => PlaceholderFilter+LocalSizeFirst+CoverFallbackIndex+CardMetadataAssemble
+- `lib/data/repositories/src/video_metadata_resolver.dart` | 234 | VideoMetadataResolver[resolveCardMetadata],videoCoverFallbackMapProvider => PlaceholderFilter+LocalSizeFirst+CoverFallbackIndex+CardMetadataAssemble
 - `lib/data/repositories/src/watch_history_store_notifier.dart` | 272 | WatchHistoryStoreNotifier => IncognitoAwareHistory[Record,Delete,Clear]+AliasAlign+AntiOverwritePosMs
 - `lib/data/source/source_api.dart` | 61 | SourceModuleFacade => WhitelistExports[ActiveContentSource,expandMasterM3u8IfNeeded,DataSourceContract,StreamLineResolver,DataSourceException,FilterCatalog,PluginHost,Adapters,Valve,ArticleModels]
 - `lib/data/source/src/active_content_source.dart` | 234 | ActiveContentSourceKind,enabledContentSourcesProvider,activeContentSourceProvider,activeContentSourceKindProvider,activeArticleDataSourceProvider => ContentKindDrivenSourceResolver[Article|Video|None]
@@ -247,7 +247,7 @@
 - `lib/shared/widgets/zako_task_dialogs.dart` | 196 | ZakoBlockingProgressDialog,showZakoFileExportResultDialog => UnifiedBlockingProgress+FileExportResultDialog[TopRightClose+2RowActions]
 - `lib/shared/widgets/zako_text_field.dart` | 215 | ZakoTextField => MD3Outlined|WinUITextBox+OnTapUpOutside
 - `lib/shared/widgets/zako_toast.dart` | 190 | ZakoToast => OuterShadowUnclipped+AcrylicSheen+DebouncedOverlayPill
-- `lib/shared/widgets/zako_video_card.dart` | 401 | ZakoVideoCard,ZakoVideoCardData[sourceName],ZakoVideoCardListConfig[metaMaxLines=2] => UnifiedListZygote+SourceNameFirstMetaSegment[NoPrefix,Dedup,SingleLineEllipsis]+CompactGridFooter[Title2Line,Meta+DateEllipsis]+Adaptive1To2LineMetaWrap+InlineDownloaded+Slots
+- `lib/shared/widgets/zako_video_card.dart` | 400 | ZakoVideoCard,ZakoVideoCardData[sourceName],ZakoVideoCardListConfig[metaMaxLines=2] => UnifiedListZygote+SourceNameFirstMetaSegment[NoPrefix,Dedup,SingleLineEllipsis]+CompactGridFooter[Title2Line,Meta+DateEllipsis]+Adaptive1To2LineMetaWrap+InlineDownloaded+Slots
 - `lib/shared/widgets/zako_video_cover.dart` | 411 | ZakoVideoCover => DiskCacheFirst+SourceHeaders[ExactSourceOnly,NoActiveSourceFallbackReferer]+BlurGuard+DurationBadge
 - `lib/shared/widgets/zako_window_title_bar.dart` | 267 | ZakoWindowTitleBar => FramelessDragBar+46x38CaptionSlots
 
@@ -409,5 +409,5 @@
 - `scripts/package_android_apk.ps1` | 98 | BuildApk[arm64-v8a,-NoPub]>>MoveDist>>AbiPurityGuard
 - `scripts/package_windows_portable.ps1` | 130 | BuildWin[-NoPub]>>StageCleanData+ShortcutBat>>Pe0x8664Guard>>ZipDist
 - `scripts/check_imports.dart` | 353 | ProgressiveModuleBoundaryGate[RatchetApi,ShowWhitelist,NoCrossSrc]+ArchHardGatesHook+DecouplingProgress[--progress]+TieredLocGate[LibSoft600/Hard800,TestHard1000]
-- `scripts/check_imports_arch.dart` | 644 | ArchHardGates[Tarjan0Cycle,LayerDirection+CoreDataRatchet,LowLevelLeakGuard,ForbiddenTermsGate+PendingCommitMsgScan,0DeadFacadeExports]
+- `scripts/check_imports_arch.dart` | 649 | ArchHardGates[Tarjan0Cycle,LayerDirection+CoreDataRatchet,LowLevelLeakGuard,ForbiddenTermsGate+PendingCommitMsgScan,0DeadFacadeExports]
 - `scripts/index_delta.ps1` | 430 | IncrementalIndexDelta+FullReconcile[Missing,Ghost,RenameCandidates]+SyncLoc+VerifyGate[5SecStats,Sec0Progress,TieredLocGate]

@@ -42,8 +42,7 @@ abstract final class VideoMetadataResolver {
     if (trimmed.isEmpty) return '';
     final lower = trimmed.toLowerCase();
     if (lower == 'zakoviewer' ||
-        trimmed == '未知' ||
-        trimmed == '未知人物' ||
+        trimmed.startsWith('未知') ||
         trimmed == '--') {
       return '';
     }

@@ -20,7 +20,7 @@ class DownloadPendingChallenge {
     required this.sourceId,
     required this.targetUrl,
     this.allowedDomains = const [],
-    this.message = '站点要求通过人机验证，请完成验证后重试',
+    this.message = '站点要求进行人机验证，请通过验证后重试',
   });
 
   final int seq;

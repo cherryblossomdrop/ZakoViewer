@@ -376,6 +376,11 @@ List<String> _checkForbiddenTerms() {
     [0x5DE8, 0x4E73],
     [0x4EBA, 0x59BB],
     [0x767D, 0x4E1D],
+    [0x6210, 0x4EBA],
+    [0x6F14, 0x5458],
+    [0x51FA, 0x6F14, 0x8005],
+    [0x4E3B, 0x6F14],
+    [0x5382, 0x724C],
   ];
   final escapedTerms = [
     for (final codes in encodedTerms) RegExp.escape(String.fromCharCodes(codes)),

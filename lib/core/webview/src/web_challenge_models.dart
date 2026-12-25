@@ -11,7 +11,7 @@ class CloudflareChallengeException implements Exception {
     required this.sourceId,
     required this.targetUrl,
     this.allowedDomains = const [],
-    this.message = '站点要求通过人机验证，请点击手动验证继续',
+    this.message = '站点要求进行人机验证，请点击手动验证继续',
   });
 
   final String sourceId;

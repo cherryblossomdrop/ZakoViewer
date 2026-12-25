@@ -94,7 +94,7 @@ class DetailMetricItem {
     final role = label.trim();
     final kind = switch (role.toLowerCase()) {
       '作者' || 'author' => 'author',
-      '人物' || '出演' || '人物' || '人物' || 'actor' || 'performer' =>
+      '人物' || '主创' || 'actor' || 'performer' =>
         'performer',
       '创作者' || 'creator' => 'creator',
       _ => '',
@@ -159,7 +159,8 @@ class DetailChipItem {
   VideoEntityFilter entityFilter({String sectionTitle = ''}) {
     final title = sectionTitle.trim();
     final resolvedTitle = switch (kind.trim().toLowerCase()) {
-      'performer' || 'actor' || 'cast' => '人物',
+      'performer' || 'actor' || 'cast' =>
+        title.isEmpty ? '人物' : title,
       'creator' || 'uploader' => title.isEmpty ? '创作者' : title,
       _ => title,
     };

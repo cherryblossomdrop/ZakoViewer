@@ -505,8 +505,8 @@ void main() {
 
       // 3. Structured chips section pushes the entity aggregation page with
       // its filter banner (empty searchQuery). The person chip stays
-      // present and tappable; its role label is normalized to the neutral
-      // performer title instead of echoing the section heading.
+      // present and tappable; the plugin-declared section title is passed
+      // through as the aggregation heading.
       await tester.scrollUntilVisible(
         find.text('示例人物'),
         200,
@@ -516,7 +516,7 @@ void main() {
       await tester.tap(find.text('示例人物'));
       await tester.pumpAndSettle();
       expect(find.text('人物 · 示例人物'), findsOneWidget);
-      expect(find.text('人物 · 示例人物'), findsNothing);
+      expect(find.text('作者 · 示例人物'), findsNothing);
       expect(container.read(homeFeedProvider).searchQuery, isEmpty);
       expect(
         container.read(homeFeedProvider).entityFilter,

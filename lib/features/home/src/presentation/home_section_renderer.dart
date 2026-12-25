@@ -94,7 +94,7 @@ List<Widget> buildHomeSectionSlivers({
                 tokens.sm,
               ),
               sliver: SliverToBoxAdapter(
-                child: _HomeSectionHeader(title: section.title),
+                child: HomeSectionHeader(title: section.title),
               ),
             ),
           );
@@ -160,14 +160,21 @@ List<Widget> buildHomeSectionSlivers({
   return slivers;
 }
 
-class _HomeSectionHeader extends StatelessWidget {
-  const _HomeSectionHeader({
+/// Section title bar shared by Home sections and the section sub-view.
+///
+/// With [onOpenMore] it shows the ghost `更多 >` action; with [onExit] it
+/// shows the identical ghost button as `< 返回` to leave the sub-view.
+class HomeSectionHeader extends StatelessWidget {
+  const HomeSectionHeader({
+    super.key,
     required this.title,
     this.onOpenMore,
+    this.onExit,
   });
 
   final String title;
   final VoidCallback? onOpenMore;
+  final VoidCallback? onExit;
 
   @override
   Widget build(BuildContext context) {
@@ -186,7 +193,15 @@ class _HomeSectionHeader extends StatelessWidget {
             ),
           ),
         ),
-        if (onOpenMore != null)
+        if (onExit != null)
+          ZakoButton(
+            label: '返回',
+            icon: icons.arrowBack,
+            variant: ZakoButtonVariant.ghost,
+            compact: true,
+            onPressed: onExit,
+          )
+        else if (onOpenMore != null)
           ZakoButton(
             label: '更多',
             icon: icons.arrowForward,
@@ -400,7 +415,7 @@ class _HomeHorizontalRailBlock extends StatelessWidget {
         if (section.title.isNotEmpty || section.moreQuery != null) ...[
           Padding(
             padding: EdgeInsets.symmetric(horizontal: tokens.md),
-            child: _HomeSectionHeader(
+            child: HomeSectionHeader(
               title: section.title,
               onOpenMore: section.moreQuery == null
                   ? null

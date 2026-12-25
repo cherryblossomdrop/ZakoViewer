@@ -50,8 +50,17 @@ String buildDiagnosticExportText(
                   .map((p) => p.trim())
                   .where((p) => p.isNotEmpty)
                   .join(', '));
+  final versions = <String>[];
+  for (final record in records) {
+    final label = record.version.isEmpty
+        ? 'v$appVersion+$buildNumber'
+        : record.version;
+    if (!versions.contains(label)) versions.add(label);
+  }
   final headerLines = <String>[
     '# ZakoViewer v$appVersion+$buildNumber (${defaultTargetPlatform.name})',
+    '# LogFile: ${FileLogSink.unifiedFileName} (retention 14 days, max 5 MB)',
+    if (versions.isNotEmpty) '# Versions: ${versions.join(', ')}', 
     '# Platform: ${defaultTargetPlatform.name}',
     '# OS: ${redactLogMessage(osLabel)}',
     if (sessionId != null && sessionId.trim().isNotEmpty)
@@ -72,9 +81,18 @@ String buildDiagnosticExportText(
   ];
   final header = headerLines.join('\n');
   if (records.isEmpty) return '$header\n';
+  // Every exported line carries its producing version; version-less legacy
+  // records are attributed to the exporting build in the header timeline.
   final body = records
-      .map((e) => redactLogMessage(e.formattedLine))
-      .join('\n');
+      .map(
+        (e) => redactLogMessage(
+          (e.version.isEmpty
+                  ? e.copyWith(version: 'v$appVersion+$buildNumber')
+                  : e)
+              .formattedLine,
+        ),
+      )
+      .join('\n'); 
   return '$header\n$body\n';
 }
 

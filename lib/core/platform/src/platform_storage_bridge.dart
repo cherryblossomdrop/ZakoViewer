@@ -1,4 +1,4 @@
-import 'dart:io' show Directory, Platform;
+import 'dart:io' show Directory, File, Platform;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -502,3 +502,9 @@ Future<String> ensureAppCacheSubDir(
   await Directory(targetDir).create(recursive: true);
   return targetDir;
 }
+
+/// Synchronous existence probe for a local file [path], so feature layers
+/// never import `dart:io` directly. The path is used verbatim (callers
+/// decide on trimming); an empty path never exists.
+bool localFileExistsSync(String path) =>
+    path.isNotEmpty && File(path).existsSync();

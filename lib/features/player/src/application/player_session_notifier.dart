@@ -17,6 +17,32 @@ import 'package:zako_viewer/data/source/source_api.dart'
 
 part 'player_session_controls.dart';
 
+/// Honest error shown when an explicitly requested offline file is gone
+/// and no online line can take over.
+const String kLocalOfflineFileMissingMessage =
+    '本地离线文件不存在或已被移除，请重新下载或在线播放';
+
+/// Whether the caller explicitly asked for a local offline file
+/// ([localPath] set, not forced online) that no longer exists on disk.
+bool isExplicitLocalFileMissing({
+  required String localPath,
+  required bool forceOnline,
+}) =>
+    !forceOnline &&
+    localPath.trim().isNotEmpty &&
+    !localFileExistsSync(localPath.trim());
+
+/// Picks the playback error when no source could be resolved. A missing
+/// explicit offline file with no online lines reports the missing file,
+/// never a misleading line-resolution failure.
+String resolveNoSourcePlaybackError({
+  required bool explicitLocalMissing,
+  required bool hasOnlineLines,
+  String? fallback,
+}) => explicitLocalMissing && !hasOnlineLines
+    ? kLocalOfflineFileMissingMessage
+    : (fallback ?? '当前线路解析失败，请切换节点或重试');
+
 /// Single source of truth for an active playback session shared by both
 /// inline `DetailInlinePlayerSection` and fullscreen `PlayerPage`.
 ///
@@ -361,7 +387,18 @@ class PlayerSessionNotifier extends Notifier<PlayerSessionState>
     if (_isDisposed || !ref.mounted || errorMessage == null) return;
     if ((_kernelController?.hasOpened ?? false) || _isOpeningSource) return;
     if (hasPlayablePlayerStreams(_activeVideo)) return;
-    state = state.copyWith(isBuffering: false, clearAccessLock: true, playbackError: errorMessage);
+    state = state.copyWith(
+      isBuffering: false,
+      clearAccessLock: true,
+      playbackError: resolveNoSourcePlaybackError(
+        explicitLocalMissing: isExplicitLocalFileMissing(
+          localPath: args.localPath,
+          forceOnline: args.forceOnline,
+        ),
+        hasOnlineLines: false,
+        fallback: errorMessage,
+      ),
+    );
   }
 
   void _pauseAndRecordPlayback() {
@@ -500,7 +537,13 @@ class PlayerSessionNotifier extends Notifier<PlayerSessionState>
             : state.copyWith(
                 isBuffering: false,
                 clearAccessLock: true,
-                playbackError: '当前线路解析失败，请切换节点或重试',
+                playbackError: resolveNoSourcePlaybackError(
+                  explicitLocalMissing: isExplicitLocalFileMissing(
+                    localPath: args.localPath,
+                    forceOnline: args.forceOnline,
+                  ),
+                  hasOnlineLines: hasPlayablePlayerStreams(_activeVideo),
+                ),
               );
         return;
       }

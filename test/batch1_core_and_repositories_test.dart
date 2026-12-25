@@ -74,7 +74,7 @@ void main() {
         sink.filePath,
         path.join(
           tempDir.path,
-          'zako_v$kAppVersionName+${kAppBuildNumber}_debug.log',
+          'zako.log',
         ),
       );
 
@@ -101,8 +101,8 @@ void main() {
       expect(await logFile.exists(), isTrue);
       final content = await logFile.readAsString();
       expect(content, contains('# ZakoViewer v$kAppVersionName+$kAppBuildNumber (debug)'));
-      expect(content, contains('[10:00:00.001] [INFO] TestTag: first line'));
-      expect(content, contains('[10:00:00.002] [ERROR] TestTag: second line'));
+      expect(content, contains('[10:00:00.001] [v$kAppVersionName+$kAppBuildNumber] [INFO] TestTag: first line'));
+      expect(content, contains('[10:00:00.002] [v$kAppVersionName+$kAppBuildNumber] [ERROR] TestTag: second line'));
 
       await sink.clear();
       await sink.flush();

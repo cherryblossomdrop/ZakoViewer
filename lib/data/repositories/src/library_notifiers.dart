@@ -164,6 +164,11 @@ class FavoritesStoreState {
 
 class FavoritesStoreNotifier extends Notifier<FavoritesStoreState> {
   int _counter = 100;
+  // Cold-start first-frame readiness (null-stream repos are synchronously
+  // ready). Until ready, persists carry a partial list; the Drift repo
+  // upserts only, and first-frame handling below preserves optimistic adds.
+  bool _foldersReady = true;
+  bool _itemsReady = true;
 
   @override
   FavoritesStoreState build() {
@@ -183,7 +188,24 @@ class FavoritesStoreNotifier extends Notifier<FavoritesStoreState> {
       }
     });
 
-    _bindStream(ref, repo.watchFolders(), (nextFolders) {
+    final foldersStream = repo.watchFolders();
+    _foldersReady = foldersStream == null;
+    _bindStream(ref, foldersStream, (emittedFolders) {
+      var nextFolders = emittedFolders;
+      if (!_foldersReady) {
+        _foldersReady = true;
+        // Preserve folders created before the first frame if this snapshot
+        // predates their insert, then persist the now-complete list.
+        final emittedIds = {for (final f in emittedFolders) f.id};
+        final optimistic = [
+          for (final f in state.folders)
+            if (f.id.startsWith('folder_') && !emittedIds.contains(f.id)) f,
+        ];
+        if (optimistic.isNotEmpty) {
+          nextFolders = [...emittedFolders, ...optimistic];
+          scheduleMicrotask(() => _persist(saveFolders: true));
+        }
+      }
       final candidateId = nextFolders.any((f) => f.id == state.currentFolderId)
           ? state.currentFolderId
           : (nextFolders.any((f) => f.id == 'root')
@@ -196,11 +218,28 @@ class FavoritesStoreNotifier extends Notifier<FavoritesStoreState> {
       );
       state = state.copyWith(folders: nextFolders, currentFolderId: resolvedId);
     });
-    _bindStream(
-      ref,
-      repo.watchItems(),
-      (nextItems) => state = state.copyWith(items: nextItems),
-    );
+    final itemsStream = repo.watchItems();
+    _itemsReady = itemsStream == null;
+    _bindStream(ref, itemsStream, (emittedItems) {
+      var nextItems = emittedItems;
+      if (!_itemsReady) {
+        _itemsReady = true;
+        final emittedKeys = {
+          for (final i in emittedItems) '${i.folderId}_${i.videoId}',
+        };
+        final optimistic = [
+          for (final i in state.items)
+            if (i.id.startsWith('fav_') &&
+                !emittedKeys.contains('${i.folderId}_${i.videoId}'))
+              i,
+        ];
+        if (optimistic.isNotEmpty) {
+          nextItems = [...optimistic, ...emittedItems];
+          scheduleMicrotask(() => _persist(saveItems: true));
+        }
+      }
+      state = state.copyWith(items: nextItems);
+    });
 
     final initialFolderId = folders.any((f) => f.id == 'root')
         ? 'root'

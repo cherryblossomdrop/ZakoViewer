@@ -181,17 +181,23 @@ ProviderContainer _createBatchTestContainer({
   ],
 );
 
+// Bounded 10s poll with real I/O time; timeout fails with a snapshot
+// instead of silently returning and racing the following asserts.
 Future<void> _pumpUntilFound(
   WidgetTester tester,
   Finder finder, {
-  int maxSteps = 40,
+  bool Function()? also,
+  String Function()? snapshot,
 }) async {
-  for (var i = 0; i < maxSteps; i++) {
+  final watch = Stopwatch()..start();
+  while (finder.evaluate().isEmpty || !(also?.call() ?? true)) {
+    if (watch.elapsed > const Duration(seconds: 10)) {
+      fail('Timed out waiting for $finder; snapshot: ${snapshot?.call()}');
+    }
     await tester.pump(const Duration(milliseconds: 25));
     await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 15)),
+      () => Future<void>.delayed(const Duration(milliseconds: 25)),
     );
-    if (finder.evaluate().isNotEmpty) return;
   }
 }
 
@@ -801,16 +807,14 @@ void main() {
               name: 'Beta 源',
               version: '2.0.0',
               allowedDomains: const ['example.com', 'cdn.example.com'],
-            ),
-          );
+            ));
         final gammaNsfwFile = File(path.join(tempRoot.path, 'gamma_nsfw.js'))
           ..writeAsBytesSync(
             _buildBatchTestPluginBytes(
               id: 'gamma_src',
               name: 'Gamma 源',
               contentRating: 'nsfw',
-            ),
-          );
+            ));
         final failBootFile = File(path.join(tempRoot.path, 'fail_boot.js'))
           ..writeAsBytesSync(_buildBatchTestPluginBytes(id: 'fail_boot', name: '自检异常源'));
         final brokenFile = File(path.join(tempRoot.path, 'broken.js'))
@@ -821,8 +825,7 @@ void main() {
           rootPath: tempRoot.path,
           storageBridge: NoopStorageBridge(
             pickFilesOverride:
-                ({allowedExtensions, initialDirectory, dialogTitle}) async =>
-                    nextPicked,
+                ({allowedExtensions, initialDirectory, dialogTitle}) async => nextPicked,
           ),
           failingPluginIds: const {'fail_boot'},
           unlocked: true,
@@ -830,14 +833,8 @@ void main() {
         );
         addTearDown(container.dispose);
         addTearDown(ZakoToast.dismiss);
-
-        await tester.runAsync(
-          container.read(jsPluginManagerProvider.notifier).ensureInitialized,
-        );
-
-        await tester.pumpWidget(
-          _wrapApp(const DataSourceSettingsPage(), container: container),
-        );
+        await tester.runAsync(container.read(jsPluginManagerProvider.notifier).ensureInitialized);
+        await tester.pumpWidget(_wrapApp(const DataSourceSettingsPage(), container: container));
         await tester.pump(const Duration(milliseconds: 50));
 
         // 1. Single picked file uses the existing single-plugin review dialog.
@@ -847,34 +844,24 @@ void main() {
         await _pumpUntilFound(tester, find.text('插件权限审查'));
         expect(find.text('插件权限审查'), findsOneWidget);
         await tester.tap(find.text('确认安装'));
-        await _pumpUntilFound(tester, find.text('Beta 源'));
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 30)),
-        );
-        await tester.pump(const Duration(milliseconds: 100));
-        expect(
-          container.read(jsPluginManagerProvider).findById('beta_src')?.manifest.version,
-          '1.0.0',
-        );
+        await _pumpUntilFound(tester, find.text('Beta 源'),
+            also: () => container.read(jsPluginManagerProvider)
+                .findById('beta_src')?.manifest.version == '1.0.0');
+        expect(container.read(jsPluginManagerProvider)
+            .findById('beta_src')?.manifest.version, '1.0.0');
 
         // 2. Multi-selected files open batch review with mixed statuses & sfwOnly notice.
         nextPicked = [
-          alphaFile.path,
-          betaUpgradeFile.path,
-          gammaNsfwFile.path,
-          failBootFile.path,
-          brokenFile.path,
+          alphaFile.path, betaUpgradeFile.path, gammaNsfwFile.path,
+          failBootFile.path, brokenFile.path,
         ];
         await tester.tap(find.byTooltip('安装插件'));
         await _pumpUntilFound(tester, find.text('本地导入'));
         await tester.tap(find.text('本地导入'));
         await _pumpUntilFound(tester, find.text('批量安装插件（可安装 4 / 共 5）'));
         expect(find.text('批量安装插件（可安装 4 / 共 5）'), findsOneWidget);
-
-        expect(
-          find.text('当前处于仅 SFW 模式，批次中的 NSFW 插件安装后将默认隐藏直至关闭该模式'),
-          findsOneWidget,
-        );
+        expect(find.text('当前处于仅 SFW 模式，批次中的 NSFW 插件安装后将默认隐藏直至关闭该模式'),
+            findsOneWidget);
         expect(find.text('v1.0.0 -> v2.0.0'), findsOneWidget);
         expect(find.text('预检失败'), findsOneWidget);
         expect(find.text('broken.js'), findsOneWidget);
@@ -885,21 +872,36 @@ void main() {
         await tester.pump();
         expect(find.text('ID: gamma_src'), findsOneWidget);
         final collapseBtn = tester.widget<ZakoButton>(
-          find.widgetWithText(ZakoButton, '收起详情'),
-        );
+            find.widgetWithText(ZakoButton, '收起详情'));
         expect(collapseBtn.variant, ZakoButtonVariant.ghost);
         await tester.ensureVisible(find.text('收起详情'));
         await tester.tap(find.text('收起详情'));
         await tester.pump();
         expect(find.text('ID: gamma_src'), findsNothing);
-        await tester.ensureVisible(find.byType(ZakoCheckbox).at(2));
-        await tester.tap(find.byType(ZakoCheckbox).at(2));
+        final gammaCheckbox = find.descendant(
+          of: find.ancestor(
+            of: find.text('Gamma 源'),
+            matching: find.byWidgetPredicate((w) =>
+                w is Row && w.children.any((c) => c is ZakoCheckbox)),
+          ),
+          matching: find.byType(ZakoCheckbox),
+        );
+        await tester.ensureVisible(gammaCheckbox);
+        await tester.tap(gammaCheckbox);
         await tester.pump();
-
+        expect(tester.widget<ZakoCheckbox>(gammaCheckbox).value, isFalse);
+        // Capture toast text before its auto-dismiss for the timeout snapshot.
+        final seenToasts = <String?>{};
         await tester.tap(find.text('确认安装'));
         await _pumpUntilFound(
           tester,
           find.textContaining('批量安装完成：成功 2 个，失败 1 个'),
+          also: () {
+            seenToasts.addAll(tester.widgetList<Text>(find.textContaining('批量安装完成')).map((t) => t.data));
+            return container.read(jsPluginManagerProvider).findById('beta_src')?.manifest.version == '2.0.0';
+          },
+          snapshot: () =>
+              'records=${container.read(jsPluginManagerProvider).records.map((r) => '${r.id}@${r.manifest.version}').toList()} toast=$seenToasts',
         );
 
         final pluginState = container.read(jsPluginManagerProvider);

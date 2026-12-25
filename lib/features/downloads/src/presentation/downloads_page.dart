@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/player/player_api.dart';
 import 'package:zako_viewer/core/config/config_api.dart';
+import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
@@ -80,6 +81,33 @@ class _DownloadsPageState extends ConsumerState<DownloadsPage> {
     } finally {
       _challengeDialogOpen = false;
     }
+  }
+
+  String _resolveTaskSourceId(DownloadTask task) =>
+      task.sourceId.trim().isNotEmpty
+          ? task.sourceId.trim()
+          : (ref
+                    .read(dataSourceRegistryProvider)
+                    .resolveSourceForVideoId(task.videoId)
+                    ?.id ??
+                '');
+
+  /// Completed record whose physical file is gone: explain honestly and
+  /// offer the detail page (online playback / re-download) instead of
+  /// blindly pushing the player. Long-press still offers file info and
+  /// deleting the stale record.
+  Future<void> _showMissingLocalFileDialog(DownloadTask task) async {
+    final goDetail = await showZakoConfirmDialog(
+      context: context,
+      title: '本地文件缺失',
+      message:
+          '本地离线文件不存在或已被移除，可进入详情页在线播放或重新下载；也可长按查看文件信息或删除失效记录。',
+      cancelLabel: '取消操作',
+      confirmLabel: '查看详情',
+    );
+    if (!goDetail || !mounted) return;
+    _syncDownloadsQueue(ref);
+    context.push('/video/${task.videoId}');
   }
 
   void _syncDownloadsQueue(WidgetRef ref) {
@@ -391,6 +419,7 @@ class _DownloadsPageState extends ConsumerState<DownloadsPage> {
           if (task.isCompleted) {
             return CompletedDownloadItemCard(
               task: task,
+              sourceId: _resolveTaskSourceId(task),
               author: meta.author,
               sizeLabel: meta.sizeLabel,
               coverUrl: meta.coverUrl,
@@ -400,6 +429,9 @@ class _DownloadsPageState extends ConsumerState<DownloadsPage> {
               onTap: () {
                 if (viewState.isSelectionMode) {
                   viewNotifier.toggleSelect(task.videoId);
+                } else if (task.savePath.trim().isEmpty ||
+                    !localFileExistsSync(task.savePath)) {
+                  unawaited(_showMissingLocalFileDialog(task));
                 } else {
                   _syncDownloadsQueue(ref);
                   final targetVideo = catalogVideo ??
@@ -413,13 +445,7 @@ class _DownloadsPageState extends ConsumerState<DownloadsPage> {
                         duration: task.duration,
                         posterSeed: task.posterSeed,
                         coverUrl: task.coverUrl,
-                        sourceId: task.sourceId.isNotEmpty
-                            ? task.sourceId
-                            : (ref
-                                      .read(dataSourceRegistryProvider)
-                                      .resolveSourceForVideoId(task.videoId)
-                                      ?.id ??
-                                  ''),
+                        sourceId: _resolveTaskSourceId(task),
                       );
                   ref
                       .read(watchHistoryStoreProvider.notifier)
@@ -441,6 +467,7 @@ class _DownloadsPageState extends ConsumerState<DownloadsPage> {
           }
           return ActiveDownloadItemCard(
             task: task,
+            sourceId: _resolveTaskSourceId(task),
             coverUrl: meta.coverUrl,
             localCoverPath: meta.localCoverPath,
             isSelectionMode: viewState.isSelectionMode,

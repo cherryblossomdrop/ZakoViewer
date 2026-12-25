@@ -15,6 +15,7 @@ class CompletedDownloadItemCard extends StatelessWidget {
   const CompletedDownloadItemCard({
     super.key,
     required this.task,
+    this.sourceId = '',
     this.author = '',
     this.sizeLabel = '',
     this.coverUrl = '',
@@ -26,6 +27,7 @@ class CompletedDownloadItemCard extends StatelessWidget {
   });
 
   final DownloadTask task;
+  final String sourceId;
   final String author;
   final String sizeLabel;
   final String coverUrl;
@@ -57,6 +59,7 @@ class CompletedDownloadItemCard extends StatelessWidget {
           isLocalCached: true,
           posterSeed: task.posterSeed,
           coverUrl: resolvedCoverUrl,
+          sourceId: sourceId.isNotEmpty ? sourceId : task.sourceId,
           localCoverPath: localCoverPath,
           extraMetaSegments: [
             if (task.resolution.trim().isNotEmpty) task.resolution.trim(),
@@ -80,6 +83,7 @@ class ActiveDownloadItemCard extends StatelessWidget {
   const ActiveDownloadItemCard({
     super.key,
     required this.task,
+    this.sourceId = '',
     this.coverUrl = '',
     this.localCoverPath = '',
     required this.isSelectionMode,
@@ -90,6 +94,7 @@ class ActiveDownloadItemCard extends StatelessWidget {
   });
 
   final DownloadTask task;
+  final String sourceId;
   final String coverUrl;
   final String localCoverPath;
   final bool isSelectionMode;
@@ -132,6 +137,7 @@ class ActiveDownloadItemCard extends StatelessWidget {
           isLocalCached: false,
           posterSeed: task.posterSeed,
           coverUrl: resolvedCoverUrl,
+          sourceId: sourceId.isNotEmpty ? sourceId : task.sourceId,
           localCoverPath: localCoverPath,
           extraMetaSegments: [metaStatus],
         ),

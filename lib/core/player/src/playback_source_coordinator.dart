@@ -182,7 +182,21 @@ class PlaybackSourceCoordinator {
             completedIndex[eqId]!.savePath.trim(),
       };
       for (final candidate in candidates) {
-        if (PlayerSecurityGuard.isSafeLocalFilePath(candidate) && File(candidate).existsSync()) {
+        final isSafe = PlayerSecurityGuard.isSafeLocalFilePath(candidate);
+        final exists = isSafe && File(candidate).existsSync();
+        if (!exists) {
+          // Honest diagnostics: a recorded offline file that is unsafe or
+          // physically missing must not be silently skipped, otherwise the
+          // failure later masquerades as an online line-resolution error.
+          // Only the videoId and reason are logged (no local path).
+          onLog?.call(
+            ZakoLogLevel.warn,
+            'PlaybackSource',
+            'local candidate rejected: ${formatLogFields({'videoId': videoId, 'reason': isSafe ? 'local_file_missing' : 'unsafe_local_path'})}',
+          );
+          continue;
+        }
+        {
           String? matchedId;
           for (final eqId in equivalentIds) {
             if (completedIndex[eqId]?.savePath.trim() == candidate) {

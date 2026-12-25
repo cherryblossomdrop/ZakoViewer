@@ -8,23 +8,32 @@ import 'package:zako_viewer/core/search/search_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
 
+/// Sentinel for "no version filter" in [LogViewerFilterState].
+const String kAllLogVersions = '全部版本';
+
 /// Immutable filter state for the diagnostic log viewer.
 @immutable
 class LogViewerFilterState {
   const LogViewerFilterState({
     this.selectedLevel = '全部',
+    this.selectedVersion = kAllLogVersions,
     this.query = '',
   });
 
   final String selectedLevel;
+
+  /// Producing build label (e.g. `v4.0.0+201`) or [kAllLogVersions].
+  final String selectedVersion;
   final String query;
 
   LogViewerFilterState copyWith({
     String? selectedLevel,
+    String? selectedVersion,
     String? query,
   }) {
     return LogViewerFilterState(
       selectedLevel: selectedLevel ?? this.selectedLevel,
+      selectedVersion: selectedVersion ?? this.selectedVersion,
       query: query ?? this.query,
     );
   }
@@ -39,6 +48,11 @@ class LogViewerFilterNotifier extends Notifier<LogViewerFilterState> {
     if (state.selectedLevel == level) return;
     state = state.copyWith(selectedLevel: level);
   }
+
+  void setSelectedVersion(String version) {
+    if (state.selectedVersion == version) return;
+    state = state.copyWith(selectedVersion: version);
+  } 
 
   void setQuery(String query) {
     if (state.query == query) return;
@@ -68,14 +82,33 @@ final logViewerFilterProvider =
       LogViewerFilterNotifier.new,
     );
 
-/// Derived log records filtered by severity level and boolean search query,
-/// ordered newest-first so the latest entries always appear at the top.
+/// Distinct producing versions present in the current timeline, newest
+/// first (by latest occurrence), for the version filter control.
+final availableLogVersionsProvider = Provider<List<String>>((ref) {
+  final logs = ref.watch(logsProvider);
+  final versions = <String>[];
+  for (final entry in logs.reversed) {
+    if (entry.version.isNotEmpty && !versions.contains(entry.version)) {
+      versions.add(entry.version);
+    }
+  }
+  return List<String>.unmodifiable(versions);
+});
+
+/// Derived log records filtered by level, producing version, and boolean
+/// search query, ordered newest-first. Default is the full cross-version
+/// timeline, which is also the default export scope.
 final filteredLogsProvider = Provider<List<LogRecord>>((ref) {
   final logs = ref.watch(logsProvider);
   final filter = ref.watch(logViewerFilterProvider);
   final parsed = SearchQueryParser.parse(filter.query);
+  final versionFilter = filter.selectedVersion == kAllLogVersions
+      ? null
+      : filter.selectedVersion;
 
-  if (filter.selectedLevel == '全部' && parsed.rawQuery.isEmpty) {
+  if (filter.selectedLevel == '全部' &&
+      versionFilter == null &&
+      parsed.rawQuery.isEmpty) {
     return List<LogRecord>.unmodifiable(logs.reversed);
   }
 
@@ -88,16 +121,20 @@ final filteredLogsProvider = Provider<List<LogRecord>>((ref) {
       if (normalizedLevel != null && entry.level != normalizedLevel) {
         return false;
       }
+      if (versionFilter != null && entry.version != versionFilter) {
+        return false;
+      }
       if (parsed.rawQuery.isEmpty) return true;
       return parsed.matchesFields([
         entry.tag,
         entry.message,
         entry.level,
         entry.timestamp,
+        entry.version,
       ]);
     }),
   );
-});
+}); 
 
 /// Outcome produced by tapping the version card in [AboutPage].
 enum AboutVersionTapOutcome {

@@ -225,6 +225,7 @@ class WatchHistoryPage extends ConsumerWidget {
     final completedDownloads = ref.watch(completedDownloadsProvider);
     final videoMap = ref.watch(videosByIdProvider);
     final coverFallbacks = ref.watch(videoCoverFallbackMapProvider);
+    final dataSourceRegistry = ref.watch(dataSourceRegistryProvider);
 
     final allSelected = SingleIdSelectionHelper.isAllSelected(
       viewState.selectedIds,
@@ -323,6 +324,15 @@ class WatchHistoryPage extends ConsumerWidget {
                     completedTask: completedTask,
                     fallbackCovers: coverFallbacks,
                   );
+                  // Cross-source list: pass the entry's real owning source
+                  // so cover headers never borrow the active source's.
+                  final catalogSourceId = video?.sourceId.trim() ?? '';
+                  final resolvedSourceId = catalogSourceId.isNotEmpty
+                      ? catalogSourceId
+                      : dataSourceRegistry
+                                .resolveSourceForVideoId(entry.videoId)
+                                ?.id ??
+                            '';
                   void handleTap() => _onEntryTap(
                     context,
                     ref,
@@ -350,6 +360,8 @@ class WatchHistoryPage extends ConsumerWidget {
                             (entry.isVip ? '受限' : null),
                         posterSeed: entry.posterSeed,
                         coverUrl: meta.coverUrl,
+                        sourceId: resolvedSourceId,
+                        coverHeaders: video?.coverHeaders ?? const {},
                         localCoverPath: meta.localCoverPath,
                         extraMetaSegments: [
                           if (entry.progressLabel.trim().isNotEmpty)

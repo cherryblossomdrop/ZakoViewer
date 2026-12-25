@@ -192,7 +192,8 @@ bool hasActiveRemoteSort(HomeFeedState state, SourceFilterCatalog catalog) {
 
 /// Returns `true` when [state] is on the unfiltered default Home page (eligible for `getHomeSections`).
 bool isPureHomeDefault(HomeFeedState state, SourceFilterCatalog catalog) {
-  return state.selectedCategory == catalog.defaultCategory &&
+  return state.activeSectionTitle == null &&
+      state.selectedCategory == catalog.defaultCategory &&
       state.selectedFilters.isEmpty &&
       state.entityFilter == null &&
       state.timeRange == HomeTimeRange.all &&
@@ -224,6 +225,8 @@ class HomeFeedState {
     this.challengeUrl,
     this.challengeAllowedDomains = const [],
     this.homeSections = const [],
+    this.cachedHomeSections = const [],
+    this.activeSectionTitle,
     this.remoteItems = const [],
     this.remoteTotalCount = 0,
     this.remotePageSize = 20,
@@ -256,6 +259,14 @@ class HomeFeedState {
   final String? challengeUrl;
   final List<String> challengeAllowedDomains;
   final List<HomeSection> homeSections;
+
+  /// Last successfully loaded initial [homeSections], restored instantly
+  /// when exiting a section sub-view instead of reloading from scratch.
+  final List<HomeSection> cachedHomeSections;
+
+  /// Title of the section whose `moreQuery` sub-view is active, or `null`
+  /// on the initial Home sections view.
+  final String? activeSectionTitle;
   final List<VideoItem> remoteItems;
   final int remoteTotalCount;
   final int remotePageSize;
@@ -269,6 +280,8 @@ class HomeFeedState {
   final int skipNoticeSeq;
 
   bool get isShowingHomeSections => homeSections.isNotEmpty;
+
+  bool get hasActiveHomeSubView => activeSectionTitle != null;
 
   HomeFeedQuery get query => HomeFeedQuery(
     searchQuery: searchQuery,
@@ -329,6 +342,9 @@ class HomeFeedState {
     String? challengeUrl,
     List<String>? challengeAllowedDomains,
     List<HomeSection>? homeSections,
+    List<HomeSection>? cachedHomeSections,
+    String? activeSectionTitle,
+    bool clearActiveSectionTitle = false,
     List<VideoItem>? remoteItems,
     int? remoteTotalCount,
     int? remotePageSize,
@@ -377,6 +393,10 @@ class HomeFeedState {
           ? const []
           : (challengeAllowedDomains ?? this.challengeAllowedDomains),
       homeSections: homeSections ?? this.homeSections,
+      cachedHomeSections: cachedHomeSections ?? this.cachedHomeSections,
+      activeSectionTitle: clearActiveSectionTitle
+          ? null
+          : (activeSectionTitle ?? this.activeSectionTitle),
       remoteItems: remoteItems ?? this.remoteItems,
       remoteTotalCount: remoteTotalCount ?? this.remoteTotalCount,
       remotePageSize: remotePageSize ?? this.remotePageSize,

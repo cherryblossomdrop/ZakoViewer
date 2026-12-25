@@ -54,7 +54,8 @@ export 'src/platform_storage_bridge.dart'
         NoopStorageBridge,
         WindowsPortableStorageBridge,
         createPlatformStorageBridge,
-        ensureAppCacheSubDir;
+        ensureAppCacheSubDir,
+        localFileExistsSync;
 export 'src/platform_window_bridge.dart'
     show
         AndroidWindowBridge,

@@ -13,6 +13,7 @@ import 'package:zako_viewer/core/cover/cover_api.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/network/network_api.dart';
 import 'package:zako_viewer/core/player/player_api.dart';
+import 'package:zako_viewer/features/settings/settings_api.dart'; 
 
 class _FakeDiagnosticKernel implements PlayerKernel, PlayerKernelDiagnostics {
   final _pos = StreamController<Duration>.broadcast();
@@ -838,6 +839,126 @@ void main() {
         reason: 'all_failed',
       );
       expect(roundLog, contains('err=HttpStatus(403),server=cloudflare,cf=challenge,ct=text/html,body=forbidden cover'));
+    });
+  });
+
+  group('5. Unified single-file log with per-line version and dual cap', () {
+    Directory makeTempDir() {
+      final dir = Directory.systemTemp.createTempSync('zako_unified_log_');
+      addTearDown(() {
+        if (dir.existsSync()) dir.deleteSync(recursive: true);
+      });
+      return dir;
+    }
+
+    test('cross-version writes share one zako.log, each line version-stamped', () async {
+      final dir = makeTempDir();
+      final now = DateTime(2026, 12, 25, 12);
+      final oldSink = FileLogSink(
+        logsDir: dir.path,
+        appVersion: '3.2.0',
+        buildNumber: 104,
+        buildMode: 'release',
+        clock: () => now,
+      );
+      await oldSink.initialize();
+      await oldSink.append(
+        const LogRecord(
+          timestamp: '2026-12-25 12:01:00.000',
+          level: 'INFO',
+          tag: 'OldBuild',
+          message: 'before upgrade',
+        ),
+      );
+      await oldSink.flush();
+
+      final newSink = FileLogSink(
+        logsDir: dir.path,
+        appVersion: '4.0.0',
+        buildNumber: 201,
+        buildMode: 'release',
+        clock: () => now,
+      );
+      await newSink.initialize();
+      await newSink.append(
+        const LogRecord(
+          timestamp: '2026-12-25 12:02:00.000',
+          level: 'WARN',
+          tag: 'NewBuild',
+          message: 'after upgrade token=leakCheck1',
+        ),
+      );
+      await newSink.flush();
+
+      final files = dir.listSync().whereType<File>().toList();
+      expect(files, hasLength(1));
+      expect(files.single.path, endsWith('zako.log'));
+      final raw = files.single.readAsStringSync();
+      expect(raw, contains('[v3.2.0+104] [INFO] OldBuild: before upgrade'));
+      expect(raw, contains('[v4.0.0+201] [WARN] NewBuild: after upgrade'));
+      expect(raw, contains('token=[REDACTED]'));
+      expect(raw, isNot(contains('leakCheck1')));
+      expect(newSink.initialRecords().map((r) => r.version).toSet(), {
+        'v3.2.0+104',
+        'v4.0.0+201',
+      });
+    });
+
+    test('version filter, version search, and cross-version export', () {
+      final sink = InMemoryLogSink(
+        initial: const [
+          LogRecord(
+            timestamp: '2026-12-24 10:00:00.000',
+            level: 'INFO',
+            tag: 'Old',
+            message: 'old entry',
+            version: 'v3.2.0+104',
+          ),
+          LogRecord(
+            timestamp: '2026-12-25 10:00:00.000',
+            level: 'WARN',
+            tag: 'New',
+            message: 'new entry token=exportSecret',
+            version: 'v4.0.0+201',
+          ),
+        ],
+      );
+      final container = ProviderContainer(
+        overrides: [zakoLogSinkProvider.overrideWithValue(sink)],
+      );
+      addTearDown(container.dispose);
+
+      expect(container.read(availableLogVersionsProvider), [
+        'v4.0.0+201',
+        'v3.2.0+104',
+      ]);
+      expect(container.read(filteredLogsProvider), hasLength(2));
+
+      final filter = container.read(logViewerFilterProvider.notifier);
+      filter.setSelectedVersion('v3.2.0+104');
+      expect(
+        container.read(filteredLogsProvider).map((r) => r.message),
+        ['old entry'],
+      );
+
+      filter.setSelectedVersion(kAllLogVersions);
+      filter.setQuery('v4.0.0');
+      expect(
+        container.read(filteredLogsProvider).map((r) => r.version),
+        ['v4.0.0+201'],
+      );
+
+      final exported = buildDiagnosticExportText(
+        container.read(logsProvider),
+        appVersion: '4.0.0',
+        buildNumber: 201,
+      );
+      expect(exported, contains('# LogFile: zako.log'));
+      expect(exported, contains('# Versions: v3.2.0+104, v4.0.0+201'));
+      expect(exported, contains('[v3.2.0+104] [INFO] Old: old entry'));
+      expect(exported, contains('[v4.0.0+201] [WARN] New: new entry'));
+      expect(exported, contains('token=[REDACTED]'));
+      expect(exported, isNot(contains('exportSecret')));
     });
   });
 }

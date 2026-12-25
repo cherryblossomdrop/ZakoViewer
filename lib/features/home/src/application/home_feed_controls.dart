@@ -3,6 +3,57 @@ part of 'home_feed_notifier.dart';
 /// Filter, sort, pagination, and search-submission actions for [HomeFeedNotifier].
 mixin _HomeFeedControls on Notifier<HomeFeedState> {
   List<VideoItem> get _rawRemoteItems;
+  set _rawRemoteItems(List<VideoItem> value);
+
+  void _cancelActiveRequest();
+
+  /// Exits a section `moreQuery` sub-view back to the initial Home sections.
+  ///
+  /// Clears every condition the `moreQuery` brought in (category, keyword,
+  /// filters, entity, time range and sort). When a sections snapshot is
+  /// cached it is restored immediately with no reload; otherwise the
+  /// default feed is refetched, which re-enters `getHomeSections`.
+  void exitHomeSection() {
+    if (!state.hasActiveHomeSubView) return;
+    _cancelActiveRequest();
+    final catalog = ref.read(activeSourceFilterCatalogProvider);
+    final snapshot = state.cachedHomeSections;
+    final hasSnapshot = snapshot.isNotEmpty;
+    final trailingGrid = snapshot.whereType<HomeGridSection>().lastOrNull;
+    final restoredItems = hasSnapshot
+        ? List<VideoItem>.unmodifiable(trailingGrid?.items ?? const [])
+        : const <VideoItem>[];
+    _rawRemoteItems = restoredItems;
+    state = state.copyWith(
+      clearActiveSectionTitle: true,
+      searchQuery: '',
+      selectedCategory: catalog.defaultCategory,
+      selectedFilters: const {},
+      clearEntityFilter: true,
+      timeRange: HomeTimeRange.all,
+      sortDimension: HomeSortDimension.views,
+      sortDirection: HomeSortDirection.desc,
+      hasUserAppliedSort: false,
+      clearSelectedRemoteOrder: true,
+      isRemoteOrderFromCategoryDefault: false,
+      homeSections: hasSnapshot ? snapshot : const [],
+      remoteItems: restoredItems,
+      remoteTotalCount: hasSnapshot ? restoredItems.length : 0,
+      hasMoreRemote: hasSnapshot ? (trailingGrid?.hasMore ?? false) : false,
+      currentPage: 1,
+      showHistoryPanel: false,
+      status: hasSnapshot ? HomeFeedStatus.ready : state.status,
+      isLoadingMore: false,
+      canContinueProbeForward: false,
+      probeLastPage: 0,
+      clearErrorMessage: true,
+      clearLoadingHint: true,
+      clearLoadingMoreHint: true,
+    );
+    if (!hasSnapshot && ref.read(liveNetworkModeProvider)) {
+      unawaited(refreshLiveFeed());
+    }
+  }
 
   Future<void> refreshLiveFeed({
     int direction = 1,
@@ -35,10 +86,17 @@ mixin _HomeFeedControls on Notifier<HomeFeedState> {
   }
 
   void selectCategory(String category) {
-    if (state.selectedCategory == category && state.currentPage == 1) return;
     final catalog = ref.read(activeSourceFilterCatalogProvider);
+    // Tapping the default first category (even when already selected)
+    // inside a section sub-view exits back to the initial Home sections.
+    if (state.hasActiveHomeSubView && category == catalog.defaultCategory) {
+      exitHomeSection();
+      return;
+    }
+    if (state.selectedCategory == category && state.currentPage == 1) return;
     final orderChange = _resolveCategoryOrderTransition(category, catalog);
     state = state.copyWith(
+      clearActiveSectionTitle: true,
       selectedCategory: category,
       selectedRemoteOrder: orderChange.order,
       clearSelectedRemoteOrder: orderChange.clearOrder,
@@ -264,6 +322,7 @@ mixin _HomeFeedControls on Notifier<HomeFeedState> {
     }
     state = state.copyWith(
       searchQuery: trimmed,
+      clearActiveSectionTitle: true,
       clearEntityFilter: trimmed.isNotEmpty,
       homeSections: const [],
       currentPage: 1,

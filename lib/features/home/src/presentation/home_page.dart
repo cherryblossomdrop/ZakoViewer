@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -150,6 +151,15 @@ class _HomePageState extends ConsumerState<HomePage> {
     context.push('/video/${item.id}');
   }
 
+  void _exitHomeSection() {
+    // Jump before restoring the sections snapshot so the scroll
+    // notification cannot trigger load-more against the restored
+    // trailing-grid `hasMore` state. The post-frame jump in `build`
+    // then defeats any PageStorage-restored section offset.
+    if (_scrollController.hasClients) _scrollController.jumpTo(0);
+    ref.read(homeFeedProvider.notifier).exitHomeSection();
+  }
+
   void _jumpToPage(int target, int totalPages, {int direction = 1}) {
     ref
         .read(homeFeedProvider.notifier)
@@ -250,8 +260,21 @@ class _HomePageState extends ConsumerState<HomePage> {
                   globalPosition: pos,
                 ),
             onOpenMore: (query) {
-              ref.read(homeFeedProvider.notifier).applyFeedQuery(query);
+              String? sectionTitle;
+              for (final section in feedState.homeSections) {
+                if (section is HomeHorizontalRailSection &&
+                    identical(section.moreQuery, query)) {
+                  sectionTitle = section.title;
+                  break;
+                }
+              }
+              // Reset the section scroll offset before swapping to the
+              // sub-view feed so PageStorage cannot restore the scrolled
+              // section position when the sub-view later exits.
               if (_scrollController.hasClients) _scrollController.jumpTo(0);
+              ref
+                  .read(homeFeedProvider.notifier)
+                  .applyFeedQuery(query, sectionTitle: sectionTitle);
             },
           );
           return CustomScrollView(
@@ -431,6 +454,22 @@ class _HomePageState extends ConsumerState<HomePage> {
         }
       }
     });
+    // Every sub-view exit path (返回 / system back / Esc / default
+    // category) clears the active section title. Once the restored
+    // sections have rebuilt, re-measure the shrunken chrome header and
+    // jump to the top so a PageStorage-restored offset or the taller
+    // sub-view header cannot leave the trailing sections below the fold.
+    ref.listen<String?>(
+      homeFeedProvider.select((s) => s.activeSectionTitle),
+      (prev, next) {
+        if (prev == null || next != null) return;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          _measureHeader();
+          if (_scrollController.hasClients) _scrollController.jumpTo(0);
+        });
+      },
+    );
     final contentKind = ref.watch(activeContentSourceKindProvider);
     final isVideoMode = contentKind == ActiveContentSourceKind.video;
     final isArticleMode = contentKind == ActiveContentSourceKind.article;
@@ -449,9 +488,11 @@ class _HomePageState extends ConsumerState<HomePage> {
     );
     final bottomInset = ZakoShellInsets.bottomOf(context);
     final showScrolledBar = _headerScrolled || feedState.showHistoryPanel;
+    final hasActiveHomeSubView =
+        isVideoMode && feedState.hasActiveHomeSubView;
     WidgetsBinding.instance.addPostFrameCallback((_) => _measureHeader());
 
-    return ZakoScrollUnfocusScope(
+    final page = ZakoScrollUnfocusScope(
       child: NotificationListener<ScrollNotification>(
         onNotification: (notification) {
           if ((notification is ScrollUpdateNotification ||
@@ -631,6 +672,14 @@ class _HomePageState extends ConsumerState<HomePage> {
                                 GoRouter.maybeOf(context)?.go('/home');
                               },
                             ),
+                          if (isVideoMode &&
+                              feedState.activeSectionTitle != null) ...[
+                            SizedBox(height: tokens.xs),
+                            HomeSectionHeader(
+                              title: feedState.activeSectionTitle!,
+                              onExit: _exitHomeSection,
+                            ),
+                          ],
                         ],
                       ],
                     ),
@@ -640,6 +689,28 @@ class _HomePageState extends ConsumerState<HomePage> {
             ),
           ],
         ),
+      ),
+    );
+
+    // Inside a section sub-view, system back / edge swipe and desktop Esc
+    // exit the sub-view instead of popping (or exiting) the app.
+    return PopScope(
+      canPop: !hasActiveHomeSubView,
+      onPopInvokedWithResult: (bool didPop, Object? result) {
+        if (!didPop && hasActiveHomeSubView) _exitHomeSection();
+      },
+      child: Focus(
+        autofocus: true,
+        onKeyEvent: (node, event) {
+          if (hasActiveHomeSubView &&
+              event is KeyDownEvent &&
+              event.logicalKey == LogicalKeyboardKey.escape) {
+            _exitHomeSection();
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: page,
       ),
     );
   }

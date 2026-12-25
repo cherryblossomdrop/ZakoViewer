@@ -275,7 +275,14 @@ mixin _PlayerSessionControls on Notifier<PlayerSessionState> {
       state = state.copyWith(
         isBuffering: false,
         clearAccessLock: true,
-        playbackError: res.errorMessage ?? '当前线路解析失败，请切换节点或重试',
+        playbackError: resolveNoSourcePlaybackError(
+          explicitLocalMissing: isExplicitLocalFileMissing(
+            localPath: o.args.localPath,
+            forceOnline: o.args.forceOnline,
+          ),
+          hasOnlineLines: hasPlayablePlayerStreams(o._activeVideo),
+          fallback: res.errorMessage,
+        ),
       );
       return;
     }

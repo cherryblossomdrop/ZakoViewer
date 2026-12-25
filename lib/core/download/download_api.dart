@@ -5,6 +5,7 @@ export 'src/download_migration_helper.dart'
         DownloadMigrationHelper,
         MigrationProgress,
         MigrationResult,
+        migrationPathsAreSamePhysicalLocation,
         ensureNomediaFile,
         resolveDownloadTargetPath,
         resolveHlsTempDirectory,

@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as path;
 import 'package:zako_viewer/app.dart';
 import 'package:zako_viewer/core/config/config_api.dart';
+import 'package:zako_viewer/core/cover/cover_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'package:zako_viewer/core/player/player_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
@@ -50,6 +51,7 @@ Widget _wrapThemed({
   required Widget home,
   AppVisualStyle style = AppVisualStyle.material3,
   List<dynamic> extraOverrides = const [],
+  String activeSourceId = 'mock_video',
 }) {
   final scheme = AppThemeBuilder.resolveColorScheme(
     brightness: Brightness.light,
@@ -68,7 +70,7 @@ Widget _wrapThemed({
         InMemoryAppPreferencesStore(
           AppPreferencesSnapshot(
             visualStyle: style,
-            settings: const AppSettingsState(activeSourceId: 'mock_video'),
+            settings: AppSettingsState(activeSourceId: activeSourceId),
           ),
         ),
       ),
@@ -554,5 +556,143 @@ void main() {
         }
       },
     );
+  });
+
+  group('6. Cross-Source Cover Referer Isolation', () {
+    const coverUrl = 'https://cdn.example/cover.jpg';
+    const sourceAHeaders = {
+      'Referer': 'https://a.example/',
+      'Origin': 'https://a.example',
+    };
+    const sourceBHeaders = {
+      'Referer': 'https://b.example/',
+      'Origin': 'https://b.example',
+    };
+
+    Future<Map<String, String>> pumpCoverAndReadHeaders(
+      WidgetTester tester,
+      Widget cover,
+    ) async {
+      await tester.pumpWidget(
+        _wrapThemed(
+          // The globally active source is source-b in every case below;
+          // covers belonging to source-a (or to no known source) must
+          // never receive source-b's declarative headers.
+          activeSourceId: 'source-b',
+          home: Scaffold(
+            body: SizedBox(width: 320, height: 200, child: cover),
+          ),
+        ),
+      );
+      await tester.pump();
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(ZakoVideoCover)),
+        listen: false,
+      );
+      final notifier = container.read(sourceCoverHeadersProvider.notifier);
+      notifier.setSourceHeaders('source-a', sourceAHeaders);
+      notifier.setSourceHeaders('source-b', sourceBHeaders);
+      await tester.pump();
+      final image = tester.widget<Image>(find.byType(Image));
+      final provider = image.image as NetworkImage;
+      expect(tester.takeException(), isNull);
+      return provider.headers ?? const {};
+    }
+
+    testWidgets(
+      'empty sourceId does not inject active source Referer/Origin',
+      (tester) async {
+        final headers = await pumpCoverAndReadHeaders(
+          tester,
+          const ZakoVideoCover(videoId: 'v_unknown', coverUrl: coverUrl),
+        );
+        expect(headers['Referer'], isNot(sourceBHeaders['Referer']));
+        expect(headers['Origin'], isNot(sourceBHeaders['Origin']));
+        expect(headers.containsKey('Origin'), isFalse);
+        // Only the generic cover-host fallback Referer remains.
+        expect(headers['Referer'], 'https://cdn.example/');
+      },
+    );
+
+    testWidgets(
+      'explicit sourceId injects that source headers via card pass-through',
+      (tester) async {
+        final headers = await pumpCoverAndReadHeaders(
+          tester,
+          ZakoVideoCard(
+            data: const ZakoVideoCardData(
+              id: 'v_a',
+              title: '跨源卡片',
+              coverUrl: coverUrl,
+              sourceId: 'source-a',
+            ),
+            variant: ZakoVideoCardVariant.list,
+            onTap: () {},
+          ),
+        );
+        final cover = tester.widget<ZakoVideoCover>(
+          find.byType(ZakoVideoCover),
+        );
+        expect(cover.sourceId, 'source-a');
+        expect(headers['Referer'], sourceAHeaders['Referer']);
+        expect(headers['Origin'], sourceAHeaders['Origin']);
+      },
+    );
+
+    testWidgets(
+      'item cover headers still apply and outrank source defaults',
+      (tester) async {
+        final headers = await pumpCoverAndReadHeaders(
+          tester,
+          const ZakoVideoCover(
+            videoId: 'v_item',
+            sourceId: 'source-a',
+            coverUrl: coverUrl,
+            coverHeaders: {'Referer': 'https://item.example/'},
+          ),
+        );
+        expect(headers['Referer'], 'https://item.example/');
+        expect(headers['Origin'], sourceAHeaders['Origin']);
+      },
+    );
+
+    testWidgets(
+      'item cover headers apply without a known sourceId',
+      (tester) async {
+        final headers = await pumpCoverAndReadHeaders(
+          tester,
+          const ZakoVideoCover(
+            videoId: 'v_item_only',
+            coverUrl: coverUrl,
+            coverHeaders: {
+              'Referer': 'https://item.example/',
+              'Origin': 'https://item.example',
+            },
+          ),
+        );
+        expect(headers['Referer'], 'https://item.example/');
+        expect(headers['Origin'], 'https://item.example');
+      },
+    );
+
+    test('cross-source pages pass the real owning sourceId to cards', () {
+      final history = File(
+        'lib/features/history/src/presentation/watch_history_page.dart',
+      ).readAsStringSync();
+      final favorites = File(
+        'lib/features/favorites/src/presentation/favorites_page.dart',
+      ).readAsStringSync();
+      final watchLater = File(
+        'lib/features/watchlater/src/presentation/watch_later_page.dart',
+      ).readAsStringSync();
+      for (final page in [history, favorites, watchLater]) {
+        expect(page, contains('sourceId: resolvedSourceId'));
+        expect(page, contains('resolveSourceForVideoId'));
+      }
+      expect(history, contains('video?.sourceId'));
+      expect(favorites, contains('video?.sourceId'));
+      expect(watchLater, contains('catalogVideo?.sourceId'));
+      expect(watchLater, contains('video.sourceId'));
+    });
   });
 }

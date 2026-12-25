@@ -1,7 +1,10 @@
 export 'src/application/player_session_notifier.dart'
     show
         PlayerSessionNotifier,
-        playerSessionProvider;
+        isExplicitLocalFileMissing,
+        kLocalOfflineFileMissingMessage,
+        playerSessionProvider,
+        resolveNoSourcePlaybackError;
 export 'src/presentation/cdn_node_selector_dialog.dart'
     show CdnProbeNotifier, cdnProbeProvider;
 export 'src/presentation/player_buffering_pill.dart'

@@ -350,6 +350,7 @@ class BackupRestoreManager {
         ),
       );
 
+      var skippedGhostDownloads = 0;
       await _db.transaction(() async {
         if (strategy == RestoreStrategy.overwrite) {
           await _db.favoriteDao.clearAll();
@@ -375,13 +376,21 @@ class BackupRestoreManager {
         for (final f in bundle.favoriteItems) {
           recordFallbackCover(f.videoId, f.coverUrl);
         }
+        final isMerge = strategy == RestoreStrategy.merge;
+        final existingHistoryById = isMerge
+            ? {for (final h in await _db.watchHistoryDao.getAll()) h.videoId: h}
+            : const <String, WatchHistoryEntity>{};
         for (final h in bundle.watchHistory) {
           recordFallbackCover(h.videoId, h.coverUrl);
+          final incoming = h.copyWith(
+            coverUrl: cleanseCoverUrl(h.coverUrl),
+            duration: _normalizeDuration(h.duration, totalMs: h.totalDurationMs),
+          );
+          final existing = existingHistoryById[h.videoId];
           await _db.watchHistoryDao.insertOrUpdate(
-            h.copyWith(
-              coverUrl: cleanseCoverUrl(h.coverUrl),
-              duration: _normalizeDuration(h.duration, totalMs: h.totalDurationMs),
-            ),
+            (isMerge && existing != null)
+                ? _mergeWatchHistoryEntity(existing, incoming)
+                : incoming,
           );
         }
         for (final w in bundle.watchLater) {
@@ -393,17 +402,27 @@ class BackupRestoreManager {
             ),
           );
         }
-        for (final d in bundle.downloads) {
-          final cleanedCover = cleanseCoverUrl(d.coverUrl);
-          final resolvedCover = cleanedCover.isNotEmpty
-              ? cleanedCover
-              : (fallbackCoversByVideoId[d.videoId.trim()] ?? '');
-          await _db.downloadDao.insertOrUpdate(
-            d.copyWith(
-              coverUrl: resolvedCover,
-              duration: _normalizeDuration(d.duration),
-            ),
+        if (isMerge) {
+          skippedGhostDownloads = await _mergeBackupDownloads(
+            _db,
+            bundle.downloads,
+            fallbackCoversByVideoId: fallbackCoversByVideoId,
+            restoredVideoPaths: decoded.restoredVideoPaths,
+            candidateDirs: [downloadsDir, fallbackDownloadsDir],
           );
+        } else {
+          for (final d in bundle.downloads) {
+            final cleanedCover = cleanseCoverUrl(d.coverUrl);
+            final resolvedCover = cleanedCover.isNotEmpty
+                ? cleanedCover
+                : (fallbackCoversByVideoId[d.videoId.trim()] ?? '');
+            await _db.downloadDao.insertOrUpdate(
+              d.copyWith(
+                coverUrl: resolvedCover,
+                duration: _normalizeDuration(d.duration),
+              ),
+            );
+          }
         }
         for (final s in bundle.searchHistory) {
           await _db.searchHistoryDao.insertOrUpdate(
@@ -428,8 +447,14 @@ class BackupRestoreManager {
       );
       _log(
         ZakoLogLevel.info,
-        'Restored ${strategy.name}: folders=${bundle.folders.length}, items=${bundle.favoriteItems.length}, history=${bundle.watchHistory.length}, later=${bundle.watchLater.length}, covers=${decoded.restoredCoverCount}, videos=${decoded.restoredVideoPaths.length}',
+        'Restored ${strategy.name}: folders=${bundle.folders.length}, items=${bundle.favoriteItems.length}, history=${bundle.watchHistory.length}, later=${bundle.watchLater.length}, covers=${decoded.restoredCoverCount}, videos=${decoded.restoredVideoPaths.length}, skippedGhostDownloads=$skippedGhostDownloads',
       );
+      if (skippedGhostDownloads > 0) {
+        _log(
+          ZakoLogLevel.warn,
+          'Merge restore skipped $skippedGhostDownloads ghost COMPLETED download(s) without a local physical file',
+        );
+      }
 
       return BackupRestoreResult(
         success: true,

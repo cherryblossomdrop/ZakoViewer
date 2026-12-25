@@ -6,6 +6,7 @@ import '../../../../core/player/player_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
+import 'package:zako_viewer/data/source/source_api.dart';
 import '../../../../shared/widgets/batch_action_menu.dart';
 import '../../../../shared/widgets/folder_tree_dialog.dart';
 import '../../../../shared/widgets/local_file_info_dialog.dart';
@@ -170,6 +171,7 @@ class WatchLaterPage extends ConsumerWidget {
     final completedDownloads = ref.watch(completedDownloadsProvider);
     final videoMap = ref.watch(videosByIdProvider);
     final coverFallbacks = ref.watch(videoCoverFallbackMapProvider);
+    final dataSourceRegistry = ref.watch(dataSourceRegistryProvider);
 
     final allSelected = SingleIdSelectionHelper.isAllSelected(
       viewState.selectedIds,
@@ -238,6 +240,20 @@ class WatchLaterPage extends ConsumerWidget {
             completedTask: cached,
             fallbackCovers: coverFallbacks,
           );
+          // Cross-source list: prefer a non-empty catalog/item sourceId
+          // (an empty catalog value must not shadow the item's), then
+          // infer ownership from the registry.
+          final catalogSourceId = catalogVideo?.sourceId.trim() ?? '';
+          final itemSourceId = video.sourceId.trim();
+          final resolvedSourceId = catalogSourceId.isNotEmpty
+              ? catalogSourceId
+              : itemSourceId.isNotEmpty
+              ? itemSourceId
+              : dataSourceRegistry.resolveSourceForVideoId(video.id)?.id ?? '';
+          final resolvedCoverHeaders =
+              (catalogVideo?.coverHeaders.isNotEmpty ?? false)
+              ? catalogVideo!.coverHeaders
+              : video.coverHeaders;
           void handleTap() {
             if (viewState.isSelectionMode) {
               viewNotifier.toggleSelect(video.id);
@@ -272,8 +288,8 @@ class WatchLaterPage extends ConsumerWidget {
                     catalogVideo?.accessLock?.effectiveBadge,
                 posterSeed: video.posterSeed,
                 coverUrl: meta.coverUrl,
-                sourceId: catalogVideo?.sourceId ?? video.sourceId,
-                coverHeaders: catalogVideo?.coverHeaders ?? video.coverHeaders,
+                sourceId: resolvedSourceId,
+                coverHeaders: resolvedCoverHeaders,
                 localCoverPath: meta.localCoverPath,
               ),
               variant: ZakoVideoCardVariant.list,

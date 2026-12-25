@@ -19,7 +19,27 @@ class DriftFavoritesRepository implements FavoritesRepository {
   final Map<String, int> _domainToDbFolderId = {};
   final Map<int, String> _dbToDomainFolderId = {};
   int? _rootDbId;
+  Future<void>? _rootLoad;
+  // Cold-start readiness: true once the corresponding watch stream has
+  // emitted its first frame. Saves captured before that may carry a partial
+  // (not-yet-loaded) list, so they must upsert only, never diff-delete.
+  bool _foldersStreamReady = false;
+  bool _itemsStreamReady = false;
   Future<void> _writeChain = Future<void>.value();
+
+  Future<void> _ensureRootKnown() async {
+    if (_rootDbId != null) return;
+    _rootLoad ??= () async {
+      final root = await _db.favoriteDao.ensureRootFolder();
+      _rootDbId = root.id;
+      _domainToDbFolderId['root'] = root.id;
+    }();
+    try {
+      await _rootLoad;
+    } finally {
+      if (_rootDbId == null) _rootLoad = null;
+    }
+  }
 
   @override
   List<FavoriteFolder> loadFolders() => const [
@@ -33,17 +53,33 @@ class DriftFavoritesRepository implements FavoritesRepository {
   Stream<List<FavoriteFolder>> watchFolders() => _db.watchFolders().map(_mapFolderEntities);
 
   @override
-  Stream<List<FavoriteVideo>> watchItems() => _db.watchItems().map(_mapItemEntities);
+  Stream<List<FavoriteVideo>> watchItems() async* {
+    // Resolve the root row first so root items map to 'root' even when this
+    // stream emits before watchFolders() has produced its first frame.
+    await _ensureRootKnown();
+    yield* _db.watchItems().map(_mapItemEntities);
+  }
 
   @override
-  Future<void> saveFolders(List<FavoriteFolder> folders) =>
-      _writeChain = _writeChain.then((_) => _syncFolders(folders));
+  Future<void> saveFolders(List<FavoriteFolder> folders) {
+    // Capture readiness at call time: the list may be partial even if the
+    // queued write executes after the first stream frame arrives.
+    final allowDeletes = _foldersStreamReady;
+    return _writeChain = _writeChain.then(
+      (_) => _syncFolders(folders, allowDeletes: allowDeletes),
+    );
+  }
 
   @override
-  Future<void> saveItems(List<FavoriteVideo> items) =>
-      _writeChain = _writeChain.then((_) => _syncItems(items));
+  Future<void> saveItems(List<FavoriteVideo> items) {
+    final allowDeletes = _itemsStreamReady;
+    return _writeChain = _writeChain.then(
+      (_) => _syncItems(items, allowDeletes: allowDeletes),
+    );
+  }
 
   List<FavoriteFolder> _mapFolderEntities(List<FavoriteFolderEntity> rows) {
+    _foldersStreamReady = true;
     final root = rows.where((f) => f.parentId == null).firstOrNull;
     if (root != null) {
       _rootDbId = root.id;
@@ -61,7 +97,9 @@ class DriftFavoritesRepository implements FavoritesRepository {
     ];
   }
 
-  List<FavoriteVideo> _mapItemEntities(List<FavoriteItemEntity> rows) => [
+  List<FavoriteVideo> _mapItemEntities(List<FavoriteItemEntity> rows) {
+    _itemsStreamReady = true;
+    return [
     for (final r in rows)
       FavoriteVideo(
         id: '${r.id}',
@@ -76,7 +114,8 @@ class DriftFavoritesRepository implements FavoritesRepository {
         isVip: r.isVip,
         isNsfw: r.isNsfw,
       ),
-  ];
+    ];
+  }
 
   String _toDomainParentId(int dbId) {
     if (_rootDbId != null && dbId == _rootDbId) return 'root';
@@ -86,7 +125,10 @@ class DriftFavoritesRepository implements FavoritesRepository {
   int? _resolveDbFolderId(String domainId) =>
       domainId == 'root' ? _rootDbId : (_domainToDbFolderId[domainId] ?? int.tryParse(domainId));
 
-  Future<void> _syncFolders(List<FavoriteFolder> folders) async {
+  Future<void> _syncFolders(
+    List<FavoriteFolder> folders, {
+    required bool allowDeletes,
+  }) async {
     final root = await _db.favoriteDao.ensureRootFolder();
     _rootDbId = root.id;
     _domainToDbFolderId['root'] = root.id;
@@ -141,7 +183,11 @@ class DriftFavoritesRepository implements FavoritesRepository {
         }
       }
 
-      final removedIds = [for (final r in existing) if (r.parentId != null && !keepDbIds.contains(r.id)) r.id];
+      // Pre-first-frame saves are upsert-only: unseen folders are not deleted
+      // (avoids ON DELETE CASCADE wiping not-yet-loaded subtrees).
+      final removedIds = allowDeletes
+          ? [for (final r in existing) if (r.parentId != null && !keepDbIds.contains(r.id)) r.id]
+          : const <int>[];
       if (removedIds.isNotEmpty) {
         final placeholders = List.filled(removedIds.length, '?').join(', ');
         await _db.customUpdate(
@@ -153,7 +199,10 @@ class DriftFavoritesRepository implements FavoritesRepository {
     _db.markTablesUpdated({_db.favoriteFoldersTable, _db.favoriteItemsTable});
   }
 
-  Future<void> _syncItems(List<FavoriteVideo> items) async {
+  Future<void> _syncItems(
+    List<FavoriteVideo> items, {
+    required bool allowDeletes,
+  }) async {
     final root = await _db.favoriteDao.ensureRootFolder();
     _rootDbId = root.id;
     _domainToDbFolderId['root'] = root.id;
@@ -212,7 +261,8 @@ class DriftFavoritesRepository implements FavoritesRepository {
       }
 
       for (final row in existing) {
-        if (!desiredKeys.contains('${row.folderId}_${row.videoId}')) {
+        if (allowDeletes &&
+            !desiredKeys.contains('${row.folderId}_${row.videoId}')) {
           await _db.customUpdate('DELETE FROM favorite_items WHERE id = ?', variables: [Variable.withInt(row.id)]);
         }
       }

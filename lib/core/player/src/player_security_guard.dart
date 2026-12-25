@@ -179,6 +179,17 @@ class PlayerSecurityGuard {
         code: 'UNC_PATH_BLOCKED',
       );
     }
+    // A URI scheme (e.g. `file:`) is not a plain local path; only a
+    // Windows drive prefix (`C:/` or `C:\`) may carry a colon here.
+    // Without this, `file:///…` was misclassified as a safe local path
+    // and later reported as merely missing instead of unsafe.
+    if (!_kWindowsDrivePath.hasMatch(trimmed) &&
+        _kSchemePrefix.hasMatch(trimmed)) {
+      throw const JsSecurityViolationException(
+        '本地视频路径包含非法的协议前缀',
+        code: 'UNSAFE_LOCAL_PATH',
+      );
+    }
     final segments = path.split(trimmed);
     if (segments.contains('..')) {
       throw const JsSecurityViolationException(

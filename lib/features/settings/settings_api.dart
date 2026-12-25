@@ -8,8 +8,10 @@ export 'src/application/diagnostics_and_unlock_notifier.dart'
         AboutVersionTapOutcome,
         LogViewerFilterNotifier,
         aboutUnlockProvider,
+        availableLogVersionsProvider,
         filteredLogsProvider,
-        logViewerFilterProvider;
+        kAllLogVersions,
+        logViewerFilterProvider; 
 export 'src/presentation/about_page.dart' show AboutPage;
 export 'src/presentation/appearance_settings_page.dart'
     show AppearanceSettingsPage;

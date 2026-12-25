@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -36,6 +36,7 @@ Widget _wrapApp(ProviderContainer container, Widget child) {
 
 class _SectionMockDataSource extends VideoDataSource {
   final List<Map<String, Object?>> feedCalls = [];
+  int homeSectionsCalls = 0;
 
   @override
   String get id => 'mock_v4';
@@ -57,6 +58,7 @@ class _SectionMockDataSource extends VideoDataSource {
 
   @override
   Future<List<HomeSection>> getHomeSections({CancelToken? cancelToken}) async {
+    homeSectionsCalls++;
     return const [
       HomeCarouselSection(
         items: [
@@ -255,6 +257,125 @@ globalThis.plugin = { getFeed: function() { return { items: [] }; }, getDetail: 
       expect(ds.feedCalls, isNotEmpty);
       expect(ds.feedCalls.last['category'], 'drama');
       expect(find.text('分类流 drama 第1页'), findsOneWidget);
+    });
+
+    testWidgets('section 更多 sub-view exits via 返回, system back, Esc and default category, restoring HomeSections without popping root', (tester) async {
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(360, 640);
+      addTearDown(tester.view.reset);
+
+      final ds = _SectionMockDataSource();
+      final container = ProviderContainer(
+        overrides: [
+          appPreferencesStoreProvider.overrideWithValue(
+            InMemoryAppPreferencesStore(
+              const AppPreferencesSnapshot(
+                settings: AppSettingsState(activeSourceId: 'mock_v4'),
+              ),
+            ),
+          ),
+          liveNetworkModeProvider.overrideWithValue(true),
+          dataSourceRegistryProvider.overrideWithValue(DataSourceRegistry([ds])),
+          activeContentSourceProvider.overrideWithValue(
+            const ActiveContentSource(
+              kind: ActiveContentSourceKind.video,
+              sourceId: 'mock_v4',
+              displayName: 'Mock v4',
+              isJsPlugin: true,
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      void expectInitialSections() {
+        expect(find.byType(HomePage), findsOneWidget);
+        expect(find.text('返回'), findsNothing);
+        expect(find.text('焦点横幅影片'), findsOneWidget);
+        expect(find.text('热播剧集'), findsOneWidget);
+        expect(find.text('竖版剧集第一部'), findsOneWidget);
+        // The trailing grid title sits below the fold at 360x640 in the
+        // lazy section slivers, so assert the restored snapshot state and
+        // allow the offstage (cache-extent) title sliver to be found.
+        expect(
+          container
+              .read(homeFeedProvider)
+              .homeSections
+              .whereType<HomeGridSection>()
+              .map((s) => s.title),
+          contains('最新更新'),
+        );
+        expect(find.text('最新更新', skipOffstage: false), findsOneWidget);
+        expect(find.text('更多'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
+
+      Future<void> enterSubView() async {
+        // Scope 更多 to the 热播剧集 title row so a same-label action
+        // elsewhere can never be tapped instead.
+        final moreInRailHeader = find.descendant(
+          of: find
+              .ancestor(of: find.text('热播剧集'), matching: find.byType(Row))
+              .first,
+          matching: find.text('更多'),
+        );
+        expect(moreInRailHeader, findsOneWidget);
+        // The floating chrome bar overlays the top of the scroll
+        // viewport, so the default ensureVisible alignment (0.0) parks
+        // 更多 underneath it: the tap hit-tests the chrome surface and
+        // is swallowed. Center the action in the viewport instead, let
+        // the scroll/chrome state settle with bounded pumps, and prove
+        // the target is actually hit-testable before tapping it.
+        await Scrollable.ensureVisible(
+          tester.element(moreInRailHeader),
+          alignment: 0.5,
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(moreInRailHeader.hitTestable(), findsOneWidget);
+        await tester.tap(moreInRailHeader.hitTestable());
+        await tester.pumpAndSettle();
+        // Sub-view title bar: section title on the left, < 返回 on the right.
+        expect(find.text('热播剧集'), findsOneWidget);
+        expect(find.text('返回'), findsOneWidget);
+        expect(find.text('分类流 drama 第1页'), findsOneWidget);
+        expect(find.text('焦点横幅影片'), findsNothing);
+        expect(tester.takeException(), isNull);
+      }
+
+      await tester.pumpWidget(_wrapApp(container, const HomePage()));
+      await tester.pumpAndSettle();
+      expectInitialSections();
+      expect(ds.homeSectionsCalls, 1);
+
+      // 1. Exit via the < 返回 button: snapshot restores with no reload.
+      await enterSubView();
+      final feedCallsInSubView = ds.feedCalls.length;
+      await tester.tap(find.text('返回'));
+      await tester.pumpAndSettle();
+      expectInitialSections();
+      expect(ds.feedCalls.length, feedCallsInSubView);
+      expect(ds.homeSectionsCalls, 1);
+
+      // 2. System back / edge swipe is intercepted by PopScope.
+      await enterSubView();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expectInitialSections();
+
+      // 3. Desktop Esc exits the sub-view.
+      await enterSubView();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expectInitialSections();
+
+      // 4. Tapping the default first category resets to Home sections.
+      await enterSubView();
+      await tester.ensureVisible(find.text('推荐'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('推荐'));
+      await tester.pumpAndSettle();
+      expectInitialSections();
     });
   });
 

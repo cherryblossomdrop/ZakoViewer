@@ -141,4 +141,72 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'DownloadsPage tapping completed card with missing file shows honest dialog',
+    (tester) async {
+      addTearDown(tester.view.reset);
+      tester.view
+        ..devicePixelRatio = 1.0
+        ..physicalSize = const Size(420, 860);
+      final repo = _StreamingDownloadsRepo(
+        seedTasks: const [
+          DownloadTask(
+            videoId: 'v_missing_file',
+            title: 'Missing File Test',
+            duration: '05:00',
+            sizeLabel: '100.0 MB',
+            savePath: './tmp_test/zako_missing_completed.mp4',
+            resolution: '720P',
+            progress: 1,
+            speedLabel: '',
+            isCompleted: true,
+            isPaused: false,
+            posterSeed: 2,
+            status: 'COMPLETED',
+          ),
+        ],
+      );
+      final container = ProviderContainer(
+        overrides: [
+          windowBridgeProvider.overrideWithValue(NoopWindowBridge()),
+          storageBridgeProvider.overrideWithValue(NoopStorageBridge()),
+          storagePathsProvider.overrideWithValue(_kTestPaths),
+          downloadsRepositoryProvider.overrideWithValue(repo),
+          liveNetworkModeProvider.overrideWithValue(false),
+        ],
+      );
+      addTearDown(() async {
+        container.dispose();
+        await repo._ctrl.close();
+      });
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: AppThemeBuilder.buildMaterialTheme(
+              colorScheme: AppThemeBuilder.resolveColorScheme(
+                brightness: Brightness.dark,
+              ),
+              visualStyle: AppVisualStyle.material3,
+              supportsNativeWindowEffects: false,
+            ),
+            home: const DownloadsPage(),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(find.text('Missing File Test'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.text('本地文件缺失'), findsOneWidget);
+      expect(find.textContaining('本地离线文件不存在或已被移除'), findsOneWidget);
+      expect(find.text('查看详情'), findsOneWidget);
+      await tester.tap(find.text('取消操作'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.text('本地文件缺失'), findsNothing);
+    },
+  );
 }

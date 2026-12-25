@@ -96,6 +96,8 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> with _HomeFeedControls {
             clearSelectedRemoteOrder: restored.remoteOrder == null,
             isRemoteOrderFromCategoryDefault: false,
             homeSections: const [],
+            cachedHomeSections: const [],
+            clearActiveSectionTitle: true,
             currentPage: 1,
             isLoadingMore: false,
             canContinueProbeForward: false,
@@ -113,6 +115,8 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> with _HomeFeedControls {
             state = state.copyWith(
               clearSelectedRemoteOrder: !isValidRemoteSortOrder(state.selectedRemoteOrder, _catalogFor(next)),
               homeSections: const [],
+              cachedHomeSections: const [],
+              clearActiveSectionTitle: true,
               currentPage: 1,
               isLoadingMore: false,
               canContinueProbeForward: false,
@@ -138,6 +142,9 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> with _HomeFeedControls {
             : const <HomeSection>[];
         state = state.copyWith(
           homeSections: nextSections,
+          cachedHomeSections: state.cachedHomeSections.isNotEmpty
+              ? filterHomeSections(state.cachedHomeSections, _filterRemoteItems)
+              : state.cachedHomeSections,
           remoteItems: _filterRemoteItems(sfwRaw),
         );
       } else if (ref.read(liveNetworkModeProvider) &&
@@ -175,6 +182,8 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> with _HomeFeedControls {
       status: HomeFeedStatus.dataSourceDisabled,
       clearSelectedRemoteOrder: true,
       homeSections: const [],
+      cachedHomeSections: const [],
+      clearActiveSectionTitle: true,
       isLoadingMore: false,
       clearLoadingHint: true,
       clearLoadingMoreHint: true,
@@ -182,6 +191,7 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> with _HomeFeedControls {
     );
   }
 
+  @override
   void _cancelActiveRequest() {
     _activeCancelToken?.cancel('Cancelled superseded feed request');
     _activeCancelToken = null;
@@ -333,6 +343,10 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> with _HomeFeedControls {
         status: HomeFeedStatus.ready,
         currentPage: outcome.landedPage,
         homeSections: outcome.homeSections,
+        cachedHomeSections:
+            outcome.homeSections.isNotEmpty && !state.hasActiveHomeSubView
+            ? outcome.homeSections
+            : state.cachedHomeSections,
         remoteItems: outcome.filteredItems,
         remoteTotalCount: outcome.totalCount,
         remotePageSize: outcome.pageSize,
@@ -493,7 +507,10 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> with _HomeFeedControls {
   }
 
   /// Transitions from a `HomeHorizontalRailSection`'s `moreQuery` into a paginated `getFeed`.
-  void applyFeedQuery(FeedQuery query) {
+  ///
+  /// [sectionTitle] records the originating section so the sub-view can
+  /// show its title bar and exit back to the cached initial sections.
+  void applyFeedQuery(FeedQuery query, {String? sectionTitle}) {
     final catalog = ref.read(activeSourceFilterCatalogProvider);
     var nextCategory = state.selectedCategory;
     if (query.category.trim().isNotEmpty) {
@@ -514,6 +531,7 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> with _HomeFeedControls {
         ];
       }
     }
+    final trimmedTitle = sectionTitle?.trim() ?? '';
     state = state.copyWith(
       selectedCategory: nextCategory,
       searchQuery: query.keyword.trim(),
@@ -524,6 +542,11 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> with _HomeFeedControls {
       clearSelectedRemoteOrder: nextSort == null,
       isRemoteOrderFromCategoryDefault: false,
       homeSections: const [],
+      cachedHomeSections: state.homeSections.isNotEmpty
+          ? state.homeSections
+          : state.cachedHomeSections,
+      activeSectionTitle: trimmedTitle.isEmpty ? null : trimmedTitle,
+      clearActiveSectionTitle: trimmedTitle.isEmpty,
       currentPage: 1,
       showHistoryPanel: false,
       canContinueProbeForward: false,
@@ -537,6 +560,7 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> with _HomeFeedControls {
     if (rawQuery.isEmpty) return;
     state = state.copyWith(
       searchQuery: rawQuery,
+      clearActiveSectionTitle: true,
       clearEntityFilter: true,
       homeSections: const [],
       currentPage: 1,
@@ -559,6 +583,7 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> with _HomeFeedControls {
     );
     state = state.copyWith(
       searchQuery: '',
+      clearActiveSectionTitle: true,
       entityFilter: normalized,
       homeSections: const [],
       currentPage: 1,
@@ -588,6 +613,7 @@ class HomeFeedNotifier extends Notifier<HomeFeedState> with _HomeFeedControls {
     if (state.searchQuery == query && state.currentPage == 1) return;
     state = state.copyWith(
       searchQuery: query,
+      clearActiveSectionTitle: true,
       homeSections: const [],
       currentPage: 1,
       canContinueProbeForward: false,

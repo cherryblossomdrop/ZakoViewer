@@ -69,6 +69,107 @@ typedef MigrationDiagnosticLogger =
     void Function(ZakoLogLevel level, String tag, String message);
 typedef MigrationProgressCallback = void Function(MigrationProgress progress);
 
+/// Canonical form of [rawPath] for physical-location comparison.
+///
+/// Resolves symbolic links for the nearest existing ancestor (so a
+/// not-yet-created destination inside an aliased directory still compares
+/// equal), folds well-known Android external-storage aliases
+/// (`/sdcard/...` and `/storage/self/primary/...` onto
+/// `/storage/emulated/0/...`), and lower-cases Windows paths. Any
+/// resolution failure falls back to normalized text; this never throws.
+String canonicalMigrationPath(String rawPath) {
+  final trimmed = rawPath.trim();
+  if (trimmed.isEmpty) return '';
+  // Fold foreign-platform spellings textually first so host filesystem
+  // resolution cannot rewrite them (e.g. Android aliases seen on Windows).
+  final posixTrimmed = trimmed.replaceAll('\\', '/');
+  for (final alias in const [
+    '/sdcard',
+    '/mnt/sdcard',
+    '/storage/self/primary',
+    '/storage/emulated/0',
+  ]) {
+    if (posixTrimmed == alias) return '/storage/emulated/0';
+    if (posixTrimmed.startsWith('$alias/')) {
+      var folded = '/storage/emulated/0${posixTrimmed.substring(alias.length)}';
+      while (folded.length > 1 && folded.endsWith('/')) {
+        folded = folded.substring(0, folded.length - 1);
+      }
+      return folded;
+    }
+  }
+  if (!Platform.isWindows &&
+      RegExp(r'^[a-zA-Z]:[\\/]').hasMatch(trimmed)) {
+    return posixTrimmed.toLowerCase();
+  }
+  var resolved = path.normalize(trimmed);
+  try {
+    final type = FileSystemEntity.typeSync(resolved, followLinks: true);
+    if (type != FileSystemEntityType.notFound) {
+      resolved = type == FileSystemEntityType.directory
+          ? Directory(resolved).resolveSymbolicLinksSync()
+          : File(resolved).resolveSymbolicLinksSync();
+    } else {
+      var ancestor = resolved;
+      final suffix = <String>[];
+      while (FileSystemEntity.typeSync(ancestor, followLinks: true) ==
+          FileSystemEntityType.notFound) {
+        final parent = path.dirname(ancestor);
+        if (parent == ancestor) break;
+        suffix.insert(0, path.basename(ancestor));
+        ancestor = parent;
+      }
+      if (suffix.isNotEmpty &&
+          FileSystemEntity.typeSync(ancestor, followLinks: true) !=
+              FileSystemEntityType.notFound) {
+        final resolvedAncestor = Directory(
+          ancestor,
+        ).resolveSymbolicLinksSync();
+        resolved = path.joinAll([resolvedAncestor, ...suffix]);
+      }
+    }
+  } catch (_) {
+    resolved = path.normalize(trimmed);
+  }
+  var canonical = path.normalize(resolved);
+  final posix = canonical.replaceAll('\\', '/');
+  for (final alias in const [
+    '/sdcard',
+    '/mnt/sdcard',
+    '/storage/self/primary',
+  ]) {
+    if (posix == alias) {
+      canonical = '/storage/emulated/0';
+      break;
+    }
+    if (posix.startsWith('$alias/')) {
+      canonical = '/storage/emulated/0${posix.substring(alias.length)}';
+      break;
+    }
+  }
+  final isWindowsPath =
+      Platform.isWindows || RegExp(r'^[a-zA-Z]:[\\/]').hasMatch(canonical);
+  if (isWindowsPath) {
+    canonical = canonical.replaceAll('\\', '/').toLowerCase();
+  }
+  while (canonical.length > 1 &&
+      (canonical.endsWith('/') || canonical.endsWith('\\'))) {
+    canonical = canonical.substring(0, canonical.length - 1);
+  }
+  return canonical;
+}
+
+/// Whether [a] and [b] denote the same physical file or directory,
+/// accounting for symbolic-link / storage aliases and Windows casing.
+/// Never throws; unresolvable paths fall back to canonical text.
+bool migrationPathsAreSamePhysicalLocation(String a, String b) {
+  if (a.trim().isEmpty || b.trim().isEmpty) return false;
+  try {
+    if (FileSystemEntity.identicalSync(a.trim(), b.trim())) return true;
+  } catch (_) {}
+  return canonicalMigrationPath(a) == canonicalMigrationPath(b);
+}
+
 /// Resolves the active base download directory path.
 String resolveDownloadDirectory({
   required String customDownloadDir,
@@ -233,12 +334,25 @@ class DownloadMigrationHelper {
     final targetDir = Directory(normalizedNew);
     await targetDir.create(recursive: true);
 
-    if (normalizedOld.isEmpty || normalizedOld == normalizedNew) {
+    if (normalizedOld.isEmpty) {
       await onUpdateDownloadDir(normalizedNew);
       return const MigrationResult(successCount: 0, totalCount: 0);
     }
 
-    final candidateFiles = await _collectCandidateFiles(normalizedOld, tasks);
+    // Files already inside the target directory (possibly via a symbolic
+    // link or storage alias) must never be treated as migration sources:
+    // only their recorded savePath text is normalized below.
+    await _syncAliasedSavePaths(tasks, normalizedNew, onUpdateSavePath);
+    if (migrationPathsAreSamePhysicalLocation(normalizedOld, normalizedNew)) {
+      await onUpdateDownloadDir(normalizedNew);
+      return const MigrationResult(successCount: 0, totalCount: 0);
+    }
+
+    final candidateFiles = await _collectCandidateFiles(
+      normalizedOld,
+      normalizedNew,
+      tasks,
+    );
     if (candidateFiles.isEmpty) {
       await onUpdateDownloadDir(normalizedNew);
       return const MigrationResult(successCount: 0, totalCount: 0);
@@ -279,6 +393,38 @@ class DownloadMigrationHelper {
       var movedSourceToTmp = false;
 
       try {
+        // Hard guard: source and destination are the same physical file
+        // (same path, symbolic link, or storage alias). Any delete /
+        // overwrite / rename here would destroy the only copy, so skip
+        // all file I/O and only normalize the recorded savePath text.
+        if (migrationPathsAreSamePhysicalLocation(srcFile.path, destFile.path) ||
+            migrationPathsAreSamePhysicalLocation(srcFile.path, tmpFile.path)) {
+          if (path.normalize(srcFile.path) != path.normalize(destFile.path)) {
+            await _syncTaskSavePath(
+              srcFile.path,
+              destFile.path,
+              tasks,
+              onUpdateSavePath,
+            );
+          }
+          successCount++;
+          completedBytes += srcLength;
+          onProgress?.call(
+            MigrationProgress(
+              stage: '文件已在目标目录',
+              currentFileName: fileName,
+              completedFiles: i + 1,
+              totalFiles: candidateFiles.length,
+              transferredBytes: completedBytes,
+              totalBytes: totalBytes,
+              currentFileBytes: srcLength,
+              currentFileTotalBytes: srcLength,
+              usedFastMove: true,
+            ),
+          );
+          continue;
+        }
+
         if (await destFile.exists() && await destFile.length() == srcLength) {
           await _syncTaskSavePath(
             srcFile.path,
@@ -472,13 +618,46 @@ class DownloadMigrationHelper {
     );
   }
 
+  /// Normalizes recorded savePaths of tasks whose file already lives in
+  /// [normalizedNew] (possibly via an alias) without touching the file.
+  Future<void> _syncAliasedSavePaths(
+    List<DownloadTask> tasks,
+    String normalizedNew,
+    Future<void> Function(String videoId, String newSavePath) onUpdateSavePath,
+  ) async {
+    final seen = <String>{};
+    for (final task in tasks) {
+      final savePath = task.savePath.trim();
+      if (savePath.isEmpty || !seen.add(canonicalMigrationPath(savePath))) {
+        continue;
+      }
+      if (!migrationPathsAreSamePhysicalLocation(
+        path.dirname(savePath),
+        normalizedNew,
+      )) {
+        continue;
+      }
+      final destPath = path.join(normalizedNew, path.basename(savePath));
+      if (path.normalize(savePath) != path.normalize(destPath)) {
+        await _syncTaskSavePath(savePath, destPath, tasks, onUpdateSavePath);
+      }
+    }
+  }
+
   Future<List<File>> _collectCandidateFiles(
     String normalizedOld,
+    String normalizedNew,
     List<DownloadTask> tasks,
   ) async {
     final sourceDir = Directory(normalizedOld);
     final candidateFiles = <File>[];
     final seenPaths = <String>{};
+
+    bool alreadyInTarget(String filePath) =>
+        migrationPathsAreSamePhysicalLocation(
+          path.dirname(filePath),
+          normalizedNew,
+        );
 
     if (await sourceDir.exists()) {
       await for (final entity in sourceDir.list(followLinks: false)) {
@@ -488,8 +667,8 @@ class DownloadMigrationHelper {
         if (lower == '.nomedia' || lower.endsWith('.migrating_tmp')) {
           continue;
         }
-        final norm = path.normalize(entity.path);
-        if (seenPaths.add(norm)) {
+        if (alreadyInTarget(entity.path)) continue;
+        if (seenPaths.add(canonicalMigrationPath(entity.path))) {
           candidateFiles.add(entity);
         }
       }
@@ -498,8 +677,9 @@ class DownloadMigrationHelper {
     for (final task in tasks) {
       if (task.savePath.trim().isEmpty) continue;
       final file = File(task.savePath);
-      final norm = path.normalize(file.path);
-      if (seenPaths.add(norm) && await file.exists()) {
+      if (alreadyInTarget(file.path)) continue;
+      if (seenPaths.add(canonicalMigrationPath(file.path)) &&
+          await file.exists()) {
         candidateFiles.add(file);
       }
     }
@@ -516,7 +696,8 @@ class DownloadMigrationHelper {
     final normOld = path.normalize(oldFilePath);
     for (final task in tasks) {
       if (task.savePath.trim().isEmpty) continue;
-      if (path.normalize(task.savePath) == normOld) {
+      if (path.normalize(task.savePath) == normOld ||
+          migrationPathsAreSamePhysicalLocation(task.savePath, oldFilePath)) {
         await database?.downloadDao.updateSavePath(task.videoId, newFilePath);
         await onUpdateSavePath(task.videoId, newFilePath);
       }

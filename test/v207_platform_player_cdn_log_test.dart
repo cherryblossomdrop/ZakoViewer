@@ -80,7 +80,7 @@ Widget _wrapApp(ProviderContainer container, Widget home) {
 }
 
 void main() {
-  group('v2.0.7 platform hwdec, player gestures, dynamic CDN & log isolation', () {
+  group('v2.0.7 platform hwdec, player gestures, dynamic CDN & unified log' , () {
     testWidgets('Test 1: platform hwdec filtering, normalization, and wheel copy', (tester) async {
       // Android bridge normalizes persisted d3d11va -> auto-safe and excludes d3d11va.
       final androidContainer = _createContainer(
@@ -326,9 +326,10 @@ void main() {
       );
     });
 
-    test('Test 4a: version-isolated FileLogSink ignores old versions and restores tail', () async {
+    test('Test 4a: unified zako.log merges legacy shard with per-line versions', () async {
       final tempDir = await Directory.systemTemp.createTemp('zako_v207_logs_');
       addTearDown(() => tempDir.delete(recursive: true));
+      final now = DateTime(2026, 12, 1, 10);
 
       final legacyFile = File('${tempDir.path}/zako_v2.0.6+86_debug.log');
       await legacyFile.writeAsString(
@@ -340,31 +341,54 @@ void main() {
         appVersion: '2.0.7',
         buildNumber: 87,
         buildMode: 'debug',
+        clock: () => now,
       );
       await sink1.initialize(platformLabel: 'Windows');
       await sink1.append(
-        LogRecord.now(level: 'INFO', tag: 'Test207', message: 'isolated entry'),
+        LogRecord(
+          timestamp: '2026-12-01 10:01:00.000',
+          level: 'INFO',
+          tag: 'Test207',
+          message: 'unified entry',
+        ),
       );
       await sink1.flush();
 
-      expect(sink1.activeLogFileName, 'zako_v2.0.7+87_debug.log');
-      final activeFile = File('${tempDir.path}/zako_v2.0.7+87_debug.log');
+      expect(sink1.activeLogFileName, 'zako.log');
+      expect(legacyFile.existsSync(), isFalse);
+      final activeFile = File('${tempDir.path}/zako.log');
       expect(activeFile.existsSync(), isTrue);
       final raw = await activeFile.readAsString();
-      expect(raw, contains('isolated entry'));
-      expect(raw, isNot(contains('old version log')));
+      expect(raw, contains('[v2.0.6+86] [WARN] LegacyTag: old version log'));
+      expect(raw, contains('[v2.0.7+87] [INFO] Test207: unified entry'));
+      expect(
+        tempDir.listSync().whereType<File>().map((f) => f.path).length,
+        1,
+      );
 
       final sink2 = FileLogSink(
         logsDir: tempDir.path,
         appVersion: '2.0.7',
         buildNumber: 87,
         buildMode: 'debug',
+        clock: () => now,
       );
       await sink2.initialize();
       final restored = sink2.initialRecords();
-      expect(restored.any((r) => r.message.contains('isolated entry')), isTrue);
-      expect(restored.any((r) => r.message.contains('old version log')), isFalse);
-    });
+      expect(
+        restored.any(
+          (r) => r.message.contains('unified entry') && r.version == 'v2.0.7+87',
+        ),
+        isTrue,
+      );
+      expect(
+        restored.any(
+          (r) =>
+              r.message.contains('old version log') && r.version == 'v2.0.6+86',
+        ),
+        isTrue,
+      );
+    }); 
 
     testWidgets('Test 4b: SettingsHubPage renders 4-char 导出日志', (tester) async {
       final container = _createContainer(capabilities: NoopCapabilitiesBridge());
@@ -375,6 +399,105 @@ void main() {
 
       expect(find.text('导出日志'), findsOneWidget);
       expect(find.text('运行日志与导出'), findsNothing);
+    });
+  });
+
+  group('unified zako.log merge, 14-day TTL, 5 MB cap, clear', () {
+    final now = DateTime(2026, 12, 25, 12);
+    Directory makeDir() {
+      final dir = Directory.systemTemp.createTempSync('zako_unified_');
+      addTearDown(() {
+        if (dir.existsSync()) dir.deleteSync(recursive: true);
+      });
+      return dir;
+    }
+
+    FileLogSink makeSink(Directory dir) => FileLogSink(
+      logsDir: dir.path,
+      appVersion: '4.0.0',
+      buildNumber: 201,
+      buildMode: 'release',
+      clock: () => now,
+    );
+
+    test('cold start merges legacy shards in time order, deletes them', () async {
+      final dir = makeDir();
+      final shardA = File('${dir.path}/zako_v3.1.0+100_debug.log')
+        ..writeAsStringSync('[2026-12-24 09:00:00.000] [INFO] A: first\n'
+            '[2026-12-24 11:00:00.000] [INFO] A: third\n')
+        ..setLastModifiedSync(DateTime(2026, 12, 24, 9));
+      final shardB = File('${dir.path}/zako_v3.2.0+104_release.log')
+        ..writeAsStringSync('# header\n[2026-12-24 10:00:00.000] [WARN] B: second\n')
+        ..setLastModifiedSync(DateTime(2026, 12, 24, 10));
+      File('${dir.path}/zako.log').writeAsStringSync(
+          '[2026-12-24 12:00:00.000] [v4.0.0+201] [INFO] C: fourth\n');
+      final sink = makeSink(dir);
+      await sink.initialize();
+      await sink.flush();
+      expect(shardA.existsSync(), isFalse);
+      expect(shardB.existsSync(), isFalse);
+      final files = dir.listSync().whereType<File>().toList();
+      expect(files, hasLength(1));
+      final raw = files.single.readAsStringSync();
+      final order = ['first', 'second', 'third', 'fourth'].map(raw.indexOf).toList();
+      expect(order, orderedEquals([...order]..sort()));
+      expect(raw, contains('[v3.1.0+100] [INFO] A: first'));
+      expect(raw, contains('[v3.2.0+104] [WARN] B: second'));
+      expect(raw, contains('[v4.0.0+201] [INFO] C: fourth'));
+    });
+
+    test('lines older than 14 days dropped, boundary kept', () async {
+      final dir = makeDir();
+      File('${dir.path}/zako.log').writeAsStringSync(
+          '[2026-12-10 11:59:59.000] [v3.2.0+104] [INFO] T: expired line\n'
+          '[2026-12-11 12:00:00.000] [v3.2.0+104] [INFO] T: boundary line\n'
+          '[2026-12-24 12:00:00.000] [v4.0.0+201] [INFO] T: fresh line\n');
+      final sink = makeSink(dir);
+      await sink.initialize();
+      await sink.flush();
+      final raw = File('${dir.path}/zako.log').readAsStringSync();
+      expect(raw, isNot(contains('expired line')));
+      expect(raw, contains('boundary line'));
+      expect(raw, contains('fresh line'));
+      expect(sink.initialRecords().any((r) => r.message.contains('expired')), isFalse);
+    });
+
+    test('over 5 MB trims to newest half on whole-line boundaries', () async {
+      final dir = makeDir();
+      final buffer = StringBuffer();
+      for (var i = 0; i < 60000; i++) {
+        buffer.writeln('[2026-12-25 11:00:00.000] [v4.0.0+201] [INFO] Bulk: '
+            'bulk-${i.toString().padLeft(6, '0')}-${'x' * 48}');
+      }
+      final file = File('${dir.path}/zako.log')..writeAsStringSync(buffer.toString());
+      expect(file.lengthSync(), greaterThan(FileLogSink.maxFileBytes));
+      final sink = makeSink(dir);
+      await sink.initialize();
+      await sink.flush();
+      expect(file.lengthSync(), lessThanOrEqualTo(FileLogSink.maxFileBytes ~/ 2 + 4096));
+      final raw = file.readAsStringSync();
+      expect(raw, contains('bulk-059999'));
+      expect(raw, isNot(contains('bulk-000000')));
+      for (final line in raw.split('\n')) {
+        if (line.isEmpty || line.startsWith('#')) continue;
+        expect(line, startsWith('[2026-12-25'));
+        expect(line, contains('[v4.0.0+201]'));
+      }
+      expect(sink.initialRecords(), hasLength(kMaxLogRecords));
+    });
+
+    test('clear truncates zako.log and removes unmerged shards', () async {
+      final dir = makeDir();
+      final sink = makeSink(dir);
+      await sink.initialize();
+      await sink.flush();
+      final shard = File('${dir.path}/zako_v3.2.0+104_release.log')
+        ..writeAsStringSync('[2026-12-24 10:00:00.000] [INFO] B: stale\n');
+      await sink.clear();
+      await sink.flush();
+      expect(File('${dir.path}/zako.log').lengthSync(), 0);
+      expect(shard.existsSync(), isFalse);
+      expect(sink.initialRecords(), isEmpty);
     });
   });
 }

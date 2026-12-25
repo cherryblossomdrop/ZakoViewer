@@ -143,6 +143,7 @@ class FavoritesPage extends ConsumerWidget {
     final catalogMap = ref.watch(videosByIdProvider);
     final completedDownloads = ref.watch(completedDownloadsProvider);
     final coverFallbacks = ref.watch(videoCoverFallbackMapProvider);
+    final dataSourceRegistry = ref.watch(dataSourceRegistryProvider);
 
     final folderMap = {for (final f in favState.folders) f.id: f};
     final effectiveFolderId = resolveVisibleFavoriteFolderId(
@@ -391,6 +392,16 @@ class FavoritesPage extends ConsumerWidget {
                           completedTask: completedTask,
                           fallbackCovers: coverFallbacks,
                         );
+                        // Cross-source list: pass the item's real owning
+                        // source so cover headers never borrow the active
+                        // source's Referer/Origin.
+                        final catalogSourceId = video?.sourceId.trim() ?? '';
+                        final resolvedSourceId = catalogSourceId.isNotEmpty
+                            ? catalogSourceId
+                            : dataSourceRegistry
+                                      .resolveSourceForVideoId(favItem.videoId)
+                                      ?.id ??
+                                  '';
                         return FavoriteVideoTile(
                           cardData: ZakoVideoCardData(
                             id: favItem.videoId,
@@ -409,6 +420,8 @@ class FavoritesPage extends ConsumerWidget {
                                 (favItem.isVip ? '受限' : null),
                             posterSeed: video?.posterSeed ?? 0,
                             coverUrl: meta.coverUrl,
+                            sourceId: resolvedSourceId,
+                            coverHeaders: video?.coverHeaders ?? const {},
                             localCoverPath: meta.localCoverPath,
                           ),
                           isSelectionMode: viewState.isSelectionMode,

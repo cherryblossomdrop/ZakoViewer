@@ -10,6 +10,7 @@ import '../../../../shared/widgets/zako_button.dart';
 import '../../../../shared/widgets/zako_card.dart';
 import '../../../../shared/widgets/zako_confirm_dialog.dart';
 import '../../../../shared/widgets/zako_controls.dart';
+import '../../../../shared/widgets/zako_dropdown.dart'; 
 import '../../../../shared/widgets/zako_empty_state.dart';
 import '../../../../shared/widgets/zako_glass_surface.dart';
 import '../../../../shared/widgets/zako_page_topbar.dart';
@@ -84,6 +85,7 @@ class LogViewerPage extends ConsumerWidget {
         ? storagePaths.publicLogsDisplayDir.trim()
         : storagePaths.logsDir.trim();
     final filtered = ref.watch(filteredLogsProvider);
+    final availableVersions = ref.watch(availableLogVersionsProvider); 
     final bottomInset = ZakoShellInsets.bottomOf(context);
 
     return ZakoScrollUnfocusScope(
@@ -125,35 +127,62 @@ class LogViewerPage extends ConsumerWidget {
                   ZakoSearchBar(
                     value: filterState.query,
                     onChanged: filterNotifier.setQuery,
-                    placeholder: '检索关键字或 Tag...',
+                    placeholder: '检索关键字、Tag 或版本号...', 
                   ),
                   SizedBox(height: tokens.sm),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        for (var i = 0; i < _kLogLevels.length; i++) ...[
-                          if (i > 0) SizedBox(width: tokens.sm),
-                          ZakoChip(
-                            label: _kLogLevels[i],
-                            selected:
-                                filterState.selectedLevel == _kLogLevels[i],
-                            onTap: () =>
-                                filterNotifier.setSelectedLevel(_kLogLevels[i]),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              for (var i = 0; i < _kLogLevels.length; i++) ...[
+                                if (i > 0) SizedBox(width: tokens.sm),
+                                ZakoChip(
+                                  label: _kLogLevels[i],
+                                  selected:
+                                      filterState.selectedLevel ==
+                                      _kLogLevels[i],
+                                  onTap: () => filterNotifier
+                                      .setSelectedLevel(_kLogLevels[i]),
+                                ),
+                              ],
+                            ],
                           ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  if (activeLogFileName != null) ...[
-                    SizedBox(height: tokens.xs),
-                    Text(
-                      '当前版本日志：$activeLogFileName',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
+                        ),
                       ),
+                      if (availableVersions.length > 1) ...[
+                        SizedBox(width: tokens.sm),
+                        ZakoDropdown<String>(
+                          maxButtonWidth: tokens.compactRailWidth * 2.4,
+                          options: [
+                            const ZakoDropdownOption(
+                              value: kAllLogVersions,
+                              label: kAllLogVersions,
+                            ),
+                            for (final version in availableVersions)
+                              ZakoDropdownOption(
+                                value: version,
+                                label: version,
+                              ),
+                          ],
+                          selectedValue: filterState.selectedVersion,
+                          onSelected: filterNotifier.setSelectedVersion,
+                        ),
+                      ],
+                    ],
+                  ),
+                  SizedBox(height: tokens.xs),
+                  Text(
+                    '统一日志文件：${activeLogFileName ?? FileLogSink.unifiedFileName}'
+                    '（保留14天，上限5MB，每行标注版本）',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
                     ),
-                  ],
+                  ), 
                   if (logDirHint.isNotEmpty) ...[
                     SizedBox(height: tokens.xs),
                     ZakoCard(

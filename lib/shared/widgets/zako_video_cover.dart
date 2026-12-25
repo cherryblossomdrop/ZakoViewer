@@ -68,11 +68,15 @@ class _ZakoVideoCoverState extends ConsumerState<ZakoVideoCover> {
     return [for (final k in keys) '$k=${headers[k]}'].join('|');
   }
 
-  String _effectiveSourceId() {
-    final trimmed = widget.sourceId.trim();
-    if (trimmed.isNotEmpty) return trimmed;
-    return ref.read(settingsProvider).activeSourceId;
-  }
+  /// The owning source of this cover, or empty when ownership is unknown.
+  ///
+  /// Unknown ownership must never borrow the globally active source: its
+  /// declarative Referer/Origin (and cookie/user-agent) belong to a
+  /// different source and would cross-contaminate cross-source lists
+  /// (history, favorites, watch later), causing 403s. Callers that know
+  /// the item's real source pass [ZakoVideoCover.sourceId] explicitly;
+  /// item-level [ZakoVideoCover.coverHeaders] still apply either way.
+  String _effectiveSourceId() => widget.sourceId.trim();
 
   @override
   void didUpdateWidget(covariant ZakoVideoCover oldWidget) {
@@ -91,8 +95,10 @@ class _ZakoVideoCoverState extends ConsumerState<ZakoVideoCover> {
   void _resolveDiskCover({Map<String, String>? sourceDefaultsOverride}) {
     final effectiveSource = _effectiveSourceId();
     final sourceDefaults = sourceDefaultsOverride ??
-        (ref.read(sourceCoverHeadersProvider)[effectiveSource] ??
-            const <String, String>{});
+        (effectiveSource.isEmpty
+            ? const <String, String>{}
+            : ref.read(sourceCoverHeadersProvider)[effectiveSource] ??
+                  const <String, String>{});
     final key =
         '${widget.videoId}|$effectiveSource|${widget.coverUrl}|${widget.localCoverPath}|${_headerFingerprint(sourceDefaults)}|${_headerFingerprint(widget.coverHeaders)}';
     if (_lastResolvedKey == key) return;
@@ -123,9 +129,7 @@ class _ZakoVideoCoverState extends ConsumerState<ZakoVideoCover> {
       return;
     }
     final settings = ref.read(settingsProvider);
-    final effectiveSourceId = widget.sourceId.trim().isNotEmpty
-        ? widget.sourceId.trim()
-        : settings.activeSourceId;
+    final effectiveSourceId = _effectiveSourceId();
     final headers = CoverCacheManager.buildRequestHeaders(
       videoId: widget.videoId,
       coverUrl: widget.coverUrl,
@@ -167,21 +171,16 @@ class _ZakoVideoCoverState extends ConsumerState<ZakoVideoCover> {
     final sourceUserAgents = ref.watch(
       settingsProvider.select((s) => s.sourceUserAgents),
     );
-    final activeSourceId = ref.watch(
-      settingsProvider.select((s) => s.activeSourceId),
-    );
-    final effectiveSourceId = widget.sourceId.trim().isNotEmpty
-        ? widget.sourceId.trim()
-        : activeSourceId;
+    final effectiveSourceId = _effectiveSourceId();
+    Map<String, String> defaultsFor(Map<String, Map<String, String>> m) =>
+        effectiveSourceId.isEmpty
+        ? const <String, String>{}
+        : m[effectiveSourceId] ?? const <String, String>{};
     final sourceDefaultCoverHeaders = ref.watch(
-      sourceCoverHeadersProvider.select(
-        (m) => m[effectiveSourceId] ?? const <String, String>{},
-      ),
+      sourceCoverHeadersProvider.select(defaultsFor),
     );
     ref.listen<Map<String, String>>(
-      sourceCoverHeadersProvider.select(
-        (m) => m[effectiveSourceId] ?? const <String, String>{},
-      ),
+      sourceCoverHeadersProvider.select(defaultsFor),
       (prev, next) {
         if (_cachedFile == null &&
             _headerFingerprint(prev ?? const {}) != _headerFingerprint(next)) {

@@ -728,6 +728,32 @@ void main() {
       }
     });
 
+    test('cross-source tag aggregation switches source and falls back on that source', () async {
+      final hit = _video(id: 'b_tag', sourceId: 'mock_beta');
+      final alpha = _RecordingDataSource(id: 'mock_alpha', displayName: 'Alpha', customCatalog: _alphaCatalog, items: [_video(id: 'a1', sourceId: 'mock_alpha')]);
+      final beta = _RecordingDataSource(id: 'mock_beta', displayName: 'Beta', customCatalog: _betaCatalog, feedHandler: ({required keyword, required entityFilter}) => entityFilter != null ? const [] : (keyword == 'demo tag' ? [hit] : const []));
+      final container = ProviderContainer(overrides: [liveNetworkModeProvider.overrideWithValue(true), dataSourceRegistryProvider.overrideWithValue(DataSourceRegistry([alpha, beta])), activeContentSourceProvider.overrideWith((ref) { final id = ref.watch(settingsProvider.select((s) => s.activeSourceId)); return ActiveContentSource(kind: ActiveContentSourceKind.video, sourceId: id, displayName: id, isJsPlugin: true); }), appPreferencesStoreProvider.overrideWithValue(InMemoryAppPreferencesStore(const AppPreferencesSnapshot(settings: AppSettingsState(activeSourceId: 'mock_alpha'))))]);
+      addTearDown(container.dispose);
+      container.read(sourceFilterCatalogStoreProvider.notifier)..registerPluginCatalog(_alphaCatalog)..registerPluginCatalog(_betaCatalog);
+      final notifier = container.read(homeFeedProvider.notifier);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      notifier.applyFilter(category: '纪录片', timeRange: HomeTimeRange.today, filters: const {'tag': ['tag_a']});
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      final alphaQueriesBefore = alpha.listQueries.length;
+      notifier.applyEntityFilter(const VideoEntityFilter(kind: 'tag', value: 'demo_tag', label: 'Demo Tag', title: '标签'), sourceId: 'mock_beta');
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+      final state = container.read(homeFeedProvider);
+      expect(container.read(settingsProvider).activeSourceId, 'mock_beta');
+      expect(alpha.listQueries.length, alphaQueriesBefore);
+      expect(state.selectedCategory, '推荐');
+      expect(state.selectedFilters, isEmpty);
+      expect(state.entityKeywordFallback, isTrue);
+      expect(state.remoteItems.map((v) => v.id), ['b_tag']);
+      expect(beta.listQueries[beta.listQueries.length - 2]['entityFilter'], {'kind': 'tag', 'value': 'demo_tag', 'label': 'Demo Tag', 'title': '标签'});
+      expect(beta.listQueries.last['keyword'], 'demo tag');
+      expect(beta.listQueries.last.containsKey('entityFilter'), isFalse);
+    });
+
     test('toggle filter group wire payload respects onValue and optional offValue', () async {
       final toggleCatalog = SourceFilterCatalog(
         sourceId: 'toggle_src',

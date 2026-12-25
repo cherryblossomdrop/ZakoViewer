@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:fluent_ui/fluent_ui.dart' as fluent_ui;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -12,9 +14,11 @@ import 'package:zako_viewer/core/js_engine/js_engine_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
 import 'package:zako_viewer/core/player/player_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
+import 'package:zako_viewer/core/webview/webview_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
+import 'package:zako_viewer/features/detail/detail_api.dart';
 import 'package:zako_viewer/features/detail/src/presentation/detail_comments_section.dart' as comments_ui;
 import 'package:zako_viewer/features/detail/src/presentation/detail_playlist_section.dart' as playlist_ui;
 import 'package:zako_viewer/features/player/player_api.dart';
@@ -134,6 +138,198 @@ Widget _wrapWithTheme(
       home: Scaffold(body: child),
     ),
   );
+}
+
+class _OfflineDetailSource extends VideoDataSource {
+  _OfflineDetailSource(this.onGetDetail);
+
+  final Future<VideoItem?> Function(String id) onGetDetail;
+
+  @override
+  String get id => 'demo_src';
+  @override
+  String get displayName => 'Demo Source';
+  @override
+  bool ownsVideoId(String videoId) => true;
+
+  @override
+  Future<VideoPageResult> getFeed({
+    int page = 1,
+    int limit = 20,
+    String category = '',
+    String sort = '',
+    Map<String, Object?> filters = const {},
+    VideoEntityFilter? entityFilter,
+    String keyword = '',
+    CancelToken? cancelToken,
+  }) async => const VideoPageResult(items: [], totalCount: 0, page: 1);
+
+  @override
+  Future<VideoItem?> getDetail(String id, {CancelToken? cancelToken}) =>
+      onGetDetail(id);
+}
+
+class _OfflineSpyKernel implements PlayerKernel {
+  final _posCtrl = StreamController<Duration>.broadcast();
+  final _durCtrl = StreamController<Duration>.broadcast();
+  final _bufCtrl = StreamController<Duration>.broadcast();
+  final _playCtrl = StreamController<bool>.broadcast();
+  final _bufferingCtrl = StreamController<bool>.broadcast();
+  final _compCtrl = StreamController<bool>.broadcast();
+  final _sizeCtrl = StreamController<PlayerVideoSize>.broadcast();
+
+  @override
+  Stream<Duration> get positionStream => _posCtrl.stream;
+  @override
+  Stream<Duration> get durationStream => _durCtrl.stream;
+  @override
+  Stream<Duration> get bufferStream => _bufCtrl.stream;
+  @override
+  Stream<bool> get playingStream => _playCtrl.stream;
+  @override
+  Stream<bool> get bufferingStream => _bufferingCtrl.stream;
+  @override
+  Stream<int?> get bufferingSpeedStream => const Stream.empty();
+  @override
+  Stream<bool> get completedStream => _compCtrl.stream;
+  @override
+  Stream<PlayerVideoSize> get videoSizeStream => _sizeCtrl.stream;
+  @override
+  PlayerVideoHandle? get videoController => null;
+
+  @override
+  Future<void> open(
+    String uriOrPath, {
+    Map<String, String> headers = const {},
+    bool autoPlay = true,
+    Duration? initialPosition,
+  }) async {}
+  @override
+  Future<void> play() async {}
+  @override
+  Future<void> pause() async {}
+  @override
+  Future<void> seek(Duration position) async {}
+  @override
+  Future<void> setRate(double rate) async {}
+  @override
+  Future<void> setVolume(double volumeZeroToOne) async {}
+  @override
+  Future<void> setHardwareDecoding(String hwDecMode) async {}
+  @override
+  Future<void> dispose() async {
+    await Future.wait([
+      _posCtrl.close(), _durCtrl.close(), _bufCtrl.close(), _playCtrl.close(),
+      _bufferingCtrl.close(), _compCtrl.close(), _sizeCtrl.close(),
+    ]);
+  }
+}
+
+Future<void> _pumpOfflineFrames(WidgetTester tester) async {
+  for (var i = 0; i < 6; i++) {
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+}
+
+/// Pumps the detail page for a completed local download whose remote
+/// detail is served by [source]; local info must show immediately.
+Future<void> _pumpOfflineDetailPage(
+  WidgetTester tester, {
+  required _OfflineDetailSource source,
+  required Future<WebChallengeResult?> Function(
+    BuildContext context,
+    String sourceId,
+    String url,
+  ) challengeOverride,
+}) async {
+  addTearDown(tester.view.reset);
+  tester.view
+    ..devicePixelRatio = 1.0
+    ..physicalSize = const Size(420, 900);
+  final dir = Directory.systemTemp.createTempSync('zako_detail_offline_');
+  addTearDown(() {
+    if (dir.existsSync()) dir.deleteSync(recursive: true);
+  });
+  final localFile = File('${dir.path}/offline_001.mp4')
+    ..writeAsBytesSync(List<int>.filled(4096, 7));
+  final task = DownloadTask(
+    videoId: 'offline_001',
+    title: 'Local Offline Title',
+    duration: '06:30',
+    sizeLabel: '8 MB',
+    savePath: localFile.path,
+    resolution: '1080P',
+    progress: 1.0,
+    speedLabel: '完成',
+    isCompleted: true,
+    isPaused: false,
+    posterSeed: 2,
+    coverUrl: 'https://cdn.example.com/local_cover.jpg',
+    author: 'LocalAuthor',
+    viewsLabel: '88',
+    totalBytes: 4096,
+    downloadedBytes: 4096,
+    status: 'COMPLETED',
+    sourceId: 'demo_src',
+  );
+  final container = ProviderContainer(
+    overrides: [
+      liveNetworkModeProvider.overrideWithValue(true),
+      dataSourceRegistryProvider.overrideWithValue(
+        DataSourceRegistry([source]),
+      ),
+      activeDataSourceProvider.overrideWithValue(source),
+      playerKernelFactoryProvider.overrideWithValue(_OfflineSpyKernel.new),
+      downloadsRepositoryProvider.overrideWithValue(
+        InMemoryDownloadsRepository(seedTasks: [task]),
+      ),
+      storagePathsProvider.overrideWithValue(
+        AppStoragePaths(
+          rootDir: dir.path,
+          dbDir: '${dir.path}/db',
+          cacheDir: '${dir.path}/cache',
+          logsDir: '${dir.path}/logs',
+          configDir: '${dir.path}/config',
+          defaultDownloadsDir: '${dir.path}/downloads',
+          pluginsDir: '${dir.path}/plugins',
+        ),
+      ),
+      appPreferencesStoreProvider.overrideWithValue(
+        InMemoryAppPreferencesStore(const AppPreferencesSnapshot()),
+      ),
+      jsPluginBundledAssetLoaderProvider.overrideWithValue((_) async => null),
+      webChallengeOverrideProvider.overrideWithValue(challengeOverride),
+    ],
+  );
+  addTearDown(container.dispose);
+  await tester.runAsync(
+    () => container.read(jsPluginManagerProvider.notifier).ensureInitialized(),
+  );
+  final scheme = AppThemeBuilder.resolveColorScheme(
+    brightness: Brightness.light,
+  );
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        theme: AppThemeBuilder.buildMaterialTheme(
+          colorScheme: scheme,
+          visualStyle: AppVisualStyle.material3,
+          supportsNativeWindowEffects: false,
+        ),
+        builder: (context, widget) => fluent_ui.FluentTheme(
+          data: AppThemeBuilder.buildFluentTheme(
+            colorScheme: scheme,
+            visualStyle: AppVisualStyle.material3,
+            supportsNativeWindowEffects: false,
+          ),
+          child: widget ?? const SizedBox.shrink(),
+        ),
+        home: const VideoDetailPage(videoId: 'offline_001'),
+      ),
+    ),
+  );
+  await _pumpOfflineFrames(tester);
 }
 
 void main() {
@@ -647,5 +843,105 @@ void main() {
       expect(page1.items.single.avatarUrl, 'https://cdn.example.com/u.png');
       expect(page1.items.single.replies.single.replies, isEmpty);
     });
+  });
+
+  group('5. Offline detail banner failure reasons & manual verification', () {
+    testWidgets(
+      'challenge failure shows reason and manual verify; cancel keeps banner, success restores online info',
+      (tester) async {
+        var cleared = false;
+        var allowClear = false;
+        var dialogOpened = 0;
+        final source = _OfflineDetailSource((id) async {
+          if (!cleared) {
+            throw const CloudflareChallengeException(
+              sourceId: 'demo_src',
+              targetUrl: 'https://example.com/challenge',
+              allowedDomains: ['example.com'],
+            );
+          }
+          return _makeVideo('offline_001');
+        });
+        await _pumpOfflineDetailPage(
+          tester,
+          source: source,
+          challengeOverride: (_, _, _) async {
+            dialogOpened++;
+            if (!allowClear) return null;
+            cleared = true;
+            return const WebChallengeResult(
+              cookie: 'cf_clearance=pass_1',
+              userAgent: 'ZakoChallengeUA/2.0',
+            );
+          },
+        );
+
+        // Local info is shown first; the banner names the real reason.
+        expect(find.text('Local Offline Title'), findsWidgets);
+        expect(find.text('站点要求人机验证，当前仅显示本地信息'), findsOneWidget);
+        expect(find.text('手动验证'), findsOneWidget);
+        expect(find.text('重新加载'), findsOneWidget);
+
+        // Cancelling verification keeps the banner and local info.
+        await tester.tap(find.text('手动验证'));
+        await _pumpOfflineFrames(tester);
+        expect(dialogOpened, 1);
+        expect(find.text('站点要求人机验证，当前仅显示本地信息'), findsOneWidget);
+        expect(find.text('Local Offline Title'), findsWidgets);
+
+        // Successful verification refreshes detail back to online info.
+        // The apply chain touches real disk IO (plugin-manager init), which
+        // FakeAsync pumps alone cannot complete: give it bounded real time
+        // via runAsync between frames until the banner clears.
+        allowClear = true;
+        await tester.tap(find.text('手动验证'));
+        for (var i = 0; i < 20; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 25)),
+          );
+          await _pumpOfflineFrames(tester);
+          if (find.text('站点要求人机验证，当前仅显示本地信息').evaluate().isEmpty) {
+            break;
+          }
+        }
+        expect(dialogOpened, 2);
+        expect(find.text('站点要求人机验证，当前仅显示本地信息'), findsNothing);
+        expect(find.text('手动验证'), findsNothing);
+        expect(find.text('Title offline_001'), findsWidgets);
+      },
+    );
+
+    testWidgets(
+      'ordinary remote failure shows honest reason with retry and recovers',
+      (tester) async {
+        var failRemote = true;
+        final source = _OfflineDetailSource((id) async {
+          if (failRemote) throw TimeoutException('remote timed out');
+          return _makeVideo('offline_001');
+        });
+        await _pumpOfflineDetailPage(
+          tester,
+          source: source,
+          challengeOverride: (_, _, _) async => null,
+        );
+
+        expect(find.text('Local Offline Title'), findsWidgets);
+        expect(
+          find.text('网络请求超时，请稍后重试，当前仅显示本地信息'),
+          findsOneWidget,
+        );
+        expect(find.text('重新加载'), findsOneWidget);
+        expect(find.text('手动验证'), findsNothing);
+
+        failRemote = false;
+        await tester.tap(find.text('重新加载'));
+        await _pumpOfflineFrames(tester);
+        expect(
+          find.text('网络请求超时，请稍后重试，当前仅显示本地信息'),
+          findsNothing,
+        );
+        expect(find.text('Title offline_001'), findsWidgets);
+      },
+    );
   });
 }

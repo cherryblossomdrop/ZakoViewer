@@ -405,6 +405,24 @@ void main() {
               );
             },
           ),
+          // Mirrors the app router: person/entity chips push /entity above
+          // the detail route instead of replacing it with /home.
+          GoRoute(
+            path: '/entity',
+            builder: (context, state) {
+              final q = state.uri.queryParameters;
+              return Scaffold(
+                body: HomePage(
+                  initialEntityKind: q['entityKind'] ?? '',
+                  initialEntityValue: q['entityValue'] ?? '',
+                  initialEntityLabel: q['entityLabel'] ?? '',
+                  initialEntityTitle: q['entityTitle'] ?? '',
+                  initialEntitySourceId: q['entitySourceId'] ?? '',
+                  isPushedEntityPage: true,
+                ),
+              );
+            },
+          ),
           GoRoute(
             path: '/detail-rich',
             builder: (_, _) => const VideoDetailPage(videoId: 'detail_v32'),
@@ -477,15 +495,20 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('2 / 3'), findsNothing);
 
-      // 3. Structured chips section navigates to Home entity filter banner (empty searchQuery).
+      // 3. Structured chips section pushes the entity aggregation page with
+      // its filter banner (empty searchQuery). The person chip stays
+      // present and tappable; its role label is normalized to the neutral
+      // performer title instead of echoing the section heading.
       await tester.scrollUntilVisible(
         find.text('示例人物'),
         200,
         scrollable: detailScrollable,
       );
+      expect(find.text('示例人物'), findsOneWidget);
       await tester.tap(find.text('示例人物'));
       await tester.pumpAndSettle();
       expect(find.text('人物 · 示例人物'), findsOneWidget);
+      expect(find.text('人物 · 示例人物'), findsNothing);
       expect(container.read(homeFeedProvider).searchQuery, isEmpty);
       expect(
         container.read(homeFeedProvider).entityFilter,

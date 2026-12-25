@@ -35,6 +35,8 @@ class HomePage extends ConsumerStatefulWidget {
     this.initialEntityValue = '',
     this.initialEntityLabel = '',
     this.initialEntityTitle = '',
+    this.initialEntitySourceId = '',
+    this.isPushedEntityPage = false,
   });
 
   final String initialQuery;
@@ -42,6 +44,14 @@ class HomePage extends ConsumerStatefulWidget {
   final String initialEntityValue;
   final String initialEntityLabel;
   final String initialEntityTitle;
+
+  /// Source that owns the entity (detail video's source); aggregation
+  /// switches to it instead of querying Home's current source.
+  final String initialEntitySourceId;
+
+  /// True when pushed above the detail route: system back / Esc pops back
+  /// to detail, while clearing the aggregation exits to Home sections.
+  final bool isPushedEntityPage;
 
   VideoEntityFilter? get _resolvedEntityFilter {
     final kind = initialEntityKind.trim();
@@ -75,7 +85,8 @@ class _HomePageState extends ConsumerState<HomePage> {
   @override
   void didUpdateWidget(covariant HomePage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget._resolvedEntityFilter != oldWidget._resolvedEntityFilter &&
+    if (((widget._resolvedEntityFilter != oldWidget._resolvedEntityFilter) ||
+            widget.initialEntitySourceId != oldWidget.initialEntitySourceId) &&
         widget._resolvedEntityFilter != null) {
       _syncInitialParams();
     } else if (widget.initialQuery != oldWidget.initialQuery &&
@@ -89,7 +100,12 @@ class _HomePageState extends ConsumerState<HomePage> {
     if (entityFilter != null) {
       Future.microtask(() {
         if (!mounted) return;
-        ref.read(homeFeedProvider.notifier).applyEntityFilter(entityFilter);
+        ref
+            .read(homeFeedProvider.notifier)
+            .applyEntityFilter(
+              entityFilter,
+              sourceId: widget.initialEntitySourceId,
+            );
       });
       return;
     }
@@ -436,8 +452,10 @@ class _HomePageState extends ConsumerState<HomePage> {
     );
 
     // Inside a section sub-view, system back / edge swipe and desktop Esc
-    // exit the sub-view instead of popping (or exiting) the app.
-    return PopScope(
+    // exit the sub-view instead of popping (or exiting) the app. On a
+    // pushed entity page, back/Esc pops to the detail page underneath;
+    // clearing the aggregation banner exits to the Home sections.
+    final content = PopScope(
       canPop: !hasActiveHomeSubView,
       onPopInvokedWithResult: (bool didPop, Object? result) {
         if (!didPop && hasActiveHomeSubView) _exitHomeSection();
@@ -445,16 +463,23 @@ class _HomePageState extends ConsumerState<HomePage> {
       child: Focus(
         autofocus: true,
         onKeyEvent: (node, event) {
-          if (hasActiveHomeSubView &&
-              event is KeyDownEvent &&
+          if (event is KeyDownEvent &&
               event.logicalKey == LogicalKeyboardKey.escape) {
-            _exitHomeSection();
-            return KeyEventResult.handled;
+            if (hasActiveHomeSubView) {
+              _exitHomeSection();
+              return KeyEventResult.handled;
+            }
+            if (widget.isPushedEntityPage && context.canPop()) {
+              context.pop();
+              return KeyEventResult.handled;
+            }
           }
           return KeyEventResult.ignored;
         },
         child: page,
       ),
     );
+    if (!widget.isPushedEntityPage) return content;
+    return Scaffold(backgroundColor: tokens.surfaceColor, body: content);
   }
 }

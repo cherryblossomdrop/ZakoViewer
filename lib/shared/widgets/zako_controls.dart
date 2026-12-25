@@ -337,6 +337,7 @@ class ZakoChip extends StatelessWidget {
     this.avatarIcon,
     this.selected = false,
     this.onTap,
+    this.onContextMenu,
     this.onDeleted,
     this.deleteTooltip,
   });
@@ -345,6 +346,9 @@ class ZakoChip extends StatelessWidget {
   final IconData? avatarIcon;
   final bool selected;
   final VoidCallback? onTap;
+
+  /// Long-press (mobile) / secondary-click (desktop) action, e.g. copy.
+  final ZakoContextMenuCallback? onContextMenu;
   final VoidCallback? onDeleted;
   final String? deleteTooltip;
 
@@ -403,6 +407,7 @@ class ZakoChip extends StatelessWidget {
     return ZakoCard(
       selected: selected,
       onTap: onTap,
+      onContextMenu: onContextMenu,
       borderRadius: BorderRadius.circular(tokens.controlRadius),
       backgroundColor: bgColor,
       borderColor: borderColor,

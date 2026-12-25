@@ -12,6 +12,37 @@ import '../stream_quality_models.dart';
 import '../video_data_source.dart';
 import 'js_payload_valve.dart';
 
+/// Plugin business-error convention (see docs/PLUGIN_SDK.md section 8):
+/// plugins throw `new Error('[<code>] <message>')` with an HTTP-like
+/// three-digit code, and the host maps it to
+/// `DataSourceException(code, message)` with the `[code]` prefix stripped.
+/// `[-1]` internal errors and uncoded messages map to 500; legacy
+/// messages merely containing `429` still map to 429.
+final RegExp _kPluginCodedErrorRe = RegExp(r'^(?:Error:\s*)?\[(\d{3})\]\s*');
+
+/// Returns the coded [DataSourceException] for a plugin error [message],
+/// or null when the message carries no valid leading `[code]` (100-599).
+DataSourceException? _codedDataSourceException(String message) {
+  final trimmed = message.trim();
+  final match = _kPluginCodedErrorRe.firstMatch(trimmed);
+  if (match == null) return null;
+  final code = int.tryParse(match.group(1)!);
+  if (code == null || code < 100 || code > 599) return null;
+  final rest = trimmed.substring(match.end).trim();
+  return DataSourceException(code, rest.isEmpty ? message : rest);
+}
+
+/// Maps any plugin error [message] to a [DataSourceException], preserving
+/// the legacy `429` substring behaviour and defaulting to 500.
+DataSourceException _dataSourceExceptionFromPluginError(String message) {
+  final coded = _codedDataSourceException(message);
+  if (coded != null) return coded;
+  if (message.contains('429')) {
+    return DataSourceException(429, message);
+  }
+  return DataSourceException(500, message);
+}
+
 RequestCancelToken? _bridgeDioCancelToken(CancelToken? cancelToken) {
   if (cancelToken == null) return null;
   final bridged = RequestCancelToken();
@@ -110,6 +141,12 @@ class JsStreamLineResolver implements StreamLineResolver {
           '[JsStreamResolver:$pluginId]',
           'Stream resolve failed: ${formatLogFields({'line': line.name, 'errorType': e.runtimeType, 'error': sanitizeLogText(e.toString(), maxLength: 240)})}',
         );
+      }
+      // Coded plugin errors ([404] ...) surface with their own code;
+      // quarantine / uncoded sandbox errors keep their original type.
+      final coded = _codedDataSourceException(e.message);
+      if (coded != null && !isJsPluginQuarantineError(e)) {
+        throw coded;
       }
       rethrow;
     } catch (e) {
@@ -349,10 +386,7 @@ class JsVideoDataSource extends VideoDataSource {
       if (e.message.contains('Exported method not found')) {
         return const [];
       }
-      if (e.message.contains('429')) {
-        throw DataSourceException(429, e.message);
-      }
-      throw DataSourceException(500, e.message);
+      throw _dataSourceExceptionFromPluginError(e.message);
     }
   }
 
@@ -468,10 +502,7 @@ class JsVideoDataSource extends VideoDataSource {
       rethrow;
     } on JsSandboxException catch (e) {
       if (isJsPluginQuarantineError(e)) rethrow;
-      if (e.message.contains('429')) {
-        throw DataSourceException(429, e.message);
-      }
-      throw DataSourceException(500, e.message);
+      throw _dataSourceExceptionFromPluginError(e.message);
     }
   }
 }

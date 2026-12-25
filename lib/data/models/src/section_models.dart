@@ -83,6 +83,31 @@ class DetailMetricItem {
   final String label;
   final String value;
 
+  /// Person-entity aggregation for legacy metrics that carry a person name
+  /// as [value] (plugins should prefer a `chips` section, whose title/kind
+  /// declare the semantics). A generic author label is not trusted as a
+  /// role name, so it yields a neutral title (name only); an explicit
+  /// performer/creator label from the plugin is preserved as the title.
+  VideoEntityFilter? get entityFilter {
+    final name = value.trim();
+    if (name.isEmpty) return null;
+    final role = label.trim();
+    final kind = switch (role.toLowerCase()) {
+      '作者' || 'author' => 'author',
+      '人物' || '出演' || '人物' || '人物' || 'actor' || 'performer' =>
+        'performer',
+      '创作者' || 'creator' => 'creator',
+      _ => '',
+    };
+    if (kind.isEmpty) return null;
+    return VideoEntityFilter(
+      kind: kind,
+      value: name,
+      label: name,
+      title: kind == 'author' ? '' : role,
+    );
+  }
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -128,6 +153,24 @@ class DetailChipItem {
   final String kind;
   final String value;
 
+  /// Aggregation filter for this chip. The plugin-declared [kind] wins over
+  /// the section title for person semantics, so a performer/creator kind
+  /// is never presented under a generic author heading.
+  VideoEntityFilter entityFilter({String sectionTitle = ''}) {
+    final title = sectionTitle.trim();
+    final resolvedTitle = switch (kind.trim().toLowerCase()) {
+      'performer' || 'actor' || 'cast' => '人物',
+      'creator' || 'uploader' => title.isEmpty ? '创作者' : title,
+      _ => title,
+    };
+    return VideoEntityFilter(
+      kind: kind.trim(),
+      value: value.trim(),
+      label: label.trim(),
+      title: resolvedTitle,
+    );
+  }
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -140,7 +183,7 @@ class DetailChipItem {
   int get hashCode => Object.hash(label, kind, value);
 }
 
-/// Plugin-named chip group (e.g. 作者 / 机构 / 标签) routing to Home `entityFilter`.
+/// Plugin-named chip group (e.g. 人物 / 机构 / 标签) routing to entity aggregation.
 @immutable
 class DetailChipsSection extends DetailSection {
   const DetailChipsSection({

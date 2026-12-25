@@ -41,13 +41,17 @@ Future<WebChallengeResult?> showWebChallengeDialog({
       return null;
     }
     final result = _sanitizeChallengeResult(navGuard, rawResult);
+    if (!result.hasCookieCredential) {
+      logs.warn('WebChallenge', 'outcome=empty_clearance (override): ${formatLogFields({'sourceId': sourceId, 'cookieLen': result.cookie.length, 'hasClearance': result.hasCfClearance})}');
+      return null;
+    }
     ref.read(settingsProvider.notifier).saveSourceClearance(
       sourceId: sourceId,
       cookie: result.cookie,
       userAgent: result.userAgent,
       clientHints: result.clientHints,
     );
-    logs.info('WebChallenge', 'Completed (override): ${formatLogFields({'sourceId': sourceId, 'cookieLen': result.cookie.length, 'hasUa': result.userAgent.isNotEmpty, 'hints': result.clientHints.length})}');
+    logs.info('WebChallenge', 'Completed (override): ${formatLogFields({'sourceId': sourceId, 'cookieLen': result.cookie.length, 'hasClearance': result.hasCfClearance, 'hasUa': result.userAgent.isNotEmpty, 'hints': result.clientHints.length})}');
     return result;
   }
 
@@ -60,7 +64,7 @@ Future<WebChallengeResult?> showWebChallengeDialog({
   logs.info(
     'WebChallenge',
     result != null
-        ? 'outcome=solved: ${formatLogFields({'sourceId': sourceId, 'cookieLen': result.cookie.length, 'hasUa': result.userAgent.isNotEmpty})}'
+        ? 'outcome=solved: ${formatLogFields({'sourceId': sourceId, 'cookieLen': result.cookie.length, 'hasClearance': result.hasCfClearance, 'hasUa': result.userAgent.isNotEmpty})}'
         : 'outcome=cancelled: sourceId=$sourceId',
   );
   return result;
@@ -70,11 +74,16 @@ WebChallengeResult _sanitizeChallengeResult(WebChallengeNavGuard navGuard, WebCh
   var safeCookie = navGuard.filterAndSanitizeCookieString(raw.cookie);
   var safeUa = navGuard.sanitizeUserAgent(raw.userAgent);
   final safeHints = WebChallengeNavGuard.sanitizeClientHints(raw.clientHints);
+  // Validate each credential independently so a rejected cookie can
+  // never blank a valid UA (and vice versa).
   try {
     if (safeCookie.isNotEmpty) safeCookie = sanitizeHttpHeaders({'Cookie': safeCookie})['Cookie'] ?? '';
-    if (safeUa.isNotEmpty) safeUa = sanitizeHttpHeaders({'User-Agent': safeUa})['User-Agent'] ?? '';
   } on JsSecurityViolationException {
     safeCookie = '';
+  }
+  try {
+    if (safeUa.isNotEmpty) safeUa = sanitizeHttpHeaders({'User-Agent': safeUa})['User-Agent'] ?? '';
+  } on JsSecurityViolationException {
     safeUa = '';
   }
   return WebChallengeResult(
@@ -329,10 +338,27 @@ class _WebChallengeDialogState extends ConsumerState<_WebChallengeDialog> {
 
   Future<void> _handleComplete() async {
     if (_submitting) return;
-    setState(() => _submitting = true);
+    setState(() {
+      _submitting = true;
+      _errorMessage = null;
+    });
     try {
       final result = await _collectClearance();
       if (!mounted) return;
+      if (!result.hasCookieCredential) {
+        // Nothing was captured yet (page still verifying, or the native
+        // cookie store has not flushed): keep the dialog open for a
+        // retry instead of recording a false "solved" with no cookie,
+        // which would also overwrite any previously saved credential.
+        ref.read(logsProvider.notifier).warn(
+          'WebChallenge',
+          'outcome=empty_clearance: ${formatLogFields({'sourceId': widget.sourceId, 'cookieLen': result.cookie.length, 'hasClearance': result.hasCfClearance})}',
+        );
+        setState(() {
+          _errorMessage = '尚未检测到验证凭证，请等待页面加载完成后再点完成';
+        });
+        return;
+      }
       ref.read(settingsProvider.notifier).saveSourceClearance(
         sourceId: widget.sourceId,
         cookie: result.cookie,
@@ -356,7 +382,11 @@ class _WebChallengeDialogState extends ConsumerState<_WebChallengeDialog> {
 
     if (_useAndroidWebView && _androidController != null && allowWebCookie) {
       final bridge = ref.read(platformCapabilitiesBridgeProvider);
-      final native = await bridge.readWebViewClearance(targetUrl);
+      final native = challengeCookieHasClearance(manualCookie)
+          ? await bridge.readWebViewClearance(targetUrl)
+          : await _readNativeClearanceWithRetry(
+              () => bridge.readWebViewClearance(targetUrl),
+            );
       if (native.cookie.isNotEmpty) cookies.add(native.cookie);
       if (native.userAgent.isNotEmpty) resolvedUa = native.userAgent;
 
@@ -377,12 +407,16 @@ class _WebChallengeDialogState extends ConsumerState<_WebChallengeDialog> {
         _windowsReady &&
         allowWebCookie) {
       final bridge = ref.read(platformCapabilitiesBridgeProvider);
-      final native = await bridge.readWebViewClearance(
-        targetUrl,
-        userDataPath: WindowsWebViewEnvironmentManager.activeUserDataPath,
-        additionalArguments:
-            WindowsWebViewEnvironmentManager.activeAdditionalArguments,
-      );
+      Future<({String cookie, String userAgent})> readNative() =>
+          bridge.readWebViewClearance(
+            targetUrl,
+            userDataPath: WindowsWebViewEnvironmentManager.activeUserDataPath,
+            additionalArguments:
+                WindowsWebViewEnvironmentManager.activeAdditionalArguments,
+          );
+      final native = challengeCookieHasClearance(manualCookie)
+          ? await readNative()
+          : await _readNativeClearanceWithRetry(readNative);
       if (native.cookie.isNotEmpty) cookies.add(native.cookie);
       if (native.userAgent.isNotEmpty) resolvedUa = native.userAgent;
       try {
@@ -482,7 +516,7 @@ class _WebChallengeDialogState extends ConsumerState<_WebChallengeDialog> {
               if (_errorMessage != null && _errorMessage!.isNotEmpty) ...[
                 Text(
                   _errorMessage!,
-                  maxLines: 2,
+                  maxLines: 3,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: tokens.dangerColor,
@@ -526,7 +560,9 @@ class _WebChallengeDialogState extends ConsumerState<_WebChallengeDialog> {
           label: '取消验证',
           variant: ZakoButtonVariant.ghost,
           compact: true,
-          onPressed: _submitting ? null : () => Navigator.of(context).pop(null),
+          // Cancelling stays available while clearance is being
+          // collected; _handleComplete re-checks `mounted` afterwards.
+          onPressed: () => Navigator.of(context).pop(null),
         ),
         ZakoButton(
           label: '完成验证',

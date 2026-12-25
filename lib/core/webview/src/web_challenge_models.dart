@@ -105,6 +105,14 @@ class WebChallengeResult {
       userAgent.trim().isNotEmpty ||
       clientHints.isNotEmpty;
 
+  /// Whether the captured cookie actually carries a non-empty
+  /// `cf_clearance` credential (UA / Client Hints alone do not count).
+  bool get hasCfClearance => challengeCookieHasClearance(cookie);
+
+  /// Whether the captured cookie carries at least one non-empty
+  /// `name=value` credential pair.
+  bool get hasCookieCredential => challengeCookieHasCredential(cookie);
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -201,4 +209,38 @@ String mergeChallengeCookies(List<String> sources) {
     }
   }
   return jar.values.join('; ');
+}
+
+/// Returns the trimmed value of cookie [name] in a `Cookie` header string,
+/// or `''` when absent / empty. Later duplicates win, matching
+/// [mergeChallengeCookies].
+String challengeCookieValue(String cookie, String name) {
+  var value = '';
+  for (final part in cookie.split(';')) {
+    final trimmed = part.trim();
+    final eqIndex = trimmed.indexOf('=');
+    if (eqIndex <= 0) continue;
+    if (trimmed.substring(0, eqIndex).trim() == name) {
+      value = trimmed.substring(eqIndex + 1).trim();
+    }
+  }
+  return value;
+}
+
+/// Whether [cookie] carries a non-empty `cf_clearance` credential.
+bool challengeCookieHasClearance(String cookie) =>
+    challengeCookieValue(cookie, 'cf_clearance').isNotEmpty;
+
+/// Whether [cookie] carries at least one non-empty `name=value` pair.
+bool challengeCookieHasCredential(String cookie) {
+  for (final part in cookie.split(';')) {
+    final trimmed = part.trim();
+    final eqIndex = trimmed.indexOf('=');
+    if (eqIndex <= 0) continue;
+    if (trimmed.substring(0, eqIndex).trim().isNotEmpty &&
+        trimmed.substring(eqIndex + 1).trim().isNotEmpty) {
+      return true;
+    }
+  }
+  return false;
 }

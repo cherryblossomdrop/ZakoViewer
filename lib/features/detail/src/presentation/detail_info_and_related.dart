@@ -8,17 +8,69 @@ import 'package:zako_viewer/core/platform/platform_api.dart';
 import '../../../../core/player/player_api.dart';
 import 'package:zako_viewer/core/share/share_api.dart';
 import 'package:zako_viewer/core/theme/theme_api.dart';
+import 'package:zako_viewer/core/webview/webview_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
+import 'package:zako_viewer/data/source/source_api.dart';
 import '../../../player/player_api.dart'
     show playerSessionProvider, promptAndEnqueueVideoDownload;
 import '../application/video_detail_notifier.dart';
 import '../../../../shared/widgets/folder_tree_dialog.dart';
+import '../../../../shared/widgets/web_challenge_dialog.dart';
 import '../../../../shared/widgets/zako_button.dart';
 import '../../../../shared/widgets/zako_card.dart';
 import '../../../../shared/widgets/zako_controls.dart';
 import '../../../../shared/widgets/zako_glass_surface.dart';
 import '../../../../shared/widgets/zako_toast.dart';
+
+/// Runs the shared manual human-verification flow for a detail-page
+/// challenge; on clearance it applies the result (same order as Home) and
+/// invokes [onVerified] to refresh. Cancelling leaves state untouched, so
+/// the offline banner and local playback stay as they are.
+bool _detailChallengeVerifying = false;
+
+Future<void> verifyDetailWebChallenge({
+  required BuildContext context,
+  required WidgetRef ref,
+  required CloudflareChallengeException challenge,
+  required Future<void> Function() onVerified,
+}) async {
+  if (_detailChallengeVerifying) return;
+  _detailChallengeVerifying = true;
+  try {
+    await _verifyDetailWebChallenge(context, ref, challenge, onVerified);
+  } finally {
+    _detailChallengeVerifying = false;
+  }
+}
+
+Future<void> _verifyDetailWebChallenge(
+  BuildContext context,
+  WidgetRef ref,
+  CloudflareChallengeException challenge,
+  Future<void> Function() onVerified,
+) async {
+  final result = await showWebChallengeDialog(
+    context: context,
+    ref: ref,
+    sourceId: challenge.sourceId,
+    initialUrl: challenge.targetUrl,
+    allowedDomains: challenge.allowedDomains,
+  );
+  if (result == null || !result.hasClearance || !context.mounted) return;
+  try {
+    await ref.read(jsPluginManagerProvider.notifier).applyWebChallengeResult(
+      challenge.sourceId,
+      result,
+      targetUrl: challenge.targetUrl,
+    );
+  } catch (_) {
+    // The dialog already persisted the captured clearance; a failure to
+    // sync it into the plugin runtime must not strand the offline banner
+    // after a verification the user completed — still refresh below.
+  }
+  if (context.mounted) await onVerified();
+}
 
 /// Fixed upper detail section: access-lock badge, title, core metadata strip,
 /// 4-column core actions, and unified stream quality/size card.
@@ -28,11 +80,15 @@ class DetailInfoAndActionsSection extends ConsumerWidget {
     required this.video,
     this.sessionVideoId,
     this.offlineNotice,
+    this.offlineChallenge,
+    this.hasOfflineRemoteFailure = false,
   });
 
   final VideoItem video;
   final String? sessionVideoId;
   final String? offlineNotice;
+  final CloudflareChallengeException? offlineChallenge;
+  final bool hasOfflineRemoteFailure;
 
   String get _sessionId {
     final trimmed = sessionVideoId?.trim() ?? '';
@@ -198,29 +254,71 @@ class DetailInfoAndActionsSection extends ConsumerWidget {
                 vertical: tokens.sm,
               ),
               borderRadius: BorderRadius.circular(tokens.cardInnerRadius),
-              child: Row(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Icon(
-                    icons.info,
-                    size: tokens.iconSm,
-                    color: colorScheme.primary,
-                  ),
-                  SizedBox(width: tokens.sm),
-                  Expanded(
-                    child: Text(
-                      offlineNotice!,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
+                  Row(
+                    children: [
+                      Icon(
+                        icons.info,
+                        size: tokens.iconSm,
+                        color: colorScheme.primary,
                       ),
+                      SizedBox(width: tokens.sm),
+                      Expanded(
+                        child: Text(
+                          offlineNotice!,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                      if (!hasOfflineRemoteFailure)
+                        ZakoIconButton(
+                          icon: icons.refresh,
+                          tooltip: '重新加载',
+                          onPressed: () => ref
+                              .read(videoDetailSessionProvider(sid).notifier)
+                              .refreshRemoteDetail(),
+                        ),
+                    ],
+                  ),
+                  if (hasOfflineRemoteFailure) ...[
+                    SizedBox(height: tokens.sm),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        if (offlineChallenge != null) ...[
+                          ZakoButton(
+                            label: '手动验证',
+                            icon: icons.dataSource,
+                            variant: ZakoButtonVariant.tonal,
+                            compact: true,
+                            onPressed: () => verifyDetailWebChallenge(
+                              context: context,
+                              ref: ref,
+                              challenge: offlineChallenge!,
+                              onVerified: () => ref
+                                  .read(
+                                    videoDetailSessionProvider(sid).notifier,
+                                  )
+                                  .refreshRemoteDetail(),
+                            ),
+                          ),
+                          SizedBox(width: tokens.sm),
+                        ],
+                        ZakoButton(
+                          label: '重新加载',
+                          icon: icons.refresh,
+                          variant: ZakoButtonVariant.outlined,
+                          compact: true,
+                          onPressed: () => ref
+                              .read(videoDetailSessionProvider(sid).notifier)
+                              .refreshRemoteDetail(),
+                        ),
+                      ],
                     ),
-                  ),
-                  ZakoIconButton(
-                    icon: icons.refresh,
-                    tooltip: '重新加载',
-                    onPressed: () => ref
-                        .read(videoDetailSessionProvider(sid).notifier)
-                        .refreshRemoteDetail(),
-                  ),
+                  ],
                 ],
               ),
             ),

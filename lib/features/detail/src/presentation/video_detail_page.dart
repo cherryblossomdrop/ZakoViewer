@@ -113,9 +113,23 @@ class _VideoDetailPageState extends ConsumerState<VideoDetailPage>
   Widget build(BuildContext context) {
     final tokens = AppTokens.of(context);
     final sfwOnly = ref.watch(sfwOnlyEnabledProvider);
-    final (isLoadingDetail, detailError, sessionVideo, offlineNotice) = ref.watch(
+    final (
+      isLoadingDetail,
+      detailError,
+      sessionVideo,
+      offlineNotice,
+      offlineChallenge,
+      hasOfflineRemoteFailure,
+    ) = ref.watch(
       videoDetailSessionProvider(widget.videoId).select(
-        (s) => (s.isLoadingDetail, s.detailError, s.resolvedVideo, s.offlineNotice),
+        (s) => (
+          s.isLoadingDetail,
+          s.detailError,
+          s.resolvedVideo,
+          s.offlineNotice,
+          s.offlineChallenge,
+          s.hasOfflineRemoteFailure,
+        ),
       ),
     );
     final rawVideo = sessionVideo ?? ref.watch(videosByIdProvider)[widget.videoId];
@@ -143,13 +157,39 @@ class _VideoDetailPageState extends ConsumerState<VideoDetailPage>
                     ),
                     if (!hiddenBySfw && detailError != null) ...[
                       SizedBox(height: tokens.md),
-                      ZakoButton(
-                        label: '重新加载',
-                        onPressed: () => ref
-                            .read(
-                              videoDetailSessionProvider(widget.videoId).notifier,
-                            )
-                            .refreshRemoteDetail(),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (offlineChallenge != null) ...[
+                            ZakoButton(
+                              label: '手动验证',
+                              variant: ZakoButtonVariant.tonal,
+                              onPressed: () => verifyDetailWebChallenge(
+                                context: context,
+                                ref: ref,
+                                challenge: offlineChallenge,
+                                onVerified: () => ref
+                                    .read(
+                                      videoDetailSessionProvider(
+                                        widget.videoId,
+                                      ).notifier,
+                                    )
+                                    .refreshRemoteDetail(),
+                              ),
+                            ),
+                            SizedBox(width: tokens.sm),
+                          ],
+                          ZakoButton(
+                            label: '重新加载',
+                            onPressed: () => ref
+                                .read(
+                                  videoDetailSessionProvider(
+                                    widget.videoId,
+                                  ).notifier,
+                                )
+                                .refreshRemoteDetail(),
+                          ),
+                        ],
                       ),
                     ],
                   ],
@@ -206,6 +246,8 @@ class _VideoDetailPageState extends ConsumerState<VideoDetailPage>
                       video: video,
                       sessionVideoId: widget.videoId,
                       offlineNotice: offlineNotice,
+                      offlineChallenge: offlineChallenge,
+                      hasOfflineRemoteFailure: hasOfflineRemoteFailure,
                     ),
                   ),
                   ...buildDetailSectionSlivers(
@@ -256,6 +298,8 @@ class _VideoDetailPageState extends ConsumerState<VideoDetailPage>
                     video: video,
                     sessionVideoId: widget.videoId,
                     offlineNotice: offlineNotice,
+                    offlineChallenge: offlineChallenge,
+                    hasOfflineRemoteFailure: hasOfflineRemoteFailure,
                   ),
                 ),
                 ...buildDetailSectionSlivers(

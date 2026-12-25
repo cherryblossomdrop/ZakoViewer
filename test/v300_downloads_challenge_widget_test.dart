@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
@@ -15,6 +16,41 @@ import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
 import 'package:zako_viewer/features/downloads/downloads_api.dart';
+import 'package:zako_viewer/shared/widgets/web_challenge_dialog.dart';
+
+Widget _challengeHarness(
+  ProviderContainer container,
+  void Function(Future<WebChallengeResult?> result) onOpen,
+) {
+  return UncontrolledProviderScope(
+    container: container,
+    child: MaterialApp(
+      theme: AppThemeBuilder.buildMaterialTheme(
+        colorScheme: AppThemeBuilder.resolveColorScheme(
+          brightness: Brightness.dark,
+        ),
+        visualStyle: AppVisualStyle.material3,
+        supportsNativeWindowEffects: false,
+      ),
+      home: Consumer(
+        builder: (context, ref, _) => Scaffold(
+          body: ElevatedButton(
+            onPressed: () => onOpen(
+              showWebChallengeDialog(
+                context: context,
+                ref: ref,
+                sourceId: 'video.alpha',
+                initialUrl: 'https://example.com/challenge',
+                allowedDomains: const ['example.com'],
+              ),
+            ),
+            child: const Text('OpenChallenge'),
+          ),
+        ),
+      ),
+    ),
+  );
+}
 
 class _StubResolver implements StreamLineResolver {
   _StubResolver(this._onResolve);
@@ -235,6 +271,152 @@ void main() {
       expect(finished.isCompleted, isTrue);
       expect(recorder.lastHeaders['Cookie'], 'cf_clearance=pass_999');
       expect(recorder.lastHeaders['User-Agent'], 'ZakoChallengeUA/2.0');
+    },
+  );
+
+  test('over-long captured cookie keeps cf_clearance/__cf_bm and drops filler', () {
+    final guard = WebChallengeNavGuard(
+      initialUrl: 'https://example.com/challenge',
+      allowedDomains: const ['example.com'],
+    );
+    final filler = List.generate(
+      40,
+      (i) => 'filler$i=${'x' * 80}',
+    ).join('; ');
+    final raw = '$filler; cf_clearance=clear_123; __cf_bm=bm_456';
+    expect(raw.length, greaterThan(2048));
+    final cleaned = guard.filterAndSanitizeCookieString(raw);
+    expect(cleaned.length, lessThanOrEqualTo(2048));
+    expect(cleaned, contains('cf_clearance=clear_123'));
+    expect(cleaned, contains('__cf_bm=bm_456'));
+    expect(challengeCookieHasClearance(cleaned), isTrue);
+    expect(
+      guard.filterAndSanitizeCookieString('a=1; cf_clearance=clear_123'),
+      'a=1; cf_clearance=clear_123',
+    );
+  });
+
+  test('clearance predicates require a real cookie credential', () {
+    expect(challengeCookieHasClearance(''), isFalse);
+    expect(challengeCookieHasClearance('__cf_bm=bm_456'), isFalse);
+    expect(challengeCookieHasCredential('__cf_bm=bm_456'), isTrue);
+    expect(challengeCookieHasCredential('cf_clearance='), isFalse);
+    expect(challengeCookieHasCredential(''), isFalse);
+    const uaOnly = WebChallengeResult(cookie: '', userAgent: 'UA/1.0');
+    expect(uaOnly.hasCfClearance, isFalse);
+    expect(uaOnly.hasCookieCredential, isFalse);
+    const cleared = WebChallengeResult(
+      cookie: 'cf_clearance=clear_123',
+      userAgent: 'UA/1.0',
+    );
+    expect(cleared.hasCfClearance, isTrue);
+    expect(cleared.hasCookieCredential, isTrue);
+  });
+
+  testWidgets(
+    'empty capture keeps challenge dialog open with a retry prompt, then manual clearance completes',
+    timeout: const Timeout(Duration(seconds: 20)),
+    (tester) async {
+      addTearDown(tester.view.reset);
+      tester.view
+        ..devicePixelRatio = 1.0
+        ..physicalSize = const Size(420, 860);
+      final container = ProviderContainer(
+        overrides: [
+          liveNetworkModeProvider.overrideWithValue(false),
+          webChallengeOverrideProvider.overrideWithValue(null),
+          appPreferencesStoreProvider.overrideWithValue(
+            InMemoryAppPreferencesStore(const AppPreferencesSnapshot()),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      Future<WebChallengeResult?>? pending;
+      var completed = false;
+      await tester.pumpWidget(
+        _challengeHarness(container, (result) {
+          pending = result;
+          unawaited(result.then((_) => completed = true));
+        }),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OpenChallenge'));
+      await tester.pumpAndSettle();
+      expect(find.text('完成验证'), findsOneWidget);
+
+      await tester.tap(find.text('完成验证'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('尚未检测到验证凭证，请等待页面加载完成后再点完成'),
+        findsOneWidget,
+      );
+      expect(find.text('完成验证'), findsOneWidget);
+      expect(completed, isFalse);
+      expect(
+        container.read(settingsProvider).sourceCookies['video.alpha'],
+        isNull,
+      );
+
+      await tester.enterText(
+        find.byType(EditableText),
+        'cf_clearance=pass_123; __cf_bm=bm_456',
+      );
+      await tester.tap(find.text('完成验证'));
+      await tester.pumpAndSettle();
+      expect(find.text('完成验证'), findsNothing);
+      final result = await pending;
+      expect(result, isNotNull);
+      expect(result!.hasCfClearance, isTrue);
+      expect(result.cookie, contains('cf_clearance=pass_123'));
+      expect(
+        container.read(settingsProvider).sourceCookies['video.alpha'],
+        contains('cf_clearance=pass_123'),
+      );
+    },
+  );
+
+  testWidgets(
+    'empty override result is not solved and preserves saved clearance',
+    timeout: const Timeout(Duration(seconds: 20)),
+    (tester) async {
+      addTearDown(tester.view.reset);
+      tester.view
+        ..devicePixelRatio = 1.0
+        ..physicalSize = const Size(420, 860);
+      final container = ProviderContainer(
+        overrides: [
+          liveNetworkModeProvider.overrideWithValue(false),
+          appPreferencesStoreProvider.overrideWithValue(
+            InMemoryAppPreferencesStore(const AppPreferencesSnapshot()),
+          ),
+          webChallengeOverrideProvider.overrideWithValue(
+            (_, _, _) async => const WebChallengeResult(
+              cookie: '',
+              userAgent: 'UA/1.0',
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(settingsProvider.notifier).saveSourceClearance(
+        sourceId: 'video.alpha',
+        cookie: 'cf_clearance=old_1',
+        userAgent: 'OldUA/1.0',
+      );
+
+      Future<WebChallengeResult?>? pending;
+      await tester.pumpWidget(
+        _challengeHarness(container, (result) => pending = result),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OpenChallenge'));
+      await tester.pumpAndSettle();
+      expect(await pending, isNull);
+      expect(
+        container.read(settingsProvider).sourceCookies['video.alpha'],
+        'cf_clearance=old_1',
+      );
     },
   );
 }

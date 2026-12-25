@@ -396,14 +396,19 @@ void main() {
   });
 
   group('Offline download fallback when remote detail times out', () {
-    for (final caseEntry in <({String name, Object error})>[
-      (name: 'TimeoutException', error: TimeoutException('remote timed out')),
+    for (final caseEntry in <({String name, Object error, String notice})>[
+      (
+        name: 'TimeoutException',
+        error: TimeoutException('remote timed out'),
+        notice: '网络请求超时，请稍后重试，当前仅显示本地信息',
+      ),
       (
         name: 'DioException.connectionTimeout',
         error: DioException.connectionTimeout(
           timeout: const Duration(seconds: 5),
           requestOptions: RequestOptions(path: '/detail'),
         ),
+        notice: '网络请求失败，请稍后重试，当前仅显示本地信息',
       ),
     ]) {
       test(
@@ -458,7 +463,9 @@ void main() {
           );
           expect(session.isLoadingDetail, isFalse);
           expect(session.detailError, isNull);
-          expect(session.offlineNotice, kOfflineDownloadDetailNotice);
+          expect(session.offlineNotice, caseEntry.notice);
+          expect(session.hasOfflineRemoteFailure, isTrue);
+          expect(session.offlineChallenge, isNull);
           expect(session.resolvedVideo?.title, 'Offline Cached Video');
           expect(session.resolvedVideo?.duration, '06:30');
           expect(
@@ -581,7 +588,12 @@ void main() {
         await _pumpDetailFrames(tester);
 
         expect(find.text('Offline Fallback Widget Title'), findsWidgets);
-        expect(find.text(kOfflineDownloadDetailNotice), findsOneWidget);
+        expect(
+          find.text('网络请求超时，请稍后重试，当前仅显示本地信息'),
+          findsOneWidget,
+        );
+        expect(find.text('重新加载'), findsOneWidget);
+        expect(find.text('手动验证'), findsNothing);
         expect(find.text('已经下载'), findsOneWidget);
         expect(find.textContaining('未找到对应视频'), findsNothing);
       },

@@ -55,8 +55,9 @@ class _CountingHlsResolver implements StreamLineResolver {
 }
 
 class _StubHlsSource extends VideoDataSource {
-  _StubHlsSource(this.resolver);
+  _StubHlsSource(this.resolver, {this.detailUrlsOf});
   final StreamLineResolver resolver;
+  final List<String> Function()? detailUrlsOf;
   @override
   String get id => 'mock_hls';
   @override
@@ -72,7 +73,18 @@ class _StubHlsSource extends VideoDataSource {
     String keyword = '', CancelToken? cancelToken,
   }) async => const VideoPageResult(items: [], totalCount: 0, page: 1);
   @override
-  Future<VideoItem?> getDetail(String id, {CancelToken? cancelToken}) async => null;
+  Future<VideoItem?> getDetail(String id, {CancelToken? cancelToken}) async {
+    final urls = detailUrlsOf?.call() ?? const <String>[];
+    return VideoItem(
+      id: id, title: 'Mock HLS Resume Test', subtitle: 'Tester',
+      publishDate: '2026-12-14', duration: '10:00', posterSeed: 1,
+      sourceId: 'mock_hls',
+      lines: [
+        for (var i = 0; i < urls.length; i++)
+          VideoStreamLine(name: 'STREAM ${i + 1}', url: urls[i], isDirect: false),
+      ],
+    );
+  }
 }
 
 Future<void> _waitUntil(bool Function() predicate, {Duration timeout = const Duration(seconds: 10)}) async {
@@ -99,10 +111,31 @@ AppStoragePaths _makePaths(Directory dir) => AppStoragePaths(
   defaultDownloadsDir: path.join(dir.path, 'downloads'),
 );
 
+Future<(HttpServer, String)> _serveTwoSegHls(String name) async {
+  final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+  server.listen((req) async {
+    if (req.uri.path == '/$name.m3u8') {
+      req.response
+        ..statusCode = 200
+        ..headers.set('content-type', 'application/vnd.apple.mpegurl')
+        ..write('#EXTM3U\n#EXTINF:5.0,\n/${name}_0.ts\n#EXTINF:5.0,\n/${name}_1.ts\n#EXT-X-ENDLIST\n');
+    } else if (req.uri.path.startsWith('/${name}_')) {
+      req.response
+        ..statusCode = 200
+        ..add(Uint8List.fromList(List.filled(20 * 1024, 0x41)));
+    } else {
+      req.response.statusCode = 404;
+    }
+    await req.response.close();
+  });
+  return (server, 'http://127.0.0.1:${server.port}');
+}
+
 ProviderContainer _makeDownloadContainer({
   required ZakoDatabase db,
   required Directory dir,
   required StreamLineResolver resolver,
+  List<String> Function()? detailUrlsOf,
 }) => ProviderContainer(
   overrides: [
     zakoDatabaseProvider.overrideWithValue(db),
@@ -127,7 +160,7 @@ ProviderContainer _makeDownloadContainer({
       return dl;
     }),
     dataSourceRegistryProvider.overrideWithValue(
-      DataSourceRegistry([_StubAlphaSource(), _StubHlsSource(resolver)]),
+      DataSourceRegistry([_StubAlphaSource(), _StubHlsSource(resolver, detailUrlsOf: detailUrlsOf)]),
     ),
   ],
 );
@@ -790,6 +823,160 @@ void main() {
         isTrue,
       );
       expect(await outFile.length(), 5 * segSize);
+    });
+  });
+
+  group('4. Empty-candidate repair/resume launch & restored-file reconcile', () {
+    test('repair of a completed record with no candidate lines refreshes detail then downloads', () async {
+      final dir = await Directory.systemTemp.createTemp('zako_repair_empty_');
+      addTearDown(() async { if (await dir.exists()) await dir.delete(recursive: true); });
+      final (server, baseUrl) = await _serveTwoSegHls('fresh');
+      addTearDown(() => server.close(force: true));
+      final outFile = resolveSafeDownloadFile(
+        File(path.join(dir.path, 'downloads', 'mhls_repair_vid.mp4')),
+        videoId: 'mhls_repair_vid',
+      );
+      final db = ZakoDatabase.inMemory();
+      addTearDown(db.close);
+      // Old completed record: file lost, candidate lines never persisted.
+      await db.downloadDao.insertOrUpdate(DownloadEntity(
+        videoId: 'mhls_repair_vid', title: 'Repair Test', savePath: outFile.path,
+        totalBytes: 40 * 1024, downloadedBytes: 40 * 1024,
+        status: DownloadEntity.statusCompleted, createdAt: 1000,
+        cdnUrlsJson: '[]', sourceId: 'mock_hls',
+      ));
+      final resolver = _CountingHlsResolver(
+        (line, cancelToken, forceRefresh) async =>
+            ResolvedStreamResult(url: '$baseUrl/fresh.m3u8'),
+      );
+      final container = _makeDownloadContainer(
+        db: db, dir: dir, resolver: resolver,
+        detailUrlsOf: () => ['https://media.example.com/embed/?id=repair'],
+      );
+      addTearDown(container.dispose);
+      await _waitUntil(() => container.read(downloadsStoreProvider).tasks.isNotEmpty);
+      expect(container.read(downloadsStoreProvider).tasks.first.cdnUrls, isEmpty);
+      final repaired = container.read(downloadsStoreProvider.notifier)
+          .repairMissingDownloads({'mhls_repair_vid'});
+      expect(repaired, 1);
+      await _waitUntil(
+        () => container.read(downloadsStoreProvider).tasks.first.isCompleted,
+      );
+      final done = container.read(downloadsStoreProvider).tasks.first;
+      expect(done.status, 'COMPLETED');
+      expect(done.cdnUrls, isNotEmpty);
+      expect(await outFile.length(), 40 * 1024);
+      expect(
+        container.read(logsProvider).any(
+          (l) => l.message.contains('Refreshing stale candidate lines via getVideoDetail'),
+        ),
+        isTrue,
+      );
+      expect(
+        container.read(logsProvider).any(
+          (l) => l.message.contains('Starting download') && l.message.contains('urls=0'),
+        ),
+        isFalse,
+      );
+    });
+
+    test('resume after failure with empty lines really launches, fails honestly, then completes', () async {
+      final dir = await Directory.systemTemp.createTemp('zako_resume_empty_');
+      addTearDown(() async { if (await dir.exists()) await dir.delete(recursive: true); });
+      final (server, baseUrl) = await _serveTwoSegHls('again');
+      addTearDown(() => server.close(force: true));
+      final outFile = resolveSafeDownloadFile(
+        File(path.join(dir.path, 'downloads', 'mhls_again_vid.mp4')),
+        videoId: 'mhls_again_vid',
+      );
+      final db = ZakoDatabase.inMemory();
+      addTearDown(db.close);
+      await db.downloadDao.insertOrUpdate(DownloadEntity(
+        videoId: 'mhls_again_vid', title: 'Again Test',
+        savePath: '${outFile.path}.part', totalBytes: 40 * 1024,
+        status: DownloadEntity.statusFailed, errorMessage: '旧失败',
+        createdAt: 1000, cdnUrlsJson: '[]', sourceId: 'mock_hls',
+      ));
+      var detailUrls = <String>[];
+      final resolver = _CountingHlsResolver(
+        (line, cancelToken, forceRefresh) async =>
+            ResolvedStreamResult(url: '$baseUrl/again.m3u8'),
+      );
+      final container = _makeDownloadContainer(
+        db: db, dir: dir, resolver: resolver,
+        detailUrlsOf: () => detailUrls,
+      );
+      addTearDown(container.dispose);
+      await _waitUntil(() => container.read(downloadsStoreProvider).tasks.isNotEmpty);
+      // Detail yields no lines yet: resume must launch and fail honestly,
+      // never sit in a launcher-less queued/downloading state.
+      container.read(downloadsStoreProvider.notifier).togglePause('mhls_again_vid');
+      await _waitUntil(() => container.read(downloadsStoreProvider).tasks.first
+          .errorMessage.contains('无可用线路'));
+      final failed = container.read(downloadsStoreProvider).tasks.first;
+      expect(failed.isError, isTrue);
+      expect(failed.status, 'FAILED');
+      expect(failed.phase, DownloadTaskPhase.failed);
+      expect(resolver.forceRefreshCalls, isEmpty);
+      // Lines available now: the next resume really downloads to done.
+      detailUrls = ['https://media.example.com/embed/?id=again'];
+      container.read(downloadsStoreProvider.notifier).togglePause('mhls_again_vid');
+      await _waitUntil(
+        () => container.read(downloadsStoreProvider).tasks.first.isCompleted,
+      );
+      expect(await outFile.length(), 40 * 1024);
+      expect(resolver.forceRefreshCalls, [true]);
+    });
+
+    test('scan reconciles a restored complete file for a stuck non-completed task', () async {
+      final dir = await Directory.systemTemp.createTemp('zako_scan_restore_');
+      addTearDown(() async { if (await dir.exists()) await dir.delete(recursive: true); });
+      final restoredFile = resolveSafeDownloadFile(
+        File(path.join(dir.path, 'downloads', 'mhls_restored_vid.mp4')),
+        videoId: 'mhls_restored_vid',
+      );
+      final halfFile = resolveSafeDownloadFile(
+        File(path.join(dir.path, 'downloads', 'mhls_halfscan_vid.mp4')),
+        videoId: 'mhls_halfscan_vid',
+      );
+      await restoredFile.parent.create(recursive: true);
+      await restoredFile.writeAsBytes(Uint8List.fromList(List.filled(40 * 1024, 0x42)));
+      await halfFile.writeAsBytes(Uint8List.fromList(List.filled(20 * 1024, 0x43)));
+      final db = ZakoDatabase.inMemory();
+      addTearDown(db.close);
+      // Repair failed and left the task downloading with a .part path;
+      // the user then moved the complete file back to its final path.
+      await db.downloadDao.insertOrUpdate(DownloadEntity(
+        videoId: 'mhls_restored_vid', title: 'Restored Test',
+        savePath: '${restoredFile.path}.part', totalBytes: 40 * 1024,
+        downloadedBytes: 0, status: DownloadEntity.statusDownloading, createdAt: 1000,
+        cdnUrlsJson: '[]', sourceId: 'mock_hls',
+      ));
+      await db.downloadDao.insertOrUpdate(DownloadEntity(
+        videoId: 'mhls_halfscan_vid', title: 'Half Scan Test',
+        savePath: '${halfFile.path}.part', totalBytes: 40 * 1024,
+        downloadedBytes: 20 * 1024, status: DownloadEntity.statusPaused,
+        createdAt: 1001, cdnUrlsJson: '[]', sourceId: 'mock_hls',
+      ));
+      final resolver = _CountingHlsResolver(
+        (line, cancelToken, forceRefresh) async => null,
+      );
+      final container = _makeDownloadContainer(db: db, dir: dir, resolver: resolver);
+      addTearDown(container.dispose);
+      await _waitUntil(() => container.read(downloadsStoreProvider).tasks.length == 2);
+      final missing = await container.read(missingDownloadScanProvider.notifier).scan();
+      expect(missing, isEmpty);
+      final tasks = container.read(downloadsStoreProvider).tasks;
+      final restored = tasks.firstWhere((t) => t.videoId == 'mhls_restored_vid');
+      expect(restored.isCompleted, isTrue);
+      expect(restored.status, 'COMPLETED');
+      expect(restored.savePath, restoredFile.path);
+      expect(restored.downloadedBytes, 40 * 1024);
+      expect(container.read(missingDownloadScanProvider).missingVideoIds, isEmpty);
+      // A half-sized final file must not reconcile.
+      final half = tasks.firstWhere((t) => t.videoId == 'mhls_halfscan_vid');
+      expect(half.isCompleted, isFalse);
+      expect(resolver.forceRefreshCalls, isEmpty);
     });
   });
 }

@@ -87,6 +87,13 @@ class HomeFeedNotifier extends Notifier<HomeFeedState>
           if (prev != null) {
             _perSourceFilters[prev.id] = SourceScopedFilterSnapshot.fromState(state);
           }
+          // Cross-source entity aggregation: clean entity state on the
+          // target source replaces its browsing snapshot restore, so the
+          // entity query and keyword fallback run on that source.
+          if (_consumePendingEntityFilter(next.id, _catalogFor(next))) {
+            unawaited(refreshLiveFeed());
+            return;
+          }
           final restored = (_perSourceFilters[next.id] ?? const SourceScopedFilterSnapshot())
               .sanitizeFor(_catalogFor(next));
           state = state.copyWith(

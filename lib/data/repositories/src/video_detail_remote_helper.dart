@@ -126,11 +126,15 @@ class RemoteDetailFetchResult {
     this.video,
     this.errorMessage,
     this.errorCategory,
+    this.challenge,
   });
 
   final VideoItem? video;
   final String? errorMessage;
   final String? errorCategory;
+
+  /// Human-verification challenge to surface for manual completion, if any.
+  final CloudflareChallengeException? challenge;
 }
 
 /// Self-heals missing/invalid duration metadata across cache and local DB when
@@ -211,6 +215,7 @@ Future<RemoteDetailFetchResult> fetchNormalizedRemoteVideoDetail({
     return RemoteDetailFetchResult(
       errorMessage: e.message,
       errorCategory: 'cloudflare_challenge',
+      challenge: e,
     );
   } on DataSourceException catch (e) {
     return RemoteDetailFetchResult(
@@ -253,7 +258,15 @@ void cacheNormalizedVideoWithCollections(
 }
 
 /// Fetches, normalizes, caches, and updates observed CDN line names for [videoId].
-Future<({VideoItem? video, String? errorMessage, String? errorCategory, String? preferredNodeName})>
+Future<
+  ({
+    VideoItem? video,
+    String? errorMessage,
+    String? errorCategory,
+    String? preferredNodeName,
+    CloudflareChallengeException? challenge,
+  })
+>
 fetchAndCacheRemoteVideoDetail({
   required Ref ref,
   required String videoId,
@@ -265,7 +278,13 @@ fetchAndCacheRemoteVideoDetail({
         fallback: ref.read(activeDataSourceProvider),
       );
   if (dataSource == null) {
-    return (video: null, errorMessage: null, errorCategory: 'no_source', preferredNodeName: null);
+    return (
+      video: null,
+      errorMessage: null,
+      errorCategory: 'no_source',
+      preferredNodeName: null,
+      challenge: null,
+    );
   }
   final watch = Stopwatch()..start();
   final result = await fetchNormalizedRemoteVideoDetail(
@@ -276,7 +295,13 @@ fetchAndCacheRemoteVideoDetail({
   );
   watch.stop();
   if (!ref.mounted || cancelToken.isCancelled) {
-    return (video: null, errorMessage: null, errorCategory: null, preferredNodeName: null);
+    return (
+      video: null,
+      errorMessage: null,
+      errorCategory: null,
+      preferredNodeName: null,
+      challenge: null,
+    );
   }
   final logs = ref.read(logsProvider.notifier);
   final normalized = result.video;
@@ -290,6 +315,7 @@ fetchAndCacheRemoteVideoDetail({
       errorMessage: result.errorMessage,
       errorCategory: result.errorCategory,
       preferredNodeName: null,
+      challenge: result.challenge,
     );
   }
   cacheNormalizedVideoWithCollections(ref, normalized, requestedVideoId: videoId);
@@ -341,5 +367,6 @@ fetchAndCacheRemoteVideoDetail({
     errorMessage: null,
     errorCategory: null,
     preferredNodeName: prefLine?.name,
+    challenge: null,
   );
 }

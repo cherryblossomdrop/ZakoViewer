@@ -45,7 +45,7 @@ List<Widget> buildDetailSectionSlivers({
           SliverPadding(
             padding: EdgeInsets.fromLTRB(tokens.lg, 0, tokens.lg, tokens.md),
             sliver: SliverToBoxAdapter(
-              child: _DetailMetricsCard(section: section),
+              child: _DetailMetricsCard(section: section, sourceId: video.sourceId),
             ),
           ),
         );
@@ -65,7 +65,7 @@ List<Widget> buildDetailSectionSlivers({
           SliverPadding(
             padding: EdgeInsets.fromLTRB(tokens.lg, 0, tokens.lg, tokens.md),
             sliver: SliverToBoxAdapter(
-              child: _DetailChipsCard(section: section),
+              child: _DetailChipsCard(section: section, sourceId: video.sourceId),
             ),
           ),
         );
@@ -205,6 +205,30 @@ List<Widget> buildDetailSectionSlivers({
   return slivers;
 }
 
+/// Pushes entity aggregation above the detail route (never `go`), carrying
+/// the detail video's [sourceId] so the aggregation queries that source
+/// even when Home currently shows another one. System back / edge swipe
+/// therefore returns to this detail page instead of exiting the app.
+void _openEntityAggregation(
+  BuildContext context,
+  VideoEntityFilter filter,
+  String sourceId,
+) {
+  final params = <String, String>{
+    'entityKind': filter.kind,
+    'entityValue': filter.value,
+    'entityLabel': filter.label,
+    if (filter.title.trim().isNotEmpty) 'entityTitle': filter.title.trim(),
+    if (sourceId.trim().isNotEmpty) 'entitySourceId': sourceId.trim(),
+  };
+  context.push('/entity?${Uri(queryParameters: params).query}');
+}
+
+Future<void> _copyChipText(BuildContext context, String text) async {
+  await Clipboard.setData(ClipboardData(text: text));
+  if (context.mounted) ZakoToast.show(context, '已复制 $text');
+}
+
 void _openRelatedVideo(
   BuildContext context,
   WidgetRef ref,
@@ -251,9 +275,10 @@ ZakoVideoCardData _toCardData(
 }
 
 class _DetailMetricsCard extends StatelessWidget {
-  const _DetailMetricsCard({required this.section});
+  const _DetailMetricsCard({required this.section, required this.sourceId});
 
   final DetailMetricsSection section;
+  final String sourceId;
 
   IconData? _resolveIcon(AppIconSet icons, String name) {
     return switch (name.trim().toLowerCase()) {
@@ -282,16 +307,23 @@ class _DetailMetricsCard extends StatelessWidget {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             for (final item in section.items)
-              ZakoChip(
-                avatarIcon: _resolveIcon(icons, item.icon),
-                label: item.label.trim().isNotEmpty
-                    ? '${item.label.trim()} ${item.value}'
-                    : item.value,
-                onTap: () async {
-                  await Clipboard.setData(ClipboardData(text: item.value));
-                  if (context.mounted) {
-                    ZakoToast.show(context, '已复制 ${item.value}');
-                  }
+              Builder(
+                builder: (context) {
+                  final entity = item.entityFilter;
+                  return ZakoChip(
+                    avatarIcon: _resolveIcon(icons, item.icon),
+                    // Person entities show the name only: a generic role
+                    // label must not misstate who this person is.
+                    label: entity != null
+                        ? item.value.trim()
+                        : item.label.trim().isNotEmpty
+                        ? '${item.label.trim()} ${item.value}'
+                        : item.value,
+                    onTap: entity != null
+                        ? () => _openEntityAggregation(context, entity, sourceId)
+                        : () => _copyChipText(context, item.value),
+                    onContextMenu: (_) => _copyChipText(context, item.value),
+                  );
                 },
               ),
           ],
@@ -366,19 +398,17 @@ class _DetailTextCardState extends State<_DetailTextCard> {
 }
 
 class _DetailChipsCard extends StatelessWidget {
-  const _DetailChipsCard({required this.section});
+  const _DetailChipsCard({required this.section, required this.sourceId});
 
   final DetailChipsSection section;
+  final String sourceId;
 
   void _openChip(BuildContext context, DetailChipItem chip) {
-    final params = <String, String>{
-      'entityKind': chip.kind,
-      'entityValue': chip.value,
-      'entityLabel': chip.label,
-      if (section.title.trim().isNotEmpty) 'entityTitle': section.title.trim(),
-    };
-    final query = Uri(queryParameters: params).query;
-    context.go('/home?$query');
+    _openEntityAggregation(
+      context,
+      chip.entityFilter(sectionTitle: section.title),
+      sourceId,
+    );
   }
 
   @override
@@ -412,6 +442,7 @@ class _DetailChipsCard extends StatelessWidget {
                   ZakoChip(
                     label: chip.label,
                     onTap: () => _openChip(context, chip),
+                    onContextMenu: (_) => _copyChipText(context, chip.label),
                   ),
               ],
             ),

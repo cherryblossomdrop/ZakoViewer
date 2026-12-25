@@ -123,11 +123,78 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
     if (target.isError || target.isPaused) togglePause(videoId);
   }
 
+  /// Final (non-`.part`) target file for [task], falling back to the
+  /// default download directory when no path was ever persisted.
+  File _safeTargetFor(DownloadTask task) {
+    final trimmed = task.savePath.trim();
+    if (trimmed.isNotEmpty) {
+      return resolveSafeDownloadFile(
+        File(trimmed.replaceFirst(RegExp(r'\.part$'), '')),
+        videoId: task.videoId,
+      );
+    }
+    final paths = ref.read(storagePathsProvider);
+    return File(resolveDownloadTargetPath(
+      customDownloadDir: ref.read(settingsProvider).customDownloadDir,
+      cacheDir: paths.cacheDir,
+      defaultDownloadsDir: paths.defaultDownloadsDir,
+      fileKey: task.videoId,
+    ));
+  }
+
+  /// Reconciles non-completed tasks whose final file is already complete
+  /// on disk (e.g. moved back after a missing-file repair failed): marks
+  /// them COMPLETED instead of leaving them downloading/paused forever.
+  /// The `.part` staging suffix is stripped before judging, and the size
+  /// tolerance is the recorded-complete guard. Returns the count fixed.
+  int reconcileRestoredDownloads() {
+    var reconciled = 0;
+    final nextTasks = <DownloadTask>[];
+    for (final task in state.tasks) {
+      if (task.isCompleted || task.savePath.trim().isEmpty) {
+        nextTasks.add(task);
+        continue;
+      }
+      File? safeTarget;
+      var doneBytes = 0;
+      try {
+        safeTarget = _safeTargetFor(task);
+        doneBytes = recordedCompleteFileBytes(safeTarget,
+            downloadedBytes: task.downloadedBytes,
+            totalBytes: task.totalBytes);
+      } catch (_) {
+        doneBytes = 0;
+      }
+      if (doneBytes <= 0 || safeTarget == null) {
+        nextTasks.add(task);
+        continue;
+      }
+      reconciled++;
+      _liveOverlays.remove(task.videoId);
+      _launcher.cancelPendingResolve(task.videoId);
+      if (ref.read(liveNetworkModeProvider)) {
+        ref.read(multiNodeDownloaderProvider).pauseDownload(task.videoId);
+      }
+      _logInfo(formatDownloadTransitionLog('complete_on_reconcile',
+          videoId: task.videoId, sourceId: task.sourceId,
+          extra: {'bytes': doneBytes}));
+      nextTasks.add(buildCompletedDownloadTask(task,
+          filePath: safeTarget.path, bytes: doneBytes,
+          sourceId: task.sourceId));
+    }
+    if (reconciled > 0) _commit(nextTasks);
+    return reconciled;
+  }
+
   void togglePause(String videoId) {
     final target = state.tasks.where((t) => t.videoId == videoId).firstOrNull;
     if (target == null || target.isCompleted) return;
     final shouldResume = target.isPaused || target.isError;
-    final isLive = ref.read(liveNetworkModeProvider) && target.cdnUrls.any(isHttpUrl);
+    // Live mode alone decides: a task with empty candidate lines must
+    // still launch (the launcher refreshes lines via getVideoDetail or
+    // fails honestly). Gating on cdnUrls here left such tasks in a fake
+    // queued/downloading state with no launcher behind them.
+    final isLive = ref.read(liveNetworkModeProvider);
     _logInfo(formatDownloadTransitionLog(
       shouldResume ? 'resume' : 'pause', videoId: videoId, sourceId: target.sourceId,
       extra: {'live': isLive, 'wasError': target.isError},
@@ -140,7 +207,7 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
         // Completion wins over pause: if the validated file already landed
         // at its final path, record COMPLETED instead of PAUSED. A merge
         // still in flight is covered by the late-completion allowance.
-        final safeTarget = resolveSafeDownloadFile(File(target.savePath.replaceFirst(RegExp(r'\.part$'), '')), videoId: target.videoId);
+        final safeTarget = _safeTargetFor(target);
         final doneBytes = recordedCompleteFileBytes(safeTarget, downloadedBytes: target.downloadedBytes, totalBytes: target.totalBytes);
         if (doneBytes > 0) {
           _updateTask(videoId, (t) => buildCompletedDownloadTask(t, filePath: safeTarget.path, bytes: doneBytes, sourceId: t.sourceId));
@@ -149,7 +216,7 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
         }
       } else {
         final effectiveSourceId = _resolveTaskSource(target.videoId, target.sourceId)?.id ?? target.sourceId.trim();
-        final safeTarget = resolveSafeDownloadFile(File(target.savePath.replaceFirst(RegExp(r'\.part$'), '')), videoId: target.videoId);
+        final safeTarget = _safeTargetFor(target);
         // Resume must not refetch a file that already landed complete
         // (e.g. its completion raced an earlier pause).
         final doneBytes = recordedCompleteFileBytes(safeTarget, downloadedBytes: target.downloadedBytes, totalBytes: target.totalBytes);
@@ -159,7 +226,7 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
           _updateTask(videoId, (t) => buildCompletedDownloadTask(t, filePath: safeTarget.path, bytes: doneBytes, sourceId: effectiveSourceId));
           return;
         }
-        final needsResolve = target.cdnUrls.any((u) => !isDirectMediaUrl(u) || u.toLowerCase().contains('.m3u8'));
+        final needsResolve = target.cdnUrls.isEmpty || target.cdnUrls.any((u) => !isDirectMediaUrl(u) || u.toLowerCase().contains('.m3u8'));
         final initialPhase = needsResolve ? DownloadTaskPhase.resolving : DownloadTaskPhase.connecting;
         final initialLabel = needsResolve ? '正在解析下载地址…' : '正在连接…';
         final resumed = target.copyWith(phase: initialPhase, speedBytesPerSec: 0, isPaused: false, speedLabel: initialLabel, status: 'DOWNLOADING', errorMessage: '', sourceId: effectiveSourceId, savePath: '${safeTarget.path}.part');
@@ -216,23 +283,16 @@ class DownloadsStoreNotifier extends Notifier<DownloadsStoreState> {
       final preservedSourceId = task.sourceId.trim().isNotEmpty
           ? task.sourceId.trim()
           : (_resolveTaskSource(task.videoId, task.sourceId)?.id ?? '');
-      final trimmedPath = task.savePath.trim();
-      final File target;
-      if (trimmedPath.isNotEmpty) {
-        target = resolveSafeDownloadFile(
-          File(trimmedPath.replaceFirst(RegExp(r'\.part$'), '')),
-          videoId: task.videoId,
-        );
-      } else {
-        final paths = ref.read(storagePathsProvider);
-        target = File(
-          resolveDownloadTargetPath(
-            customDownloadDir: ref.read(settingsProvider).customDownloadDir,
-            cacheDir: paths.cacheDir,
-            defaultDownloadsDir: paths.defaultDownloadsDir,
-            fileKey: task.videoId,
-          ),
-        );
+      final target = _safeTargetFor(task);
+      // The file may have been restored between scan and repair; a
+      // complete final file needs no re-download.
+      if (task.savePath.trim().isNotEmpty &&
+          recordedCompleteFileBytes(target,
+                  downloadedBytes: task.downloadedBytes,
+                  totalBytes: task.totalBytes) >
+              0) {
+        nextTasks.add(task);
+        continue;
       }
       final needsResolve = task.cdnUrls.isEmpty ||
           task.cdnUrls.any(

@@ -26,6 +26,7 @@ final class _ZakoRouteLogObserver extends NavigatorObserver {
     if (name.isEmpty) return null;
     if (name == '/' ||
         name.startsWith('/video/') ||
+        name.startsWith('/entity') ||
         name.startsWith('/player/') ||
         name == '/downloads' ||
         name == '/watch-history' ||
@@ -94,6 +95,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                     initialEntityValue: params['entityValue'] ?? '',
                     initialEntityLabel: params['entityLabel'] ?? '',
                     initialEntityTitle: params['entityTitle'] ?? '',
+                    initialEntitySourceId: params['entitySourceId'] ?? '',
                   );
                 },
               ),
@@ -116,6 +118,21 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             ],
           ),
         ],
+      ),
+      GoRoute(
+        path: '/entity',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) {
+          final params = state.uri.queryParameters;
+          return HomePage(
+            initialEntityKind: params['entityKind'] ?? '',
+            initialEntityValue: params['entityValue'] ?? '',
+            initialEntityLabel: params['entityLabel'] ?? '',
+            initialEntityTitle: params['entityTitle'] ?? '',
+            initialEntitySourceId: params['entitySourceId'] ?? '',
+            isPushedEntityPage: true,
+          );
+        },
       ),
       GoRoute(
         path: '/news/:articleId',

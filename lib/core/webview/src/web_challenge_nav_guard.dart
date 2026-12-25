@@ -173,8 +173,37 @@ class WebChallengeNavGuard {
       jar[name] = '$name=$value';
     }
     final joined = jar.values.join('; ');
-    return joined.length <= 2048 ? joined : '';
+    if (joined.length <= kMaxChallengeCookieLength) return joined;
+    // Over the header cap: keep the verification credentials first and
+    // drop only the remaining pairs that no longer fit, instead of
+    // discarding the whole string (which used to lose `cf_clearance`).
+    final ordered = <String>[
+      for (final name in kPriorityChallengeCookieNames)
+        if (jar.containsKey(name)) jar[name]!,
+      for (final entry in jar.entries)
+        if (!kPriorityChallengeCookieNames.contains(entry.key)) entry.value,
+    ];
+    final kept = <String>[];
+    var keptLength = 0;
+    for (final pair in ordered) {
+      final nextLength =
+          kept.isEmpty ? pair.length : keptLength + 2 + pair.length;
+      if (nextLength > kMaxChallengeCookieLength) continue;
+      kept.add(pair);
+      keptLength = nextLength;
+    }
+    return kept.join('; ');
   }
+
+  /// Header-length cap applied to captured challenge cookies.
+  static const int kMaxChallengeCookieLength = 2048;
+
+  /// Verification credentials preserved first when truncating an
+  /// over-long captured cookie string.
+  static const List<String> kPriorityChallengeCookieNames = [
+    'cf_clearance',
+    '__cf_bm',
+  ];
 
   /// Returns a defense-in-depth JS snippet blocking `window.open` popups and
   /// dangerous non-HTTPS link/location navigations inside Windows WebView2.

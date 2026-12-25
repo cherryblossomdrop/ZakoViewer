@@ -211,6 +211,42 @@ class DownloadLaunchCoordinator {
         _updateTask(task.videoId, (t) => buildCompletedDownloadTask(t, filePath: safeOutput.path, bytes: alreadyBytes, sourceId: effectiveSourceId, lastLineName: t.lastLineName));
         return;
       }
+      // Empty candidate lines (e.g. an old completed record whose lines
+      // were never persisted) must be refreshed via getVideoDetail before
+      // any start; launching with zero URLs only fails instantly in the
+      // downloader. A refresh that yields nothing fails honestly here
+      // instead of leaving a queued-forever task.
+      final hasInitialUrl = !forceRefreshStream &&
+          initialSelectedUrl != null && isHttpUrl(initialSelectedUrl);
+      if (!hasInitialUrl && !currentCdnUrls.any(isHttpUrl)) {
+        setOverlayStage(DownloadTaskPhase.resolving, '正在解析下载地址…');
+        if (source == null) {
+          failWithResolveSummary(classifyStreamResolveFailure(
+            candidateCount: 0, errors: const []));
+          return;
+        }
+        candidateDetailRefreshed = true;
+        final detailRefresh = await refreshDownloadCandidateUrlsFromDetail(
+          source: source, videoId: task.videoId,
+          effectiveSourceId: effectiveSourceId,
+          currentCdnUrls: currentCdnUrls, candidateCount: 0,
+          reasonLabel: 'empty_candidates', cancelToken: resolveToken,
+          isStillCurrent: isCurrentEpoch,
+          onPersistLogInfo: (m) => logs.info('DownloadsStore', m),
+          onPersistLogWarn: (m) => logs.warn('DownloadsStore', m),
+          onPersistCandidateUrls: applyRefreshedCandidateUrls,
+        );
+        if (!isCurrentEpoch()) return;
+        if (detailRefresh.terminalFailure != null) {
+          failWithResolveSummary(detailRefresh.terminalFailure!);
+          return;
+        }
+        if (!currentCdnUrls.any(isHttpUrl)) {
+          failWithResolveSummary(classifyStreamResolveFailure(
+            candidateCount: 0, errors: const []));
+          return;
+        }
+      }
       for (var attempt = 0; attempt < 8; attempt++) {
         if (!isCurrentEpoch()) return;
         final useInitialUrl = attempt == 0 && !forceRefreshStream &&
@@ -283,6 +319,12 @@ class DownloadLaunchCoordinator {
         }
 
         if (!isCurrentEpoch()) return;
+        // Hard guard: never hand the downloader an empty URL list.
+        if (!effectiveUrls.any(isHttpUrl)) {
+          failWithResolveSummary(classifyStreamResolveFailure(
+            candidateCount: currentOrderedLines.length, errors: const []));
+          return;
+        }
         final firstUrl = effectiveUrls.firstOrNull ?? '';
         final streamKind = firstUrl.toLowerCase().contains('.m3u8') ? 'hls' : 'direct';
         setOverlayStage(

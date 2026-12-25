@@ -1,9 +1,34 @@
 part of 'web_challenge_dialog.dart';
 
-/// WebView viewport body and placeholder rendering for
-/// `_WebChallengeDialogState`; navigation guarding and clearance
-/// collection stay in the dialog state itself.
+/// WebView viewport body, placeholder rendering, and native-cookie
+/// retry for `_WebChallengeDialogState`; navigation guarding and the
+/// clearance collection flow stay in the dialog state itself.
 extension _WebChallengeViewportBody on _WebChallengeDialogState {
+  /// Reads native WebView cookies, retrying briefly while no
+  /// `cf_clearance` has landed yet: the native cookie store can lag
+  /// behind the page finishing verification. Bounded (2 extra reads,
+  /// ~350ms apart) and abandoned as soon as the dialog is gone, so
+  /// cancelling is never blocked by the wait.
+  Future<({String cookie, String userAgent})> _readNativeClearanceWithRetry(
+    Future<({String cookie, String userAgent})> Function() read,
+  ) async {
+    var best = await read();
+    for (var attempt = 0;
+        attempt < 2 &&
+            mounted &&
+            !challengeCookieHasClearance(best.cookie);
+        attempt++) {
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      if (!mounted) break;
+      final next = await read();
+      best = (
+        cookie: mergeChallengeCookies([best.cookie, next.cookie]),
+        userAgent: next.userAgent.isNotEmpty ? next.userAgent : best.userAgent,
+      );
+    }
+    return best;
+  }
+
   Widget _buildWebViewBody(
     AppTokens tokens,
     AppIconSet icons,

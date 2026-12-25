@@ -7,6 +7,7 @@ import 'package:zako_viewer/core/config/config_api.dart';
 import 'package:zako_viewer/core/logger/logger_api.dart';
 import 'package:zako_viewer/core/network/network_api.dart';
 import 'package:zako_viewer/core/platform/platform_api.dart';
+import 'package:zako_viewer/core/webview/webview_api.dart';
 import '../../../../core/player/player_api.dart' show hasPlayablePlayerStreams;
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
@@ -21,6 +22,8 @@ class VideoDetailState {
     this.detailError,
     this.resolvedVideo,
     this.offlineNotice,
+    this.offlineChallenge,
+    this.hasOfflineRemoteFailure = false,
     this.areCommentsExpanded = false,
   });
 
@@ -29,6 +32,13 @@ class VideoDetailState {
   final String? detailError;
   final VideoItem? resolvedVideo;
   final String? offlineNotice;
+
+  /// Pending human-verification challenge behind [offlineNotice], if any.
+  final CloudflareChallengeException? offlineChallenge;
+
+  /// Whether [offlineNotice] reports a failed remote refresh (vs. plain
+  /// offline display), so the banner can offer an explicit retry action.
+  final bool hasOfflineRemoteFailure;
   final bool areCommentsExpanded;
 
   VideoDetailState copyWith({
@@ -39,6 +49,9 @@ class VideoDetailState {
     bool clearResolvedVideo = false,
     String? offlineNotice,
     bool clearOfflineNotice = false,
+    CloudflareChallengeException? offlineChallenge,
+    bool clearOfflineChallenge = false,
+    bool? hasOfflineRemoteFailure,
     bool? areCommentsExpanded,
   }) {
     return VideoDetailState(
@@ -47,6 +60,10 @@ class VideoDetailState {
       detailError: clearDetailError ? null : (detailError ?? this.detailError),
       resolvedVideo: clearResolvedVideo ? null : (resolvedVideo ?? this.resolvedVideo),
       offlineNotice: clearOfflineNotice ? null : (offlineNotice ?? this.offlineNotice),
+      offlineChallenge:
+          clearOfflineChallenge ? null : (offlineChallenge ?? this.offlineChallenge),
+      hasOfflineRemoteFailure:
+          hasOfflineRemoteFailure ?? this.hasOfflineRemoteFailure,
       areCommentsExpanded: areCommentsExpanded ?? this.areCommentsExpanded,
     );
   }
@@ -207,13 +224,20 @@ class VideoDetailNotifier extends Notifier<VideoDetailState> {
           isLoadingDetail: false,
           clearDetailError: true,
           resolvedVideo: fallback,
-          offlineNotice: kOfflineDownloadDetailNotice,
+          offlineNotice: _offlineFailureNotice(res),
+          offlineChallenge: res.challenge,
+          clearOfflineChallenge: res.challenge == null,
+          hasOfflineRemoteFailure: true,
         );
         return;
       }
       state = state.copyWith(
         isLoadingDetail: false,
         detailError: res.errorMessage,
+        clearOfflineNotice: true,
+        offlineChallenge: res.challenge,
+        clearOfflineChallenge: res.challenge == null,
+        hasOfflineRemoteFailure: false,
       );
       return;
     }
@@ -223,7 +247,33 @@ class VideoDetailNotifier extends Notifier<VideoDetailState> {
       clearDetailError: true,
       resolvedVideo: normalized,
       clearOfflineNotice: true,
+      clearOfflineChallenge: true,
+      hasOfflineRemoteFailure: false,
     );
+  }
+
+  /// Honest banner copy for a failed remote refresh with local fallback:
+  /// the concrete reason first, then that only local info is shown.
+  String _offlineFailureNotice(
+    ({
+      VideoItem? video,
+      String? errorMessage,
+      String? errorCategory,
+      String? preferredNodeName,
+      CloudflareChallengeException? challenge,
+    }) res,
+  ) {
+    if (res.challenge != null) {
+      return '站点要求人机验证，当前仅显示本地信息';
+    }
+    var reason = (res.errorMessage ?? '').trim();
+    while (reason.endsWith('。') || reason.endsWith('；') || reason.endsWith(';')) {
+      reason = reason.substring(0, reason.length - 1).trim();
+    }
+    if (reason.isEmpty) return '远程详情加载失败，当前仅显示本地信息';
+    if (reason.contains('当前仅显示本地')) return reason;
+    if (reason.length > 48) reason = '${reason.substring(0, 48)}…';
+    return '$reason，当前仅显示本地信息';
   }
 
   void toggleCommentsExpanded() =>

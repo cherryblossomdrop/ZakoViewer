@@ -1,8 +1,8 @@
 # ZakoViewer v4.0.0 JS 插件 SDK 契约手册
 
-- **契约版本**：`v4.0.0-sdk.1`
-- **适用宿主版本**：`ZakoViewer v4.0.0+200`（硬切 `apiVersion: 2`，**彻底废除 `apiVersion: 1` 兼容**）
-- **最后更新日期**：`2026-12-24`
+- **契约版本**：`v4.0.0-sdk.2`
+- **适用宿主版本**：`ZakoViewer v4.0.0+204`（硬切 `apiVersion: 2`，**彻底废除 `apiVersion: 1` 兼容**）
+- **最后更新日期**：`2026-12-25`
 
 > 本手册是 ZakoViewer 插件契约的唯一权威文档（SSOT），全部数字、字段名与出口限制均取自宿主源码：
 > `lib/core/js_engine/src/{js_plugin_manifest, js_static_auditor, js_bootstrap_lockdown, js_host_bridge, js_plugin_kv_store, js_host_codec, js_host_crypto, js_host_hls, js_network_guard, js_webview_transport, platform_js_webview_transport, js_output_sanitizer, js_quota_pool, js_sandbox_runtime, quickjs_isolate_executor}.dart`
@@ -415,3 +415,11 @@ Manifest 同样必须声明 `"apiVersion": 2`。内置默认资讯插件 `assets
 | 文本长度：`title` / `subtitle` / `badge` / `text.content` / 评论 `content` | 300 / 128 / 32 / 4000 / 1000 |
 
 所有文本均剥离 ANSI 转义、控制字符与 Unicode BiDi 覆写字符；URL 仅放行安全 `http://` / `https://`（`gallery` 与评论 `avatarUrl` 严格仅放行 `https://`）；声明式请求头严格过滤危险头与 CRLF 注入。
+
+---
+
+## 8. 插件抛错与错误码约定（`video` 插件）
+
+- 插件业务错误统一以带码格式抛出：`throw new Error("[<code>] <message>")`，`code` 为 HTTP 语义三位码（`100`–`599`），例如 `[400]` 参数无效、`[403]` 上游拒绝、`[404]` 内容不存在、`[429]` 限流、`[503]` 上游不可用；内部格式/解密失败可用 `[-1]`。
+- 宿主 `JsVideoDataSource`（`getFeed` / `getDetail` / `getComments` / `getHomeSections`）与 `JsStreamLineResolver.resolveStream` 将行首 `[code]` 解析为 `DataSourceException(code, message)`（`message` 去掉 `[code]` 前缀）；`[-1]`、未带码或越界码一律映射为 `500`。仅在文本中包含 `429` 的旧格式仍兼容映射为 `429`，新插件不得依赖该兼容路径。
+- `host.*` 宿主侧错误（网络 `SocketException`、人机验证 `CloudflareChallengeException` 等）必须原样 rethrow 至导出函数外，不得包装成带码 `Error`，否则宿主无法恢复其原始类型。

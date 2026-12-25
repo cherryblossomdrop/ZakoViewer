@@ -16,9 +16,11 @@ final downloadFileExistsProvider = Provider<bool Function(String)>(
 
 /// Returns the videoIds of completed tasks whose physical file is gone.
 ///
-/// Only completed tasks are judged: active, paused, and failed tasks are
-/// expected to have no finished file yet. An empty [DownloadTask.savePath]
-/// counts as missing because there is no local file to play.
+/// Only completed tasks are judged missing here; non-completed tasks are
+/// reconciled against a restored complete file by
+/// [MissingDownloadScanNotifier.scan] instead. An empty
+/// [DownloadTask.savePath] counts as missing because there is no local
+/// file to play.
 Set<String> scanMissingCompletedDownloadIds(
   Iterable<DownloadTask> tasks, {
   required bool Function(String path) fileExists,
@@ -141,6 +143,11 @@ class MissingDownloadScanNotifier extends Notifier<MissingDownloadScanState> {
     // Yield once so the scanning state can paint before the synchronous
     // existence checks run.
     await Future<void>.delayed(Duration.zero);
+    if (!ref.mounted) return state.missingVideoIds;
+    // A non-completed task whose final file is back complete (moved back
+    // after a failed repair) reconciles to COMPLETED here, so the scan
+    // never reports "all intact" while such a task stays stuck.
+    ref.read(downloadsStoreProvider.notifier).reconcileRestoredDownloads();
     if (!ref.mounted) return state.missingVideoIds;
     final missing = scanMissingCompletedDownloadIds(
       ref.read(downloadsStoreProvider).tasks,

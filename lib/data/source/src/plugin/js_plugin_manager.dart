@@ -374,6 +374,13 @@ class JsPluginManager extends Notifier<JsPluginManagerState> {
 
   /// Applies a manual WebView [result] to [pluginId]'s isolated cookie jar & UA,
   /// and persists it for future cold starts.
+  ///
+  /// The captured clearance is applied synchronously (persisted settings +
+  /// runtime jar scoped to the challenge target host) so a verification the
+  /// user just completed is never held hostage by plugin-manager disk
+  /// initialization; once initialization finishes the same result is
+  /// re-applied with the plugin record's full allowed domains, unless the
+  /// persisted clearance has since been cleared or replaced.
   Future<void> applyWebChallengeResult(
     String pluginId,
     WebChallengeResult result, {
@@ -381,12 +388,32 @@ class JsPluginManager extends Notifier<JsPluginManagerState> {
   }) async {
     final trimmedId = pluginId.trim();
     if (trimmedId.isEmpty || !result.hasClearance) return;
-    await ensureInitialized();
-    if (!ref.mounted) return;
     _clearance.applyResult(
       trimmedId,
       result,
       record: state.findById(trimmedId),
+      targetUrl: targetUrl,
+    );
+    unawaited(_reapplyClearanceAfterInit(trimmedId, result, targetUrl));
+  }
+
+  Future<void> _reapplyClearanceAfterInit(
+    String pluginId,
+    WebChallengeResult result,
+    String? targetUrl,
+  ) async {
+    try {
+      await ensureInitialized();
+    } catch (_) {
+      return;
+    }
+    if (!ref.mounted) return;
+    final persisted = ref.read(settingsProvider).sourceCookies[pluginId] ?? '';
+    if (persisted != result.cookie) return;
+    _clearance.applyResult(
+      pluginId,
+      result,
+      record: state.findById(pluginId),
       targetUrl: targetUrl,
     );
   }

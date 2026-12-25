@@ -15,6 +15,8 @@ import 'package:zako_viewer/data/local/local_api.dart';
 import 'package:zako_viewer/data/models/models_api.dart';
 import 'package:zako_viewer/data/repositories/repositories_api.dart';
 import 'package:zako_viewer/data/source/source_api.dart';
+import 'package:go_router/go_router.dart';
+import 'package:zako_viewer/features/detail/detail_api.dart';
 import 'package:zako_viewer/features/home/home_api.dart';
 import 'package:zako_viewer/features/player/player_api.dart';
 import 'package:zako_viewer/shared/widgets/zako_toast.dart';
@@ -147,6 +149,24 @@ class _SectionMockDataSource extends VideoDataSource {
   @override
   Future<VideoItem?> getDetail(String id, {CancelToken? cancelToken}) async =>
       null;
+}
+
+class _EntityMockSource extends VideoDataSource {
+  _EntityMockSource(this.id, this.handler);
+  @override
+  final String id;
+  final List<VideoItem> Function(String keyword, VideoEntityFilter? entity) handler;
+  final List<String> calls = [];
+  @override
+  String get displayName => id;
+  @override
+  Future<VideoPageResult> getFeed({int page = 1, int limit = 20, String category = '', String sort = '', Map<String, Object?> filters = const {}, VideoEntityFilter? entityFilter, String keyword = '', CancelToken? cancelToken}) async {
+    calls.add('kw=$keyword entity=${entityFilter?.kind}:${entityFilter?.value}');
+    final items = handler(keyword, entityFilter);
+    return VideoPageResult(items: items, totalCount: items.length, page: page);
+  }
+  @override
+  Future<VideoItem?> getDetail(String id, {CancelToken? cancelToken}) async => null;
 }
 
 void main() {
@@ -524,6 +544,59 @@ globalThis.plugin = { getFeed: function() { return { items: [] }; }, getDetail: 
         ZakoToast.dismiss();
         await tester.pump(const Duration(seconds: 3));
       }
+    });
+  });
+
+  group('entity aggregation navigation', () {
+    testWidgets('person metric tap aggregates on detail source, long-press copies, back returns to detail', (tester) async {
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(420, 840);
+      addTearDown(tester.view.reset);
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') copied = (call.arguments as Map)['text'] as String?;
+        return null;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      VideoItem hit(String id, String src) => VideoItem(id: id, sourceId: src, title: 'Hit $id', publishDate: '2026-12-24', duration: '10:00', posterSeed: 1);
+      final sourceA = _EntityMockSource('mock_a', (kw, entity) => entity != null ? const [] : (kw == 'demo creator' || kw == 'demo tag' ? [hit('a_hit', 'mock_a')] : [hit('a_home', 'mock_a')]));
+      final sourceB = _EntityMockSource('mock_b', (kw, entity) => [hit('b_home', 'mock_b')]);
+      final container = ProviderContainer(overrides: [appPreferencesStoreProvider.overrideWithValue(InMemoryAppPreferencesStore(const AppPreferencesSnapshot(settings: AppSettingsState(activeSourceId: 'mock_b')))), liveNetworkModeProvider.overrideWithValue(true), dataSourceRegistryProvider.overrideWithValue(DataSourceRegistry([sourceA, sourceB])), activeContentSourceProvider.overrideWith((ref) { final id = ref.watch(settingsProvider.select((s) => s.activeSourceId)); return ActiveContentSource(kind: ActiveContentSourceKind.video, sourceId: id, displayName: id, isJsPlugin: true); })]);
+      addTearDown(container.dispose);
+      const video = VideoItem(id: 'det_a', sourceId: 'mock_a', title: 'Detail A', publishDate: '2026-12-24', duration: '10:00', posterSeed: 1);
+      final router = GoRouter(initialLocation: '/detail', routes: [GoRoute(path: '/detail', builder: (context, state) => Scaffold(body: Consumer(builder: (context, ref, _) => CustomScrollView(slivers: [const SliverToBoxAdapter(child: Text('DetailStub')), ...buildDetailSectionSlivers(context: context, ref: ref, video: video, sessionVideoId: video.id, sections: const [DetailMetricsSection(items: [DetailMetricItem(label: '作者', value: 'Demo Creator')]), DetailChipsSection(title: '标签', items: [DetailChipItem(label: 'Demo Tag', kind: 'tag', value: 'demo_tag')])], availableWidth: 420, completedDownloads: CompletedDownloadsIndex(const {}))])))), GoRoute(path: '/entity', builder: (context, state) { final p = state.uri.queryParameters; return HomePage(initialEntityKind: p['entityKind'] ?? '', initialEntityValue: p['entityValue'] ?? '', initialEntityLabel: p['entityLabel'] ?? '', initialEntityTitle: p['entityTitle'] ?? '', initialEntitySourceId: p['entitySourceId'] ?? '', isPushedEntityPage: true); }), GoRoute(path: '/home', builder: (context, state) => const HomePage())]);
+      addTearDown(router.dispose);
+      final scheme = AppThemeBuilder.resolveColorScheme(brightness: Brightness.light);
+      await tester.pumpWidget(UncontrolledProviderScope(container: container, child: MaterialApp.router(theme: AppThemeBuilder.buildMaterialTheme(colorScheme: scheme, visualStyle: AppVisualStyle.material3, supportsNativeWindowEffects: false), routerConfig: router)));
+      await tester.pumpAndSettle();
+      expect(find.text('DetailStub'), findsOneWidget);
+      expect(find.text('Demo Creator'), findsOneWidget);
+      expect(find.textContaining('作者'), findsNothing);
+      await tester.longPress(find.text('Demo Creator'));
+      await tester.pumpAndSettle();
+      expect(copied, 'Demo Creator');
+      expect(find.text('DetailStub'), findsOneWidget);
+      ZakoToast.dismiss();
+      await tester.pump(const Duration(seconds: 3));
+      await tester.tap(find.text('Demo Creator'));
+      await tester.pumpAndSettle();
+      expect(find.text('DetailStub'), findsNothing);
+      expect(find.textContaining('Demo Creator'), findsWidgets);
+      expect(container.read(settingsProvider).activeSourceId, 'mock_a');
+      expect(sourceA.calls.any((c) => c.contains('entity=author:Demo Creator')), isTrue);
+      expect(sourceA.calls.any((c) => c.startsWith('kw=demo creator')), isTrue);
+      expect(sourceB.calls.any((c) => c.contains('entity=author')), isFalse);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('DetailStub'), findsOneWidget);
+      await tester.tap(find.text('Demo Tag'));
+      await tester.pumpAndSettle();
+      expect(find.text('DetailStub'), findsNothing);
+      expect(sourceA.calls.any((c) => c.contains('entity=tag:demo_tag')), isTrue);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('DetailStub'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 
